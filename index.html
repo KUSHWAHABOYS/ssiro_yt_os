@@ -302,21 +302,21 @@
       <i data-lucide="layout-grid" class="w-4 h-4"></i>
       <span class="text-[10px] font-semibold">Home</span>
     </button>
-    <button data-mobile-tab="seo" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-1 sm:px-1.5 py-1 rounded-xl text-muted whitespace-nowrap">
-      <i data-lucide="wand-2" class="w-4 h-4"></i>
-      <span class="text-[10px] font-medium">SEO Fix</span>
-    </button>
-    <button data-mobile-tab="thumbnail" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-1 sm:px-1.5 py-1 rounded-xl text-muted whitespace-nowrap">
-      <i data-lucide="image" class="w-4 h-4"></i>
-      <span class="text-[10px] font-medium">Thumbs</span>
+    <button data-mobile-tab="full_audit" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-1 sm:px-1.5 py-1 rounded-xl text-muted whitespace-nowrap">
+      <i data-lucide="clipboard-check" class="w-4 h-4"></i>
+      <span class="text-[10px] font-medium">Audit</span>
     </button>
     <button data-mobile-tab="doctor" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-1 sm:px-1.5 py-1 rounded-xl text-muted whitespace-nowrap">
       <i data-lucide="stethoscope" class="w-4 h-4"></i>
       <span class="text-[10px] font-medium">Doctor</span>
     </button>
-    <button data-mobile-tab="chat" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-1 sm:px-2 py-1 rounded-xl text-muted whitespace-nowrap">
-      <i data-lucide="bot" class="w-4 h-4"></i>
-      <span class="text-[10px] font-medium">AI Chat</span>
+    <button data-mobile-tab="seo" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-1 sm:px-1.5 py-1 rounded-xl text-muted whitespace-nowrap">
+      <i data-lucide="wand-2" class="w-4 h-4"></i>
+      <span class="text-[10px] font-medium">SEO</span>
+    </button>
+    <button data-mobile-tab="thumbnail" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-1 sm:px-1.5 py-1 rounded-xl text-muted whitespace-nowrap">
+      <i data-lucide="image" class="w-4 h-4"></i>
+      <span class="text-[10px] font-medium">Thumbs</span>
     </button>
     <button data-mobile-tab="autopilot" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-1 sm:px-2 py-1 rounded-xl text-muted whitespace-nowrap">
       <i data-lucide="settings-2" class="w-4 h-4"></i>
@@ -410,6 +410,7 @@ const REVENUE_RPM_PRESETS = {
 
 const AGENT_MODULES = [
   { id: 'dashboard', label: 'Command Home', sub: 'Bento Overview', icon: 'layout-grid', status: 'Live', hindi: 'यहाँ आपके पूरे चैनल की हेल्थ, कमज़ोर वीडियो के फ़िक्स, लाइव स्ट्रीम कट्स और 24/7 एजेंट की रिपोर्ट एक साथ दिखती है।' },
+  { id: 'full_audit', label: 'Channel Full Audit', sub: 'Analytics, Brain & Plan', icon: 'clipboard-check', status: 'Live', hindi: 'यहाँ YouTube का असली एनालिटिक्स डेटा, चैनल का प्रारूप/स्किल मेमोरी, सभी एजेंट्स की रिपोर्ट और आगे बढ़ने का डेली प्लान मिलता है।' },
   { id: 'doctor', label: 'Channel Doctor', sub: 'Retention X-Ray', icon: 'stethoscope', status: 'Active', hindi: 'हर वीडियो का Health Score, Retention Drop-off और Views Velocity देखकर बताता है कि वीडियो क्यों नहीं चल रहा।' },
   { id: 'seo', label: 'SEO Surgeon', sub: 'Title, Desc, Tags', icon: 'wand-2', status: '3 Ready', hindi: 'कमज़ोर टाइटल, डिस्क्रिप्शन, टैग्स, हैशटैग और चैप्टर्स को Before vs After दिखाकर 1-क्लिक में YouTube पर ठीक करता है।' },
   { id: 'clipper', label: 'Live Clipper', sub: 'Cut & FFmpeg', icon: 'scissors', status: 'Live', hindi: 'लंबी लाइव स्ट्रीम से बेकार/बोरिंग हिस्से हटाने और बेस्ट वायरल शॉर्ट्स काटने के सटीक टाइमस्टैम्प + PC FFmpeg स्क्रिप्ट देता है।' },
@@ -618,6 +619,8 @@ let state = {
   abTitles: [],
   chapterPinResult: null,
   playlistClusters: [],
+  commentScope: 'channel',
+  fullAuditReport: null,
   radarQuery: '',
   radarResults: [],
   scriptTopic: '',
@@ -959,6 +962,9 @@ function saveState() {
         avatar: ch.avatar || '',
         subs: ch.subs || '',
         typeVerified: ch.typeVerified || 0,
+        realAnalytics: ch.realAnalytics || null,
+        channelBrain: ch.channelBrain || null,
+        auditHistory: (ch.auditHistory || []).slice(-14),
         videos: (ch.videos || []).slice(0, 150).map(vid => ({ ...vid, transcript: String(vid.transcript || '').slice(0, 2500) }))
       })),
       oauth: {
@@ -2070,6 +2076,49 @@ function renderRetentionChart(canvasId, video) {
   activeCharts.push(chart);
 }
 
+function renderAuditAnalyticsChart(canvasId, dailyRows = []) {
+  const ctx = document.getElementById(canvasId);
+  if (!ctx || !window.Chart || !dailyRows.length) return;
+  const chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: dailyRows.map(r => (r.day || '').slice(5)),
+      datasets: [{
+        label: 'Daily Views',
+        data: dailyRows.map(r => r.views || 0),
+        borderColor: '#E63946',
+        backgroundColor: 'rgba(230, 57, 70, 0.10)',
+        borderWidth: 2,
+        tension: 0.35,
+        fill: true,
+        pointRadius: 2.5,
+        pointBackgroundColor: '#E63946'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#18181B',
+          callbacks: {
+            label: (c) => {
+              const r = dailyRows[c.dataIndex];
+              return `${r.views.toLocaleString()} views • ${Math.round((r.watchMin || 0) / 60)}h watch • +${r.subs || 0} subs`;
+            }
+          }
+        }
+      },
+      scales: {
+        y: { beginAtZero: true, grid: { color: '#EFECE5' }, ticks: { font: { size: 10 }, color: '#64625D' } },
+        x: { grid: { display: false }, ticks: { font: { size: 9 }, color: '#64625D', maxTicksLimit: 7 } }
+      }
+    }
+  });
+  activeCharts.push(chart);
+}
+
 function renderSeoRevenueChart(canvasId, videos, activeVideoId, nicheKey, currency) {
   const ctx = document.getElementById(canvasId);
   if (!ctx || !window.Chart || !videos?.length) return;
@@ -2106,6 +2155,49 @@ function renderSeoRevenueChart(canvasId, videos, activeVideoId, nicheKey, curren
       scales: {
         y: { beginAtZero: true, grid: { color: '#EFECE5' }, ticks: { font: { size: 10 }, color: '#64625D', callback: val => sym + val } },
         x: { grid: { display: false }, ticks: { font: { size: 9 }, color: '#64625D' } }
+      }
+    }
+  });
+  activeCharts.push(chart);
+}
+
+function renderAuditAnalyticsChart(canvasId, dailyRows = []) {
+  const ctx = document.getElementById(canvasId);
+  if (!ctx || !window.Chart || !dailyRows.length) return;
+  const chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: dailyRows.map(r => (r.day || '').slice(5)),
+      datasets: [{
+        label: 'Daily Views',
+        data: dailyRows.map(r => r.views || 0),
+        borderColor: '#E63946',
+        backgroundColor: 'rgba(230, 57, 70, 0.10)',
+        borderWidth: 2,
+        tension: 0.35,
+        fill: true,
+        pointRadius: 2.5,
+        pointBackgroundColor: '#E63946'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#18181B',
+          callbacks: {
+            label: (c) => {
+              const r = dailyRows[c.dataIndex];
+              return `${r.views.toLocaleString()} views • ${Math.round((r.watchMin || 0) / 60)}h watch • +${r.subs || 0} subs`;
+            }
+          }
+        }
+      },
+      scales: {
+        y: { beginAtZero: true, grid: { color: '#EFECE5' }, ticks: { font: { size: 10 }, color: '#64625D' } },
+        x: { grid: { display: false }, ticks: { font: { size: 9 }, color: '#64625D', maxTicksLimit: 7 } }
       }
     }
   });
@@ -2288,6 +2380,216 @@ function downloadCombinedReferenceSheet(tl) {
   });
 }
 
+async function fetchRealChannelAnalytics(token, days = 28) {
+  if (!token) return null;
+  try {
+    const authHdr = { 'Authorization': `Bearer ${token}` };
+    const endD = new Date().toISOString().slice(0, 10);
+    const start28 = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+    const start14 = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
+    const sumUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${start28}&endDate=${endD}&metrics=views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,subscribersGained,subscribersLost,likes,comments,shares`;
+    const dailyUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${start14}&endDate=${endD}&dimensions=day&sort=day&metrics=views,estimatedMinutesWatched,subscribersGained`;
+    const [sumRes, dayRes] = await Promise.all([
+      fetch(sumUrl, { headers: authHdr }),
+      fetch(dailyUrl, { headers: authHdr })
+    ]);
+    if (!sumRes.ok) return null;
+    const sumData = await sumRes.json();
+    const row = (sumData.rows && sumData.rows[0]) || [];
+    let dailyRows = [];
+    if (dayRes.ok) {
+      const dayData = await dayRes.json();
+      dailyRows = (dayData.rows || []).slice(-14).map(r => ({
+        day: r[0],
+        views: Number(r[1] || 0),
+        watchMin: Number(r[2] || 0),
+        subs: Number(r[3] || 0)
+      }));
+    }
+    const views = Number(row[0] || 0);
+    const watchMinutes = Number(row[1] || 0);
+    const avgViewDurSec = Math.round(Number(row[2] || 0));
+    const avgRetentionPct = Number(Number(row[3] || 0).toFixed(1));
+    const subsGained = Number(row[4] || 0);
+    const subsLost = Number(row[5] || 0);
+    return {
+      fetchedAt: new Date().toISOString(),
+      periodDays: days,
+      summary: {
+        views,
+        watchHours: Number((watchMinutes / 60).toFixed(1)),
+        avgViewDurSec,
+        avgRetentionPct,
+        subsGained,
+        subsLost,
+        netSubs: subsGained - subsLost,
+        likes: Number(row[6] || 0),
+        comments: Number(row[7] || 0),
+        shares: Number(row[8] || 0)
+      },
+      dailyRows
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+function analyzeChannelDnaAndSkill(ch, videos = []) {
+  const list = videos || [];
+  const prevBrain = ch?.channelBrain || {};
+  const shorts = list.filter(x => x.type === 'Short');
+  const longs = list.filter(x => x.type === 'Video' || x.type === 'Long Video');
+  const lives = list.filter(x => x.type === 'Live' || x.type === 'Live Stream');
+
+  const dominantFormat = shorts.length > longs.length * 1.3
+    ? 'Shorts-First Channel'
+    : lives.length > longs.length * 0.4
+      ? 'Live Stream + Clips Hybrid'
+      : shorts.length > 0 && longs.length > 0
+        ? 'Long Video + Shorts Mix'
+        : 'Long-Form Explainer / Documentary';
+
+  const sampleText = list.slice(0, 15).map(x => `${x.title || ''} ${x.description || ''}`).join(' ');
+  const hindiChars = (sampleText.match(/[\u0900-\u097F]/g) || []).length;
+  const languageTone = hindiChars >= 25 ? 'Hindi / Hinglish Creator' : 'English / Global Creator';
+
+  const stop = new Set(['that', 'this', 'with', 'from', 'what', 'when', 'where', 'part', 'full', 'video', 'hindi', 'shorts', 'short', 'live', '2024', '2025', '2026']);
+  const topWinners = [...list].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, Math.max(3, Math.ceil(list.length * 0.25)));
+  const kwCounts = {};
+  topWinners.forEach(w => {
+    `${w.title || ''} ${(w.tags || []).slice(0, 5).join(' ')}`
+      .toLowerCase()
+      .replace(/[^\w\u0900-\u097F\s]/g, ' ')
+      .split(/\s+/)
+      .filter(tk => tk.length >= 3 && !stop.has(tk))
+      .forEach(tk => { kwCounts[tk] = (kwCounts[tk] || 0) + 1; });
+  });
+  const topTopics = Object.entries(kwCounts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x[0]);
+
+  const avgViewsLong = longs.length ? Math.round(longs.reduce((s, x) => s + (x.views || 0), 0) / longs.length) : 0;
+  const avgViewsShort = shorts.length ? Math.round(shorts.reduce((s, x) => s + (x.views || 0), 0) / shorts.length) : 0;
+  const bestFormatInsight = (longs.length && shorts.length)
+    ? (avgViewsLong >= avgViewsShort
+      ? `Long Videos औसतन ${avgViewsLong.toLocaleString()} व्यूज़ ला रहे हैं (Shorts से बेहतर)`
+      : `Shorts औसतन ${avgViewsShort.toLocaleString()} व्यूज़ से ज़्यादा रीच ला रहे हैं`)
+    : `${dominantFormat} पर पूरा फ़ोकस है`;
+
+  const avgHealth = list.length ? Math.round(list.reduce((s, x) => s + (x.healthScore || 0), 0) / list.length) : 0;
+  const avgSeo = list.length ? Math.round(list.reduce((s, x) => s + auditSeoMetadata(x.optimizedTitle || x.title, x.optimizedDescription || x.description, x.optimizedTags || x.tags).overall, 0) / list.length) : 0;
+  const weakAreas = [];
+  if (avgSeo < 70) weakAreas.push(`Avg SEO ${avgSeo}/100 (Titles/Chapters/Tags सुधारें)`);
+  const lowRetCount = longs.filter(x => (x.avgRetention || 0) < 40).length;
+  if (lowRetCount > 0) weakAreas.push(`${lowRetCount} Videos में Intro Retention <40%`);
+  if (shorts.length === 0 && longs.length >= 5) weakAreas.push('Long से Shorts Funnel खाली है');
+
+  return {
+    learnedAt: new Date().toISOString(),
+    channelTitle: ch?.title || state.oauth.channelTitle || 'Channel',
+    dominantFormat,
+    languageTone,
+    topTopics,
+    bestFormatInsight,
+    weakAreas,
+    avgHealth,
+    avgSeo,
+    counts: { videos: longs.length, shorts: shorts.length, live: lives.length },
+    customNotes: prevBrain.customNotes || ''
+  };
+}
+
+function getActiveChannelBrainHint() {
+  const ch = state.savedChannels.find(x => x.id === state.selectedChannel);
+  if (!ch) return '';
+  const br = ch.channelBrain || analyzeChannelDnaAndSkill(ch, state.videos);
+  return `Channel: ${ch.title} | Format: ${br.dominantFormat} | Lang: ${br.languageTone} | Core Topics: ${(br.topTopics || []).join(', ')}${br.customNotes ? ` | Creator Goal: ${br.customNotes}` : ''}`;
+}
+
+function stripHtmlPlain(html = '') {
+  return String(html || '')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function classifyCommentIntent(txt = '') {
+  const s = String(txt || '').trim();
+  if (/(https?:\/\/|earn \$|telegram|whatsapp me|promo|check my profile|crypto giveaway)/i.test(s)) return 'spam';
+  if (/(\?|कैसे|क्यों|क्या|कब|कहाँ|बताइए|बताओ|लिंक|part\s*2|video banao|make video|how|why|what|when|which)/i.test(s)) return 'question';
+  if (/(गलत|सही नहीं|झूठ|बकवास|सुधारो|बोरिंग|slow|wrong|mistake|false|disagree|proof kahan|source|fake)/i.test(s)) return 'criticism';
+  if (/(शानदार|बढ़िया|गजब|मस्त|बहुत अच्छा|सही कहा|जबरदस्त|love|great|amazing|best|nice|awesome|jai|super)/i.test(s)) return 'praise';
+  return 'feedback';
+}
+
+function smartLocalCommentFallback(cm, videoTitle = '') {
+  const author = (cm.author || '').split(' ')[0] || 'दोस्त';
+  const txt = stripHtmlPlain(cm.text || '');
+  const shortTopic = (videoTitle || 'इस वीडियो').split(/[|:\-–]/)[0].trim().slice(0, 40);
+  const words = txt.replace(/[^\w\u0900-\u097F\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3).slice(0, 4).join(' ');
+  const cat = cm.category || classifyCommentIntent(txt);
+  if (cat === 'spam') return '';
+  if (cat === 'question') {
+    return `${author} जी, "${shortTopic}" पर आपका सवाल (${words || 'इस विषय'}) बहुत अच्छा है — इसका सटीक संदर्भ हम अगले वीडियो या पिन कमेंट में विस्तार से कवर करेंगे।`;
+  }
+  if (cat === 'criticism') {
+    return `${author} जी, आपकी बात पर ध्यान दिया है। "${shortTopic}" के इस हिस्से (${words || 'तथ्य'}) के प्राथमिक सोर्स और डेटा को हम दोबारा वेरिफाई करके स्पष्टीकरण देंगे।`;
+  }
+  if (cat === 'praise') {
+    return `बहुत-बहुत शुक्रिया ${author} जी! खुशी है कि आपको "${shortTopic}" पसंद आया — आगे भी ऐसे ही रिसर्च वीडियो लाते रहेंगे।`;
+  }
+  return `आपकी राय के लिए आभार ${author} जी! "${shortTopic}" पर आपका सुझाव (${words || 'फीडबैक'}) नोट कर लिया है।`;
+}
+
+async function generateSmartRepliesForComments(commentsBatch = []) {
+  const editable = (commentsBatch || []).filter(c => c.category !== 'spam');
+  if (!editable.length) return commentsBatch;
+  const brainHint = getActiveChannelBrainHint();
+  const payload = editable.slice(0, 12).map(c => ({
+    id: c.id,
+    videoTitle: c.videoTitle || state.oauth.channelTitle || 'Channel Video',
+    author: c.author,
+    comment: stripHtmlPlain(c.text).slice(0, 260)
+  }));
+  try {
+    const res = await runMasterAI({
+      taskType: 'general',
+      systemPrompt: `You reply to YouTube viewer comments on behalf of the creator. STRICT RULES:
+1. NEVER write the same generic template across comments! Read each comment's EXACT words, language (Hindi/Hinglish/English), and its videoTitle.
+2. Answer questions directly with context; thank appreciation warmly referring to their specific praise; respond calmly & constructively to criticism/disagreements asking/citing evidence.
+3. Keep each reply short, natural, human (1-2 sentences).
+4. Return STRICT JSON array ONLY: [{"id":"...","category":"question|criticism|praise|feedback|spam","reply":"..."}]`,
+      userPrompt: `Creator Context: ${brainHint}\nComments to reply:\n${JSON.stringify(payload)}`,
+      demoFallbackFn: () => JSON.stringify(editable.slice(0, 12).map(c => ({
+        id: c.id,
+        category: classifyCommentIntent(c.text),
+        reply: smartLocalCommentFallback(c, c.videoTitle)
+      })))
+    });
+    const m = res.text.match(/\[[\s\S]*\]/);
+    const arr = JSON.parse(m ? m[0] : res.text);
+    if (Array.isArray(arr)) {
+      const byId = {};
+      arr.forEach(r => { if (r && r.id) byId[String(r.id)] = r; });
+      commentsBatch.forEach(c => {
+        if (c.category === 'spam') { c.draftReply = ''; return; }
+        const match = byId[c.id];
+        if (match && match.reply) {
+          c.draftReply = String(match.reply).trim();
+          if (match.category) c.category = String(match.category).toLowerCase();
+        } else if (!c.draftReply) {
+          c.draftReply = smartLocalCommentFallback(c, c.videoTitle);
+        }
+      });
+    }
+  } catch (e) {
+    commentsBatch.forEach(c => {
+      if (c.category !== 'spam') c.draftReply = smartLocalCommentFallback(c, c.videoTitle);
+    });
+  }
+  return commentsBatch;
+}
+
 // ============================================================================
 // RENDER NAVIGATION & SHELL
 // ============================================================================
@@ -2443,9 +2745,13 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
       avatar: chItem.snippet?.thumbnails?.default?.url || '',
       subs: chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '',
       typeVerified: 3,
+      realAnalytics: prev?.realAnalytics || null,
+      channelBrain: prev?.channelBrain || null,
+      auditHistory: prev?.auditHistory || [],
       videos: vids,
       accessToken: prev?.accessToken || state.oauth.accessToken || ''
     };
+    entry.channelBrain = analyzeChannelDnaAndSkill(entry, vids);
     if (ex >= 0) state.savedChannels[ex] = entry; else state.savedChannels.push(entry);
     state.selectedChannel = chItem.id;
     state.selectedVideoId = vids[0]?.id || null;
@@ -2530,7 +2836,22 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
     }
     const chAvatar = chItem.snippet?.thumbnails?.default?.url || '';
     const chSubs = chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '';
-    const chEntry = { id: chId, title: chTitle, email: userEmail, avatar: chAvatar, subs: chSubs, typeVerified: 3, videos: state.videos, accessToken: token };
+    const prevOauthCh = existingIdx >= 0 ? state.savedChannels[existingIdx] : null;
+    const realAnalytics = await fetchRealChannelAnalytics(token, 28);
+    const chEntry = {
+      id: chId,
+      title: chTitle,
+      email: userEmail,
+      avatar: chAvatar,
+      subs: chSubs,
+      typeVerified: 3,
+      realAnalytics: realAnalytics || prevOauthCh?.realAnalytics || null,
+      channelBrain: prevOauthCh?.channelBrain || null,
+      auditHistory: prevOauthCh?.auditHistory || [],
+      videos: state.videos,
+      accessToken: token
+    };
+    chEntry.channelBrain = analyzeChannelDnaAndSkill(chEntry, state.videos);
     if (existingIdx >= 0) state.savedChannels[existingIdx] = chEntry;
     else state.savedChannels.push(chEntry);
     state.selectedChannel = chId;
@@ -3102,6 +3423,7 @@ function renderDashboardView() {
           <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill px-2.5 py-1 rounded-xl text-[11px] font-bold transition ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">${escapeHtml(ch.title)}</button>
         `).join('')}
         <button id="dashQuickSyncBtn" title="चैनल की ताज़ा वीडियोज़ और स्टैट्स रिफ्रेश करें" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-stone-100 text-ink hover:bg-stone-200 transition">↻ Sync</button>
+        <button data-quick-go="full_audit" class="quick-go-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition">📊 Full Audit</button>
         <button id="dashOpenConnectModalBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">+ Connect / Manage YT</button>
       </div>
     </div>
@@ -3237,6 +3559,176 @@ function renderDashboardView() {
         </div>
       </div>
     </div>
+  `;
+}
+
+// ============================================================================
+// VIEW 1B: CHANNEL FULL AUDIT STATUS (REAL ANALYTICS, BRAIN & MULTI-AGENT PLAN)
+// ============================================================================
+function renderFullAuditView() {
+  const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+  if (!curCh || !state.videos.length) {
+    return `
+      ${moduleHeader('full_audit')}
+      <div class="bento-card p-6 text-center space-y-3">
+        <div class="text-sm font-bold text-ink">No Channel Synced Yet</div>
+        <p class="text-xs text-muted">पहले अपने YouTube चैनल से लॉगिन करें ताकि सभी एजेंट्स असली एनालिटिक्स और डेली ऑडिट तैयार कर सकें।</p>
+        <button id="auditEmptyConnectBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Connect YouTube Channel</button>
+      </div>
+    `;
+  }
+  const brain = curCh.channelBrain || analyzeChannelDnaAndSkill(curCh, state.videos);
+  curCh.channelBrain = brain;
+  const ra = curCh.realAnalytics;
+  const sum = ra?.summary || null;
+  const history = curCh.auditHistory || [];
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const longs = state.videos.filter(x => x.type === 'Video' || x.type === 'Long Video');
+  const shorts = state.videos.filter(x => x.type === 'Short');
+  const avgRet = state.videos.length ? Math.round(state.videos.reduce((s, x) => s + (x.avgRetention || 0), 0) / state.videos.length) : 0;
+  const weakSeoCount = state.videos.filter(x => auditSeoMetadata(x.optimizedTitle || x.title, x.optimizedDescription || x.description, x.optimizedTags || x.tags).overall < 68).length;
+  const clipReadyCount = longs.filter(x => parseIsoDuration(x.duration || '').seconds >= 480).length;
+  const questionComments = (state.comments || []).filter(c => c.category === 'question' || c.category === 'criticism').length;
+  const fmtDur = (sec) => `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s`;
+
+  return `
+    ${moduleHeader('full_audit', `
+      <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        <button id="auditRefreshAnalyticsBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-warmborder hover:border-ink transition">↻ Real Analytics</button>
+        <button id="runDeepFullAuditBtn" class="px-3.5 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition flex items-center gap-1.5">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Run Daily Full Audit
+        </button>
+      </div>
+    `)}
+
+    <!-- SECTION 1: REAL YOUTUBE ANALYTICS API v2 (28 DAYS) -->
+    <div class="bento-card p-4 sm:p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-bold text-ink">Real YouTube Analytics (Last 28 Days)</h2>
+          <p class="text-[10px] text-muted">${sum ? `Live API Data • ${escapeHtml(ra.fetchedAt.slice(0, 10))}` : 'असली Analytics डेटा लाने के लिए OAuth Live करें और "↻ Real Analytics" दबाएँ'}</p>
+        </div>
+        <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${sum ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${sum ? '● Real API Live' : '● OAuth Needed'}</span>
+      </div>
+
+      ${sum ? `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <div class="text-[10px] text-muted">28d Views</div>
+            <div class="text-base font-extrabold text-ink">${sum.views.toLocaleString()}</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <div class="text-[10px] text-muted">Watch Time</div>
+            <div class="text-base font-extrabold text-ink">${sum.watchHours.toLocaleString()} hrs</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <div class="text-[10px] text-muted">Avg Retention</div>
+            <div class="text-base font-extrabold text-emerald-700">${sum.avgRetentionPct}% <span class="text-[10px] font-normal text-muted">(${fmtDur(sum.avgViewDurSec)})</span></div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <div class="text-[10px] text-muted">Net Subscribers</div>
+            <div class="text-base font-extrabold ${sum.netSubs >= 0 ? 'text-emerald-700' : 'text-crimson'}">${sum.netSubs >= 0 ? '+' : ''}${sum.netSubs.toLocaleString()} <span class="text-[10px] font-normal text-muted">(+${sum.subsGained}/-${sum.subsLost})</span></div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] px-1 text-muted">
+          <span>Engagement (28d): 👍 <strong>${sum.likes.toLocaleString()}</strong> • 💬 <strong>${sum.comments.toLocaleString()}</strong> • 🔗 <strong>${sum.shares.toLocaleString()}</strong></span>
+          <span>CTR के लिए Doctor में CSV अपलोड करें</span>
+        </div>
+        ${(ra.dailyRows && ra.dailyRows.length) ? `<div class="relative h-40 w-full"><canvas id="auditAnalyticsChartCanvas"></canvas></div>` : ''}
+      ` : `
+        <div class="p-3.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="text-muted">OAuth लॉगिन से YouTube Analytics API का असली Watch Hours, Retention व Subscribers डेटा यहाँ लोड होता है।</span>
+          <button id="auditReconnectQuickBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">⚡ Connect &amp; Load</button>
+        </div>
+      `}
+    </div>
+
+    <!-- SECTION 2: CHANNEL BRAIN & LEARNED SKILL PROFILE -->
+    <div class="bento-card p-4 sm:p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-bold text-ink">Channel DNA &amp; Learned Skill Memory</h2>
+          <p class="text-[10px] text-muted">सॉफ़्टवेयर आपके चैनल के प्रारूप और विजेता पैटर्न को सीखकर सभी एजेंट्स को ट्रेंड करता है।</p>
+        </div>
+        <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-stone-100 text-ink">${escapeHtml(brain.dominantFormat)}</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
+          <div class="text-[10px] font-bold uppercase text-muted">Format &amp; Voice</div>
+          <div class="font-bold text-ink">${escapeHtml(brain.languageTone)}</div>
+          <div class="text-[11px] text-muted">${brain.counts.videos} Videos • ${brain.counts.shorts} Shorts • ${brain.counts.live} Live</div>
+        </div>
+        <div class="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-1">
+          <div class="text-[10px] font-bold uppercase text-emerald-700">Winning Strength</div>
+          <div class="text-[11px] font-semibold text-ink">${escapeHtml(brain.bestFormatInsight)}</div>
+          <div class="flex flex-wrap gap-1 pt-0.5">${(brain.topTopics || []).slice(0, 4).map(t => `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-warmborder text-ink">${escapeHtml(t)}</span>`).join('')}</div>
+        </div>
+        <div class="p-3 rounded-xl bg-red-50/40 border border-red-200 space-y-1">
+          <div class="text-[10px] font-bold uppercase text-crimson">Bottlenecks Detected</div>
+          <div class="text-[11px] text-ink">${brain.weakAreas.length ? escapeHtml(brain.weakAreas.join(' • ')) : 'कोई बड़ा लीक नहीं — ग्रोथ स्टेबल है'}</div>
+        </div>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-2 pt-1">
+        <input id="auditBrainNotesIn" type="text" value="${escapeHtml(brain.customNotes || '')}" placeholder="चैनल का मुख्य लक्ष्य / नियम लिखें (जैसे: केवल प्रमाणित ऐतिहासिक वीडियो, हफ्ते में 2 Long + 4 Shorts)..." class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
+        <button id="saveBrainNoteBtn" class="px-3.5 py-2 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Train Brain</button>
+      </div>
+    </div>
+
+    <!-- SECTION 3: ALL AGENTS LIVE FEEDBACK -->
+    <div class="bento-card p-4 sm:p-5 space-y-3">
+      <h2 class="text-sm font-bold text-ink">Multi-Agent Live Status Feedback</h2>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
+          <div class="flex items-center justify-between"><strong class="text-ink">🩺 Channel Doctor</strong><span class="text-[10px] font-bold ${avgRet >= 45 ? 'text-emerald-700' : 'text-amber-800'}">Ret ${avgRet}%</span></div>
+          <p class="text-[11px] text-muted">${avgRet >= 45 ? 'रिटेंशन ठीक है—मिड-वीडियो हुक पर ध्यान दें।' : 'शुरुआती 1–2 मिनट में ड्रॉप ज़्यादा है, इंट्रो तेज़ रखें।'}</p>
+        </div>
+        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
+          <div class="flex items-center justify-between"><strong class="text-ink">🪄 SEO Surgeon</strong><span class="text-[10px] font-bold ${brain.avgSeo >= 70 ? 'text-emerald-700' : 'text-crimson'}">SEO ${brain.avgSeo}/100</span></div>
+          <p class="text-[11px] text-muted">${weakSeoCount} वीडियो में Title/Chapters/Tags सुधारने की ज़रूरत है।</p>
+        </div>
+        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
+          <div class="flex items-center justify-between"><strong class="text-ink">✂️ Live Clipper</strong><span class="text-[10px] font-bold text-ink">${clipReadyCount} Long Vids</span></div>
+          <p class="text-[11px] text-muted">${clipReadyCount} बड़े वीडियो से 2–3 हाई-एनर्जी Shorts निकाले जा सकते हैं।</p>
+        </div>
+        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
+          <div class="flex items-center justify-between"><strong class="text-ink">🖼️ Thumbnail Lab</strong><span class="text-[10px] font-bold text-muted">3-Slot A/B</span></div>
+          <p class="text-[11px] text-muted">डार्क व साफ़ 2-लाइन हिंदी हुक वाले थंबनेल मोबाइल फ़ीड में बेहतर खुलते हैं।</p>
+        </div>
+        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1 sm:col-span-2">
+          <div class="flex items-center justify-between"><strong class="text-ink">💬 Comment Miner</strong><span class="text-[10px] font-bold text-emerald-700">${(state.comments || []).length} Loaded</span></div>
+          <p class="text-[11px] text-muted">${questionComments > 0 ? `दर्शकों के ${questionComments} नए सवाल/फ़ीडबैक मिले हैं जिन पर अगली वीडियो बन सकती है।` : 'Comment Miner से ताज़ा दर्शक सवाल लोड करके कंटेंट डिमांड पकड़ें।'}</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- SECTION 4: FULL STRATEGIC AUDIT & NEXT CONTENT PLAN -->
+    <div class="bento-card p-4 sm:p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-bold text-ink">AI Growth Plan &amp; Next Content Roadmap</h2>
+          <p class="text-[10px] text-muted">असली डेटा व चैनल मेमोरी के आधार पर अगला ठोस कदम (${todayKey})</p>
+        </div>
+      </div>
+      <div id="fullAuditAiBox" class="p-3.5 rounded-2xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed whitespace-pre-wrap text-ink">${escapeHtml(state.fullAuditReport || 'ऊपर "Run Daily Full Audit" दबाएँ — सभी एजेंट्स चैनल का पूरा विश्लेषण करके वर्तमान स्थिति, सुधार के कदम और अगले 7–14 दिन का कंटेंट प्लान तैयार करेंगे।')}</div>
+    </div>
+
+    <!-- SECTION 5: DAILY AUDIT TRACKER -->
+    ${history.length ? `
+      <div class="bento-card p-4 sm:p-5 space-y-2.5">
+        <h2 class="text-sm font-bold text-ink">Daily Audit Progress Log (${history.length} Days)</h2>
+        <div class="space-y-2 max-h-56 overflow-y-auto scrollbar-thin">
+          ${[...history].reverse().map(h => `
+            <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <span class="font-bold text-ink">${escapeHtml(h.date)}</span>
+                <span class="text-[11px] text-muted ml-2">Health: <strong>${h.avgHealth}/100</strong> • SEO: <strong>${h.avgSeo}/100</strong>${h.views28d ? ` • 28d Views: <strong>${Number(h.views28d).toLocaleString()}</strong>` : ''}</span>
+              </div>
+              <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-white border border-warmborder text-ink">${escapeHtml(h.focus || 'Growth Check')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
   `;
 }
 
@@ -4434,38 +4926,52 @@ function renderScriptView() {
 // VIEW 8: COMMENT MINER & AUTO-REPLY STUDIO
 // ============================================================================
 function renderCommentsView() {
-  if (!state.comments.length) {
-    return `
-      ${moduleHeader('comments', `<button id="pullLiveCommentsBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Pull Comments</button>`)}
+  const v = getSelectedVideo();
+  const isChanScope = state.commentScope !== 'video';
+  return `
+    ${moduleHeader('comments', `
+      <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white border border-warmborder">
+          <button type="button" data-cm-scope="channel" class="cm-scope-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${isChanScope ? 'bg-ink text-white' : 'text-muted hover:text-ink'}">All Channel</button>
+          <button type="button" data-cm-scope="video" class="cm-scope-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${!isChanScope ? 'bg-ink text-white' : 'text-muted hover:text-ink'}">This Video</button>
+        </div>
+        ${state.comments.length ? `<button id="aiRewriteAllCommentsBtn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-emeraldpro text-white hover:bg-emerald-600">✨ AI Draft All</button>` : ''}
+        <button id="pullLiveCommentsBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600">${state.comments.length ? '↻ Refresh' : 'Pull Comments'}</button>
+      </div>
+    `)}
+
+    ${!state.comments.length ? `
       <div class="bento-card p-6 text-center space-y-2">
         <div class="text-sm font-bold text-ink">No Comments Loaded Yet</div>
-        <p class="text-xs text-muted">Sync your YouTube channel first, then click <strong>Pull Real Comments</strong> to fetch viewer questions &amp; draft AI replies.</p>
+        <p class="text-xs text-muted">${v ? `<strong>${escapeHtml(v.title.slice(0, 45))}</strong> या पूरे चैनल के ताज़ा कमेंट खींचने के लिए ऊपर <strong>Pull Comments</strong> दबाएँ।` : 'पहले चैनल सिंक करें फिर ताज़ा कमेंट खींचें।'}</p>
       </div>
-    `;
-  }
-  return `
-    ${moduleHeader('comments', `<button id="pullLiveCommentsBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Refresh Real Comments</button>`)}
-    <div class="space-y-3">
-      ${state.comments.map(cm => `
-        <div class="bento-card p-4 space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-bold text-ink">${escapeHtml(cm.author)}</span>
-              <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${cm.category === 'spam' ? 'bg-red-50 text-crimson' : cm.category === 'question' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}">${cm.category}</span>
+    ` : `
+      <div class="space-y-3">
+        ${state.comments.map(cm => `
+          <div class="bento-card p-3.5 sm:p-4 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span class="text-xs font-bold text-ink">${escapeHtml(cm.author)}</span>
+                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${cm.category === 'spam' ? 'bg-red-50 text-crimson' : cm.category === 'question' ? 'bg-emerald-50 text-emerald-700' : cm.category === 'criticism' ? 'bg-red-50 text-crimson' : cm.category === 'praise' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}">${escapeHtml(cm.category)}</span>
+                ${cm.videoTitle ? `<span class="text-[10px] text-muted truncate max-w-[200px] sm:max-w-[300px]">on: ${escapeHtml(cm.videoTitle)}</span>` : ''}
+              </div>
+              ${cm.replied ? `<span class="text-[11px] font-semibold text-emerald-700">Posted ✓</span>` : ''}
             </div>
-            ${cm.replied ? `<span class="text-[11px] font-semibold text-emerald-700">Replied ✓</span>` : ''}
+            <p class="text-xs text-ink leading-relaxed bg-[#F7F6F2] p-2.5 rounded-xl border border-warmborder">${escapeHtml(stripHtmlPlain(cm.text))}</p>
+            ${cm.category !== 'spam' ? `
+              <div class="space-y-1.5 pt-0.5">
+                <textarea data-reply-input="${cm.id}" rows="2" class="w-full px-3 py-2 rounded-xl bg-white border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(cm.draftReply)}</textarea>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button data-post-reply="${cm.id}" class="post-reply-btn px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">${cm.replied ? 'Update Reply' : 'Post Reply'}</button>
+                  <button data-ai-reply="${cm.id}" class="ai-single-reply-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">✨ AI Reply</button>
+                  ${(cm.category === 'question' || cm.category === 'criticism') ? `<button data-idea-from-cm="${escapeHtml(stripHtmlPlain(cm.text))}" class="idea-from-cm-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100">+ Script Idea</button>` : ''}
+                </div>
+              </div>
+            ` : `<div class="text-[11px] text-crimson font-medium">Spam flagged — ignore/hide</div>`}
           </div>
-          <p class="text-xs text-ink">${escapeHtml(cm.text)}</p>
-          ${cm.category !== 'spam' ? `
-            <div class="flex flex-col sm:flex-row gap-2 pt-1">
-              <input data-reply-input="${cm.id}" type="text" value="${escapeHtml(cm.draftReply)}" class="flex-1 px-3 py-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs" />
-              <button data-post-reply="${cm.id}" class="post-reply-btn px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">${cm.replied ? 'Update Reply' : 'Post Reply'}</button>
-              ${cm.category === 'question' ? `<button data-idea-from-cm="${escapeHtml(cm.text)}" class="idea-from-cm-btn px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 shrink-0">+ Video Idea</button>` : ''}
-            </div>
-          ` : `<div class="text-[11px] text-crimson font-medium">Flagged as promotional spam — recommended to hide/ignore.</div>`}
-        </div>
-      `).join('')}
-    </div>
+        `).join('')}
+      </div>
+    `}
   `;
 }
 
@@ -4834,6 +5340,7 @@ function renderAll() {
   const main = document.getElementById('mainContent');
   const views = {
     dashboard: renderDashboardView,
+    full_audit: renderFullAuditView,
     doctor: renderDoctorView,
     seo: renderSeoView,
     clipper: renderClipperView,
@@ -4948,6 +5455,73 @@ function bindViewEvents() {
 
   const dashThumb = document.getElementById('dashOpenThumbLab');
   if (dashThumb) dashThumb.addEventListener('click', () => { state.activeTab = 'thumbnail'; renderAll(); });
+
+  // Full Audit events
+  document.getElementById('auditEmptyConnectBtn')?.addEventListener('click', openChannelConnectModal);
+  document.getElementById('auditReconnectQuickBtn')?.addEventListener('click', () => triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: true, keepCurrentTab: true }));
+  const curAuditCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+  if (document.getElementById('auditAnalyticsChartCanvas') && curAuditCh?.realAnalytics?.dailyRows?.length) {
+    renderAuditAnalyticsChart('auditAnalyticsChartCanvas', curAuditCh.realAnalytics.dailyRows);
+  }
+  const refAnaBtn = document.getElementById('auditRefreshAnalyticsBtn');
+  if (refAnaBtn) refAnaBtn.addEventListener('click', () => withButtonLoading(refAnaBtn, 'Loading...', async () => {
+    if (!state.oauth.connected || !state.oauth.accessToken) {
+      triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: true, keepCurrentTab: true });
+      return;
+    }
+    const ra = await fetchRealChannelAnalytics(state.oauth.accessToken, 28);
+    if (!ra) { showToast('Analytics डेटा अभी उपलब्ध नहीं है — OAuth Reconnect चेक करें', 'error'); return; }
+    if (curAuditCh) {
+      curAuditCh.realAnalytics = ra;
+      curAuditCh.channelBrain = analyzeChannelDnaAndSkill(curAuditCh, state.videos);
+      saveState();
+    }
+    showToast('✅ YouTube Analytics (28d) अपडेट हो गया!');
+    renderAll();
+  }));
+  document.getElementById('saveBrainNoteBtn')?.addEventListener('click', () => {
+    if (!curAuditCh) return;
+    curAuditCh.channelBrain = curAuditCh.channelBrain || analyzeChannelDnaAndSkill(curAuditCh, state.videos);
+    curAuditCh.channelBrain.customNotes = (document.getElementById('auditBrainNotesIn')?.value || '').trim();
+    saveState();
+    showToast('🧠 Channel Brain अपडेट हो गया — अब सभी एजेंट्स इसे फॉलो करेंगे!');
+  });
+  const deepAuditBtn = document.getElementById('runDeepFullAuditBtn');
+  if (deepAuditBtn) deepAuditBtn.addEventListener('click', () => withButtonLoading(deepAuditBtn, 'Auditing...', async () => {
+    if (!curAuditCh) return;
+    if (state.oauth.connected && state.oauth.accessToken && !curAuditCh.realAnalytics) {
+      curAuditCh.realAnalytics = await fetchRealChannelAnalytics(state.oauth.accessToken, 28);
+    }
+    const brain = analyzeChannelDnaAndSkill(curAuditCh, state.videos);
+    brain.customNotes = curAuditCh.channelBrain?.customNotes || brain.customNotes || '';
+    curAuditCh.channelBrain = brain;
+    const sum = curAuditCh.realAnalytics?.summary;
+    const topVids = [...state.videos].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 4).map(x => `${x.title.slice(0, 45)} (${x.type}, ${x.views}v, ${x.avgRetention}% ret)`).join(' | ');
+    const weakVids = [...state.videos].sort((a, b) => (a.healthScore || 0) - (b.healthScore || 0)).slice(0, 4).map(x => `${x.title.slice(0, 45)} (Score ${x.healthScore}, ${x.views}v)`).join(' | ');
+    const statsPrompt = `Channel: ${curAuditCh.title} | Format: ${brain.dominantFormat} | Lang: ${brain.languageTone} | Goal: ${brain.customNotes || 'Channel Growth'}\n` +
+      (sum ? `Real 28d Analytics: ${sum.views} views, ${sum.watchHours} watch hours, ${sum.avgRetentionPct}% retention, +${sum.subsGained}/-${sum.subsLost} subs.\n` : `Cached Videos: ${state.videos.length}, Avg Health: ${brain.avgHealth}/100, Avg SEO: ${brain.avgSeo}/100.\n`) +
+      `Top Videos: ${topVids}\nWeak Videos: ${weakVids}\nWeaknesses: ${brain.weakAreas.join(', ') || 'None'}`;
+    const res = await runMasterAI({
+      taskType: 'reasoning',
+      systemPrompt: 'You are a Chief YouTube Strategist synthesizing Doctor, SEO, Thumbnail, Clipper, and Comment agents. Write a clear, concise Hindi/Hinglish Full Channel Audit with 3 numbered sections: 1) वर्तमान स्थिति और कारण (Current Status), 2) तुरंत सुधार के 3 कदम (48h Fixes), 3) आगे किस तरह के कंटेंट व फॉर्मेट पर काम करें (Next 14-Day Content Plan). Keep it sharp, actionable, no fluff.',
+      userPrompt: statsPrompt,
+      demoFallbackFn: () => `1) वर्तमान स्थिति:\n• चैनल "${curAuditCh.title}" मुख्यतः ${brain.dominantFormat} (${brain.languageTone}) पर चलता है। ${sum ? `पिछले 28 दिनों में ${sum.views.toLocaleString()} व्यूज़, ${sum.watchHours} वॉच-घंटे और ${sum.avgRetentionPct}% रिटेंशन रहा।` : `औसत Health ${brain.avgHealth}/100 और SEO ${brain.avgSeo}/100 है।`}\n• ${brain.bestFormatInsight}।\n\n2) तुरंत सुधार (Next 48 Hours):\n• ${brain.weakAreas[0] || 'कमज़ोर SEO वाले वीडियो के Title व Chapters सुधारें'}।\n• टॉप वीडियो के पैटर्न पर 3 छोटे Shorts काटकर मेन वीडियो से लिंक करें।\n• Comment Miner से दर्शकों के ताज़ा सवालों पर पिन-कमेंट व पार्ट-2 बनाएं।\n\n3) आगे का कंटेंट प्लान (Next 14 Days):\n• इन टॉपिक्स पर फोकस बढ़ाएं: ${(brain.topTopics || ['Core Niche']).slice(0, 4).join(', ')}।\n• हर हफ्ते 2 गहरे वीडियो (8m+) और उनसे जुड़े 3–4 तेज़ Shorts (9:16) का क्रम चलाएं।`
+    });
+    state.fullAuditReport = `[Multi-Agent Audit via ${res.providerUsed}]\n\n${res.text}`;
+    const todayD = new Date().toISOString().slice(0, 10);
+    curAuditCh.auditHistory = (curAuditCh.auditHistory || []).filter(x => x.date !== todayD);
+    curAuditCh.auditHistory.push({
+      date: todayD,
+      avgHealth: brain.avgHealth,
+      avgSeo: brain.avgSeo,
+      views28d: sum?.views || 0,
+      focus: brain.weakAreas[0] ? brain.weakAreas[0].slice(0, 28) : 'Growth Steady'
+    });
+    saveState();
+    addLog('Full Audit', `Saved daily audit & trained Channel Brain for ${curAuditCh.title}`, 'emerald');
+    showToast(`✅ डेली ऑडिट सेव हो गया (${todayD})!`);
+    renderAll();
+  }));
 
   // Doctor events
   const docVerifySync = document.getElementById('docVerifySyncBtn');
@@ -6319,6 +6893,13 @@ function bindViewEvents() {
   if (copyScr) copyScr.addEventListener('click', () => copyText(document.getElementById('scriptOutputPre').textContent, 'Script copied!'));
 
   // Comment Miner events
+  document.querySelectorAll('.cm-scope-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.commentScope = btn.getAttribute('data-cm-scope') || 'channel';
+      renderAll();
+    });
+  });
+
   document.querySelectorAll('.post-reply-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-post-reply');
@@ -6326,6 +6907,7 @@ function bindViewEvents() {
       const inp = document.querySelector(`[data-reply-input="${id}"]`);
       if (cm && inp) {
         cm.draftReply = inp.value.trim();
+        if (!cm.draftReply) { showToast('पहले रिप्लाई लिखें', 'error'); return; }
         if (state.oauth.connected && state.oauth.accessToken && cm.topLevelId) {
           fetch('https://www.googleapis.com/youtube/v3/comments?part=snippet', {
             method: 'POST',
@@ -6347,38 +6929,66 @@ function bindViewEvents() {
       }
     });
   });
+
+  document.querySelectorAll('.ai-single-reply-btn').forEach(btn => {
+    btn.addEventListener('click', () => withButtonLoading(btn, '...', async () => {
+      const id = btn.getAttribute('data-ai-reply');
+      const cm = state.comments.find(x => x.id === id);
+      if (!cm) return;
+      await generateSmartRepliesForComments([cm]);
+      showToast(`Tailored AI reply drafted for ${cm.author}!`);
+      renderAll();
+    }));
+  });
+
+  const rewriteAllCm = document.getElementById('aiRewriteAllCommentsBtn');
+  if (rewriteAllCm) rewriteAllCm.addEventListener('click', () => withButtonLoading(rewriteAllCm, 'Drafting...', async () => {
+    await generateSmartRepliesForComments(state.comments);
+    showToast(`✨ ${state.comments.length} कमेंट्स के लिए अलग-अलग सटीक रिप्लाई तैयार!`);
+    renderAll();
+  }));
+
   const pullCmBtn = document.getElementById('pullLiveCommentsBtn');
   if (pullCmBtn) pullCmBtn.addEventListener('click', () => withButtonLoading(pullCmBtn, 'Pulling...', async () => {
-    if (!state.oauth.connected || !state.oauth.accessToken || !v.id || v.id.startsWith('custom')) {
-      showToast('Connect YouTube OAuth & sync a video first!', 'error');
+    if (!state.oauth.connected || !state.oauth.accessToken || (!state.videos.length && (!v.id || v.id.startsWith('custom')))) {
+      showToast('पहले Connect YouTube से OAuth Live करें!', 'error');
+      openChannelConnectModal();
       return;
     }
     try {
-      const res = await fetch(`https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&maxResults=12&videoId=${encodeURIComponent(v.id)}`, {
-        headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` }
-      });
+      const chId = state.selectedChannel && state.selectedChannel.startsWith('UC') ? state.selectedChannel : '';
+      const useChScope = state.commentScope !== 'video' && Boolean(chId);
+      const url = useChScope
+        ? `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&maxResults=12&allThreadsRelatedToChannelId=${encodeURIComponent(chId)}`
+        : `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&maxResults=12&videoId=${encodeURIComponent(v.id)}`;
+      const res = await fetch(url, { headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` } });
       if (res.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
       if (!res.ok) throw new Error(`Comments API ${res.status}`);
       const data = await res.json();
       const rawItems = data.items || [];
-      state.comments = rawItems.map((it, idx) => {
+      const vidTitleById = {};
+      state.videos.forEach(x => { vidTitleById[x.id] = x.title; });
+      const fetched = rawItems.map((it, idx) => {
         const sn = it.snippet.topLevelComment.snippet;
-        const txt = sn.textDisplay || sn.textOriginal || '';
-        const isSpam = /(http|earn \$|telegram|whatsapp me)/i.test(txt);
-        const isQ = /(\?|कैसे|क्यों|क्या|kab|kaise|kyon|when|how|why)/i.test(txt);
+        const vidId = it.snippet.videoId || sn.videoId || v.id;
+        const txt = stripHtmlPlain(sn.textOriginal || sn.textDisplay || '');
+        const cat = classifyCommentIntent(txt);
         return {
           id: it.id || `cm_live_${idx}`,
           topLevelId: it.snippet.topLevelComment.id,
-          videoId: v.id,
+          videoId: vidId,
+          videoTitle: vidTitleById[vidId] || v.title || 'Channel Video',
           author: sn.authorDisplayName || 'Viewer',
           text: txt,
-          category: isSpam ? 'spam' : isQ ? 'question' : 'feedback',
-          draftReply: isSpam ? '' : `धन्यवाद ${sn.authorDisplayName || ''}! आपके सवाल/सुझाव पर हम जल्द ही पूरा संदर्भ साझा करेंगे।`,
+          category: cat,
+          draftReply: '',
           replied: false
         };
       });
-      addLog('Comment Miner', `Pulled ${state.comments.length} real comments on "${v.title.slice(0, 26)}..."`, 'emerald');
-      showToast(`Loaded ${state.comments.length} real YouTube comments!`);
+      await generateSmartRepliesForComments(fetched);
+      state.comments = fetched;
+      addLog('Comment Miner', `Pulled ${state.comments.length} comments & generated topic-aware replies`, 'emerald');
+      showToast(`Loaded ${state.comments.length} real comments with tailored AI replies!`);
       renderAll();
     } catch (err) {
       showToast(`Comments pull failed: ${err.message}`, 'error');
