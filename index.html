@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Khand:wght@700&family=Montserrat:wght@800&family=Poppins:wght@700;800&family=Rozha+One&family=Teko:wght@700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Anton&family=Bebas+Neue&family=Khand:wght@700&family=Montserrat:wght@800&family=Poppins:wght@700;800&family=Rozha+One&family=Teko:wght@700&display=swap" rel="stylesheet" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <meta id="metaThemeColor" name="theme-color" content="#F7F6F2" />
@@ -61,7 +61,7 @@
     body {
       background-color: var(--bg-canvas);
       color: var(--text-ink);
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       -webkit-font-smoothing: antialiased;
       overflow-x: hidden;
       transition: background-color 0.2s ease, color 0.2s ease;
@@ -632,6 +632,16 @@ function loadState() {
     if (saved.theme) state.theme = saved.theme;
     if (saved.customLogo) state.customLogo = saved.customLogo;
     if (saved.hostPhoto) state.thumbLab.hostPhoto = saved.hostPhoto;
+    if (Array.isArray(saved.savedChannels) && saved.savedChannels.length) {
+      state.savedChannels = saved.savedChannels;
+      state.selectedChannel = saved.selectedChannel || saved.savedChannels[0].id;
+      const activeCh = state.savedChannels.find(x => x.id === state.selectedChannel) || state.savedChannels[0];
+      if (activeCh) {
+        state.videos = activeCh.videos || [];
+        state.selectedVideoId = state.videos[0]?.id || null;
+        state.oauth.channelTitle = activeCh.title || '';
+      }
+    }
   } catch (e) { /* sandbox-safe fallback */ }
 }
 
@@ -645,6 +655,8 @@ function saveState() {
       theme: state.theme,
       customLogo: state.customLogo,
       hostPhoto: state.thumbLab.hostPhoto,
+      selectedChannel: state.selectedChannel,
+      savedChannels: state.savedChannels.map(ch => ({ id: ch.id, title: ch.title, email: ch.email || '', avatar: ch.avatar || '', subs: ch.subs || '', videos: (ch.videos || []).slice(0, 50) })),
       oauth: { clientId: vaultEncryptStr(state.oauth.clientId), ytApiKey: vaultEncryptStr(state.oauth.ytApiKey), quickHandle: state.oauth.quickHandle, connected: state.oauth.connected, channelTitle: state.oauth.channelTitle }
     }));
   } catch (e) { /* sandbox-safe fallback */ }
@@ -724,6 +736,31 @@ function closeModal() {
 
 function getActiveProviders() {
   return state.providers.filter(p => p.enabled && p.apiKey && p.apiKey.trim().length > 6);
+}
+
+function evaluateVideoActionWindow(v, avgViews = 2000) {
+  const pubMs = v.publishedAt ? new Date(v.publishedAt).getTime() : (Date.now() - 10 * 86400000);
+  const ageHrs = Math.max(1, (Date.now() - pubMs) / 3600000);
+  const ageDays = ageHrs / 24;
+  const lastEdMs = v.lastEditedAt ? new Date(v.lastEditedAt).getTime() : 0;
+  const daysSinceEdit = lastEdMs ? (Date.now() - lastEdMs) / 86400000 : 999;
+
+  if (daysSinceEdit < 14) {
+    const left = Math.ceil(14 - daysSinceEdit);
+    return { code: 'cooldown', badge: `🔒 Cooldown (${left}d left)`, tone: 'muted', shouldEdit: false, reason: `Recently edited — let YouTube algorithm re-index for ${left} more day(s) without churn.` };
+  }
+  const isStrong = (v.views >= avgViews * 1.15 && v.ctr >= 5.5) || (v.healthScore >= 85 && v.views >= avgViews);
+  if (isStrong) {
+    return { code: 'winner', badge: '🟢 Performing Well — Do Not Touch', tone: 'emerald', shouldEdit: false, reason: 'Strong velocity & healthy metadata — modifying a winning video can hurt reach.' };
+  }
+  if (ageHrs < 24) {
+    const waitH = Math.max(1, Math.ceil(24 - ageHrs));
+    return { code: 'testing', badge: `⏳ Testing (${Math.round(ageHrs)}h old) — Wait ${waitH}h`, tone: 'amber', shouldEdit: false, reason: 'Uploaded <24h ago. YouTube is still sampling initial audience; wait until 24h before changing Title/Tags.' };
+  }
+  if (ageHrs <= 72) {
+    return { code: 'rescue', badge: `🔥 Rescue Window (${Math.round(ageHrs)}h old)`, tone: 'crimson', shouldEdit: true, reason: '24–72h Rescue Window: views are below channel average — update Title/Thumbnail now to boost CTR.' };
+  }
+  return { code: 'revival', badge: `♻️ Evergreen Revival (${Math.round(ageDays)}d old)`, tone: 'crimson', shouldEdit: true, reason: `Older stalled video (${Math.round(ageDays)}d) with weak SEO/reach — one clean Title/Tag upgrade can revive suggested traffic.` };
 }
 
 function computeVidIqSeoScore(v) {
@@ -1029,6 +1066,7 @@ async function applyFixToYouTube(videoId) {
   v.status = 'healthy';
   v.issues = ['Optimized by SSIRO YT OS', `New Projected CTR ${v.ctr}%`];
   v.applied = true;
+  v.lastEditedAt = new Date().toISOString();
   addLog('SEO Surgeon', `Updated Title, Description & Tags on "${v.title.slice(0, 34)}..."`, 'emerald');
   renderAll();
 }
@@ -1519,7 +1557,16 @@ function escapeHtml(str = '') {
 
 function renderThumbnailArt(video, useNew = false, compact = false) {
   const label = useNew ? video.thumbTextNew : video.thumbTextOld;
-  const badge = compact ? (useNew ? 'NEW' : 'OLD') : (useNew ? 'AI OPTIMIZED' : video.duration);
+  const badge = compact ? (useNew ? 'NEW' : 'OLD') : (useNew ? 'AI' : (video.duration || 'VID'));
+  if (!useNew && video.thumbUrl) {
+    return `
+      <div class="relative rounded-xl overflow-hidden bg-zinc-900 ${compact ? 'h-20' : 'h-28'} w-full border border-warmborder">
+        <img src="${escapeHtml(video.thumbUrl)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-cover" />
+        <span class="absolute top-1.5 left-1.5 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-black/70 text-white">${escapeHtml(video.type || 'Video')}</span>
+        <span class="absolute bottom-1.5 right-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/80 text-white">${escapeHtml(badge)}</span>
+      </div>
+    `;
+  }
   return `
     <div class="relative rounded-xl overflow-hidden bg-gradient-to-br ${video.thumbBg} ${compact ? 'h-20 p-2' : 'h-28 p-2.5'} w-full flex flex-col justify-between text-white select-none border border-black/10">
       <div class="flex items-center ${compact ? 'justify-end' : 'justify-between'} gap-1">
@@ -1735,6 +1782,37 @@ function renderDashboardView() {
       </select>
     `)}
 
+    <!-- VIDIQ-STYLE LIVE CONNECTED CHANNEL BANNER -->
+    <div class="bento-card p-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        ${(() => {
+          const curCh = state.savedChannels.find(x => x.id === state.selectedChannel) || state.savedChannels[0];
+          const av = curCh?.avatar;
+          return av
+            ? `<img src="${escapeHtml(av)}" alt="Channel Logo" class="w-11 h-11 rounded-full object-cover border-2 border-emeraldpro shrink-0" />`
+            : `<div class="w-11 h-11 rounded-full bg-crimson text-white font-extrabold flex items-center justify-center shrink-0">${escapeHtml((curCh?.title || 'YT')[0])}</div>`;
+        })()}
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-sm font-bold text-ink truncate">${escapeHtml((state.savedChannels.find(x => x.id === state.selectedChannel)?.title) || state.oauth.channelTitle || 'Connected Channel')}</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${state.oauth.connected ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800'}">${state.oauth.connected ? '● OAuth Live' : '● Synced'}</span>
+          </div>
+          <div class="text-[11px] text-muted mt-0.5">
+            ${(() => {
+              const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+              return `${curCh?.email ? `${escapeHtml(curCh.email)} • ` : ''}${curCh?.subs ? `${curCh.subs} Subscribers • ` : ''}${state.videos.length} Videos`;
+            })()}
+          </div>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        ${state.savedChannels.map(ch => `
+          <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill px-2.5 py-1 rounded-xl text-[11px] font-bold transition ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">${escapeHtml(ch.title)}</button>
+        `).join('')}
+        <button data-quick-go="autopilot" class="quick-go-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">+ Add Channel</button>
+      </div>
+    </div>
+
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
       <div class="bento-card p-4">
         <div class="text-[11px] font-medium text-muted">Channel Avg CTR</div>
@@ -1777,15 +1855,29 @@ function renderDashboardView() {
               ${v.issues.map(iss => `<span class="text-[11px] font-semibold px-2.5 py-1 rounded-lg ${v.applied ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${escapeHtml(iss)}</span>`).join('')}
             </div>
           </div>
-          <div class="rounded-xl bg-[#F7F6F2] border border-warmborder p-3 space-y-2.5">
-            <div><div class="text-[10px] font-bold uppercase tracking-wider text-muted">Current Title</div><div class="text-xs text-muted line-through mt-0.5">${escapeHtml(v.title)}</div></div>
-            <div class="pt-2 border-t border-warmborder"><div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">AI Optimized Title</div><div class="text-xs font-bold text-ink mt-0.5">${escapeHtml(v.optimizedTitle)}</div></div>
-          </div>
+          ${(() => {
+            const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
+            const win = evaluateVideoActionWindow(v, avgV);
+            const hasDiff = v.optimizedTitle && v.optimizedTitle !== v.title;
+            return `
+              <div class="p-2.5 rounded-xl border ${win.tone === 'emerald' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : win.tone === 'amber' ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-red-50 border-red-200 text-crimson'} text-[11px] space-y-0.5">
+                <div class="font-bold">${escapeHtml(win.badge)}</div>
+                <div class="opacity-90">${escapeHtml(win.reason)}</div>
+              </div>
+              <div class="rounded-xl bg-[#F7F6F2] border border-warmborder p-3 space-y-2.5">
+                <div><div class="text-[10px] font-bold uppercase tracking-wider text-muted">Current Title</div><div class="text-xs text-ink mt-0.5">${escapeHtml(v.title)}</div></div>
+                <div class="pt-2 border-t border-warmborder">
+                  <div class="text-[10px] font-bold uppercase tracking-wider ${hasDiff ? 'text-emerald-700' : 'text-muted'}">${hasDiff ? 'AI Suggested Upgrade' : 'Status'}</div>
+                  <div class="text-xs font-bold text-ink mt-0.5">${hasDiff ? escapeHtml(v.optimizedTitle) : (win.shouldEdit ? 'Click Re-Scan to generate a fresh higher-CTR title' : 'No title change needed right now')}</div>
+                </div>
+              </div>
+            `;
+          })()}
         </div>
         <div class="flex flex-wrap gap-2">
           <button id="dashApplyFixBtn" class="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold ${v.applied ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">${v.applied ? 'Applied to YouTube' : 'Approve & Apply Fix'}</button>
-          <button id="dashRegenSeoBtn" class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink transition">AI Re-Optimize</button>
-          <button id="dashPasteBtn" class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-white border border-warmborder hover:bg-stone-50 text-ink transition">Paste Paid AI</button>
+          <button id="dashRegenSeoBtn" class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink transition">Re-Scan</button>
+          <button id="dashPasteBtn" class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-white border border-warmborder hover:bg-stone-50 text-ink transition">Paste AI</button>
         </div>
       </div>
 
@@ -1833,8 +1925,11 @@ function renderDoctorView() {
       </label>
     `)}
 
+    <div class="flex flex-wrap gap-1.5">
+      ${['All', 'Video', 'Short', 'Live'].map(f => `<button data-doc-filter="${f}" class="doc-filter-btn px-3 py-1 rounded-xl text-xs font-bold ${(state.doctorFilter || 'All') === f ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted'}">${f} (${f === 'All' ? state.videos.length : state.videos.filter(x => x.type === f).length})</button>`).join('')}
+    </div>
     <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-      ${state.videos.map(item => `
+      ${state.videos.filter(item => !state.doctorFilter || state.doctorFilter === 'All' || item.type === state.doctorFilter).map(item => `
         <div data-select-vid="${item.id}" class="video-select-card bento-card p-3.5 cursor-pointer ${item.id === v.id ? 'ring-2 ring-ink' : ''}">
           ${renderThumbnailArt(item, item.applied, true)}
           <div class="mt-2.5 flex items-start justify-between gap-2">
@@ -2181,7 +2276,7 @@ function renderClipperView() {
                   <button data-preview-clip="${c.id}" class="preview-clip-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emeraldpro text-white hover:bg-emerald-600">▶ Preview</button>
                   <button data-browser-cut="${c.id}" class="browser-cut-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600">✂ Cut &amp; Download (No CMD)</button>
                   <button data-sb-clip="${c.id}" class="sb-clip-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder hover:bg-stone-100 text-ink">AI Build Storyboard</button>
-                  <button data-handoff-clip="${c.id}" class="handoff-clip-btn px-3 py-1 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Copy 3-Gate Gemini Task</button>
+                  <button data-handoff-clip="${c.id}" class="handoff-clip-btn px-3 py-1 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Send to AI</button>
                 </div>
               ` : ''}
             </div>
@@ -2213,7 +2308,7 @@ function renderClipperView() {
         </div>
         <div class="space-y-2">
           <button id="downloadAutoClipperBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center justify-center gap-2">
-            <i data-lucide="download" class="w-4 h-4"></i> Download ssiro_auto_clipper.py
+            <i data-lucide="download" class="w-4 h-4"></i> Get Clipper
           </button>
           <div class="grid grid-cols-2 gap-2">
             <button id="copyFfmpegCmdBtn" class="py-2 px-3 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink transition">Copy FFmpeg</button>
@@ -2413,7 +2508,7 @@ function renderThumbnailView() {
           <button data-tl-mode="video" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'video' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">3. Channel Audit Video</button>
         </div>
         <button id="runAgentThumbPipelineBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5">
-          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Step 1: Analyze, Find Photos &amp; Build A/B/C
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Build A/B/C
         </button>
       </div>
 
@@ -2619,7 +2714,7 @@ function renderRadarView() {
     <div class="bento-card p-5 space-y-4">
       <div class="flex flex-col sm:flex-row gap-2">
         <input id="radarNicheInput" type="text" placeholder="Enter any niche or topic to scan viral gaps..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" value="" />
-        <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Keyword Score + Viral Outliers</button>
+        <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Scan Outliers</button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
         ${ideas.map(it => `
@@ -2644,7 +2739,7 @@ function renderRadarView() {
 // VIEW 7: SCRIPT & HOOK ARCHITECT
 // ============================================================================
 function renderScriptView() {
-  const output = state.scriptResult || 'Enter your video topic on the left and click Generate High-Retention Script.';
+  const output = state.scriptResult || 'Enter your video topic on the left and click Build Script.';
   return `
     ${moduleHeader('script')}
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -2686,7 +2781,7 @@ function renderScriptView() {
 function renderCommentsView() {
   if (!state.comments.length) {
     return `
-      ${moduleHeader('comments', `<button id="pullLiveCommentsBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Pull Real Comments (OAuth)</button>`)}
+      ${moduleHeader('comments', `<button id="pullLiveCommentsBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Pull Comments</button>`)}
       <div class="bento-card p-6 text-center space-y-2">
         <div class="text-sm font-bold text-ink">No Comments Loaded Yet</div>
         <p class="text-xs text-muted">Sync your YouTube channel first, then click <strong>Pull Real Comments</strong> to fetch viewer questions &amp; draft AI replies.</p>
@@ -2956,85 +3051,93 @@ function renderAutopilotView() {
       </div>
     </div>
 
-    <!-- GOOGLE OAUTH + 24/7 GITHUB ACTIONS EXPORT KIT -->
+    <!-- YOUTUBE CHANNEL CONNECTION + 24/7 AUTOMATION KIT -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div class="bento-card p-5 space-y-3">
+      <div class="bento-card p-5 space-y-3.5">
         <div class="flex items-center justify-between gap-2">
           <h2 class="text-sm font-bold text-ink flex items-center gap-2">
-            <i data-lucide="shield-check" class="w-4 h-4 text-emeraldpro"></i> 1-Click Google OAuth + Brand Logo
+            <i data-lucide="shield-check" class="w-4 h-4 text-emeraldpro"></i> YouTube Channel Connect
           </h2>
-          <button id="oauthGuideBtn" class="text-[11px] font-bold text-crimson hover:underline">कैसे सेट करें? (Guide)</button>
+          <button id="oauthGuideBtn" class="text-[11px] font-bold text-crimson hover:underline">Setup Guide</button>
         </div>
-        <details class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-muted">
-          <summary class="cursor-pointer font-bold text-ink">OAuth Setup Instructions</summary>
-          <ul class="list-disc pl-4 mt-1.5 space-y-1">
-            <li>Authorized Origin: <code class="text-ink font-bold">${escapeHtml(location.origin || 'https://kushwahaboys.github.io')}</code></li>
-            <li>Paste your Google OAuth Client ID below and click <strong>Sign in with Google</strong>.</li>
-          </ul>
-        </details>
-        <div class="space-y-2">
-          <div class="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-2">
-            <div class="text-[11px] font-bold text-emerald-700">Easy Mode (No OAuth Setup): Sync by @Handle + YouTube API Key</div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input id="quickYtHandleIn" type="text" value="${escapeHtml(state.oauth.quickHandle || '')}" placeholder="@SanatanSamiksha or Channel ID..." class="px-3 py-1.5 rounded-xl border border-warmborder text-xs bg-white" />
-              <input id="quickYtApiKeyIn" type="password" value="${escapeHtml(state.oauth.ytApiKey || '')}" placeholder="YouTube Data API Key (AIza...)..." class="px-3 py-1.5 rounded-xl border border-warmborder text-xs bg-white" />
-            </div>
-            <button id="quickSyncHandleBtn" class="w-full py-1.5 px-3 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600">Instant Sync Channel Videos (No OAuth)</button>
-          </div>
-          <div class="text-[10px] font-bold uppercase text-muted pt-1">Or Full OAuth (For 1-Click Direct YouTube Push):</div>
-          <input id="oauthClientIdInput" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID (xxxx.apps.googleusercontent.com)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button id="googleSignInBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 flex items-center justify-center gap-1.5">Sign in with Google (Auto-Sync)</button>
-            <button id="saveOauthBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">Save Client ID</button>
-          </div>
-          <details class="text-[11px] text-muted pt-1">
-            <summary class="cursor-pointer font-semibold">Advanced: Manual Token &amp; Custom App Logo</summary>
-            <div class="mt-2 space-y-2">
-              <div class="flex gap-2">
-                <input id="oauthTokenInput" type="password" value="${escapeHtml(state.oauth.accessToken)}" placeholder="Manual OAuth Access Token..." class="flex-1 px-3 py-1.5 rounded-xl border border-warmborder text-xs" />
-                <button id="syncLiveYtBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-stone-200 hover:bg-stone-300 text-ink">Sync</button>
-              </div>
+
+        ${state.savedChannels.length ? `
+          <div class="space-y-1.5">
+            ${state.savedChannels.map(ch => `
               <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-                <span class="text-xs font-semibold text-ink">Custom App Logo (Change SSIRO Logo)</span>
-                <div class="flex gap-1.5">
-                  <label class="cursor-pointer px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white">
-                    Upload Logo
-                    <input id="customLogoUploadIn" type="file" accept="image/*" class="hidden" />
-                  </label>
-                  ${state.customLogo ? `<button id="resetLogoBtn" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-stone-200">Reset</button>` : ''}
+                <div class="flex items-center gap-2.5 min-w-0">
+                  ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" class="w-7 h-7 rounded-full object-cover shrink-0" />` : `<div class="w-7 h-7 rounded-full bg-crimson text-white text-xs font-bold flex items-center justify-center shrink-0">${escapeHtml(ch.title[0] || 'Y')}</div>`}
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-ink truncate">${escapeHtml(ch.title)}</div>
+                    <div class="text-[10px] text-emerald-700 font-semibold">● Connected ${ch.subs ? `• ${ch.subs} subs` : ''}</div>
+                  </div>
                 </div>
+                <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill px-2.5 py-1 rounded-lg text-[10px] font-bold ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">${ch.id === state.selectedChannel ? 'Active' : 'Open'}</button>
               </div>
-            </div>
-          </details>
-          <div class="pt-2 border-t border-warmborder flex flex-wrap gap-2">
-            <button id="copyMobileSyncBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">Copy PC ↔ Mobile Sync Link</button>
-            <button id="pasteMobileSyncBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Paste Sync Code</button>
-            <button id="exportVaultBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">Export Backup (.json)</button>
-            <label class="cursor-pointer px-3 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">
-              Import Vault Backup
-              <input id="importVaultIn" type="file" accept=".json" class="hidden" />
-            </label>
-            <button id="wipeAllDataBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-red-50 text-crimson border border-red-200 hover:bg-red-100">Wipe All Saved Data</button>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <div class="space-y-2">
+          <input id="oauthClientIdInput" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button id="googleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth</button>
+            <button id="saveOauthBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save ID</button>
           </div>
         </div>
+
+        <details class="text-[11px] text-muted pt-1">
+          <summary class="cursor-pointer font-semibold text-ink">Quick Handle Sync, Brand Logo &amp; Backup</summary>
+          <div class="mt-2.5 space-y-2.5">
+            <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
+              <div class="text-[11px] font-bold text-ink">Sync by @Handle + YouTube API Key</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <input id="quickYtHandleIn" type="text" value="${escapeHtml(state.oauth.quickHandle || '')}" placeholder="@SanatanSamiksha" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
+                <input id="quickYtApiKeyIn" type="password" value="${escapeHtml(state.oauth.ytApiKey || '')}" placeholder="YouTube API Key" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
+              </div>
+              <button id="quickSyncHandleBtn" class="w-full py-1.5 rounded-lg text-[11px] font-bold bg-emeraldpro text-white">Sync Channel Videos</button>
+            </div>
+            <div class="flex gap-2">
+              <input id="oauthTokenInput" type="password" value="${escapeHtml(state.oauth.accessToken)}" placeholder="Manual OAuth Access Token..." class="flex-1 px-2.5 py-1.5 rounded-lg border border-warmborder text-xs" />
+              <button id="syncLiveYtBtn" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-stone-200 text-ink">Sync</button>
+            </div>
+            <div class="flex items-center justify-between p-2 rounded-lg bg-[#F7F6F2] border border-warmborder">
+              <span class="text-xs font-semibold text-ink">Custom App Logo</span>
+              <div class="flex gap-1.5">
+                <label class="cursor-pointer px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white">Upload<input id="customLogoUploadIn" type="file" accept="image/*" class="hidden" /></label>
+                ${state.customLogo ? `<button id="resetLogoBtn" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-stone-200">Reset</button>` : ''}
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button id="copyMobileSyncBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">PC ↔ Mobile Sync</button>
+              <button id="pasteMobileSyncBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white">Paste Sync</button>
+              <button id="exportVaultBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 text-ink">Export</button>
+              <label class="cursor-pointer px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 text-ink">Import<input id="importVaultIn" type="file" accept=".json" class="hidden" /></label>
+              <button id="wipeAllDataBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-red-50 text-crimson">Wipe All</button>
+            </div>
+          </div>
+        </details>
       </div>
 
-      <div class="bento-card p-5 space-y-3">
-        <h2 class="text-sm font-bold text-ink flex items-center gap-2">
-          <i data-lucide="github" class="w-4 h-4 text-ink"></i> 24/7 GitHub Actions Export Kit (₹0)
-        </h2>
+      <!-- CLEAN, NON-OVERFLOWING 24/7 GITHUB AUTOMATION KIT -->
+      <div class="bento-card p-5 space-y-3.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-ink flex items-center gap-2">
+            <i data-lucide="github" class="w-4 h-4 text-ink"></i> 24/7 Cloud Automation
+          </h2>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">₹0 GitHub Actions</span>
+        </div>
         <details class="text-[11px] text-muted">
-          <summary class="cursor-pointer font-semibold text-ink">24/7 Automation Instructions</summary>
+          <summary class="cursor-pointer font-semibold text-ink">Setup Instructions</summary>
           <ul class="list-disc pl-4 mt-1 space-y-0.5">
-            <li>Place <code>ssiro-yt-24x7.yml</code> inside <code>.github/workflows/</code>.</li>
-            <li>Place <code>ssiro_yt_agent.py</code> in your repository root.</li>
-            <li>Store API &amp; OAuth credentials in <strong>GitHub Actions Secrets</strong>.</li>
+            <li>Put Workflow file inside <code>.github/workflows/</code> and Python Agent in root.</li>
+            <li>Save your API &amp; OAuth credentials in <strong>GitHub Actions Secrets</strong>.</li>
           </ul>
         </details>
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label class="text-[11px] font-semibold text-muted">Scan Interval</label>
-            <select id="scheduleHoursSelect" class="mt-1 w-full px-2.5 py-1.5 rounded-xl border border-warmborder text-xs bg-white">
+            <select id="scheduleHoursSelect" class="mt-1 w-full px-2.5 py-2 rounded-xl border border-warmborder text-xs bg-white">
               <option value="6" ${state.scheduleHours == 6 ? 'selected' : ''}>Every 6 Hours</option>
               <option value="12" ${state.scheduleHours == 12 ? 'selected' : ''}>Every 12 Hours</option>
               <option value="24" ${state.scheduleHours == 24 ? 'selected' : ''}>Every 24 Hours</option>
@@ -3042,13 +3145,22 @@ function renderAutopilotView() {
           </div>
           <div>
             <label class="text-[11px] font-semibold text-muted">Daily Safe Update Cap</label>
-            <input id="safeCapInput" type="number" min="1" max="10" value="${state.dailySafeCap}" class="mt-1 w-full px-2.5 py-1.5 rounded-xl border border-warmborder text-xs" />
+            <input id="safeCapInput" type="number" min="1" max="10" value="${state.dailySafeCap}" class="mt-1 w-full px-2.5 py-2 rounded-xl border border-warmborder text-xs" />
           </div>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-          <button id="dlWorkflowBtn" class="py-2 px-3 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600">1. workflow.yml</button>
-          <button id="dlAgentPyBtn" class="py-2 px-3 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">2. ssiro_yt_agent.py</button>
-          <button id="dlClipperKitBtn" class="py-2 px-3 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">3. ssiro_auto_clipper.py</button>
+        <div class="space-y-2 pt-1">
+          <button id="dlWorkflowBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition flex items-center justify-between">
+            <span>1. Download 24/7 Workflow</span>
+            <span class="text-[10px] opacity-80 font-mono">.yml</span>
+          </button>
+          <button id="dlAgentPyBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition flex items-center justify-between">
+            <span>2. Download Cloud Python Agent</span>
+            <span class="text-[10px] opacity-80 font-mono">.py</span>
+          </button>
+          <button id="dlClipperKitBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink transition flex items-center justify-between">
+            <span>3. Download PC Auto-Clipper</span>
+            <span class="text-[10px] text-muted font-mono">.py</span>
+          </button>
         </div>
       </div>
     </div>
@@ -3087,6 +3199,21 @@ function renderAll() {
 
 function bindViewEvents() {
   const v = getSelectedVideo() || { id: 'custom', title: state.thumbLab.manualTitle || state.thumbLab.docName || 'Custom Topic', ctr: 0, avgRetention: 0, views: 0, duration: '00:00', issues: [], transcript: state.clipperLab.customTranscript || '', description: '', clips: [] };
+  document.querySelectorAll('.switch-ch-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cid = btn.getAttribute('data-switch-ch');
+      const ch = state.savedChannels.find(x => x.id === cid);
+      if (ch) {
+        state.selectedChannel = ch.id;
+        state.videos = ch.videos || [];
+        state.selectedVideoId = state.videos[0]?.id || null;
+        if (ch.accessToken) state.oauth.accessToken = ch.accessToken;
+        state.oauth.channelTitle = ch.title;
+        saveState();
+        renderAll();
+      }
+    });
+  });
   document.querySelectorAll('.quick-go-btn').forEach(btn => {
     btn.addEventListener('click', () => { state.activeTab = btn.getAttribute('data-quick-go'); renderAll(); });
   });
@@ -3132,6 +3259,9 @@ function bindViewEvents() {
   if (dashThumb) dashThumb.addEventListener('click', () => { state.activeTab = 'thumbnail'; renderAll(); });
 
   // Doctor events
+  document.querySelectorAll('.doc-filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => { state.doctorFilter = btn.getAttribute('data-doc-filter'); renderAll(); });
+  });
   document.querySelectorAll('.video-select-card').forEach(card => {
     card.addEventListener('click', () => { state.selectedVideoId = card.getAttribute('data-select-vid'); renderAll(); });
   });
@@ -4307,17 +4437,26 @@ function bindViewEvents() {
     try {
       const cleanH = handleRaw.replace(/^https?:\/\/(www\.)?youtube\.com\//, '').split('/')[0];
       const param = cleanH.startsWith('UC') ? `id=${encodeURIComponent(cleanH)}` : `forHandle=${encodeURIComponent(cleanH.startsWith('@') ? cleanH : '@' + cleanH)}`;
-      const chRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails&${param}&key=${encodeURIComponent(apiKey)}`);
+      const chRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails,statistics&${param}&key=${encodeURIComponent(apiKey)}`);
       if (!chRes.ok) throw new Error(`Channels API ${chRes.status}`);
       const chData = await chRes.json();
       const chItem = chData.items?.[0];
       if (!chItem) throw new Error('Channel not found — check @Handle');
       const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
-      const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=10&playlistId=${uploadsId}&key=${encodeURIComponent(apiKey)}`);
-      const plData = await plRes.json();
-      const ids = (plData.items || []).map(x => x.snippet.resourceId.videoId).filter(Boolean);
-      const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${ids.join(',')}&key=${encodeURIComponent(apiKey)}`);
-      const vData = await vRes.json();
+      let allIds = [], pageTok = '';
+      for (let pg = 0; pg < 2; pg++) {
+        const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}&key=${encodeURIComponent(apiKey)}`);
+        const plData = await plRes.json();
+        allIds.push(...(plData.items || []).map(x => x.snippet?.resourceId?.videoId).filter(Boolean));
+        if (!plData.nextPageToken) break;
+        pageTok = plData.nextPageToken;
+      }
+      let allItems = [];
+      for (let i = 0; i < allIds.length; i += 50) {
+        const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${allIds.slice(i, i + 50).join(',')}&key=${encodeURIComponent(apiKey)}`);
+        if (vRes.ok) { const vd = await vRes.json(); allItems.push(...(vd.items || [])); }
+      }
+      const vData = { items: allItems };
       const vids = (vData.items || []).map(item => {
         const views = parseInt(item.statistics?.viewCount || '0', 10);
         const tags = item.snippet?.tags || [];
@@ -4325,10 +4464,11 @@ function bindViewEvents() {
         const score = Math.min(95, Math.max(32, (tags.length >= 5 ? 40 : 20) + (desc.length > 200 ? 30 : 12) + (views > 1000 ? 20 : 10)));
         return {
           id: item.id, channelId: chItem.id, categoryId: item.snippet?.categoryId || '27',
+          thumbUrl: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
           title: item.snippet?.title || 'Untitled', optimizedTitle: item.snippet?.title || 'Untitled',
           description: desc, optimizedDescription: desc, tags, optimizedTags: [...tags],
           hashtags: [], optimizedHashtags: ['#SSIRO'], views, ctr: 4.5, predictedCtr: 8.2, avgRetention: 45,
-          duration: item.contentDetails?.duration?.replace('PT','') || 'Video', type: 'Synced', healthScore: score,
+          publishedAt: item.snippet?.publishedAt || '', duration: item.contentDetails?.duration?.replace('PT','') || 'Video', type: item.liveStreamingDetails ? 'Live' : (/^PT(\d{1,2}S|1M0S)$/i.test(item.contentDetails?.duration || '') ? 'Short' : 'Video'), healthScore: score,
           status: score >= 70 ? 'healthy' : 'critical', issues: score >= 70 ? ['Healthy Metadata'] : ['Needs SEO Optimization'],
           retentionCurve: [100,78,66,60,54,48,42,36,30], retentionLabels: ['0%','12%','25%','37%','50%','62%','75%','87%','100%'],
           thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: (item.snippet?.title || '').slice(0,26), thumbTextNew: 'Click AI Re-Optimize',
@@ -4337,7 +4477,7 @@ function bindViewEvents() {
       });
       state.videos = vids;
       const ex = state.savedChannels.findIndex(x => x.id === chItem.id);
-      const entry = { id: chItem.id, title: chItem.snippet.title, videos: vids, accessToken: '' };
+      const entry = { id: chItem.id, title: chItem.snippet.title, avatar: chItem.snippet?.thumbnails?.default?.url || '', subs: chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '', videos: vids, accessToken: '' };
       if (ex >= 0) state.savedChannels[ex] = entry; else state.savedChannels.push(entry);
       state.selectedChannel = chItem.id;
       state.selectedVideoId = vids[0]?.id || null;
@@ -4364,7 +4504,7 @@ function bindViewEvents() {
     }
     const client = google.accounts.oauth2.initTokenClient({
       client_id: cid,
-      scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly',
+      scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email',
       prompt: 'select_account consent',
       callback: (resp) => {
         if (resp && resp.access_token) {
@@ -4412,7 +4552,12 @@ function bindViewEvents() {
     state.oauth.connected = true;
     syncYt.textContent = 'Syncing...';
     try {
-      const chRes = await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails&mine=true', {
+      let userEmail = '';
+      try {
+        const uRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { 'Authorization': `Bearer ${token}` } });
+        if (uRes.ok) { const uData = await uRes.json(); userEmail = uData.email || ''; }
+      } catch (e) { /* optional */ }
+      const chRes = await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails,statistics&mine=true', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (!chRes.ok) throw new Error(`Channels API ${chRes.status}`);
@@ -4420,18 +4565,31 @@ function bindViewEvents() {
       const chItem = chData.items?.[0];
       if (!chItem) throw new Error('No YouTube channel found on this account');
       const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
-      const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=10&playlistId=${uploadsId}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (!plRes.ok) throw new Error(`Playlist API ${plRes.status}`);
-      const plData = await plRes.json();
-      const ids = (plData.items || []).map(x => x.snippet.resourceId.videoId).filter(Boolean);
-      if (!ids.length) throw new Error('No uploaded videos found');
-      const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${ids.join(',')}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (!vRes.ok) throw new Error(`Videos API ${vRes.status}`);
-      const vData = await vRes.json();
+      let allIds = [], pageTok = '';
+      for (let pg = 0; pg < 3; pg++) {
+        const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (!plRes.ok) throw new Error(`Playlist API ${plRes.status}`);
+        const plData = await plRes.json();
+        allIds.push(...(plData.items || []).map(x => x.snippet?.resourceId?.videoId).filter(Boolean));
+        if (!plData.nextPageToken) break;
+        pageTok = plData.nextPageToken;
+      }
+      if (!allIds.length) throw new Error('No uploaded videos found');
+      let allItems = [];
+      for (let i = 0; i < allIds.length; i += 50) {
+        const chunk = allIds.slice(i, i + 50);
+        const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${chunk.join(',')}`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (vRes.ok) {
+          const vd = await vRes.json();
+          allItems.push(...(vd.items || []));
+        }
+      }
+      const vData = { items: allItems };
+      const ids = allIds.slice(0, 50);
       let retentionMap = {};
       try {
         const endD = new Date().toISOString().slice(0, 10);
@@ -4450,8 +4608,10 @@ function bindViewEvents() {
         const score = Math.min(95, Math.max(32, (tags.length >= 5 ? 40 : 20) + (desc.length > 200 ? 30 : 12) + (views > 1000 ? 20 : 10)));
         return {
           id: item.id,
-          channelId: 'ch3',
+          channelId: chItem.id,
           categoryId: item.snippet?.categoryId || '27',
+          thumbUrl: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
+          isLive: Boolean(item.liveStreamingDetails),
           title: item.snippet?.title || 'Untitled',
           optimizedTitle: item.snippet?.title || 'Untitled',
           description: desc,
@@ -4464,8 +4624,9 @@ function bindViewEvents() {
           ctr: 4.5,
           predictedCtr: 8.2,
           avgRetention: retentionMap[item.id] || 45,
+          publishedAt: item.snippet?.publishedAt || '',
           duration: item.contentDetails?.duration?.replace('PT','') || 'Live',
-          type: 'Live Synced',
+          type: item.liveStreamingDetails ? 'Live' : (/^PT(\d{1,2}S|1M0S)$/i.test(item.contentDetails?.duration || '') ? 'Short' : 'Video'),
           healthScore: score,
           status: score >= 70 ? 'healthy' : 'critical',
           issues: score >= 70 ? ['Healthy Metadata'] : ['Needs SEO Optimization', tags.length < 5 ? 'Low Tags' : 'Review Hook'],
@@ -4484,7 +4645,7 @@ function bindViewEvents() {
       const chId = chItem.id;
       const chTitle = chItem.snippet?.title || 'My Channel';
       const existingIdx = state.savedChannels.findIndex(x => x.id === chId);
-      const chEntry = { id: chId, title: chTitle, videos: state.videos, accessToken: token };
+      const chAvatar = chItem.snippet?.thumbnails?.default?.url || ''; const chSubs = chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : ''; const chEntry = { id: chId, title: chTitle, email: userEmail, avatar: chAvatar, subs: chSubs, videos: state.videos, accessToken: token };
       if (existingIdx >= 0) state.savedChannels[existingIdx] = chEntry;
       else state.savedChannels.push(chEntry);
       state.selectedChannel = chId;
@@ -4568,10 +4729,12 @@ document.getElementById('runAuditBtn').addEventListener('click', async () => {
   const btn = document.getElementById('runAuditBtn');
   btn.textContent = 'Auditing...';
   let fixed = 0;
-  for (const vid of state.videos.slice(0, 3)) {
+  const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
+  for (const vid of state.videos.slice(0, 10)) {
     const scoreObj = computeVidIqSeoScore(vid);
     vid.healthScore = scoreObj.total;
-    if (scoreObj.total < 80) {
+    const win = evaluateVideoActionWindow(vid, avgV);
+    if (win.shouldEdit && fixed < 4) {
       const res = await runMasterAI({
         taskType: 'seo',
         systemPrompt: 'Return JSON with keys: title (punchy Hindi/Hinglish <90 chars), tags (array of 8 SEO tags).',
