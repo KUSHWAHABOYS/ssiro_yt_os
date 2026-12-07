@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SSIRO YT OS — SSIRO YT Solution (24/7 AI Studio)</title>
   <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <meta name="theme-color" content="#E63946" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -94,7 +97,7 @@
           <i data-lucide="menu" class="w-4 h-4"></i>
         </button>
         <div class="flex items-center gap-2 shrink-0">
-          <div class="w-8 h-8 rounded-xl bg-crimson flex items-center justify-center shadow-sm">
+          <div id="brandLogoBox" class="w-8 h-8 rounded-xl bg-crimson flex items-center justify-center shadow-sm overflow-hidden">
             <i data-lucide="play" class="w-4 h-4 text-white fill-white"></i>
           </div>
           <div class="leading-tight">
@@ -422,6 +425,7 @@ let state = {
   comments: [],
   logs: [],
   providers: AI_PROVIDERS_CATALOG.map(p => ({ ...p, apiKey: '', enabled: true, status: 'idle' })),
+  customLogo: null,
   oauth: { clientId: '', accessToken: '', connected: false, channelTitle: '' },
   chatMessages: [
     { role: 'assistant', provider: 'SSIRO Master Manager', text: 'नमस्ते! SSIRO YT OS का नया फ़्रेश वर्कस्पेस तैयार है। शुरू करने के लिए अपना YouTube OAuth जोड़ें, Studio CSV अपलोड करें, या Thumbnail Lab / Live Clipper में अपना टाइटल, PDF या ट्रांसक्रिप्ट डालें।' }
@@ -481,6 +485,7 @@ function loadState() {
     if (saved.dailySafeCap) state.dailySafeCap = saved.dailySafeCap;
     if (saved.scheduleHours) state.scheduleHours = saved.scheduleHours;
     if (saved.oauth) state.oauth = { ...state.oauth, ...saved.oauth };
+    if (saved.customLogo) state.customLogo = saved.customLogo;
   } catch (e) { /* sandbox-safe fallback */ }
 }
 
@@ -491,6 +496,7 @@ function saveState() {
       dailySafeCap: state.dailySafeCap,
       scheduleHours: state.scheduleHours,
       providers: state.providers.map(p => ({ id: p.id, apiKey: p.apiKey, model: p.model, enabled: p.enabled })),
+      customLogo: state.customLogo,
       oauth: { clientId: state.oauth.clientId, connected: state.oauth.connected, channelTitle: state.oauth.channelTitle }
     }));
   } catch (e) { /* sandbox-safe fallback */ }
@@ -643,6 +649,7 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
 // 1-CLICK PAID CHATGPT / GEMINI BRIDGE + PASTE BACK APPLY
 // ============================================================================
 function buildBridgePrompt(video, purpose = 'Full Diagnosis & SEO Fix') {
+  if (!video) video = { title: state.thumbLab?.manualTitle || 'My YouTube Channel', type: 'Video', duration: 'N/A', views: 0, ctr: 0, avgRetention: 0, issues: [], description: '', tags: [], transcript: state.clipperLab?.customTranscript || '' };
   return `You are my YouTube Growth & Algorithm Expert for SSIRO YT OS (SSIRO YT Solution).
 Task: ${purpose}
 Video Title: ${video.title}
@@ -1279,6 +1286,14 @@ function renderSidebarNav() {
 }
 
 function renderHeaderAndPoolStatus() {
+  const logoBox = document.getElementById('brandLogoBox');
+  if (logoBox) {
+    if (state.customLogo) {
+      logoBox.innerHTML = `<img src="${state.customLogo}" alt="SSIRO Logo" class="w-full h-full object-cover" />`;
+    } else {
+      logoBox.innerHTML = `<i data-lucide="play" class="w-4 h-4 text-white fill-white"></i>`;
+    }
+  }
   const active = getActiveProviders();
   const track = document.getElementById('autopilotToggle');
   const thumb = document.getElementById('autopilotThumb');
@@ -1359,10 +1374,7 @@ function moduleHeader(modId, extraRightHtml = '') {
 // VIEW 1: COMMAND HOME (DAYLIGHT BENTO DASHBOARD)
 // ============================================================================
 function renderDashboardView() {
-  const v = getSelectedVideo() || { id: 'custom', title: state.thumbLab.manualTitle || state.thumbLab.docName || 'Custom Topic', ctr: 0, avgRetention: 0, views: 0, duration: '00:00', issues: [], transcript: state.clipperLab.customTranscript || '', description: '', clips: [] };
-  document.querySelectorAll('.quick-go-btn').forEach(btn => {
-    btn.addEventListener('click', () => { state.activeTab = btn.getAttribute('data-quick-go'); renderAll(); });
-  });
+  const v = getSelectedVideo();
   if (!v) {
     return `
       ${moduleHeader('dashboard')}
@@ -2462,17 +2474,41 @@ function renderAutopilotView() {
     <!-- GOOGLE OAUTH + 24/7 GITHUB ACTIONS EXPORT KIT -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <div class="bento-card p-5 space-y-3">
-        <h2 class="text-sm font-bold text-ink flex items-center gap-2">
-          <i data-lucide="shield-check" class="w-4 h-4 text-emeraldpro"></i> Safe Google OAuth 2.0 Connection
-        </h2>
-        <p class="text-xs text-muted leading-relaxed">Your own private Google Cloud project — zero third-party servers, no video-delete permission, instant 1-click revoke anytime.</p>
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-ink flex items-center gap-2">
+            <i data-lucide="shield-check" class="w-4 h-4 text-emeraldpro"></i> 1-Click Google OAuth + Brand Logo
+          </h2>
+          <button id="oauthGuideBtn" class="text-[11px] font-bold text-crimson hover:underline">कैसे सेट करें? (Guide)</button>
+        </div>
+        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-muted space-y-1">
+          <div><strong>Step 1:</strong> Google Cloud में OAuth Client ID बनाएँ और Authorized Origin में डालें: <code class="text-ink font-bold">${escapeHtml(location.origin || 'https://kushwahaboys.github.io')}</code></div>
+          <div><strong>Step 2:</strong> नीचे Client ID डालकर <strong>Sign in with Google</strong> दबाएँ — टोकन और चैनल वीडियो अपने आप आ जाएँगे।</div>
+        </div>
         <div class="space-y-2">
-          <input id="oauthClientIdInput" type="text" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste your Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-          <input id="oauthTokenInput" type="password" value="${escapeHtml(state.oauth.accessToken)}" placeholder="Optional: OAuth Access Token for instant browser push..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          <input id="oauthClientIdInput" type="text" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID (xxxx.apps.googleusercontent.com)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button id="saveOauthBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">Save OAuth Settings</button>
-            <button id="syncLiveYtBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Sync Real YouTube Videos</button>
+            <button id="googleSignInBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 flex items-center justify-center gap-1.5">Sign in with Google (Auto-Sync)</button>
+            <button id="saveOauthBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">Save Client ID</button>
           </div>
+          <details class="text-[11px] text-muted pt-1">
+            <summary class="cursor-pointer font-semibold">Advanced: Manual Token &amp; Custom App Logo</summary>
+            <div class="mt-2 space-y-2">
+              <div class="flex gap-2">
+                <input id="oauthTokenInput" type="password" value="${escapeHtml(state.oauth.accessToken)}" placeholder="Manual OAuth Access Token..." class="flex-1 px-3 py-1.5 rounded-xl border border-warmborder text-xs" />
+                <button id="syncLiveYtBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-stone-200 hover:bg-stone-300 text-ink">Sync</button>
+              </div>
+              <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+                <span class="text-xs font-semibold text-ink">Custom App Logo (Change SSIRO Logo)</span>
+                <div class="flex gap-1.5">
+                  <label class="cursor-pointer px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white">
+                    Upload Logo
+                    <input id="customLogoUploadIn" type="file" accept="image/*" class="hidden" />
+                  </label>
+                  ${state.customLogo ? `<button id="resetLogoBtn" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-stone-200">Reset</button>` : ''}
+                </div>
+              </div>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -2534,7 +2570,10 @@ function renderAll() {
 }
 
 function bindViewEvents() {
-  const v = getSelectedVideo();
+  const v = getSelectedVideo() || { id: 'custom', title: state.thumbLab.manualTitle || state.thumbLab.docName || 'Custom Topic', ctr: 0, avgRetention: 0, views: 0, duration: '00:00', issues: [], transcript: state.clipperLab.customTranscript || '', description: '', clips: [] };
+  document.querySelectorAll('.quick-go-btn').forEach(btn => {
+    btn.addEventListener('click', () => { state.activeTab = btn.getAttribute('data-quick-go'); renderAll(); });
+  });
 
   // Hindi Info Popups
   document.querySelectorAll('.hindi-info-btn').forEach(btn => {
@@ -3144,6 +3183,71 @@ function bindViewEvents() {
     saveState();
     showToast('OAuth settings saved safely in your browser!');
     addLog('Security', 'Updated local Google OAuth 2.0 configuration', 'emerald');
+  });
+
+  const ogBtn = document.getElementById('oauthGuideBtn');
+  if (ogBtn) ogBtn.addEventListener('click', () => {
+    openModal('Google OAuth Client ID बनाने का 3-मिनट आसान गाइड', `
+      <ol class="list-decimal pl-4 space-y-2 text-xs leading-relaxed">
+        <li><strong>console.cloud.google.com</strong> पर जाकर अपने Gmail से लॉगिन करें और नया प्रोजेक्ट (जैसे <em>SSIRO-YT-OS</em>) बनाएँ।</li>
+        <li><strong>APIs &amp; Services → Library</strong> में जाकर <strong>YouTube Data API v3</strong> और <strong>YouTube Analytics API</strong> को <strong>Enable</strong> करें।</li>
+        <li><strong>OAuth consent screen</strong> में External चुनकर अपना Gmail Test User में जोड़ें (या Publish करें)।</li>
+        <li><strong>Credentials → Create Credentials → OAuth Client ID → Web application</strong> चुनें।</li>
+        <li><strong>Authorized JavaScript origins</strong> में ठीक यह URL डालें: <code class="bg-stone-100 px-1.5 py-0.5 rounded font-bold">${escapeHtml(location.origin || 'https://kushwahaboys.github.io')}</code></li>
+        <li>जो <strong>Client ID</strong> मिले, उसे यहाँ पेस्ट करें और <strong>Sign in with Google</strong> दबाएँ—बस, आपका चैनल जुड़ जाएगा!</li>
+      </ol>
+    `);
+  });
+
+  const gsiBtn = document.getElementById('googleSignInBtn');
+  if (gsiBtn) gsiBtn.addEventListener('click', () => {
+    const cid = (document.getElementById('oauthClientIdInput')?.value || state.oauth.clientId || '').trim();
+    if (!cid) { showToast('पहले ऊपर Google OAuth Client ID पेस्ट करें (Guide देखें)', 'error'); return; }
+    state.oauth.clientId = cid;
+    saveState();
+    if (!window.google?.accounts?.oauth2) {
+      showToast('Google Sign-In library loading — कृपया 2 सेकंड बाद फिर दबाएँ', 'info');
+      return;
+    }
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: cid,
+      scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly',
+      callback: (resp) => {
+        if (resp && resp.access_token) {
+          state.oauth.accessToken = resp.access_token;
+          state.oauth.connected = true;
+          const tokIn = document.getElementById('oauthTokenInput');
+          if (tokIn) tokIn.value = resp.access_token;
+          showToast('Google Sign-In सफल! अब आपके चैनल की वीडियोज़ लोड हो रही हैं...');
+          document.getElementById('syncLiveYtBtn')?.click();
+        } else {
+          showToast('Google Sign-In रद्द या विफल हुआ', 'error');
+        }
+      }
+    });
+    client.requestAccessToken();
+  });
+
+  const logoIn = document.getElementById('customLogoUploadIn');
+  if (logoIn) logoIn.addEventListener('change', e => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = ev => {
+      state.customLogo = ev.target.result;
+      saveState();
+      showToast('Custom App Logo updated!');
+      renderAll();
+    };
+    r.readAsDataURL(f);
+  });
+
+  const rstLogo = document.getElementById('resetLogoBtn');
+  if (rstLogo) rstLogo.addEventListener('click', () => {
+    state.customLogo = null;
+    saveState();
+    showToast('Logo reset to default SSIRO icon');
+    renderAll();
   });
 
   const syncYt = document.getElementById('syncLiveYtBtn');
