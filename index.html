@@ -98,7 +98,7 @@
       color: var(--text-ink) !important;
       border-color: var(--border-warm) !important;
     }
-    body.dark-mode #floatingChatDrawer, body.dark-mode #modalBox { background-color: var(--bg-surface) !important; color: var(--text-ink) !important; }
+    body.dark-mode #floatingChatDrawer, body.dark-mode #modalBox, body.dark-mode #ssiroSelectCard { background-color: var(--bg-surface) !important; color: var(--text-ink) !important; border-color: var(--border-warm) !important; }
     body.dark-mode .bg-white\/90, body.dark-mode .bg-white\/95 { background-color: rgba(20, 24, 36, 0.95) !important; }
     body.dark-mode .bg-stone-200 { background-color: #262D40 !important; color: var(--text-ink) !important; }
     body.dark-mode .bg-gradient-to-br:not(.thumb-art-card), body.dark-mode .bg-gradient-to-r { background-image: none !important; background-color: var(--bg-surface) !important; }
@@ -325,16 +325,22 @@
   </nav>
 
   <!-- MODAL CONTAINER -->
-  <div id="modalBackdrop" class="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
-    <div id="modalBox" class="bg-white border border-warmborder rounded-2xl max-w-2xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden fade-in">
-      <div class="px-5 py-4 border-b border-warmborder flex items-center justify-between">
-        <h3 id="modalTitle" class="font-bold text-base text-ink">Modal</h3>
-        <button id="closeModalBtn" class="p-1.5 rounded-lg hover:bg-stone-100 text-muted hover:text-ink">
+  <div id="modalBackdrop" class="fixed inset-0 bg-black/45 backdrop-blur-xs z-50 hidden items-center justify-center p-3 sm:p-4">
+    <div id="modalBox" class="bg-white border border-warmborder rounded-2xl sm:rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden fade-in">
+      <div class="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-warmborder flex items-center justify-between gap-3">
+        <h3 id="modalTitle" class="font-bold text-sm sm:text-base text-ink truncate">Modal</h3>
+        <button id="closeModalBtn" class="p-1.5 rounded-xl hover:bg-stone-100 text-muted hover:text-ink shrink-0">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
-      <div id="modalBody" class="p-5 overflow-y-auto scrollbar-thin text-sm text-ink space-y-4"></div>
+      <div id="modalBody" class="p-4 sm:p-5 overflow-y-auto scrollbar-thin text-sm text-ink space-y-3.5"></div>
     </div>
+  </div>
+
+  <!-- PREMIUM STUDIO SELECT PORTAL (REPLACES UGLY OS BLACK DROPDOWNS) -->
+  <div id="ssiroSelectPortal" class="fixed inset-0 z-[80] hidden">
+    <div id="ssiroSelectBackdrop" class="fixed inset-0 bg-black/25 sm:bg-black/5 backdrop-blur-[1px]"></div>
+    <div id="ssiroSelectCard" class="fixed bg-white border border-warmborder rounded-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col fade-in"></div>
   </div>
 
   <!-- FLOATING GLOBAL AI CHATBOT WIDGET (AVAILABLE ON EVERY SCREEN) -->
@@ -980,6 +986,127 @@ function addLog(agent, msg, tone = 'emerald') {
   state.logs.unshift({ time, agent, msg, tone });
   if (state.logs.length > 30) state.logs.pop();
   renderLiveLog();
+}
+
+function closeSsiroSelectPortal() {
+  const portal = document.getElementById('ssiroSelectPortal');
+  if (portal) portal.classList.add('hidden');
+}
+
+function upgradeNativeSelectsToPremium(scopeRoot = document) {
+  if (!scopeRoot || !scopeRoot.querySelectorAll) return;
+  const portal = document.getElementById('ssiroSelectPortal');
+  const card = document.getElementById('ssiroSelectCard');
+  if (!portal || !card) return;
+  if (!portal.dataset.bound) {
+    portal.dataset.bound = '1';
+    document.getElementById('ssiroSelectBackdrop')?.addEventListener('click', closeSsiroSelectPortal);
+    window.addEventListener('keydown', e => { if (e.key === 'Escape') closeSsiroSelectPortal(); });
+    window.addEventListener('resize', closeSsiroSelectPortal);
+  }
+
+  scopeRoot.querySelectorAll('select').forEach(sel => {
+    if (sel.dataset.noPremium === '1') return;
+    sel.classList.add('hidden');
+    if (sel.nextElementSibling && sel.nextElementSibling.classList.contains('ssiro-select-btn')) {
+      sel.nextElementSibling.remove();
+    }
+    const selOpt = sel.options[sel.selectedIndex] || sel.options[0];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const layoutClasses = (sel.className || '')
+      .split(/\s+/)
+      .filter(c => /^(w-|sm:w-|md:w-|lg:w-|flex-|sm:flex-|lg:flex-|max-w-|sm:max-w-|lg:max-w-|min-w-|mt-|mb-)/.test(c))
+      .join(' ');
+    btn.className = `ssiro-select-btn ${layoutClasses} inline-flex items-center justify-between gap-2 text-left bg-white border border-warmborder hover:border-ink rounded-xl px-3 py-1.5 text-xs font-semibold text-ink transition min-w-0 shadow-2xs`;
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'truncate flex-1';
+    labelSpan.textContent = selOpt ? selOpt.textContent.trim() : 'Select';
+    btn.appendChild(labelSpan);
+    btn.insertAdjacentHTML('beforeend', `<svg class="w-3.5 h-3.5 text-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`);
+    sel.insertAdjacentElement('afterend', btn);
+
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const opts = Array.from(sel.options).map((o, idx) => ({ value: o.value, label: o.textContent.trim(), selected: idx === sel.selectedIndex }));
+      const isMob = window.innerWidth < 640;
+      const showSearch = opts.length > 7;
+      const renderItems = (q = '') => {
+        const ql = q.trim().toLowerCase();
+        const filtered = ql ? opts.filter(o => o.label.toLowerCase().includes(ql)) : opts;
+        return filtered.length ? filtered.map(o => `
+          <button type="button" data-p-val="${escapeHtml(o.value)}" class="ssiro-portal-opt w-full flex items-center justify-between gap-2.5 text-left px-3 py-2.5 rounded-xl text-xs transition ${o.selected ? 'bg-stone-100 font-bold text-ink' : 'text-ink hover:bg-[#F7F6F2]'}">
+            <span class="leading-snug break-words">${escapeHtml(o.label)}</span>
+            ${o.selected ? '<span class="text-crimson font-extrabold shrink-0">✓</span>' : ''}
+          </button>
+        `).join('') : `<div class="text-xs text-muted text-center py-4">कोई विकल्प नहीं मिला</div>`;
+      };
+
+      card.className = isMob
+        ? 'fixed inset-x-3 bottom-3 max-h-[72vh] bg-white border border-warmborder rounded-3xl shadow-2xl overflow-hidden flex flex-col fade-in'
+        : 'fixed bg-white border border-warmborder rounded-2xl shadow-2xl overflow-hidden flex flex-col fade-in';
+
+      card.innerHTML = `
+        <div class="px-3.5 py-2.5 border-b border-warmborder flex items-center justify-between gap-2 bg-[#F7F6F2]">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-muted truncate">${escapeHtml(sel.getAttribute('aria-label') || 'Choose Option')}</span>
+          <button type="button" id="ssiroPortalClose" class="p-1 rounded-lg hover:bg-stone-200 text-muted text-xs font-bold">✕</button>
+        </div>
+        ${showSearch ? `
+          <div class="p-2 border-b border-warmborder">
+            <input id="ssiroPortalSearch" type="text" placeholder="Search..." class="w-full px-3 py-1.5 rounded-xl border border-warmborder text-xs bg-[#F7F6F2] focus:outline-none focus:border-ink" />
+          </div>
+        ` : ''}
+        <div id="ssiroPortalList" class="p-1.5 space-y-0.5 overflow-y-auto scrollbar-thin ${isMob ? 'max-h-[55vh]' : 'max-h-64'}">
+          ${renderItems('')}
+        </div>
+      `;
+
+      if (!isMob) {
+        const rect = btn.getBoundingClientRect();
+        const w = Math.min(Math.max(rect.width, 230), 340);
+        const left = Math.max(12, Math.min(rect.left, window.innerWidth - w - 12));
+        const spaceBelow = window.innerHeight - rect.bottom - 12;
+        card.style.width = `${w}px`;
+        card.style.left = `${left}px`;
+        card.style.right = 'auto';
+        card.style.bottom = 'auto';
+        if (spaceBelow >= 220 || spaceBelow >= rect.top) {
+          card.style.top = `${rect.bottom + 6}px`;
+        } else {
+          card.style.top = 'auto';
+          card.style.bottom = `${window.innerHeight - rect.top + 6}px`;
+        }
+      } else {
+        card.style.width = '';
+        card.style.left = '';
+        card.style.top = '';
+      }
+
+      portal.classList.remove('hidden');
+
+      const bindOpts = () => {
+        card.querySelectorAll('.ssiro-portal-opt').forEach(optBtn => {
+          optBtn.addEventListener('click', () => {
+            const val = optBtn.getAttribute('data-p-val');
+            sel.value = val;
+            labelSpan.textContent = optBtn.querySelector('span')?.textContent || val;
+            closeSsiroSelectPortal();
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+        });
+      };
+      bindOpts();
+      document.getElementById('ssiroPortalClose')?.addEventListener('click', closeSsiroSelectPortal);
+      const srch = document.getElementById('ssiroPortalSearch');
+      if (srch) {
+        srch.addEventListener('input', () => {
+          document.getElementById('ssiroPortalList').innerHTML = renderItems(srch.value);
+          bindOpts();
+        });
+        setTimeout(() => srch.focus(), 40);
+      }
+    });
+  });
 }
 
 function openModal(title, htmlContent) {
@@ -2229,75 +2356,78 @@ function switchToSavedChannel(cid, { closeDialog = false, showSwitchToast = fals
 function openChannelConnectModal() {
   const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
   const isLive = Boolean(state.oauth.connected && state.oauth.accessToken);
-  openModal('YouTube Channel Connect & 1-Click Reconnect', `
-    <div class="space-y-4">
-      <div class="p-3 rounded-xl border ${isLive ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'} flex flex-wrap items-center justify-between gap-2">
-        <div class="text-xs">
+  openModal('YouTube Channel Connect & Reconnect', `
+    <div class="space-y-3">
+      <div class="px-3.5 py-2.5 rounded-2xl border ${isLive ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'} flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs min-w-0">
           <div class="font-bold ${isLive ? 'text-emerald-800' : 'text-amber-900'}">
-            ${isLive ? '● OAuth Live (Read/Write Active)' : (state.savedChannels.length ? '● OAuth Token Expired (Read-Only Cache)' : '● Channel Not Connected Yet')}
+            ${isLive ? '● OAuth Live (Read/Write Active)' : (state.savedChannels.length ? '● Read-Only Cache (Reconnect Needed)' : '● Not Connected')}
           </div>
-          <div class="text-[11px] opacity-80 mt-0.5">${curCh ? `${escapeHtml(curCh.title)}${curCh.email ? ` • ${escapeHtml(curCh.email)}` : ''}` : 'Google OAuth से चैनल जोड़ें या 1-क्लिक में रीकनेक्ट करें।'}</div>
+          <div class="text-[11px] opacity-80 truncate">${curCh ? `${escapeHtml(curCh.title)}${curCh.email ? ` • ${escapeHtml(curCh.email)}` : ''}` : 'Google OAuth से अपना YouTube चैनल जोड़ें'}</div>
         </div>
-        <div class="flex items-center gap-2">
-          ${(!isLive && state.oauth.clientId && state.savedChannels.length) ? `<button id="modalFastReconnectBtn" class="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition">⚡ Reconnect Now</button>` : ''}
-          <button id="modalOauthGuideBtn" class="text-[11px] font-bold text-crimson hover:underline">Setup Guide</button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${(!isLive && state.oauth.clientId && state.savedChannels.length) ? `<button id="modalFastReconnectBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition">⚡ Reconnect</button>` : ''}
+          <button id="modalOauthGuideBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white/90 border border-warmborder text-crimson hover:border-crimson transition">Setup Guide</button>
         </div>
       </div>
 
       ${state.savedChannels.length ? `
         <div class="space-y-1.5">
-          <div class="text-[11px] font-bold uppercase tracking-wider text-muted">Connected Channels</div>
-          ${state.savedChannels.map(ch => `
-            <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-              <div class="flex items-center gap-2.5 min-w-0">
-                ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" class="w-7 h-7 rounded-full object-cover shrink-0" />` : `<div class="w-7 h-7 rounded-full bg-crimson text-white text-xs font-bold flex items-center justify-center shrink-0">${escapeHtml(ch.title[0] || 'Y')}</div>`}
-                <div class="min-w-0">
-                  <div class="text-xs font-bold text-ink truncate">${escapeHtml(ch.title)}</div>
-                  <div class="text-[10px] text-emerald-700 font-semibold">● Connected ${ch.subs ? `• ${ch.subs} subs` : ''}${ch.email ? ` • ${escapeHtml(ch.email)}` : ''}</div>
+          <div class="text-[10px] font-bold uppercase tracking-wider text-muted px-0.5">Connected Channels (${state.savedChannels.length})</div>
+          <div class="space-y-1.5 max-h-40 overflow-y-auto scrollbar-thin pr-0.5">
+            ${state.savedChannels.map(ch => `
+              <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-[#F7F6F2] border border-warmborder">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" class="w-8 h-8 rounded-full object-cover shrink-0 border border-warmborder" />` : `<div class="w-8 h-8 rounded-full bg-crimson text-white text-xs font-bold flex items-center justify-center shrink-0">${escapeHtml(ch.title[0] || 'Y')}</div>`}
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-ink truncate">${escapeHtml(ch.title)}</div>
+                    <div class="text-[10px] text-emerald-700 font-semibold truncate">${ch.accessToken ? '● OAuth Live' : '● Cached'}${ch.subs ? ` • ${ch.subs} subs` : ''}</div>
+                  </div>
                 </div>
+                <button data-modal-switch-ch="${escapeHtml(ch.id)}" class="modal-switch-ch-btn px-3 py-1 rounded-xl text-[11px] font-bold shrink-0 ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink hover:border-ink'}">${ch.id === state.selectedChannel ? 'Active' : 'Open'}</button>
               </div>
-              <button data-modal-switch-ch="${escapeHtml(ch.id)}" class="modal-switch-ch-btn px-2.5 py-1 rounded-lg text-[10px] font-bold ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">${ch.id === state.selectedChannel ? 'Active' : 'Open'}</button>
-            </div>
-          `).join('')}
+            `).join('')}
+          </div>
         </div>
       ` : ''}
 
-      <div class="space-y-2 p-3 rounded-xl bg-[#F7F6F2] border border-warmborder">
-        <label class="text-[11px] font-bold text-ink block">Google OAuth Client ID (सब चैनलों के लिए एक ही ID काफी है)</label>
-        <input id="modalOauthClientIdIn" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <button id="modalGoogleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth (Connect / Add Channel)</button>
-          <button id="modalSaveOauthBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save ID</button>
+      <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <label class="text-[11px] font-bold text-ink">Google OAuth Client ID</label>
+          <span class="text-[10px] font-semibold text-muted">सभी चैनलों के लिए 1 ही ID</span>
         </div>
-        <div class="text-[11px] text-muted leading-relaxed pt-1">
-          💡 <strong>1 ही Gmail से दूसरा (Brand/Manager) चैनल जोड़ने के लिए:</strong> दोबारा नई Auth Key नहीं बनानी है—बस <strong>Google Auth</strong> दबाएँ, अपनी <strong>वही Gmail</strong> चुनें और अगली स्क्रीन पर <strong>"Choose a YouTube channel"</strong> में अपना दूसरा चैनल सिलेक्ट कर लें।
+        <input id="modalOauthClientIdIn" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white focus:outline-none focus:border-ink" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button id="modalGoogleSignInBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth (Connect / Add)</button>
+          <button id="modalSaveOauthBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save ID</button>
         </div>
       </div>
 
-      <details class="text-[11px] text-muted">
-        <summary class="cursor-pointer font-semibold text-ink">Sync by @Handle + API Key या Manual Token</summary>
+      <details class="text-[11px] text-muted bg-[#F7F6F2] rounded-2xl border border-warmborder px-3 py-2">
+        <summary class="cursor-pointer font-bold text-ink">2nd / Brand Channel व @Handle Sync कैसे जोड़ें?</summary>
         <div class="mt-2.5 space-y-2.5">
-          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
-            <div class="text-[11px] font-bold text-ink">Sync by @Handle + YouTube API Key (Read-Only)</div>
+          <ul class="list-disc pl-4 space-y-1 text-[11px] leading-relaxed">
+            <li><strong>दूसरा चैनल (Brand/Manager):</strong> ऊपर <em>Google Auth</em> दोबारा दबाएँ और Google पॉप-अप में अपना दूसरा चैनल चुन लें (नई Key नहीं बनानी है)।</li>
+            <li><strong>Studio Permission वाला चैनल:</strong> नीचे <code>@Handle</code> + अपनी ही YouTube API Key डालकर Read-Only ऑडिट लोड करें।</li>
+          </ul>
+          <div class="p-2.5 rounded-xl bg-white border border-warmborder space-y-2">
+            <div class="text-[11px] font-bold text-ink">Sync by @Handle + YouTube API Key</div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              <input id="modalQuickHandleIn" type="text" value="${escapeHtml(state.oauth.quickHandle || '')}" placeholder="@YourChannel" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
-              <input id="modalQuickApiKeyIn" type="password" value="${escapeHtml(state.oauth.ytApiKey || '')}" placeholder="YouTube API Key" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
+              <input id="modalQuickHandleIn" type="text" value="${escapeHtml(state.oauth.quickHandle || '')}" placeholder="@YourChannel" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-[#F7F6F2]" />
+              <input id="modalQuickApiKeyIn" type="password" value="${escapeHtml(state.oauth.ytApiKey || '')}" placeholder="YouTube API Key" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-[#F7F6F2]" />
             </div>
             <button id="modalQuickSyncHandleBtn" class="w-full py-1.5 rounded-lg text-[11px] font-bold bg-emeraldpro text-white">Sync Channel Videos</button>
           </div>
           <div class="flex gap-2">
-            <input id="modalOauthTokenIn" type="password" value="${escapeHtml(state.oauth.accessToken)}" placeholder="Manual OAuth Access Token..." class="flex-1 px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
-            <button id="modalSyncLiveYtBtn" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-stone-200 text-ink">Sync</button>
+            <input id="modalOauthTokenIn" type="password" value="${escapeHtml(state.oauth.accessToken)}" placeholder="Manual OAuth Access Token..." class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
+            <button id="modalSyncLiveYtBtn" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-stone-200 text-ink shrink-0">Sync</button>
           </div>
         </div>
       </details>
 
-      <div class="p-2.5 rounded-xl bg-stone-50 border border-warmborder text-[11px] text-muted leading-relaxed">
-        🔒 <strong>सुरक्षा नोट:</strong> सुरक्षा के कारण Google का OAuth टोकन केवल 1 घंटे तक RAM में रहता है (रिफ्रेश/नए GitHub अपडेट पर लॉगआउट होता है)। बार-बार Reconnect करने से आपके YouTube चैनल पर कोई स्ट्राइक, शैडोबैन या रीच का नुकसान नहीं होता।
-      </div>
-
-      <div class="flex justify-end pt-1">
-        <button id="modalGoAutopilotBtn" class="text-[11px] font-bold text-muted hover:text-ink underline">AI Pool Keys &amp; 24/7 GitHub Kit खोलें →</button>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-muted">
+        <span>🔒 Token 1h RAM में रहता है — बार-बार Reconnect से चैनल 100% सेफ है।</span>
+        <button id="modalGoAutopilotBtn" class="font-bold text-ink hover:text-crimson underline shrink-0">AI Pool &amp; 24/7 Kit →</button>
       </div>
     </div>
   `);
@@ -2521,6 +2651,7 @@ function renderHeaderAndPoolStatus() {
     summary.textContent = `${active.length} Active AIs (Auto-Route)`;
     pills.innerHTML = active.map(p => `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">${p.name.split(' ')[0]}</span>`).join('');
   }
+  upgradeNativeSelectsToPremium(document.querySelector('header'));
 }
 
 function renderLiveLog() {
@@ -3042,17 +3173,13 @@ function renderClipperView() {
     `)}
 
     <!-- INTEGRATED SSIRO STUDIO v4.5 5-STEP PIPELINE BAR -->
-    <div class="bento-card p-3.5 bg-gradient-to-r from-white to-stone-50">
-      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
-        <span class="px-2.5 py-1 rounded-lg bg-ink text-white">1. Scout Gems</span>
-        <span class="text-muted">→</span>
-        <span class="px-2.5 py-1 rounded-lg bg-stone-100 text-ink">2. Debate / Shorts Plan</span>
-        <span class="text-muted">→</span>
-        <span class="px-2.5 py-1 rounded-lg bg-red-50 text-crimson border border-red-200">3. Cut + Studio Voice (-14 LUFS)</span>
-        <span class="text-muted">→</span>
-        <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700">4. Compress (&lt;42MB / 90MB)</span>
-        <span class="text-muted">→</span>
-        <span class="px-2.5 py-1 rounded-lg bg-stone-100 text-ink">5. Drive Reset</span>
+    <div class="bento-card p-2.5 sm:p-3.5 bg-gradient-to-r from-white to-stone-50">
+      <div class="flex flex-wrap items-center gap-1.5 text-[10px] sm:text-[11px] font-bold">
+        <span class="px-2.5 py-1 rounded-xl bg-ink text-white">1. Scout Gems</span>
+        <span class="px-2.5 py-1 rounded-xl bg-stone-100 text-ink">2. Debate / Shorts</span>
+        <span class="px-2.5 py-1 rounded-xl bg-red-50 text-crimson border border-red-200">3. Studio Cut (-14 LUFS)</span>
+        <span class="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700">4. Compress</span>
+        <span class="px-2.5 py-1 rounded-xl bg-stone-100 text-ink">5. Drive Reset</span>
       </div>
     </div>
 
@@ -3101,28 +3228,28 @@ function renderClipperView() {
           <label class="text-[10px] font-bold uppercase text-muted block mb-1">SSIRO Studio Timestamps (START-END | Title)</label>
           <textarea id="clipStudioTsIn" rows="2" placeholder="04:15-27:30 | Debate_Part1&#10;04:15-05:27 | Viral_Short1" class="w-full px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-[#F7F6F2] focus:outline-none focus:border-ink">${escapeHtml(cl.studioTimestamps)}</textarea>
         </div>
-        <div class="md:col-span-5 flex flex-col justify-between gap-1.5">
-          <div class="grid grid-cols-2 gap-1.5">
+        <div class="md:col-span-5 flex flex-col justify-between gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
-              <label class="text-[10px] font-bold uppercase text-muted block mb-1">Output</label>
-              <select id="clipStudioFmtSel" class="w-full px-2 py-1.5 rounded-xl border border-warmborder text-xs bg-white">
-                <option value="mp4" ${cl.clipFormat === 'mp4' ? 'selected' : ''}>MP4 (720p H.264)</option>
-                <option value="mp3" ${cl.clipFormat === 'mp3' ? 'selected' : ''}>MP3 (192k Fast)</option>
-              </select>
+              <label class="text-[10px] font-bold uppercase text-muted block mb-1">Output Format</label>
+              <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder">
+                <button type="button" data-clip-fmt="mp4" class="clip-fmt-pill py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${cl.clipFormat === 'mp4' ? 'bg-ink text-white shadow-2xs' : 'text-muted hover:text-ink'}">MP4 720p</button>
+                <button type="button" data-clip-fmt="mp3" class="clip-fmt-pill py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${cl.clipFormat === 'mp3' ? 'bg-ink text-white shadow-2xs' : 'text-muted hover:text-ink'}">MP3 Audio</button>
+              </div>
             </div>
             <div>
               <label class="text-[10px] font-bold uppercase text-muted block mb-1">Max Size</label>
-              <select id="clipCompressMbSel" class="w-full px-2 py-1.5 rounded-xl border border-warmborder text-xs bg-white">
-                <option value="42" ${cl.compressTargetMb == 42 ? 'selected' : ''}>&lt; 42 MB (Studio)</option>
-                <option value="88" ${cl.compressTargetMb == 88 ? 'selected' : ''}>&lt; 88 MB (Gemini)</option>
-              </select>
+              <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder">
+                <button type="button" data-clip-mb="42" class="clip-mb-pill py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${cl.compressTargetMb == 42 ? 'bg-emeraldpro text-white shadow-2xs' : 'text-muted hover:text-ink'}">&lt; 42 MB</button>
+                <button type="button" data-clip-mb="88" class="clip-mb-pill py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${cl.compressTargetMb == 88 ? 'bg-emeraldpro text-white shadow-2xs' : 'text-muted hover:text-ink'}">&lt; 88 MB</button>
+              </div>
             </div>
           </div>
-          <div class="flex items-center justify-between gap-2">
-            <label class="flex items-center gap-1 text-[11px] font-bold text-emerald-700 cursor-pointer">
-              <input id="clipVoicePolishCb" type="checkbox" ${cl.voicePolish ? 'checked' : ''} class="rounded" /> Pro Studio Voice (Bass + Crisp)
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
+              <input id="clipVoicePolishCb" type="checkbox" ${cl.voicePolish ? 'checked' : ''} class="rounded" /> Pro Studio Voice
             </label>
-            <button id="parseStudioTsBtn" class="px-3 py-1 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Apply Timestamps</button>
+            <button id="parseStudioTsBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Apply Timestamps</button>
           </div>
         </div>
       </div>
@@ -3131,35 +3258,39 @@ function renderClipperView() {
     <!-- 3-GATE PROTOCOL, MULTI-SKILL & SMART BLEEP CONTROL PANEL -->
     <div class="bento-card p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div class="text-xs font-bold text-ink">3-Gate Gemini Protocol + Multi-Skill &amp; Smart Bleep</div>
-
-        </div>
+        <div class="text-xs font-bold text-ink">3-Gate Gemini Protocol + Multi-Skill &amp; Smart Bleep</div>
         <div class="flex flex-wrap items-center gap-3">
           <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
             <input id="clipAutoRecCb" type="checkbox" ${cl.autoRecommendStyle ? 'checked' : ''} class="rounded" />
-            AI Auto-Recommend Style
+            AI Auto-Style
           </label>
           <label class="flex items-center gap-1.5 text-[11px] font-bold text-crimson cursor-pointer">
             <input id="clipSmartBleepCb" type="checkbox" ${cl.smartBleep ? 'checked' : ''} class="rounded" />
-            Smart Censor Bleep (No Cut)
+            Smart Bleep (No Cut)
           </label>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-        <div class="md:col-span-4">
-          <label class="text-[10px] font-bold uppercase text-muted block mb-1">Target Platform</label>
-          <select id="clipPlatformSel" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white">
-            <option value="yt_shorts" ${cl.platform === 'yt_shorts' ? 'selected' : ''}>YouTube Shorts (9:16, Flex ≤3m)</option>
-            <option value="yt_debate_part" ${cl.platform === 'yt_debate_part' ? 'selected' : ''}>YouTube Debate Part (16:9, 10-30m)</option>
-            <option value="ig_reels" ${cl.platform === 'ig_reels' ? 'selected' : ''}>Instagram Reels (9:16, ≤90s)</option>
-            <option value="fb_video" ${cl.platform === 'fb_video' ? 'selected' : ''}>Facebook Reels / Video (4:5)</option>
-          </select>
+      <div class="space-y-2.5">
+        <div>
+          <label class="text-[10px] font-bold uppercase text-muted block mb-1.5">Target Platform</label>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            ${[
+              { id: 'yt_shorts', title: 'YT Shorts', sub: '9:16 • ≤3m' },
+              { id: 'yt_debate_part', title: 'Debate Part', sub: '16:9 • Long' },
+              { id: 'ig_reels', title: 'IG Reels', sub: '9:16 • ≤90s' },
+              { id: 'fb_video', title: 'Facebook', sub: '4:5 / 9:16' }
+            ].map(pl => `
+              <button type="button" data-clip-plat="${pl.id}" class="clip-plat-pill p-2.5 rounded-xl border text-left transition ${cl.platform === pl.id ? 'border-crimson bg-red-50/40 ring-1 ring-crimson/30' : 'border-warmborder bg-[#F7F6F2] hover:border-ink'}">
+                <div class="text-xs font-bold text-ink">${pl.title}</div>
+                <div class="text-[10px] ${cl.platform === pl.id ? 'text-crimson font-semibold' : 'text-muted'}">${pl.sub}</div>
+              </button>
+            `).join('')}
+          </div>
         </div>
-        <div class="md:col-span-8">
+        <div>
           <label class="text-[10px] font-bold uppercase text-muted block mb-1">Custom Instructions for Gemini</label>
-          <input id="clipCustomNoteIn" type="text" value="${escapeHtml(cl.customEditNote)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          <input id="clipCustomNoteIn" type="text" value="${escapeHtml(cl.customEditNote)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white focus:outline-none focus:border-ink" />
         </div>
       </div>
 
@@ -4191,6 +4322,8 @@ function renderAll() {
   document.querySelectorAll('input, textarea').forEach(el => el.setAttribute('autocomplete', 'off'));
   if (window.lucide) lucide.createIcons();
   bindViewEvents();
+  upgradeNativeSelectsToPremium(main);
+  closeSsiroSelectPortal();
 }
 
 function stopSsiroSmartLoops() {
@@ -4594,8 +4727,24 @@ function bindViewEvents() {
       } catch (err) { showToast(err.message, 'error'); }
     });
   });
-  const clipPlat = document.getElementById('clipPlatformSel');
-  if (clipPlat) clipPlat.addEventListener('change', e => { state.clipperLab.platform = e.target.value; });
+  document.querySelectorAll('.clip-plat-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.clipperLab.platform = btn.getAttribute('data-clip-plat');
+      renderAll();
+    });
+  });
+  document.querySelectorAll('.clip-fmt-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.clipperLab.clipFormat = btn.getAttribute('data-clip-fmt');
+      renderAll();
+    });
+  });
+  document.querySelectorAll('.clip-mb-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.clipperLab.compressTargetMb = Number(btn.getAttribute('data-clip-mb')) || 42;
+      renderAll();
+    });
+  });
   const autoRecCb = document.getElementById('clipAutoRecCb');
   if (autoRecCb) autoRecCb.addEventListener('change', e => { state.clipperLab.autoRecommendStyle = e.target.checked; });
   const bleepCb = document.getElementById('clipSmartBleepCb');
@@ -4633,10 +4782,6 @@ function bindViewEvents() {
   if (clipNote) clipNote.addEventListener('input', e => { state.clipperLab.customEditNote = e.target.value; });
   const tsIn = document.getElementById('clipStudioTsIn');
   if (tsIn) tsIn.addEventListener('input', e => { state.clipperLab.studioTimestamps = e.target.value; });
-  const fmtSel = document.getElementById('clipStudioFmtSel');
-  if (fmtSel) fmtSel.addEventListener('change', e => { state.clipperLab.clipFormat = e.target.value; });
-  const mbSel = document.getElementById('clipCompressMbSel');
-  if (mbSel) mbSel.addEventListener('change', e => { state.clipperLab.compressTargetMb = Number(e.target.value); });
   const vpCb = document.getElementById('clipVoicePolishCb');
   if (vpCb) vpCb.addEventListener('change', e => { state.clipperLab.voicePolish = e.target.checked; });
   const parseTsBtn = document.getElementById('parseStudioTsBtn');
