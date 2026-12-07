@@ -53,12 +53,19 @@ def to_sec(ts):
     return parts[0]
 
 
-def export_gemini_safe(raw_path, gemini_path, dur_sec, is_vertical, polish_audio=True):
+def sanitize_overlay_text(raw):
+    return re.sub(r"[^A-Za-z0-9 @._\-]", "", str(raw or "")).strip()[:36]
+
+
+def export_gemini_safe(raw_path, gemini_path, dur_sec, is_vertical, polish_audio=True, watermark=""):
     total_kbps = (TARGET_MAX_MB * 8192.0) / max(dur_sec, 10.0)
     audio_kbps = 96
     video_kbps = max(240, min(3500, int(total_kbps - audio_kbps)))
-    vf = "crop=ih*9/16:ih,scale=720:1280" if is_vertical else "scale=-2:720"
-    cmd = ["ffmpeg", "-y", "-i", raw_path, "-vf", vf]
+    vf_parts = ["crop=ih*9/16:ih,scale=720:1280" if is_vertical else "scale=-2:720"]
+    safe_wm = sanitize_overlay_text(watermark)
+    if safe_wm:
+        vf_parts.append(f"drawtext=text='{safe_wm}':fontcolor=white@0.85:fontsize=18:x=w-tw-16:y=h-th-16:box=1:boxcolor=black@0.45:boxborderw=5")
+    cmd = ["ffmpeg", "-y", "-i", raw_path, "-vf", ",".join(vf_parts)]
     if polish_audio:
         cmd += ["-af", STUDIO_AF]
     cmd += [
@@ -110,6 +117,8 @@ def main():
             src = temp_download
 
         polish = messagebox.askyesno("Pro Studio Audio", "क्या Studio Vocal EQ (-14 LUFS Bass/Crisp Voice) लागू करना है?")
+        wm_raw = simpledialog.askstring("Watermark (Optional)", "चैनल वॉटरमार्क लिखें (जैसे @DecodingIndology) या खाली छोड़ें:") or ""
+        safe_wm = sanitize_overlay_text(wm_raw)
         timestamps = simpledialog.askstring(
             "Clip Timestamps",
             "Start-End डालें (जैसे 04:15-27:30, 27:30-51:40)\nया पूरा वीडियो <90MB Gemini कॉपी के लिए खाली छोड़ें:"
@@ -126,13 +135,18 @@ def main():
                 is_vert = dur <= 185 and messagebox.askyesno("Vertical Short?", f"Clip {idx} ({st}-{en}, {dur}s) क्या 9:16 Vertical Short बनाना है?")
                 out_path = os.path.join(OUT_DIR, f"ssiro_clip_{idx:02d}_{uuid.uuid4().hex[:4]}.mp4")
                 cmd = ["ffmpeg", "-y", "-ss", st, "-to", en, "-i", src]
+                vf_parts = ["fade=t=in:st=0:d=0.4"] if (is_vert or safe_wm) else []
                 if is_vert:
-                    cmd += ["-vf", "crop=ih*9/16:ih,scale=1080:1920", "-c:v", "libx264", "-preset", "fast"]
+                    vf_parts.append("crop=ih*9/16:ih,scale=1080:1920")
+                if safe_wm:
+                    vf_parts.append(f"drawtext=text='{safe_wm}':fontcolor=white@0.85:fontsize=20:x=w-tw-20:y=h-th-20:box=1:boxcolor=black@0.45:boxborderw=6")
+                if vf_parts:
+                    cmd += ["-vf", ",".join(vf_parts), "-c:v", "libx264", "-preset", "fast"]
                 else:
                     cmd += ["-c:v", "copy"]
                 if polish:
                     cmd += ["-af", STUDIO_AF, "-c:a", "aac", "-b:a", "192k"]
-                elif not is_vert:
+                elif not vf_parts:
                     cmd += ["-c:a", "copy"]
                 else:
                     cmd += ["-c:a", "aac", "-b:a", "192k"]
@@ -141,7 +155,7 @@ def main():
 
                 if os.path.getsize(out_path) / (1024 * 1024) > TARGET_MAX_MB:
                     gem_path = out_path.replace(".mp4", "_gemini_under90MB.mp4")
-                    export_gemini_safe(out_path, gem_path, dur, is_vert, polish_audio=False)
+                    export_gemini_safe(out_path, gem_path, dur, is_vert, polish_audio=False, watermark=safe_wm)
                     created.append(gem_path)
                 else:
                     created.append(out_path)
@@ -149,7 +163,7 @@ def main():
         else:
             real_dur = get_duration_sec(src)
             gem_path = os.path.join(OUT_DIR, f"ssiro_gemini_under90MB_{uuid.uuid4().hex[:4]}.mp4")
-            export_gemini_safe(src, gem_path, real_dur, False, polish_audio=polish)
+            export_gemini_safe(src, gem_path, real_dur, False, polish_audio=polish, watermark=safe_wm)
             size_mb = os.path.getsize(gem_path) / (1024 * 1024)
             messagebox.showinfo("Done", f"Saved {size_mb:.1f} MB (<90MB) Gemini-ready video to:\n{gem_path}")
     except Exception as err:

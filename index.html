@@ -378,6 +378,15 @@
 // CHANNEL OS — STATE, DEMO DATASET & PERSISTENCE
 // ============================================================================
 const STORAGE_KEY = 'ssiro_yt_os_v1_state';
+const MAX_CONNECTED_CHANNELS = 5;
+
+const REVENUE_RPM_PRESETS = {
+  indology_edu: { label: 'Education / History / Indology', rpmInr: 72, rpmUsd: 1.85 },
+  tech: { label: 'Tech / AI / Reviews', rpmInr: 125, rpmUsd: 3.40 },
+  finance: { label: 'Finance / Business', rpmInr: 210, rpmUsd: 6.20 },
+  news_debate: { label: 'News / Debate / Podcast', rpmInr: 58, rpmUsd: 1.45 },
+  vlog_ent: { label: 'Vlogs / Entertainment / Shorts', rpmInr: 28, rpmUsd: 0.70 }
+};
 
 const AGENT_MODULES = [
   { id: 'dashboard', label: 'Command Home', sub: 'Bento Overview', icon: 'layout-grid', status: 'Live', hindi: 'यहाँ आपके पूरे चैनल की हेल्थ, कमज़ोर वीडियो के फ़िक्स, लाइव स्ट्रीम कट्स और 24/7 एजेंट की रिपोर्ट एक साथ दिखती है।' },
@@ -579,8 +588,16 @@ let state = {
     clipFormat: 'mp4',
     compressTargetMb: 42,
     voicePolish: true,
+    watermarkText: '',
+    burnCaptions: false,
+    fadeEdges: true,
     studioTimestamps: ''
   },
+  revenueNiche: 'indology_edu',
+  revenueCurrency: 'INR',
+  abTitles: [],
+  chapterPinResult: null,
+  playlistClusters: [],
   radarQuery: '',
   radarResults: [],
   scriptTopic: '',
@@ -857,6 +874,8 @@ function loadState() {
     if (typeof saved.radarQuery === 'string') state.radarQuery = saved.radarQuery;
     if (Array.isArray(saved.radarResults)) state.radarResults = saved.radarResults;
     if (saved.repurposeResult) state.repurposeResult = saved.repurposeResult;
+    if (saved.revenueNiche) state.revenueNiche = saved.revenueNiche;
+    if (saved.revenueCurrency) state.revenueCurrency = saved.revenueCurrency;
     if (saved.clipperLab && typeof saved.clipperLab === 'object') {
       state.clipperLab = { ...state.clipperLab, ...saved.clipperLab, localVideoUrl: null, localVideoName: '', previewRange: null };
     }
@@ -903,17 +922,23 @@ function saveState() {
         clipFormat: state.clipperLab.clipFormat,
         compressTargetMb: state.clipperLab.compressTargetMb,
         voicePolish: state.clipperLab.voicePolish,
+        watermarkText: state.clipperLab.watermarkText || '',
+        burnCaptions: Boolean(state.clipperLab.burnCaptions),
+        fadeEdges: state.clipperLab.fadeEdges !== false,
         studioTimestamps: state.clipperLab.studioTimestamps,
         smartBleep: state.clipperLab.smartBleep,
         autoRecommendStyle: state.clipperLab.autoRecommendStyle,
         selectedSkills: state.clipperLab.selectedSkills
       },
+      revenueNiche: state.revenueNiche,
+      revenueCurrency: state.revenueCurrency,
       savedChannels: state.savedChannels.map(ch => ({
         id: ch.id,
         title: ch.title,
         email: ch.email || '',
         avatar: ch.avatar || '',
         subs: ch.subs || '',
+        typeVerified: ch.typeVerified || 0,
         videos: (ch.videos || []).slice(0, 150).map(vid => ({ ...vid, transcript: String(vid.transcript || '').slice(0, 2500) }))
       })),
       oauth: {
@@ -1564,6 +1589,17 @@ def export_gemini_safe(raw_path, gemini_path, dur_sec, is_vertical):
     ]
     subprocess.run(cmd, check=True)
 
+def send_telegram_alert(message_text):
+    bot_token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+    if not bot_token or not chat_id: return False
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                          json={"chat_id": chat_id, "text": str(message_text)[:3900], "disable_web_page_preview": True}, timeout=15)
+        return r.ok
+    except Exception:
+        return False
+
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "--clean":
         if os.path.exists(OUT_DIR):
@@ -1666,6 +1702,8 @@ jobs:
           GROQ_API_KEY: \${{ secrets.GROQ_API_KEY }}
           NVIDIA_API_KEY: \${{ secrets.NVIDIA_API_KEY }}
           OPENROUTER_API_KEY: \${{ secrets.OPENROUTER_API_KEY }}
+          TELEGRAM_BOT_TOKEN: \${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: \${{ secrets.TELEGRAM_CHAT_ID }}
           AUTO_PILOT_MODE: "${state.autopilot ? 'true' : 'false'}"
           DAILY_SAFE_CAP: "${state.dailySafeCap}"
         run: python ssiro_yt_agent.py
@@ -1757,6 +1795,17 @@ def get_youtube_service():
     )
     return build("youtube", "v3", credentials=creds)
 
+def send_telegram_alert(message_text):
+    bot_token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+    if not bot_token or not chat_id: return False
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                          json={"chat_id": chat_id, "text": str(message_text)[:3900], "disable_web_page_preview": True}, timeout=15)
+        return r.ok
+    except Exception:
+        return False
+
 def main():
     yt = get_youtube_service()
     auto_pilot = os.getenv("AUTO_PILOT_MODE", "false").lower() == "true"
@@ -1792,6 +1841,8 @@ def main():
                 except Exception as up_err: print(f"[Safe Skip] {vid_id}: {up_err}")
     save_daily_state(daily_state)
     with open("ssiro_audit_report.json", "w", encoding="utf-8") as f: json.dump(report, f, ensure_ascii=False, indent=2)
+    summary_msg = f"📊 SSIRO YT OS 24x7 रिपोर्ट ({today_key})\\n• कमज़ोर SEO वीडियो: {len(report)}\\n• आज ऑटो-अपडेट: {updated} ({edited_today + updated}/{daily_cap})"
+    if report or updated: send_telegram_alert(summary_msg)
     print(f"Audit complete. Flagged {len(report)} videos, Auto-Updated {updated}.")
 
 if __name__ == "__main__":
@@ -2177,6 +2228,10 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
     const vids = allItems.map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, {}, videosSet));
     state.videos = vids;
     const ex = state.savedChannels.findIndex(x => x.id === chItem.id);
+    if (ex < 0 && state.savedChannels.length >= MAX_CONNECTED_CHANNELS) {
+      showToast(`अधिकतम ${MAX_CONNECTED_CHANNELS} चैनल ही जोड़े जा सकते हैं — पहले किसी पुराने चैनल को Remove करें।`, 'error');
+      return false;
+    }
     const prev = ex >= 0 ? state.savedChannels[ex] : null;
     const entry = {
       id: chItem.id,
@@ -2266,6 +2321,10 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
     const chId = chItem.id;
     const chTitle = chItem.snippet?.title || 'My Channel';
     const existingIdx = state.savedChannels.findIndex(x => x.id === chId);
+    if (existingIdx < 0 && state.savedChannels.length >= MAX_CONNECTED_CHANNELS) {
+      showToast(`अधिकतम ${MAX_CONNECTED_CHANNELS} चैनल ही जोड़े जा सकते हैं — पहले Connect Modal से कोई चैनल हटाएँ।`, 'error');
+      return false;
+    }
     const chAvatar = chItem.snippet?.thumbnails?.default?.url || '';
     const chSubs = chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '';
     const chEntry = { id: chId, title: chTitle, email: userEmail, avatar: chAvatar, subs: chSubs, typeVerified: 3, videos: state.videos, accessToken: token };
@@ -2347,9 +2406,34 @@ function switchToSavedChannel(cid, { closeDialog = false, showSwitchToast = fals
   state.oauth.accessToken = ch.accessToken || '';
   state.oauth.connected = Boolean(ch.accessToken);
   state.oauth.channelTitle = ch.title;
+  state.comments = [];
+  state.abTitles = [];
+  state.chapterPinResult = null;
+  state.playlistClusters = [];
   saveState();
   if (closeDialog) closeModal();
   if (showSwitchToast) showToast(`Switched to channel: ${ch.title}`);
+  return true;
+}
+
+function removeSavedChannel(cid) {
+  const idx = state.savedChannels.findIndex(x => x.id === cid);
+  if (idx < 0) return false;
+  const removed = state.savedChannels.splice(idx, 1)[0];
+  if (state.savedChannels.length > 0) {
+    if (state.selectedChannel === cid) switchToSavedChannel(state.savedChannels[0].id);
+  } else {
+    state.selectedChannel = 'live';
+    state.videos = [];
+    state.selectedVideoId = null;
+    state.oauth.accessToken = '';
+    state.oauth.connected = false;
+    state.oauth.channelTitle = '';
+    state.comments = [];
+    state.playlistClusters = [];
+  }
+  saveState();
+  showToast(`Removed channel: ${removed?.title || cid}`, 'info');
   return true;
 }
 
@@ -2373,7 +2457,10 @@ function openChannelConnectModal() {
 
       ${state.savedChannels.length ? `
         <div class="space-y-1.5">
-          <div class="text-[10px] font-bold uppercase tracking-wider text-muted px-0.5">Connected Channels (${state.savedChannels.length})</div>
+          <div class="flex items-center justify-between px-0.5">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-muted">Connected Channels (${state.savedChannels.length}/${MAX_CONNECTED_CHANNELS} Max)</span>
+            <span class="text-[10px] text-muted">${MAX_CONNECTED_CHANNELS - state.savedChannels.length} स्लॉट खाली</span>
+          </div>
           <div class="space-y-1.5 max-h-40 overflow-y-auto scrollbar-thin pr-0.5">
             ${state.savedChannels.map(ch => `
               <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-[#F7F6F2] border border-warmborder">
@@ -2384,7 +2471,10 @@ function openChannelConnectModal() {
                     <div class="text-[10px] text-emerald-700 font-semibold truncate">${ch.accessToken ? '● OAuth Live' : '● Cached'}${ch.subs ? ` • ${ch.subs} subs` : ''}</div>
                   </div>
                 </div>
-                <button data-modal-switch-ch="${escapeHtml(ch.id)}" class="modal-switch-ch-btn px-3 py-1 rounded-xl text-[11px] font-bold shrink-0 ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink hover:border-ink'}">${ch.id === state.selectedChannel ? 'Active' : 'Open'}</button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button data-modal-switch-ch="${escapeHtml(ch.id)}" class="modal-switch-ch-btn px-3 py-1 rounded-xl text-[11px] font-bold ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink hover:border-ink'}">${ch.id === state.selectedChannel ? 'Active' : 'Open'}</button>
+                  <button data-modal-remove-ch="${escapeHtml(ch.id)}" title="Remove Channel" class="modal-remove-ch-btn px-2 py-1 rounded-xl text-[11px] font-bold bg-white border border-warmborder text-muted hover:text-crimson hover:border-crimson transition">✕</button>
+                </div>
               </div>
             `).join('')}
           </div>
@@ -2462,6 +2552,15 @@ function openChannelConnectModal() {
     btn.addEventListener('click', () => {
       const cid = btn.getAttribute('data-modal-switch-ch');
       if (switchToSavedChannel(cid, { closeDialog: true, showSwitchToast: true })) renderAll();
+    });
+  });
+  document.querySelectorAll('.modal-remove-ch-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cid = btn.getAttribute('data-modal-remove-ch');
+      if (removeSavedChannel(cid)) {
+        renderAll();
+        openChannelConnectModal();
+      }
     });
   });
   document.getElementById('modalGoAutopilotBtn')?.addEventListener('click', () => {
@@ -2808,8 +2907,8 @@ function renderDashboardView() {
       <div class="bento-card p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-xs sm:text-sm font-bold text-ink">All Connected Channels Status (${state.savedChannels.length})</h2>
-            <p class="text-[11px] text-muted">एक साथ सभी चैनलों का हेल्थ स्कोर और लाइव स्टेटस देखें — क्लिक करके स्विच करें।</p>
+            <h2 class="text-xs sm:text-sm font-bold text-ink">All Connected Channels Status (${state.savedChannels.length}/${MAX_CONNECTED_CHANNELS})</h2>
+            <p class="text-[11px] text-muted">एक साथ सभी चैनलों (अधिकतम ${MAX_CONNECTED_CHANNELS}) का हेल्थ स्कोर और लाइव स्टेटस देखें — क्लिक करके स्विच करें।</p>
           </div>
           <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-muted">Multi-Channel Hub</span>
         </div>
@@ -3026,6 +3125,33 @@ function renderDoctorView() {
         </ul>
       </div>
     </div>
+
+    <!-- TOPIC-WISE PLAYLIST ORGANIZER -->
+    <div class="bento-card p-4 sm:p-5 space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-bold text-ink">Smart Topic Playlist Organizer</h2>
+          <p class="text-[11px] text-muted">चैनल के वीडियो को विषय (Topic Series) के अनुसार ऑटो-ग्रूप करें और 1-क्लिक में YouTube Playlist बनाएँ।</p>
+        </div>
+        <button id="genPlaylistClustersBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition shrink-0">Auto-Group Playlists</button>
+      </div>
+      ${(state.playlistClusters && state.playlistClusters.length) ? `
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          ${state.playlistClusters.map((pl, idx) => `
+            <div class="p-3.5 rounded-2xl bg-[#F7F6F2] border border-warmborder flex flex-col justify-between gap-2.5">
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-bold text-ink truncate">${escapeHtml(pl.name)}</span>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-warmborder text-muted shrink-0">${pl.videoIds.length} Videos</span>
+                </div>
+                <p class="text-[11px] text-muted line-clamp-2">${escapeHtml(pl.sampleTitles.join(' • '))}</p>
+              </div>
+              <button data-create-pl-idx="${idx}" class="create-yt-pl-btn w-full py-1.5 px-3 rounded-xl text-[11px] font-bold ${pl.createdId ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-crimson text-white hover:bg-red-600'} transition">${pl.createdId ? '✓ Created on YouTube' : '+ Create on YouTube'}</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : `<div class="p-3.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted">ऊपर <strong>Auto-Group Playlists</strong> दबाएँ — आपके चैनल के बिखरे वीडियो अपने-आप सीरीज़ प्लेलिस्ट में बँट जाएँगे।</div>`}
+    </div>
   `;
 }
 
@@ -3043,6 +3169,15 @@ function renderSeoView() {
       </div>
     `;
   }
+  const rpmPreset = REVENUE_RPM_PRESETS[state.revenueNiche] || REVENUE_RPM_PRESETS.indology_edu;
+  const isInr = (state.revenueCurrency || 'INR') === 'INR';
+  const sym = isInr ? '₹' : '$';
+  const activeRpm = isInr ? rpmPreset.rpmInr : rpmPreset.rpmUsd;
+  const totalChViews = state.videos.reduce((acc, x) => acc + (x.views || 0), 0);
+  const videoEstRev = ((v.views || 0) / 1000) * activeRpm;
+  const chEstRev = (totalChViews / 1000) * activeRpm;
+  const cp = state.chapterPinResult;
+
   return `
     ${moduleHeader('seo', `
       <select id="seoVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 w-full sm:w-auto sm:max-w-[260px] truncate">
@@ -3095,6 +3230,94 @@ function renderSeoView() {
           <button id="seoBridgeChatGPT" class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200">My ChatGPT</button>
         </div>
       </div>
+    </div>
+
+    <!-- A/B TITLE LAB & REVENUE ESTIMATOR -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bento-card p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-ink">Niche Revenue Estimator (Benchmark)</h2>
+            <p class="text-[11px] text-muted">Niche व व्यूज़ के आधार पर अनुमानित AdSense कमाई (असली आंकड़ा Studio में दिखता है)।</p>
+          </div>
+          <select id="revenueCurrencySel" class="text-xs font-semibold bg-white border border-warmborder rounded-xl px-2.5 py-1.5">
+            <option value="INR" ${isInr ? 'selected' : ''}>₹ INR (India RPM)</option>
+            <option value="USD" ${!isInr ? 'selected' : ''}>$ USD (Global RPM)</option>
+          </select>
+        </div>
+        <select id="revenueNicheSel" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white">
+          ${Object.entries(REVENUE_RPM_PRESETS).map(([k, val]) => `<option value="${k}" ${state.revenueNiche === k ? 'selected' : ''}>${escapeHtml(val.label)} (${sym}${isInr ? val.rpmInr : val.rpmUsd}/1k views)</option>`).join('')}
+        </select>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-center">
+          <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <div class="text-[10px] text-muted">Est. RPM</div>
+            <div class="text-sm font-extrabold text-ink">${sym}${activeRpm.toFixed(isInr ? 0 : 2)}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <div class="text-[10px] text-muted">This Video Est.</div>
+            <div class="text-sm font-extrabold text-emerald-700">${sym}${Math.round(videoEstRev).toLocaleString()}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder col-span-2 sm:col-span-1">
+            <div class="text-[10px] text-muted">${state.videos.length} Videos Est.</div>
+            <div class="text-sm font-extrabold text-ink">${sym}${Math.round(chEstRev).toLocaleString()}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bento-card p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-ink">A/B Title Lab (3 Hooks)</h2>
+            <p class="text-[11px] text-muted">3 अलग CTR स्टाइल टाइटल बनाकर तुलना करें और 1-क्लिक में चुनें।</p>
+          </div>
+          <button id="genAbTitlesBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Generate 3 A/B Titles</button>
+        </div>
+        ${(state.abTitles && state.abTitles.length) ? `
+          <div class="space-y-2">
+            ${state.abTitles.map((t, i) => `
+              <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[10px] font-bold text-crimson uppercase">${escapeHtml(t.angle || `Option ${i + 1}`)}</div>
+                  <div class="text-xs font-semibold text-ink break-words">${escapeHtml(t.title)}</div>
+                </div>
+                <button data-pick-ab-title="${escapeHtml(t.title)}" class="pick-ab-title-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder hover:border-ink shrink-0">Apply</button>
+              </div>
+            `).join('')}
+          </div>
+        ` : `<div class="p-3.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted"><strong>Generate 3 A/B Titles</strong> दबाएँ — Curiosity, Proof और Question स्टाइल के 3 विकल्प मिलेंगे।</div>`}
+      </div>
+    </div>
+
+    <!-- AUTO CHAPTERS & PINNED COMMENT GENERATOR -->
+    <div class="bento-card p-4 sm:p-5 space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-bold text-ink">Auto Chapters &amp; Pinned Comment Studio</h2>
+          <p class="text-[11px] text-muted">वीडियो के टाइमस्टैम्प Chapters और दर्शक बढ़ाने वाला Pinned Comment 1-क्लिक में तैयार कर पोस्ट करें।</p>
+        </div>
+        <button id="genChapterPinBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">Generate Chapters &amp; Pinned Comment</button>
+      </div>
+      ${cp ? `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+          <div class="p-3.5 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-ink">⏱️ Suggested Video Chapters</span>
+              <button id="insertChaptersBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">+ Insert to Desc</button>
+            </div>
+            <pre class="text-xs text-ink whitespace-pre-wrap font-sans bg-white p-2.5 rounded-xl border border-warmborder max-h-40 overflow-y-auto">${escapeHtml(cp.chapters)}</pre>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-bold text-ink">📌 High-Engagement Pinned Comment</span>
+              <div class="flex items-center gap-1.5">
+                <button id="copyPinBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder hover:border-ink">Copy</button>
+                <button id="postPinYtBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600">Post to YouTube</button>
+              </div>
+            </div>
+            <textarea id="pinCommentDraftIn" rows="4" class="w-full p-2.5 rounded-xl border border-warmborder text-xs bg-white">${escapeHtml(cp.pinnedComment)}</textarea>
+          </div>
+        </div>
+      ` : ''}
     </div>
   `;
 }
@@ -3162,7 +3385,10 @@ function renderClipperView() {
     { id: 'sanatan-samiksha-debate-shorts', name: 'Sanatan Debate Shorts' },
     { id: 'dhruv-rathee-explainer-editor', name: 'Dhruv Rathee Explainer' },
     { id: 'decoding-indology-ssiro-master-editor', name: 'Decoding Indology Master' },
-    { id: 'aiwalisarkar-documentary', name: 'AiwaliSarkar Evidence Board' }
+    { id: 'aiwalisarkar-documentary', name: 'AiwaliSarkar Evidence Board' },
+    { id: 'fact-check-news-ticker', name: 'Fact-Check News Ticker' },
+    { id: 'podcast-highlight-cut', name: 'Podcast Highlight Cut' },
+    { id: 'sanskrit-history-map-overlay', name: 'Sanskrit / History Map Overlay' }
   ];
 
   return `
@@ -3250,6 +3476,15 @@ function renderClipperView() {
               <input id="clipVoicePolishCb" type="checkbox" ${cl.voicePolish ? 'checked' : ''} class="rounded" /> Pro Studio Voice
             </label>
             <button id="parseStudioTsBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Apply Timestamps</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-center pt-1">
+            <input id="clipWatermarkIn" type="text" value="${escapeHtml(cl.watermarkText || '')}" placeholder="Watermark (@Channel)..." class="px-2.5 py-1 rounded-lg border border-warmborder text-[11px] bg-white" />
+            <label class="flex items-center gap-1 text-[11px] font-semibold text-ink cursor-pointer">
+              <input id="clipBurnCaptionsCb" type="checkbox" ${cl.burnCaptions ? 'checked' : ''} class="rounded" /> Burn Captions
+            </label>
+            <label class="flex items-center gap-1 text-[11px] font-semibold text-ink cursor-pointer">
+              <input id="clipFadeEdgesCb" type="checkbox" ${cl.fadeEdges !== false ? 'checked' : ''} class="rounded" /> 0.4s Smooth Fade
+            </label>
           </div>
         </div>
       </div>
@@ -4255,10 +4490,10 @@ function renderAutopilotView() {
           <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">₹0 GitHub Actions</span>
         </div>
         <details class="text-[11px] text-muted">
-          <summary class="cursor-pointer font-semibold text-ink">Setup Instructions</summary>
+          <summary class="cursor-pointer font-semibold text-ink">Setup Instructions (+ Telegram Daily Alert Secrets)</summary>
           <ul class="list-disc pl-4 mt-1 space-y-0.5">
             <li>Put Workflow file inside <code>.github/workflows/</code> and Python Agent in root.</li>
-            <li>Save your API &amp; OAuth credentials in <strong>GitHub Actions Secrets</strong>.</li>
+            <li>Save API/OAuth keys in <strong>GitHub Actions Secrets</strong> (optional: add <code>TELEGRAM_BOT_TOKEN</code> &amp; <code>TELEGRAM_CHAT_ID</code> for daily Hindi reports).</li>
           </ul>
         </details>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -4518,6 +4753,61 @@ function bindViewEvents() {
     if (out) out.innerHTML = `<div class="text-[10px] font-bold text-crimson mb-1">Analyzed by ${escapeHtml(res.providerUsed)}</div><div class="whitespace-pre-wrap text-ink">${escapeHtml(res.text)}</div>`;
   }));
 
+  const genPlBtn = document.getElementById('genPlaylistClustersBtn');
+  if (genPlBtn) genPlBtn.addEventListener('click', () => withButtonLoading(genPlBtn, 'Grouping...', async () => {
+    const stopWords = new Set(['with', 'from', 'that', 'this', 'what', 'when', 'where', 'part', 'full', 'video', 'hindi', 'latest', 'truth', 'shorts', 'short', 'live', '2025', '2026']);
+    const clusters = {};
+    state.videos.filter(x => x.type !== 'Short').forEach(vid => {
+      const words = (vid.title || '').toLowerCase().replace(/[^a-z0-9\u0900-\u097f\s]/gi, ' ').split(/\s+/).filter(w => w.length >= 3 && !stopWords.has(w));
+      const tagKey = (vid.tags && vid.tags[0]) ? vid.tags[0] : (words[0] || 'Featured Series');
+      const normKey = tagKey.slice(0, 26);
+      if (!clusters[normKey]) clusters[normKey] = { name: `${normKey.replace(/\b\w/g, c => c.toUpperCase())} Series`, videoIds: [], sampleTitles: [] };
+      clusters[normKey].videoIds.push(vid.id);
+      if (clusters[normKey].sampleTitles.length < 3) clusters[normKey].sampleTitles.push(vid.title);
+    });
+    state.playlistClusters = Object.values(clusters).filter(c => c.videoIds.length >= 2).sort((a, b) => b.videoIds.length - a.videoIds.length).slice(0, 6);
+    if (!state.playlistClusters.length && state.videos.length) {
+      state.playlistClusters = [{ name: `${state.oauth.channelTitle || 'Channel'} Best Uploads`, videoIds: state.videos.slice(0, 10).map(x => x.id), sampleTitles: state.videos.slice(0, 3).map(x => x.title) }];
+    }
+    showToast(`Created ${state.playlistClusters.length} topic playlist group(s)!`);
+    renderAll();
+  }));
+
+  document.querySelectorAll('.create-yt-pl-btn').forEach(btn => {
+    btn.addEventListener('click', () => withButtonLoading(btn, 'Creating...', async () => {
+      const idx = Number(btn.getAttribute('data-create-pl-idx'));
+      const pl = state.playlistClusters[idx];
+      if (!pl) return;
+      if (!state.oauth.connected || !state.oauth.accessToken) {
+        showToast('YouTube पर Playlist बनाने के लिए पहले 1-Click OAuth Reconnect करें', 'info');
+        openChannelConnectModal();
+        return;
+      }
+      try {
+        const res = await fetch('https://www.googleapis.com/youtube/v3/playlists?part=snippet,status', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ snippet: { title: pl.name.slice(0, 140), description: `Auto-organized by SSIRO YT OS (${pl.videoIds.length} videos)` }, status: { privacyStatus: 'public' } })
+        });
+        if (!res.ok) throw new Error(`Playlist API HTTP ${res.status}`);
+        const created = await res.json();
+        pl.createdId = created.id;
+        for (const vidId of pl.videoIds.slice(0, 15)) {
+          await fetch('https://www.googleapis.com/youtube/v3/playlistItems?part=snippet', {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ snippet: { playlistId: created.id, resourceId: { kind: 'youtube#video', videoId: vidId } } })
+          });
+        }
+        addLog('Playlist Organizer', `Created YouTube Playlist "${pl.name}" (${pl.videoIds.length} videos)`, 'emerald');
+        showToast(`Created "${pl.name}" on YouTube!`);
+        renderAll();
+      } catch (err) {
+        showToast(`Playlist create failed: ${err.message}`, 'error');
+      }
+    }));
+  });
+
   // SEO Surgeon events
   const seoPick = document.getElementById('seoVideoPicker');
   if (seoPick) seoPick.addEventListener('change', e => { state.selectedVideoId = e.target.value; renderAll(); });
@@ -4584,6 +4874,108 @@ function bindViewEvents() {
   if (seoBG) seoBG.addEventListener('click', () => launchPaidBridge('gemini', v, 'SEO Title, Description & Tags Fix'));
   const seoBC = document.getElementById('seoBridgeChatGPT');
   if (seoBC) seoBC.addEventListener('click', () => launchPaidBridge('chatgpt', v, 'SEO Title, Description & Tags Fix'));
+
+  const revCur = document.getElementById('revenueCurrencySel');
+  if (revCur) revCur.addEventListener('change', e => { state.revenueCurrency = e.target.value; saveState(); renderAll(); });
+  const revNiche = document.getElementById('revenueNicheSel');
+  if (revNiche) revNiche.addEventListener('change', e => { state.revenueNiche = e.target.value; saveState(); renderAll(); });
+
+  const genAbBtn = document.getElementById('genAbTitlesBtn');
+  if (genAbBtn) genAbBtn.addEventListener('click', () => withButtonLoading(genAbBtn, 'Generating...', async () => {
+    const res = await runMasterAI({
+      taskType: 'seo',
+      systemPrompt: 'Generate 3 high-CTR YouTube titles in Hindi/Hinglish as STRICT JSON array of objects: [{"angle":"Curiosity","title":"..."},{"angle":"Hard Proof","title":"..."},{"angle":"Question Hook","title":"..."}]. Each title <= 88 chars.',
+      userPrompt: `Original Title: ${v.title}\nDescription: ${(v.description || '').slice(0, 400)}`,
+      demoFallbackFn: () => JSON.stringify([
+        { angle: 'Curiosity Gap', title: `${v.title.slice(0, 52)} — वो सच जो छिपाया गया!` },
+        { angle: 'Hard Evidence', title: `${v.title.slice(0, 52)} | प्रमाण और पूरा विश्लेषण` },
+        { angle: 'Direct Question', title: `क्या सच में ${v.title.slice(0, 58)}? (Full Proof)` }
+      ])
+    });
+    try {
+      const m = res.text.match(/\[[\s\S]*\]/);
+      const arr = JSON.parse(m ? m[0] : res.text);
+      if (Array.isArray(arr) && arr.length) state.abTitles = arr.slice(0, 3);
+    } catch (e) {
+      state.abTitles = [{ angle: 'AI Option', title: res.text.slice(0, 90) }];
+    }
+    showToast(`3 A/B Title hooks ready via ${res.providerUsed}`);
+    renderAll();
+  }));
+  document.querySelectorAll('.pick-ab-title-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const newT = btn.getAttribute('data-pick-ab-title');
+      if (!newT) return;
+      v.optimizedTitle = newT.slice(0, 98);
+      const tIn = document.getElementById('seoTitleInput');
+      if (tIn) tIn.value = v.optimizedTitle;
+      refreshLiveSeoScore();
+      saveState();
+      showToast('Selected A/B Title applied to SEO Editor!');
+    });
+  });
+
+  const genCpBtn = document.getElementById('genChapterPinBtn');
+  if (genCpBtn) genCpBtn.addEventListener('click', () => withButtonLoading(genCpBtn, 'Generating...', async () => {
+    const res = await runMasterAI({
+      taskType: 'seo',
+      systemPrompt: 'Return STRICT JSON ONLY with keys: chapters (multiline string with 00:00 timestamps in Hindi/Hinglish), pinnedComment (1 short engaging Hindi/Hinglish question + call to watch key timestamp).',
+      userPrompt: `Title: ${v.title}\nDuration: ${v.duration}\nTranscript: ${String(v.transcript || v.description || '').slice(0, 1800)}`,
+      demoFallbackFn: () => JSON.stringify({
+        chapters: `00:00 मुख्य सवाल और परिचय\n02:30 ऐतिहासिक प्रमाण और तथ्य\n06:15 सबसे बड़ा खुलासा\n10:00 अंतिम निष्कर्ष`,
+        pinnedComment: `📌 इस विषय पर आपकी क्या राय है? कमेंट में ज़रूर लिखें!\n⏱️ सबसे ज़रूरी प्रमाण देखने के लिए सीधे 02:30 पर जाएँ।`
+      })
+    });
+    try {
+      const parsed = extractJsonFromAI(res.text);
+      state.chapterPinResult = {
+        chapters: String(parsed.chapters || '').trim(),
+        pinnedComment: String(parsed.pinnedComment || '').trim()
+      };
+    } catch (e) {
+      state.chapterPinResult = { chapters: '00:00 Intro\n03:00 Main Evidence\n08:00 Conclusion', pinnedComment: res.text.slice(0, 300) };
+    }
+    showToast(`Chapters & Pinned Comment ready via ${res.providerUsed}`);
+    renderAll();
+  }));
+  document.getElementById('insertChaptersBtn')?.addEventListener('click', () => {
+    if (!state.chapterPinResult?.chapters) return;
+    const dIn = document.getElementById('seoDescInput');
+    const curDesc = (dIn?.value || v.optimizedDescription || '').trim();
+    const updated = `${curDesc}\n\n⏱️ Chapters:\n${state.chapterPinResult.chapters}`.slice(0, 4800);
+    if (dIn) dIn.value = updated;
+    v.optimizedDescription = updated;
+    refreshLiveSeoScore();
+    saveState();
+    showToast('Chapters inserted into Description!');
+  });
+  document.getElementById('copyPinBtn')?.addEventListener('click', () => {
+    const txt = document.getElementById('pinCommentDraftIn')?.value || state.chapterPinResult?.pinnedComment || '';
+    copyText(txt, 'Pinned Comment copied!');
+  });
+  const postPinBtn = document.getElementById('postPinYtBtn');
+  if (postPinBtn) postPinBtn.addEventListener('click', () => withButtonLoading(postPinBtn, 'Posting...', async () => {
+    const txt = (document.getElementById('pinCommentDraftIn')?.value || '').trim();
+    if (!txt) { showToast('Write comment text first', 'error'); return; }
+    if (!state.oauth.connected || !state.oauth.accessToken) {
+      showToast('कमेंट पोस्ट करने के लिए 1-Click OAuth Reconnect करें', 'info');
+      openChannelConnectModal();
+      return;
+    }
+    if (String(v.id).startsWith('vid_')) { showToast('Select a synced real video first', 'info'); return; }
+    try {
+      const res = await fetch('https://www.googleapis.com/youtube/v3/commentThreads?part=snippet', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ snippet: { videoId: v.id, topLevelComment: { snippet: { textOriginal: txt } } } })
+      });
+      if (!res.ok) throw new Error(`YouTube Comment API HTTP ${res.status}`);
+      addLog('Pinned Comment', `Posted comment on "${v.title.slice(0, 40)}" (YouTube Studio से Pin करें)`, 'emerald');
+      showToast('✅ Comment YouTube पर पोस्ट हो गया! (YouTube Studio से 1-क्लिक Pin कर लें)');
+    } catch (err) {
+      showToast(`Post failed: ${err.message}`, 'error');
+    }
+  }));
 
   // Clipper events
   const clipPick = document.getElementById('clipperVideoPicker');
@@ -4700,7 +5092,10 @@ function bindViewEvents() {
           fmt: state.clipperLab.clipFormat,
           enhance_voice: state.clipperLab.voicePolish,
           bleep_bad: state.clipperLab.smartBleep,
-          max_mb: state.clipperLab.compressTargetMb
+          max_mb: state.clipperLab.compressTargetMb,
+          watermark: (document.getElementById('clipWatermarkIn')?.value || state.clipperLab.watermarkText || '').trim(),
+          burn_captions: Boolean(state.clipperLab.burnCaptions),
+          fade_edges: state.clipperLab.fadeEdges !== false
         })
       });
       showToast('PC FFmpeg clip extraction started!');
@@ -4783,7 +5178,11 @@ function bindViewEvents() {
   const tsIn = document.getElementById('clipStudioTsIn');
   if (tsIn) tsIn.addEventListener('input', e => { state.clipperLab.studioTimestamps = e.target.value; });
   const vpCb = document.getElementById('clipVoicePolishCb');
-  if (vpCb) vpCb.addEventListener('change', e => { state.clipperLab.voicePolish = e.target.checked; });
+  if (vpCb) vpCb.addEventListener('change', e => { state.clipperLab.voicePolish = e.target.checked; saveState(); });
+  document.getElementById('clipWatermarkIn')?.addEventListener('input', e => { state.clipperLab.watermarkText = e.target.value; });
+  document.getElementById('clipWatermarkIn')?.addEventListener('change', () => saveState());
+  document.getElementById('clipBurnCaptionsCb')?.addEventListener('change', e => { state.clipperLab.burnCaptions = e.target.checked; saveState(); });
+  document.getElementById('clipFadeEdgesCb')?.addEventListener('change', e => { state.clipperLab.fadeEdges = e.target.checked; saveState(); });
   const parseTsBtn = document.getElementById('parseStudioTsBtn');
   if (parseTsBtn) parseTsBtn.addEventListener('click', () => {
     const raw = (document.getElementById('clipStudioTsIn')?.value || '').trim();

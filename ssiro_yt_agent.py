@@ -97,6 +97,23 @@ def get_youtube_service():
     return build("youtube", "v3", credentials=creds)
 
 
+def send_telegram_alert(message_text):
+    bot_token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+    if not bot_token or not chat_id:
+        return False
+    try:
+        r = requests.post(
+            f"https://api.telegram.org/bot{bot_token}/sendMessage",
+            json={"chat_id": chat_id, "text": str(message_text)[:3900], "disable_web_page_preview": True},
+            timeout=15,
+        )
+        return r.ok
+    except Exception as e:
+        print(f"[Telegram Skip] {e}")
+        return False
+
+
 def main():
     yt = get_youtube_service()
     auto_pilot = os.getenv("AUTO_PILOT_MODE", "false").lower() == "true"
@@ -184,6 +201,14 @@ def main():
     save_daily_state(daily_state)
     with open("ssiro_audit_report.json", "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
+    summary_msg = (
+        f"📊 SSIRO YT OS 24x7 रिपोर्ट ({today_key})\n"
+        f"• कमज़ोर SEO वीडियो मिले: {len(report)}\n"
+        f"• आज ऑटो-अपडेट किए गए: {updated} (कुल {edited_today + updated}/{daily_cap})\n"
+        + ("\n".join(f"  - {r['oldTitle'][:50]}" for r in report[:5]) if report else "✅ चैनल के सभी ताज़ा वीडियो अच्छी स्थिति में हैं!")
+    )
+    if report or updated:
+        send_telegram_alert(summary_msg)
     print(f"Audit complete. Flagged {len(report)} videos, Auto-Updated {updated} (Today total: {edited_today + updated}/{daily_cap}).")
 
 

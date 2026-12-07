@@ -424,7 +424,27 @@ def parse_ts_lines(raw):
     return out
 
 
-def worker_extract(jid, url, raw_ts, skill, fmt, trim_gaps, enhance_voice, bleep_bad, max_mb=0):
+def sanitize_overlay_text(raw):
+    cleaned = re.sub(r"[^A-Za-z0-9 @._\-]", "", str(raw or "")).strip()
+    return cleaned[:36]
+
+
+def build_video_filter(watermark="", fade_edges=False, sub_path=None):
+    vfs = []
+    if fade_edges:
+        vfs.append("fade=t=in:st=0:d=0.4")
+    safe_wm = sanitize_overlay_text(watermark)
+    if safe_wm:
+        vfs.append(f"drawtext=text='{safe_wm}':fontcolor=white@0.85:fontsize=20:x=w-tw-20:y=h-th-20:box=1:boxcolor=black@0.45:boxborderw=6")
+    if sub_path and Path(sub_path).exists():
+        # Escape path for FFmpeg subtitles filter cleanly on Windows and Linux
+        sub_esc = str(Path(sub_path).resolve()).replace("\\", "/").replace(":", "\\:")
+        vfs.append(f"subtitles='{sub_esc}':force_style='Fontsize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=3'")
+    return ",".join(vfs)
+
+
+def worker_extract(jid, url, raw_ts, skill, fmt, trim_gaps, enhance_voice, bleep_bad, max_mb=0, watermark="", burn_captions=False, fade_edges=False):
+    sub_tmp = None
     try:
         if not is_valid_youtube_url(url):
             set_job(jid, status="error", error="Invalid YouTube video URL.")
@@ -434,6 +454,18 @@ def worker_extract(jid, url, raw_ts, skill, fmt, trim_gaps, enhance_voice, bleep
             set_job(jid, status="error", error="No valid timestamps.")
             return
         fmt = "mp3" if fmt == "mp3" else "mp4"
+        if fmt == "mp4" and burn_captions:
+            sub_dir = INBOX_DIR / f"__cap_{jid}"
+            sub_dir.mkdir(exist_ok=True)
+            log_job(jid, "Fetching subtitles for Auto-Captions burn-in...")
+            run_cmd(
+                ["yt-dlp", "--skip-download", "--write-auto-sub", "--write-sub", "--sub-lang", "hi,en",
+                 "--convert-subs", "srt", "-o", str(sub_dir / "cap.%(ext)s"), "--", url.strip()],
+                jid,
+            )
+            srts = list(sub_dir.glob("*.srt"))
+            if srts:
+                sub_tmp = srts[0]
         created = []
         for idx, c in enumerate(clips, 1):
             log_job(jid, f"[{idx}/{len(clips)}] Extracting {c['start']}-{c['end']} ({c['label']})...")
@@ -469,11 +501,11 @@ def worker_extract(jid, url, raw_ts, skill, fmt, trim_gaps, enhance_voice, bleep
                     log_job(jid, f"FFmpeg audio failed for {c['label']}: {fout[-120:]}")
                     continue
             else:
-                # Re-encode video properly when container isn't mp4 or trim_gaps changes duration, else copy video + process audio
-                need_v_reencode = src.suffix.lower() != ".mp4" or trim_gaps
+                vf = build_video_filter(watermark=watermark, fade_edges=fade_edges, sub_path=sub_tmp if burn_captions else None)
+                need_v_reencode = src.suffix.lower() != ".mp4" or trim_gaps or bool(vf)
                 v_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"] if need_v_reencode else ["-c:v", "copy"]
                 if af or need_v_reencode:
-                    fcmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)] + v_args + (["-af", af] if af else []) + ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dst)]
+                    fcmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)] + (["-vf", vf] if vf else []) + v_args + (["-af", af] if af else []) + ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dst)]
                     frc, fout = run_cmd(fcmd)
                     if frc == 0:
                         src.unlink(missing_ok=True)
@@ -512,6 +544,8 @@ def worker_extract(jid, url, raw_ts, skill, fmt, trim_gaps, enhance_voice, bleep
         set_job(jid, status="done", files=created)
     except Exception as e:
         set_job(jid, status="error", error=str(e))
+    finally:
+        shutil.rmtree(INBOX_DIR / f"__cap_{jid}", ignore_errors=True)
 
 
 def worker_merge(jid, items, out_name):
@@ -908,6 +942,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     bool(body.get("enhance_voice", True)),
                     bool(body.get("bleep_bad", True)),
                     int(body.get("max_mb", 0) or 0),
+                    str(body.get("watermark", "")),
+                    bool(body.get("burn_captions", False)),
+                    bool(body.get("fade_edges", False)),
                 ),
                 daemon=True,
             ).start()
