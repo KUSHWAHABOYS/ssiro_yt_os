@@ -1,0 +1,52 @@
+name: SSIRO YT OS 24x7 YouTube Agent
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+jobs:
+  ssiro-yt-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Restore Daily Cap & 14-Day Cooldown State
+        uses: actions/cache@v4
+        with:
+          path: ssiro_daily_state.json
+          key: ssiro-state-${{ github.run_id }}
+          restore-keys: |
+            ssiro-state-
+
+      - name: Install Dependencies
+        run: pip install requests google-auth google-auth-oauthlib google-api-python-client youtube-transcript-api
+
+      - name: Run 24x7 SSIRO YT Agent
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          AUTO_PILOT_MODE: "false"
+          DAILY_SAFE_CAP: "4"
+        run: python ssiro_yt_agent.py
+
+      - name: Upload Audit Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ssiro-audit-report
+          path: |
+            ssiro_audit_report.json
+            ssiro_daily_state.json
+          if-no-files-found: ignore

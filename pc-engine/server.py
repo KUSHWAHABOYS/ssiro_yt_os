@@ -1,0 +1,966 @@
+#!/usr/bin/env python3
+"""SSIRO Studio OS v4.5 — Hardened Local PC Engine (UI + FFmpeg/yt-dlp Server)."""
+import http.server, ipaddress, json, mimetypes, os, re, secrets, shutil, socket, socketserver, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, zipfile
+from pathlib import Path
+
+ENGINE_DIR = Path(__file__).resolve().parent
+ROOT_DIR = ENGINE_DIR.parent
+DOCS_DIR = ROOT_DIR / "docs"
+BUILTIN_AUDIO_DIR = ENGINE_DIR / "assets" / "audio"
+CONFIG_FILE = ENGINE_DIR / "studio_config.json"
+PORT = 5050
+NO_WIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w")
+
+MAX_JSON_BODY = 1_048_576  # 1 MB max JSON payload
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB max raw upload
+PIN_MAX_FAILS = 5
+PIN_LOCKOUT_SEC = 300
+YOUTUBE_HOSTS = {
+    "youtube.com", "www.youtube.com", "m.youtube.com",
+    "youtu.be", "music.youtube.com", "studio.youtube.com"
+}
+
+JOBS = {}
+JOBS_LOCK = threading.Lock()
+PIN_ATTEMPTS = {}  # ip -> {"fails": int, "locked_until": float}
+PIN_LOCK = threading.Lock()
+CACHED_GEMS = []
+
+
+def detect_drive_sync_root():
+    for p in [
+        Path("G:/My Drive/SSIRO_Studio_Sync"),
+        Path("H:/My Drive/SSIRO_Studio_Sync"),
+        Path.home() / "Google Drive" / "My Drive" / "SSIRO_Studio_Sync",
+        Path.home() / "My Drive" / "SSIRO_Studio_Sync",
+    ]:
+        if p.parent.exists():
+            p.mkdir(parents=True, exist_ok=True)
+            return p
+    fb = ENGINE_DIR / "sync_local"
+    fb.mkdir(parents=True, exist_ok=True)
+    return fb
+
+
+def detect_drive_music_dir():
+    for p in [
+        Path("G:/My Drive/MUSIC & SOUND EFECT AND VOICE OVER"),
+        Path("H:/My Drive/MUSIC & SOUND EFECT AND VOICE OVER"),
+        Path.home() / "Google Drive" / "My Drive" / "MUSIC & SOUND EFECT AND VOICE OVER",
+    ]:
+        if p.exists():
+            return p
+    return None
+
+
+def load_cfg():
+    default_cfg = {
+        "pin": f"{secrets.randbelow(900000) + 100000}",
+        "sync_root": str(detect_drive_sync_root()),
+        "channel_url": "",
+        "gemini_api_key": "",
+        "scout_enabled": False,
+        "allowed_origins": ["https://kushwahaboys.github.io"],
+        "allow_pkg_scripts": False,
+    }
+    cfg = dict(default_cfg)
+    if CONFIG_FILE.exists():
+        try:
+            loaded = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                cfg.update(loaded)
+        except Exception:
+            # Preserve corrupt config backup and regenerate cleanly
+            try:
+                shutil.copy2(CONFIG_FILE, ENGINE_DIR / "studio_config.corrupt.json")
+            except Exception:
+                pass
+            CONFIG_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    else:
+        CONFIG_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+    root = Path(cfg["sync_root"])
+    for sub in ("01_Inbox_Clips", "02_Proofs_PDF", "03_Ready_From_AI", "app_live"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    return cfg
+
+
+def save_cfg():
+    CONFIG_FILE.write_text(json.dumps(CFG, indent=2), encoding="utf-8")
+
+
+CFG = load_cfg()
+SYNC_ROOT = Path(CFG["sync_root"]).resolve()
+INBOX_DIR = SYNC_ROOT / "01_Inbox_Clips"
+PROOFS_DIR = SYNC_ROOT / "02_Proofs_PDF"
+READY_DIR = SYNC_ROOT / "03_Ready_From_AI"
+STATE_FILE = SYNC_ROOT / "sync_state.json"
+SKILLS_FILE = SYNC_ROOT / "skills_registry.json"
+PLAN_FILE = SYNC_ROOT / "clip_plan.json"
+
+DEFAULT_SKILLS = [
+    {"id": "aiwalisarkar-documentary", "name": "AIWaliSarkar Evidence-Board", "badge": "1080p Board + Vintage 2D", "description": "Evidence board, zero-overlap red underlines & vintage 2D inserts."},
+    {"id": "dhruv-rathee-explainer-editor", "name": "Dhruv Rathee Explainer (Character Sheet)", "badge": "Look-Alike / 3D Host", "description": "Cold hook, 3-5s cuts, yellow highlighter sweeps & Character Sheet presenter."},
+    {"id": "decoding-indology-ssiro-master-editor", "name": "DECODING INDOLOGY / SSIRO Master", "badge": "2K Doc + Shorts + SEO", "description": "Full Hindi/Hinglish archaeological documentary workflow."},
+]
+
+
+def load_skills():
+    if SKILLS_FILE.exists():
+        try:
+            d = json.loads(SKILLS_FILE.read_text(encoding="utf-8"))
+            if isinstance(d.get("skills"), list) and d["skills"]:
+                return d["skills"]
+        except Exception:
+            pass
+    SKILLS_FILE.write_text(json.dumps({"version": "4.5", "skills": DEFAULT_SKILLS}, indent=2, ensure_ascii=False), encoding="utf-8")
+    return DEFAULT_SKILLS
+
+
+def get_lan_ip():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
+
+def safe_name(name):
+    return re.sub(r"[^A-Za-z0-9_\-\.]+", "_", name.strip()).strip("._") or "clip"
+
+
+def is_valid_youtube_url(url):
+    """Validate URL is strictly http(s) pointing to an official YouTube host (no flag injection)."""
+    if not url or not isinstance(url, str):
+        return False
+    u = url.strip()
+    if u.startswith("-") or len(u) > 512:
+        return False
+    try:
+        p = urllib.parse.urlparse(u)
+    except Exception:
+        return False
+    if p.scheme not in ("http", "https"):
+        return False
+    host = (p.hostname or "").lower()
+    return host in YOUTUBE_HOSTS
+
+
+def is_allowed_origin(origin):
+    """Strict CORS origin validation preventing prefix/suffix spoofing."""
+    if not origin:
+        return False
+    try:
+        p = urllib.parse.urlparse(origin)
+    except Exception:
+        return False
+    if p.scheme not in ("http", "https"):
+        return False
+    host = (p.hostname or "").lower()
+    if host in ("localhost", "127.0.0.1", "::1") and p.scheme == "http":
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private and p.scheme == "http":
+            return True
+    except ValueError:
+        pass
+    allowed_exact = {o.rstrip("/").lower() for o in CFG.get("allowed_origins", []) if isinstance(o, str)}
+    return origin.rstrip("/").lower() in allowed_exact
+
+
+def _prune_jobs_locked():
+    if len(JOBS) <= 80:
+        return
+    now = time.time()
+    stale = [k for k, v in JOBS.items() if v.get("status") != "running" and now - v.get("updated_ts", now) > 3600]
+    for k in stale[: len(JOBS) - 60]:
+        JOBS.pop(k, None)
+
+
+def log_job(jid, m):
+    with JOBS_LOCK:
+        if jid in JOBS:
+            logs = JOBS[jid]["logs"]
+            logs.append(m)
+            if len(logs) > 250:
+                del logs[: len(logs) - 250]
+            JOBS[jid]["updated_ts"] = time.time()
+
+
+def set_job(jid, **kw):
+    with JOBS_LOCK:
+        if jid in JOBS:
+            JOBS[jid].update(kw)
+            JOBS[jid]["updated_ts"] = time.time()
+        _prune_jobs_locked()
+
+
+def run_cmd(cmd, jid=None):
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=NO_WIN,
+    )
+    lines = []
+    for ln in proc.stdout:
+        ln = ln.rstrip()
+        if ln:
+            lines.append(ln)
+            if len(lines) > 500:
+                lines.pop(0)
+            if jid and (len(lines) % 4 == 0 or "ERROR" in ln or "100%" in ln):
+                log_job(jid, ln[:140])
+    proc.wait()
+    return proc.returncode, "\n".join(lines)
+
+
+def ts_to_sec(ts):
+    parts = [int(float(x)) for x in str(ts).strip().split(":")]
+    if len(parts) == 3:
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+    if len(parts) == 2:
+        return parts[0] * 60 + parts[1]
+    return parts[0]
+
+
+def get_duration_sec(media_path):
+    try:
+        rc, out = run_cmd([
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", str(media_path)
+        ])
+        if rc == 0 and out.strip():
+            return max(1.0, float(out.strip().splitlines()[-1]))
+    except Exception:
+        pass
+    return 0.0
+
+
+def audio_filter(trim_gaps, enhance_voice, bleep_ranges=None, clip_start_s=0):
+    """Build FFmpeg audio filter chain including Smart Censor Bleep muting when requested."""
+    fs = []
+    if bleep_ranges:
+        for rng in bleep_ranges:
+            m = re.match(r"^\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*[-–—to]+\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*$", str(rng), re.I)
+            if not m:
+                continue
+            s_abs = ts_to_sec(m.group(1))
+            e_abs = ts_to_sec(m.group(2))
+            s_rel = max(0.0, s_abs - clip_start_s)
+            e_rel = max(s_rel + 0.1, e_abs - clip_start_s)
+            if e_rel > s_rel:
+                fs.append(f"volume=enable='between(t,{s_rel:.2f},{e_rel:.2f})':volume=0")
+    if trim_gaps:
+        fs.append("silenceremove=stop_periods=-1:stop_duration=0.45:stop_threshold=-34dB")
+    if enhance_voice:
+        fs.append(
+            "highpass=f=60,"
+            "afftdn=nf=-25,"
+            "equalizer=f=110:t=q:w=1.1:g=4.0,"
+            "equalizer=f=300:t=q:w=1.4:g=-2.5,"
+            "equalizer=f=3200:t=q:w=1.2:g=3.0,"
+            "equalizer=f=8500:t=q:w=1.4:g=2.2,"
+            "acompressor=threshold=-16dB:ratio=2.5:attack=10:release=140:makeup=2,"
+            "alimiter=limit=0.92,"
+            "loudnorm=I=-14:TP=-1.0:LRA=9"
+        )
+    return ",".join(fs)
+
+
+def worker_scan_channel(jid, chan_url):
+    global CACHED_GEMS
+    try:
+        if not is_valid_youtube_url(chan_url):
+            set_job(jid, status="error", error="Invalid YouTube channel/playlist URL.")
+            return
+        log_job(jid, f"Fetching recent 40 videos from {chan_url}...")
+        cmd = ["yt-dlp", "--flat-playlist", "--playlist-end", "40", "--dump-json", "--", chan_url.strip()]
+        rc, out = run_cmd(cmd)
+        if rc != 0:
+            set_job(jid, status="error", error=out[-220:])
+            return
+        vids = []
+        for ln in out.splitlines():
+            if not ln.startswith("{"):
+                continue
+            try:
+                j = json.loads(ln)
+                dur = int(j.get("duration") or 0)
+                views = int(j.get("view_count") or 0)
+                vid = j.get("id")
+                if not vid or dur < 300:
+                    continue
+                vids.append({
+                    "id": vid,
+                    "title": j.get("title", "Untitled"),
+                    "url": f"https://www.youtube.com/watch?v={vid}",
+                    "views": views,
+                    "dur_min": round(dur / 60, 1),
+                })
+            except Exception:
+                continue
+        if not vids:
+            set_job(jid, status="error", error="No long videos found on this channel URL.")
+            return
+        med_views = sorted(v["views"] for v in vids)[len(vids) // 2]
+        for v in vids:
+            v["tag"] = "HIDDEN GEM" if v["views"] <= med_views else "PROVEN HIT"
+        vids.sort(key=lambda x: (0 if x["tag"] == "HIDDEN GEM" else 1, -x["dur_min"], x["views"]))
+        CACHED_GEMS = vids[:15]
+        set_job(jid, status="done", gems=CACHED_GEMS)
+        log_job(jid, f"Found {len(CACHED_GEMS)} top videos! Click 'Analyze' on any video for Step 2.")
+    except Exception as e:
+        set_job(jid, status="error", error=str(e))
+
+
+def worker_analyze(jid, url, title):
+    tmp_dir = ENGINE_DIR / f"__sub_{jid}"
+    try:
+        if not is_valid_youtube_url(url):
+            set_job(jid, status="error", error="Invalid YouTube video URL.")
+            return
+        tmp_dir.mkdir(exist_ok=True)
+        log_job(jid, "Downloading Hindi/English transcript via yt-dlp...")
+        run_cmd(
+            ["yt-dlp", "--skip-download", "--write-auto-sub", "--write-sub", "--sub-lang", "hi,en",
+             "--convert-subs", "srt", "-o", str(tmp_dir / "sub.%(ext)s"), "--", url.strip()],
+            jid,
+        )
+        srts = list(tmp_dir.glob("*.srt"))
+        if not srts:
+            set_job(jid, status="error", error="No subtitles available on this video.")
+            return
+        raw_srt = srts[0].read_text(encoding="utf-8", errors="replace")
+        blocks = re.split(r"\n\s*\n", raw_srt)
+        compact = []
+        for b in blocks:
+            ls = [x.strip() for x in b.splitlines() if x.strip()]
+            if len(ls) >= 3 and "-->" in ls[1]:
+                t0 = ls[1].split("-->")[0].split(",")[0].strip()
+                txt = re.sub(r"<[^>]+>", "", " ".join(ls[2:]))
+                compact.append(f"[{t0}] {txt}")
+        transcript = "\n".join(compact)[:45000]
+        (INBOX_DIR / f"transcript_{safe_name(title)[:35]}.txt").write_text(transcript, encoding="utf-8")
+
+        key = CFG.get("gemini_api_key", "").strip()
+        if not key:
+            set_job(
+                jid,
+                status="done",
+                transcript=transcript,
+                warning="Transcript saved to 01_Inbox_Clips! Add Gemini API Key in Step 1 for automatic timestamp extraction.",
+            )
+            return
+
+        log_job(jid, "Calling Gemini 2.5 AI to find Full Debates + Viral Shorts + Smart Bleeps...")
+        prompt = f"""Analyze this Hindi/English YouTube live debate transcript and return STRICT JSON ONLY (no markdown fences) with keys:
+"video_url": "{url}",
+"video_title": "{title}",
+"long_debates": [list of 1 to 3 COMPLETE debate segments (10-30 min each). CRITICAL: A debate MUST start from the exact beginning where the caller/topic starts and run cleanly to its complete conclusion — NEVER cut mid-debate. Each item: {{"title":"short_name","start":"HH:MM:SS","end":"HH:MM:SS","summary":"1-line Hindi summary","bleeps":["HH:MM:SS-HH:MM:SS" for any abusive/profane words to mute, else []]}}],
+"viral_shorts": [list of 4 to 6 standalone viral Shorts (45-90 sec each) with fresh standalone hooks and complete punchlines. Same fields: title, start, end, summary, bleeps].
+
+Transcript:
+{transcript}"""
+        req_body = json.dumps({
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json"},
+        }).encode("utf-8")
+        text_out = None
+        last_err = None
+        for model_name in ("gemini-2.5-flash", "gemini-flash-latest"):
+            try:
+                req = urllib.request.Request(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={urllib.parse.quote(key)}",
+                    data=req_body,
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    rj = json.loads(resp.read().decode("utf-8"))
+                text_out = rj["candidates"][0]["content"]["parts"][0]["text"]
+                break
+            except Exception as api_err:
+                last_err = api_err
+        if not text_out:
+            raise RuntimeError(f"Gemini analysis failed: {last_err}")
+
+        plan = json.loads(text_out)
+        PLAN_FILE.write_text(json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
+        set_job(jid, status="done", plan=plan, transcript=transcript)
+        log_job(jid, "AI Plan ready! Review checkboxes above & approve clips.")
+    except Exception as e:
+        set_job(jid, status="error", error=str(e))
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def parse_ts_lines(raw):
+    out = []
+    for i, ln in enumerate(raw.splitlines(), 1):
+        ln = ln.strip()
+        if not ln:
+            continue
+        parts = [p.strip() for p in ln.split("|")]
+        m = re.search(r"(\d{1,2}:\d{2}(?::\d{2})?)\s*[-–—to]+\s*(\d{1,2}:\d{2}(?::\d{2})?)", parts[0], re.I)
+        if not m:
+            continue
+        label = safe_name(parts[1]) if len(parts) > 1 and not parts[1].upper().startswith("BLEEP:") else f"clip_{i:02d}"
+        bleeps = []
+        for p in parts[1:]:
+            if p.upper().startswith("BLEEP:"):
+                bleeps = [x.strip() for x in p[6:].split(",") if x.strip()]
+        out.append({"start": m.group(1), "end": m.group(2), "label": label, "bleeps": bleeps})
+    return out
+
+
+def worker_extract(jid, url, raw_ts, skill, fmt, trim_gaps, enhance_voice, bleep_bad, max_mb=0):
+    try:
+        if not is_valid_youtube_url(url):
+            set_job(jid, status="error", error="Invalid YouTube video URL.")
+            return
+        clips = parse_ts_lines(raw_ts)
+        if not clips:
+            set_job(jid, status="error", error="No valid timestamps.")
+            return
+        fmt = "mp3" if fmt == "mp3" else "mp4"
+        created = []
+        for idx, c in enumerate(clips, 1):
+            log_job(jid, f"[{idx}/{len(clips)}] Extracting {c['start']}-{c['end']} ({c['label']})...")
+            tmp_tpl = str(INBOX_DIR / f"__tmp_{jid}_{idx}.%(ext)s")
+            sec = f"*{c['start']}-{c['end']}"
+            cmd = (
+                ["yt-dlp", "--no-playlist", "--download-sections", sec, "-x", "--audio-format", "mp3", "--audio-quality", "192K", "-o", tmp_tpl, "--", url.strip()]
+                if fmt == "mp3"
+                else ["yt-dlp", "--no-playlist", "--download-sections", sec, "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format", "mp4", "-o", tmp_tpl, "--", url.strip()]
+            )
+            rc, out = run_cmd(cmd, jid)
+            if rc != 0:
+                log_job(jid, f"Error clip {idx}: {out[-150:]}")
+                continue
+            ms = list(INBOX_DIR.glob(f"__tmp_{jid}_{idx}.*"))
+            if not ms:
+                continue
+            src = ms[0]
+            ext = "mp3" if fmt == "mp3" else "mp4"
+            dst = INBOX_DIR / f"{c['label']}.{ext}"
+            k = 1
+            while dst.exists():
+                dst = INBOX_DIR / f"{c['label']}_{k}.{ext}"
+                k += 1
+
+            af = audio_filter(trim_gaps, enhance_voice, c["bleeps"] if bleep_bad else [], ts_to_sec(c["start"]))
+            if fmt == "mp3":
+                fcmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)] + (["-af", af] if af else []) + ["-b:a", "192k", str(dst)]
+                frc, fout = run_cmd(fcmd)
+                if frc == 0:
+                    src.unlink(missing_ok=True)
+                else:
+                    log_job(jid, f"FFmpeg audio failed for {c['label']}: {fout[-120:]}")
+                    continue
+            else:
+                # Re-encode video properly when container isn't mp4 or trim_gaps changes duration, else copy video + process audio
+                need_v_reencode = src.suffix.lower() != ".mp4" or trim_gaps
+                v_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"] if need_v_reencode else ["-c:v", "copy"]
+                if af or need_v_reencode:
+                    fcmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)] + v_args + (["-af", af] if af else []) + ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dst)]
+                    frc, fout = run_cmd(fcmd)
+                    if frc == 0:
+                        src.unlink(missing_ok=True)
+                    else:
+                        log_job(jid, f"FFmpeg failed for {c['label']}: {fout[-120:]}")
+                        continue
+                else:
+                    src.rename(dst)
+
+            # Optional compression target (<42MB / <88MB)
+            if fmt == "mp4" and max_mb and dst.exists():
+                sz_mb = dst.stat().st_size / (1024 * 1024)
+                if sz_mb > float(max_mb):
+                    dur_s = get_duration_sec(dst) or max(10, ts_to_sec(c["end"]) - ts_to_sec(c["start"]))
+                    total_kbps = (float(max_mb) * 8192.0) / max(dur_s, 10)
+                    a_kbps = 96
+                    v_kbps = max(240, min(3500, int(total_kbps - a_kbps)))
+                    comp_dst = dst.with_name(f"{dst.stem}_under{int(max_mb)}MB.mp4")
+                    ccmd = [
+                        "ffmpeg", "-y", "-loglevel", "error", "-i", str(dst),
+                        "-vf", "scale='min(1280,iw)':-2",
+                        "-c:v", "libx264", "-preset", "slow",
+                        "-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps*1.25)}k", "-bufsize", f"{v_kbps*2}k",
+                        "-c:a", "aac", "-b:a", f"{a_kbps}k", "-movflags", "+faststart", str(comp_dst)
+                    ]
+                    crc, _ = run_cmd(ccmd)
+                    if crc == 0:
+                        created.append(comp_dst.name)
+
+            created.append(dst.name)
+            log_job(jid, f"✓ Synced: {dst.name}")
+        STATE_FILE.write_text(
+            json.dumps({"updated_at": time.strftime("%Y-%m-%d %H:%M:%S"), "source_url": url, "requested_skill": skill, "inbox_clips": created}, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        set_job(jid, status="done", files=created)
+    except Exception as e:
+        set_job(jid, status="error", error=str(e))
+
+
+def worker_merge(jid, items, out_name):
+    lf = READY_DIR / f"__concat_{jid}.txt"
+    try:
+        valid_paths = []
+        for it in items:
+            if "/" not in str(it):
+                continue
+            b, n = str(it).split("/", 1)
+            base_dir = INBOX_DIR if b == "inbox" else READY_DIR
+            p = (base_dir / os.path.basename(n)).resolve()
+            if p.exists() and p.is_file() and p.is_relative_to(base_dir.resolve()):
+                valid_paths.append(p)
+        if not valid_paths:
+            set_job(jid, status="error", error="No valid source files selected to merge.")
+            return
+        with open(lf, "w", encoding="utf-8") as f:
+            for p in valid_paths:
+                f.write("file '" + str(p).replace("'", "'\\''") + "'\n")
+        fn = safe_name(out_name)
+        fn = fn if fn.lower().endswith(".mp4") else fn + ".mp4"
+        dst = READY_DIR / fn
+        rc, _ = run_cmd(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lf), "-c", "copy", "-movflags", "+faststart", str(dst)])
+        if rc != 0:
+            rc2, out2 = run_cmd(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lf), "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dst)])
+            if rc2 != 0:
+                set_job(jid, status="error", error=out2[-200:])
+                return
+        set_job(jid, status="done", files=[fn])
+        log_job(jid, f"Merged: {fn}")
+    except Exception as e:
+        set_job(jid, status="error", error=str(e))
+    finally:
+        lf.unlink(missing_ok=True)
+
+
+def safe_extract_zip(zip_path, dest_dir):
+    dest_resolved = dest_dir.resolve()
+    with zipfile.ZipFile(zip_path) as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            target = (dest_resolved / info.filename).resolve()
+            if not target.is_relative_to(dest_resolved):
+                raise ValueError(f"Blocked unsafe zip path traversal: {info.filename}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info, "r") as src_f, open(target, "wb") as dst_f:
+                shutil.copyfileobj(src_f, dst_f)
+
+
+def worker_render_pkg(jid, fn):
+    work = ENGINE_DIR / f"__render_{jid}"
+    try:
+        if not CFG.get("allow_pkg_scripts", False):
+            set_job(
+                jid,
+                status="error",
+                error="Security Policy: Arbitrary render_all.py execution is disabled by default. Set allow_pkg_scripts=true in studio_config.json only for trusted packages.",
+            )
+            return
+        zp = (READY_DIR / os.path.basename(fn)).resolve()
+        if not zp.exists() or not zp.is_relative_to(READY_DIR.resolve()):
+            set_job(jid, status="error", error="Package zip not found in 03_Ready_From_AI.")
+            return
+        work.mkdir(exist_ok=True)
+        safe_extract_zip(zp, work)
+        sc = next(work.rglob("render_all.py"), None)
+        if not sc:
+            set_job(jid, status="error", error="render_all.py missing.")
+            return
+        rc, out = run_cmd([sys.executable, str(sc), str(READY_DIR)], jid)
+        if rc != 0:
+            set_job(jid, status="error", error=out[-220:])
+            return
+        set_job(jid, status="done")
+        log_job(jid, "PC Render completed!")
+    except Exception as e:
+        set_job(jid, status="error", error=str(e))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def scout_loop():
+    last_run = 0.0
+    while True:
+        time.sleep(30)
+        if CFG.get("scout_enabled") and is_valid_youtube_url(CFG.get("channel_url", "")):
+            if time.time() - last_run >= 1800:
+                last_run = time.time()
+                jid = "auto_" + uuid.uuid4().hex[:5]
+                with JOBS_LOCK:
+                    JOBS[jid] = {"status": "running", "logs": [], "updated_ts": time.time()}
+                worker_scan_channel(jid, CFG["channel_url"])
+
+
+threading.Thread(target=scout_loop, daemon=True).start()
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, fmt, *a):
+        pass
+
+    def _cors(self):
+        o = self.headers.get("Origin", "")
+        if is_allowed_origin(o):
+            self.send_header("Access-Control-Allow-Origin", o)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-SSIRO-PIN")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+
+    def _pin_check(self):
+        client_ip = self.client_address[0]
+        now = time.time()
+        with PIN_LOCK:
+            rec = PIN_ATTEMPTS.get(client_ip)
+            if rec and rec["locked_until"] > now:
+                return False, True
+        supplied = self.headers.get("X-SSIRO-PIN", "")
+        ok = bool(supplied) and secrets.compare_digest(str(supplied), str(CFG["pin"]))
+        with PIN_LOCK:
+            if ok:
+                PIN_ATTEMPTS.pop(client_ip, None)
+            else:
+                rec = PIN_ATTEMPTS.setdefault(client_ip, {"fails": 0, "locked_until": 0.0})
+                rec["fails"] += 1
+                if rec["fails"] >= PIN_MAX_FAILS:
+                    rec["locked_until"] = now + PIN_LOCKOUT_SEC
+                    rec["fails"] = 0
+        return ok, False
+
+    def _json(self, obj, code=200):
+        b = json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        self._cors()
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _read_content_length(self, max_allowed):
+        raw = self.headers.get("Content-Length", "0")
+        try:
+            n = int(raw)
+        except ValueError:
+            return None
+        if n < 0 or n > max_allowed:
+            return None
+        return n
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._cors()
+        self.end_headers()
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path in ("/", "/index.html", "/manifest.json", "/sw.js", "/icon-192.png", "/icon-512.png") or parsed.path.startswith("/icons/"):
+            rel = "index.html" if parsed.path == "/" else parsed.path.lstrip("/")
+            app_live_dir = (SYNC_ROOT / "app_live").resolve()
+            f = None
+            if rel == "index.html" and app_live_dir.exists():
+                cands = [p for p in app_live_dir.glob("index*.html") if p.is_file() and p.stat().st_size > 1000]
+                if cands:
+                    cands.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+                    f = cands[0]
+            if f is None:
+                live = (app_live_dir / rel).resolve()
+                if live.exists() and live.is_file() and live.is_relative_to(app_live_dir):
+                    f = live
+            if f is None:
+                root_cand = (ROOT_DIR / rel).resolve()
+                if root_cand.exists() and root_cand.is_file() and root_cand.is_relative_to(ROOT_DIR.resolve()):
+                    f = root_cand
+                elif DOCS_DIR.exists():
+                    docs_cand = (DOCS_DIR / rel).resolve()
+                    if docs_cand.exists() and docs_cand.is_file() and docs_cand.is_relative_to(DOCS_DIR.resolve()):
+                        f = docs_cand
+            if f and f.exists():
+                b = f.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", mimetypes.guess_type(str(f))[0] or "application/octet-stream")
+                self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+                return
+            self.send_error(404)
+            return
+
+        ok, locked = self._pin_check()
+        if locked:
+            self._json({"error": "Too many failed PIN attempts. Try again in 5 minutes."}, 429)
+            return
+        if not ok:
+            self._json({"error": "Unauthorized (send valid X-SSIRO-PIN header)"}, 401)
+            return
+
+        if parsed.path == "/api/status":
+            self._json({
+                "yt_dlp": bool(shutil.which("yt-dlp")),
+                "ffmpeg": bool(shutil.which("ffmpeg")),
+                "ffprobe": bool(shutil.which("ffprobe")),
+                "lan_url": f"http://{get_lan_ip()}:{PORT}",
+                "sync_root": str(SYNC_ROOT),
+                "channel_url": CFG.get("channel_url", ""),
+                "has_gemini_key": bool(CFG.get("gemini_api_key")),
+                "scout_enabled": bool(CFG.get("scout_enabled")),
+                "cached_gems": CACHED_GEMS,
+                "version": "4.5",
+                "ota_mode": "Full Auto-Update (UI + Engine)",
+            })
+        elif parsed.path == "/api/skills":
+            self._json({"skills": load_skills()})
+        elif parsed.path == "/api/load_drive_plan":
+            if PLAN_FILE.exists():
+                try:
+                    self._json({"ok": True, "plan": json.loads(PLAN_FILE.read_text(encoding="utf-8"))})
+                except Exception as e:
+                    self._json({"ok": False, "error": f"Corrupt clip_plan.json: {e}"}, 500)
+            else:
+                self._json({"ok": False, "error": "No clip_plan.json in SSIRO_Studio_Sync yet."})
+        elif parsed.path == "/api/files":
+            def ls(d):
+                return [
+                    {"name": p.name, "size_mb": round(p.stat().st_size / 1048576, 2)}
+                    for p in sorted(d.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True)
+                    if p.is_file() and not p.name.startswith("__")
+                ] if d.exists() else []
+            music = [{"name": p.name, "size_mb": round(p.stat().st_size / 1048576, 2), "source": "Built-in"} for p in sorted(BUILTIN_AUDIO_DIR.glob("*")) if p.is_file()]
+            dm = detect_drive_music_dir()
+            if dm:
+                seen = {m["name"] for m in music}
+                for p in sorted(dm.glob("*")):
+                    if p.is_file() and p.suffix.lower() in (".mp3", ".wav") and p.name not in seen:
+                        music.append({"name": p.name, "size_mb": round(p.stat().st_size / 1048576, 2), "source": "Drive"})
+            self._json({"inbox": ls(INBOX_DIR), "proofs": ls(PROOFS_DIR), "ready": ls(READY_DIR), "music": music})
+        elif parsed.path.startswith("/api/job/"):
+            with JOBS_LOCK:
+                self._json(JOBS.get(parsed.path.split("/")[-1], {"status": "error", "error": "Unknown"}))
+        elif parsed.path.startswith("/download/"):
+            pts = parsed.path.split("/", 3)
+            if len(pts) < 4 or not pts[3]:
+                self.send_error(400)
+                return
+            b, fn = pts[2], os.path.basename(urllib.parse.unquote(pts[3]))
+            bucket_map = {"ready": READY_DIR, "inbox": INBOX_DIR, "proofs": PROOFS_DIR, "music": BUILTIN_AUDIO_DIR}
+            if b not in bucket_map:
+                self.send_error(404)
+                return
+            base_d = bucket_map[b].resolve()
+            t = (base_d / fn).resolve()
+            if b == "music" and not t.exists():
+                dm = detect_drive_music_dir()
+                if dm:
+                    base_d = dm.resolve()
+                    t = (base_d / fn).resolve()
+            if not t.exists() or not t.is_file() or not t.is_relative_to(base_d):
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self._cors()
+            self.send_header("Content-Type", mimetypes.guess_type(str(t))[0] or "application/octet-stream")
+            self.send_header("Content-Disposition", f'attachment; filename="{safe_name(t.name)}"')
+            self.send_header("Content-Length", str(t.stat().st_size))
+            self.end_headers()
+            with open(t, "rb") as f:
+                shutil.copyfileobj(f, self.wfile)
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+        ok, locked = self._pin_check()
+        if locked:
+            self._json({"error": "Too many failed PIN attempts. Try again in 5 minutes."}, 429)
+            return
+        if not ok:
+            self._json({"error": "Unauthorized (send valid X-SSIRO-PIN header)"}, 401)
+            return
+
+        if parsed.path == "/api/upload_raw":
+            length = self._read_content_length(MAX_UPLOAD_BYTES)
+            if length is None:
+                self._json({"error": "Invalid or too large Content-Length"}, 413)
+                return
+            raw_fn = safe_name(qs.get("filename", ["file.bin"])[0])
+            ext = Path(raw_fn).suffix.lower()
+            is_a = ext in (".wav", ".mp3", ".m4a", ".flac", ".ogg")
+            is_v = ext in (".mp4", ".mov", ".mkv", ".webm")
+            dest = INBOX_DIR if (is_a or is_v) else PROOFS_DIR
+            tmp = dest / f"__up_{uuid.uuid4().hex[:6]}_{raw_fn}"
+            with open(tmp, "wb") as f:
+                rem = length
+                while rem > 0:
+                    ch = self.rfile.read(min(1048576, rem))
+                    if not ch:
+                        break
+                    f.write(ch)
+                    rem -= len(ch)
+            do_c = qs.get("compress", ["1"])[0] == "1"
+            do_p = qs.get("polish", ["1"])[0] == "1"
+            target_ext = ".mp3" if is_a else (".mp4" if is_v else ext)
+            fin = dest / f"{Path(raw_fn).stem}{target_ext}"
+            k = 1
+            while fin.exists():
+                fin = dest / f"{Path(raw_fn).stem}_{k}{target_ext}"
+                k += 1
+            if (is_a or is_v) and (do_c or do_p):
+                af = audio_filter(is_a, do_p)
+                cmd = (
+                    ["ffmpeg", "-y", "-loglevel", "error", "-i", str(tmp)] + (["-af", af] if af else []) + ["-b:a", "192k", str(fin)]
+                    if is_a
+                    else ["ffmpeg", "-y", "-loglevel", "error", "-i", str(tmp), "-vf", "scale='min(1280,iw)':-2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-pix_fmt", "yuv420p"]
+                    + (["-af", af] if af else [])
+                    + ["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(fin)]
+                )
+                rc, _ = run_cmd(cmd)
+                if rc == 0:
+                    tmp.unlink(missing_ok=True)
+                else:
+                    fin = dest / raw_fn
+                    tmp.rename(fin)
+            else:
+                tmp.rename(fin)
+            self._json({"ok": True, "saved_name": fin.name, "folder": dest.name, "size_mb": round(fin.stat().st_size / 1048576, 2)})
+            return
+
+        length = self._read_content_length(MAX_JSON_BODY)
+        if length is None:
+            self._json({"error": "Invalid or oversized JSON payload"}, 413)
+            return
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+            if not isinstance(body, dict):
+                raise ValueError("JSON body must be an object")
+        except Exception as e:
+            self._json({"error": f"Invalid JSON: {e}"}, 400)
+            return
+
+        if parsed.path == "/api/scout/config":
+            if body.get("channel_url"):
+                cu = str(body["channel_url"]).strip()
+                if not is_valid_youtube_url(cu):
+                    self._json({"error": "Invalid YouTube channel URL"}, 400)
+                    return
+                CFG["channel_url"] = cu
+            if body.get("gemini_api_key"):
+                CFG["gemini_api_key"] = str(body["gemini_api_key"]).strip()
+            save_cfg()
+            self._json({"ok": True})
+        elif parsed.path == "/api/scout/toggle":
+            CFG["scout_enabled"] = bool(body.get("enabled", False))
+            save_cfg()
+            self._json({"enabled": CFG["scout_enabled"]})
+        elif parsed.path == "/api/scout/scan":
+            cu = body.get("channel_url") or CFG.get("channel_url", "")
+            if not is_valid_youtube_url(cu):
+                self._json({"error": "Provide a valid YouTube channel URL"}, 400)
+                return
+            jid = uuid.uuid4().hex[:8]
+            with JOBS_LOCK:
+                JOBS[jid] = {"status": "running", "logs": ["Starting channel scan..."], "updated_ts": time.time()}
+            threading.Thread(target=worker_scan_channel, args=(jid, cu), daemon=True).start()
+            self._json({"job_id": jid})
+        elif parsed.path == "/api/scout/analyze":
+            u = body.get("url", "")
+            if not is_valid_youtube_url(u):
+                self._json({"error": "Provide a valid YouTube video URL"}, 400)
+                return
+            jid = uuid.uuid4().hex[:8]
+            with JOBS_LOCK:
+                JOBS[jid] = {"status": "running", "logs": ["Starting AI analysis..."], "updated_ts": time.time()}
+            threading.Thread(target=worker_analyze, args=(jid, u, str(body.get("title", "Video"))), daemon=True).start()
+            self._json({"job_id": jid})
+        elif parsed.path == "/api/extract":
+            u = body.get("url", "")
+            if not is_valid_youtube_url(u):
+                self._json({"error": "Provide a valid YouTube video URL"}, 400)
+                return
+            jid = uuid.uuid4().hex[:8]
+            with JOBS_LOCK:
+                JOBS[jid] = {"status": "running", "logs": ["Starting extraction..."], "updated_ts": time.time()}
+            threading.Thread(
+                target=worker_extract,
+                args=(
+                    jid,
+                    u,
+                    str(body.get("timestamps", "")),
+                    str(body.get("skill", "dhruv-rathee-explainer-editor")),
+                    str(body.get("fmt", "mp4")),
+                    bool(body.get("trim_gaps", False)),
+                    bool(body.get("enhance_voice", True)),
+                    bool(body.get("bleep_bad", True)),
+                    int(body.get("max_mb", 0) or 0),
+                ),
+                daemon=True,
+            ).start()
+            self._json({"job_id": jid})
+        elif parsed.path == "/api/merge":
+            jid = uuid.uuid4().hex[:8]
+            with JOBS_LOCK:
+                JOBS[jid] = {"status": "running", "logs": ["Merging..."], "updated_ts": time.time()}
+            threading.Thread(target=worker_merge, args=(jid, body.get("files", []), str(body.get("output_name", "Merged.mp4"))), daemon=True).start()
+            self._json({"job_id": jid})
+        elif parsed.path == "/api/render_pkg":
+            jid = uuid.uuid4().hex[:8]
+            with JOBS_LOCK:
+                JOBS[jid] = {"status": "running", "logs": ["Checking render package..."], "updated_ts": time.time()}
+            threading.Thread(target=worker_render_pkg, args=(jid, str(body.get("filename", ""))), daemon=True).start()
+            self._json({"job_id": jid})
+        elif parsed.path == "/api/change_pin":
+            np = str(body.get("new_pin", "")).strip()
+            if len(np) < 6 or not np.isalnum():
+                self._json({"error": "PIN must be at least 6 alphanumeric characters"}, 400)
+                return
+            CFG["pin"] = np
+            save_cfg()
+            self._json({"ok": True})
+        elif parsed.path == "/api/clear_sync":
+            sc = body.get("scope", "all")
+            ds = []
+            if sc in ("inbox", "all"):
+                ds.append(INBOX_DIR)
+            if sc in ("ready", "all"):
+                ds.append(READY_DIR)
+            if sc == "all":
+                ds.append(PROOFS_DIR)
+            n = 0
+            for d in ds:
+                if d.exists() and d.resolve().is_relative_to(SYNC_ROOT):
+                    for p in d.iterdir():
+                        if p.is_file():
+                            p.unlink()
+                            n += 1
+            if sc in ("inbox", "all") and STATE_FILE.exists():
+                STATE_FILE.unlink()
+            self._json({"deleted": n, "ok": True})
+        else:
+            self.send_error(404)
+
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+if __name__ == "__main__":
+    print(f"SSIRO Studio OS v4.5 PC Engine running at http://127.0.0.1:{PORT} (LAN: http://{get_lan_ip()}:{PORT})")
+    print(f"PIN configured in {CONFIG_FILE}")
+    Server(("0.0.0.0", PORT), Handler).serve_forever()

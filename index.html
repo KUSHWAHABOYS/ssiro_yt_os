@@ -101,9 +101,9 @@
     body.dark-mode #floatingChatDrawer, body.dark-mode #modalBox { background-color: var(--bg-surface) !important; color: var(--text-ink) !important; }
     body.dark-mode .bg-white\/90, body.dark-mode .bg-white\/95 { background-color: rgba(20, 24, 36, 0.95) !important; }
     body.dark-mode .bg-stone-200 { background-color: #262D40 !important; color: var(--text-ink) !important; }
-    body.dark-mode .bg-gradient-to-br, body.dark-mode .bg-gradient-to-r { background-image: none !important; background-color: var(--bg-surface) !important; }
+    body.dark-mode .bg-gradient-to-br:not(.thumb-art-card), body.dark-mode .bg-gradient-to-r { background-image: none !important; background-color: var(--bg-surface) !important; }
     body.dark-mode button.bg-ink, body.dark-mode .bg-ink { background-color: #F4F4F5 !important; color: #18181B !important; }
-    body.dark-mode button.bg-ink:hover { background-color: #E4E4E7 !important; }
+    body.dark-mode button.bg-ink:hover, body.dark-mode .bg-ink:hover { background-color: #D4D4D8 !important; color: #18181B !important; }
     body.dark-mode .hover\:bg-stone-100:hover, body.dark-mode .hover\:bg-stone-200:hover, body.dark-mode .hover\:bg-stone-50:hover { background-color: var(--bg-hover) !important; }
     body.dark-mode .bg-emerald-50, body.dark-mode .bg-emerald-50\/40, body.dark-mode .bg-emerald-50\/60 { background-color: rgba(16, 185, 129, 0.14) !important; border-color: rgba(16, 185, 129, 0.35) !important; }
     body.dark-mode .text-emerald-700 { color: #6EE7B7 !important; }
@@ -191,9 +191,10 @@
           <span>Install App</span>
         </button>
 
-        <button id="runAuditBtn" class="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold bg-ink text-white px-3 py-1.5 rounded-xl hover:bg-zinc-800 transition whitespace-nowrap shrink-0">
+        <button id="runAuditBtn" class="inline-flex items-center gap-1.5 text-xs font-semibold bg-ink text-white px-2.5 sm:px-3 py-1.5 rounded-xl hover:bg-zinc-800 transition whitespace-nowrap shrink-0">
           <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-          <span>Run Full Audit</span>
+          <span class="hidden sm:inline">Run Full Audit</span>
+          <span class="sm:hidden">Audit</span>
         </button>
 
         <button id="fullscreenBtn" class="hidden lg:inline-flex p-2 rounded-xl bg-white border border-warmborder text-ink hover:bg-stone-50 transition shrink-0" title="Toggle Fullscreen Software View">
@@ -573,14 +574,29 @@ let state = {
     voicePolish: true,
     studioTimestamps: ''
   },
+  radarQuery: '',
   radarResults: [],
+  scriptTopic: '',
   scriptResult: '',
   repurposeResult: null,
+  pcEngine: {
+    url: 'http://127.0.0.1:5050',
+    pin: '',
+    connected: false,
+    status: null,
+    files: { inbox: [], ready: [], proofs: [] },
+    lastJobId: '',
+    jobStatus: '',
+    jobLogs: []
+  },
   ssiroSmart: {
     botName: 'SSIRO Smart',
     botToken: '',
     liveVideoInput: '',
     liveChatId: '',
+    nextPageToken: '',
+    seenMsgIds: [],
+    lastReplyAt: 0,
     running: false,
     voiceListen: false,
     autoBanOnRepeat: true,
@@ -600,8 +616,10 @@ function vaultEncryptStr(plain) {
     const keyBytes = new TextEncoder().encode(VAULT_SALT);
     const out = new Uint8Array(bytes.length);
     for (let i = 0; i < bytes.length; i++) out[i] = bytes[i] ^ keyBytes[i % keyBytes.length] ^ ((i * 31) & 0xff);
-    return 'ENCv1:' + btoa(String.fromCharCode(...out));
-  } catch (e) { return plain; }
+    let bin = '';
+    for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
+    return 'ENCv1:' + btoa(bin);
+  } catch (e) { return ''; }
 }
 function vaultDecryptStr(cipher) {
   if (!cipher || !String(cipher).startsWith('ENCv1:')) return cipher || '';
@@ -614,6 +632,106 @@ function vaultDecryptStr(cipher) {
   } catch (e) { return ''; }
 }
 
+async function aesEncryptPayload(plainText, passphrase) {
+  if (!window.crypto?.subtle) throw new Error('Web Crypto API not available (requires HTTPS or localhost)');
+  const enc = new TextEncoder();
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const keyMat = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    keyMat,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt']
+  );
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(plainText)));
+  const combined = new Uint8Array(salt.length + iv.length + cipher.length);
+  combined.set(salt, 0);
+  combined.set(iv, salt.length);
+  combined.set(cipher, salt.length + iv.length);
+  let bin = '';
+  for (let i = 0; i < combined.length; i++) bin += String.fromCharCode(combined[i]);
+  return 'AESv2:' + btoa(bin);
+}
+
+async function aesDecryptPayload(packed, passphrase) {
+  if (!window.crypto?.subtle) throw new Error('Web Crypto API not available');
+  if (!String(packed).startsWith('AESv2:')) throw new Error('Invalid AESv2 encrypted payload');
+  const bin = atob(String(packed).slice(6));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (bytes.length < 30) throw new Error('Corrupted encrypted payload');
+  const salt = bytes.slice(0, 16);
+  const iv = bytes.slice(16, 28);
+  const cipher = bytes.slice(28);
+  const enc = new TextEncoder();
+  const keyMat = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    keyMat,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt']
+  );
+  const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+  return new TextDecoder().decode(plainBuf);
+}
+
+function sanitizeImageUrl(url) {
+  const u = String(url || '').trim();
+  if (!u) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(u)) return u;
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(u) || /^blob:[^\s"'<>]+$/i.test(u)) return u;
+  return '';
+}
+
+function compressImageFile(file, maxSide = 512, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('File read failed'));
+    reader.onload = ev => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file'));
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL('image/jpeg', quality));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function extractJsonFromAI(rawText) {
+  const cleaned = String(rawText || '').replace(/```json|```/gi, '').trim();
+  try { return JSON.parse(cleaned); } catch (e) {}
+  const objMatch = cleaned.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
+  if (objMatch) return JSON.parse(objMatch[1]);
+  throw new Error('AI response did not contain valid JSON');
+}
+
+async function withButtonLoading(btn, loadingLabel, fn) {
+  if (!btn || btn.disabled) return;
+  const prevHtml = btn.innerHTML;
+  const prevDis = btn.disabled;
+  btn.disabled = true;
+  btn.textContent = loadingLabel;
+  try {
+    return await fn();
+  } finally {
+    if (document.body.contains(btn)) {
+      btn.disabled = prevDis;
+      btn.innerHTML = prevHtml;
+    }
+  }
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -622,16 +740,43 @@ function loadState() {
     if (saved.providers && Array.isArray(saved.providers)) {
       state.providers = AI_PROVIDERS_CATALOG.map(cat => {
         const match = saved.providers.find(x => x.id === cat.id);
-        const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash']; const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model; const decKey = vaultDecryptStr(match?.apiKey || ''); return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? 'ready' : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
+        const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash'];
+        const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model;
+        const decKey = vaultDecryptStr(match?.apiKey || '');
+        return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? 'ready' : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
       });
     }
     if (typeof saved.autopilot === 'boolean') state.autopilot = saved.autopilot;
     if (saved.dailySafeCap) state.dailySafeCap = saved.dailySafeCap;
     if (saved.scheduleHours) state.scheduleHours = saved.scheduleHours;
-    if (saved.oauth) state.oauth = { ...state.oauth, ...saved.oauth, clientId: vaultDecryptStr(saved.oauth.clientId || ''), ytApiKey: vaultDecryptStr(saved.oauth.ytApiKey || '') };
+    if (saved.oauth) {
+      // Never assume OAuth token is still live after reload (GIS tokens are volatile RAM-only)
+      state.oauth = {
+        ...state.oauth,
+        ...saved.oauth,
+        clientId: vaultDecryptStr(saved.oauth.clientId || ''),
+        ytApiKey: vaultDecryptStr(saved.oauth.ytApiKey || ''),
+        accessToken: '',
+        connected: false
+      };
+    }
     if (saved.theme) state.theme = saved.theme;
-    if (saved.customLogo) state.customLogo = saved.customLogo;
-    if (saved.hostPhoto) state.thumbLab.hostPhoto = saved.hostPhoto;
+    if (saved.customLogo) state.customLogo = sanitizeImageUrl(saved.customLogo) || null;
+    if (saved.hostPhoto) state.thumbLab.hostPhoto = sanitizeImageUrl(saved.hostPhoto) || null;
+    if (Array.isArray(saved.chatMessages) && saved.chatMessages.length) state.chatMessages = saved.chatMessages.slice(-30);
+    if (typeof saved.scriptTopic === 'string') state.scriptTopic = saved.scriptTopic;
+    if (typeof saved.scriptResult === 'string') state.scriptResult = saved.scriptResult;
+    if (typeof saved.radarQuery === 'string') state.radarQuery = saved.radarQuery;
+    if (Array.isArray(saved.radarResults)) state.radarResults = saved.radarResults;
+    if (saved.repurposeResult) state.repurposeResult = saved.repurposeResult;
+    if (saved.clipperLab && typeof saved.clipperLab === 'object') {
+      state.clipperLab = { ...state.clipperLab, ...saved.clipperLab, localVideoUrl: null, localVideoName: '', previewRange: null };
+    }
+    if (saved.pcEngineUrl) state.pcEngine.url = saved.pcEngineUrl;
+    try {
+      const sesPin = sessionStorage.getItem('ssiro_pc_pin');
+      if (sesPin) state.pcEngine.pin = sesPin;
+    } catch (e) {}
     if (Array.isArray(saved.savedChannels) && saved.savedChannels.length) {
       state.savedChannels = saved.savedChannels;
       state.selectedChannel = saved.selectedChannel || saved.savedChannels[0].id;
@@ -656,10 +801,44 @@ function saveState() {
       customLogo: state.customLogo,
       hostPhoto: state.thumbLab.hostPhoto,
       selectedChannel: state.selectedChannel,
-      savedChannels: state.savedChannels.map(ch => ({ id: ch.id, title: ch.title, email: ch.email || '', avatar: ch.avatar || '', subs: ch.subs || '', videos: (ch.videos || []).slice(0, 50) })),
-      oauth: { clientId: vaultEncryptStr(state.oauth.clientId), ytApiKey: vaultEncryptStr(state.oauth.ytApiKey), quickHandle: state.oauth.quickHandle, connected: state.oauth.connected, channelTitle: state.oauth.channelTitle }
+      chatMessages: (state.chatMessages || []).slice(-30),
+      scriptTopic: state.scriptTopic,
+      scriptResult: (state.scriptResult || '').slice(0, 8000),
+      radarQuery: state.radarQuery,
+      radarResults: (state.radarResults || []).slice(0, 6),
+      repurposeResult: state.repurposeResult,
+      pcEngineUrl: state.pcEngine.url,
+      clipperLab: {
+        platform: state.clipperLab.platform,
+        outputDir: state.clipperLab.outputDir,
+        sourceUrl: state.clipperLab.sourceUrl,
+        clipFormat: state.clipperLab.clipFormat,
+        compressTargetMb: state.clipperLab.compressTargetMb,
+        voicePolish: state.clipperLab.voicePolish,
+        studioTimestamps: state.clipperLab.studioTimestamps,
+        smartBleep: state.clipperLab.smartBleep,
+        autoRecommendStyle: state.clipperLab.autoRecommendStyle,
+        selectedSkills: state.clipperLab.selectedSkills
+      },
+      savedChannels: state.savedChannels.map(ch => ({
+        id: ch.id,
+        title: ch.title,
+        email: ch.email || '',
+        avatar: ch.avatar || '',
+        subs: ch.subs || '',
+        videos: (ch.videos || []).slice(0, 150).map(vid => ({ ...vid, transcript: String(vid.transcript || '').slice(0, 2500) }))
+      })),
+      oauth: {
+        clientId: vaultEncryptStr(state.oauth.clientId),
+        ytApiKey: vaultEncryptStr(state.oauth.ytApiKey),
+        quickHandle: state.oauth.quickHandle,
+        connected: false,
+        channelTitle: state.oauth.channelTitle
+      }
     }));
-  } catch (e) { /* sandbox-safe fallback */ }
+  } catch (e) {
+    showToast('Browser storage full — please clear old cache or use smaller logo/photo.', 'error');
+  }
 }
 
 // ============================================================================
@@ -674,7 +853,9 @@ function showToast(msg, type = 'success') {
     info: 'bg-white text-ink border-warmborder shadow-lg'
   };
   el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 shadow-lg fade-in ${styles[type] || styles.success}`;
-  el.innerHTML = `<span>${msg}</span>`;
+  const span = document.createElement('span');
+  span.textContent = String(msg || '');
+  el.appendChild(span);
   c.appendChild(el);
   setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 260); }, 3200);
 }
@@ -749,7 +930,8 @@ function evaluateVideoActionWindow(v, avgViews = 2000) {
     const left = Math.ceil(14 - daysSinceEdit);
     return { code: 'cooldown', badge: `🔒 Cooldown (${left}d left)`, tone: 'muted', shouldEdit: false, reason: `Recently edited — let YouTube algorithm re-index for ${left} more day(s) without churn.` };
   }
-  const isStrong = (v.views >= avgViews * 1.15 && v.ctr >= 5.5) || (v.healthScore >= 85 && v.views >= avgViews);
+  const hasRealCtr = !v.ctrEstimated && v.ctr > 0;
+  const isStrong = (v.views >= avgViews * 1.15 && (!hasRealCtr || v.ctr >= 5.5)) || (v.healthScore >= 85 && v.views >= avgViews);
   if (isStrong) {
     return { code: 'winner', badge: '🟢 Performing Well — Do Not Touch', tone: 'emerald', shouldEdit: false, reason: 'Strong velocity & healthy metadata — modifying a winning video can hurt reach.' };
   }
@@ -878,6 +1060,9 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = []) 
       } else {
         const errBody = await res.text().catch(() => '');
         lastErr = `Gemini ${mName} HTTP ${res.status} ${errBody.slice(0, 120)}`;
+        if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 429) {
+          throw new Error(lastErr);
+        }
       }
     }
     throw new Error(lastErr || 'Gemini call failed');
@@ -983,11 +1168,15 @@ function sendToChromeBridgeExtension(target, prompt, images = []) {
 window.addEventListener('message', (event) => {
   if (event.source !== window || !event.data) return;
   if (event.data.type === 'SSIRO_RETURN_THUMBNAILS' && Array.isArray(event.data.images)) {
+    let accepted = 0;
     event.data.images.slice(0, 3).forEach((img, idx) => {
-      if (img) state.thumbLab.slots[idx] = img;
+      const safeUrl = sanitizeImageUrl(img);
+      if (safeUrl) { state.thumbLab.slots[idx] = safeUrl; accepted++; }
     });
-    showToast(`Received ${Math.min(3, event.data.images.length)} thumbnail(s) from SSIRO Chrome Bridge!`);
-    if (state.activeTab === 'thumbnail') renderAll();
+    if (accepted > 0) {
+      showToast(`Received ${accepted} thumbnail(s) from SSIRO Chrome Bridge!`);
+      if (state.activeTab === 'thumbnail') renderAll();
+    }
   }
 });
 
@@ -1035,38 +1224,71 @@ function openPasteApplyModal(video = getSelectedVideo()) {
 // ============================================================================
 // REAL YOUTUBE OAUTH UPDATE (WITH SAFE DEMO FALLBACK)
 // ============================================================================
+function trimTagsForYouTube(tags = [], maxTotalChars = 450, maxCount = 15) {
+  const out = [];
+  let total = 0;
+  for (const raw of tags) {
+    const t = String(raw || '').trim().slice(0, 30);
+    if (!t || out.includes(t)) continue;
+    if (total + t.length + 2 > maxTotalChars || out.length >= maxCount) break;
+    out.push(t);
+    total += t.length + 2;
+  }
+  return out;
+}
+
 async function applyFixToYouTube(videoId) {
   const v = state.videos.find(x => x.id === videoId);
   if (!v) return;
-  if (state.oauth.connected && state.oauth.accessToken && !v.id.startsWith('vid_')) {
+  const safeTitle = String(v.optimizedTitle || v.title || '').trim().slice(0, 100);
+  const safeDesc = String(v.optimizedDescription || v.description || '').trim().slice(0, 5000);
+  const safeTags = trimTagsForYouTube(v.optimizedTags || v.tags || []);
+  if (!safeTitle) { showToast('Title cannot be empty!', 'error'); return; }
+
+  if (state.oauth.connected && state.oauth.accessToken && !v.id.startsWith('vid_') && !v.id.startsWith('studio_')) {
     try {
+      const snippetBody = {
+        title: safeTitle,
+        description: safeDesc,
+        tags: safeTags,
+        categoryId: v.categoryId || '27'
+      };
+      if (v.defaultLanguage) snippetBody.defaultLanguage = v.defaultLanguage;
+      if (v.defaultAudioLanguage) snippetBody.defaultAudioLanguage = v.defaultAudioLanguage;
       const res = await fetch('https://www.googleapis.com/youtube/v3/videos?part=snippet', {
         method: 'PUT',
         headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: v.id,
-          snippet: { title: v.optimizedTitle, description: v.optimizedDescription, tags: v.optimizedTags, categoryId: v.categoryId || '27' }
-        })
+        body: JSON.stringify({ id: v.id, snippet: snippetBody })
       });
+      if (res.status === 401) {
+        state.oauth.connected = false;
+        state.oauth.accessToken = '';
+        saveState();
+        throw new Error('OAuth token expired (401) — reconnect Google Auth in 24/7 Kit');
+      }
       if (!res.ok) throw new Error(`YouTube API ${res.status}`);
       showToast('Live YouTube video updated via OAuth!');
     } catch (err) {
-      showToast(`OAuth push error (${err.message}) — saved locally`, 'error');
+      showToast(`OAuth push error (${err.message})`, 'error');
+      renderAll();
       return;
     }
   } else {
-    showToast('Fix applied! (Connect Google OAuth in 24/7 Kit to push live to YouTube)');
+    showToast('Saved locally! (Connect Google OAuth in 24/7 Kit to push live to YouTube)', 'info');
   }
-  v.title = v.optimizedTitle;
-  v.description = v.optimizedDescription;
-  v.tags = [...v.optimizedTags];
-  v.hashtags = [...v.optimizedHashtags];
-  v.ctr = v.predictedCtr;
-  v.healthScore = Math.min(96, v.healthScore + 34);
-  v.status = 'healthy';
-  v.issues = ['Optimized by SSIRO YT OS', `New Projected CTR ${v.ctr}%`];
+  v.title = safeTitle;
+  v.optimizedTitle = safeTitle;
+  v.description = safeDesc;
+  v.optimizedDescription = safeDesc;
+  v.tags = [...safeTags];
+  v.optimizedTags = [...safeTags];
+  v.hashtags = [...(v.optimizedHashtags || [])];
+  v.healthScore = computeVidIqSeoScore(v).total;
+  v.status = v.healthScore >= 70 ? 'healthy' : 'critical';
+  v.issues = ['Updated by SSIRO YT OS', `SEO Score ${v.healthScore}/100`];
   v.applied = true;
   v.lastEditedAt = new Date().toISOString();
+  saveState();
   addLog('SEO Surgeon', `Updated Title, Description & Tags on "${v.title.slice(0, 34)}..."`, 'emerald');
   renderAll();
 }
@@ -1204,7 +1426,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  channel-os-audit:
+  ssiro-yt-audit:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -1215,10 +1437,18 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install Minimal Dependencies
-        run: pip install requests google-auth google-auth-oauthlib google-api-python-client
+      - name: Restore Daily Cap & 14-Day Cooldown State
+        uses: actions/cache@v4
+        with:
+          path: ssiro_daily_state.json
+          key: ssiro-state-\${{ github.run_id }}
+          restore-keys: |
+            ssiro-state-
 
-      - name: Run 24x7 Multi-AI Channel Doctor & SEO Surgeon
+      - name: Install Dependencies
+        run: pip install requests google-auth google-auth-oauthlib google-api-python-client youtube-transcript-api
+
+      - name: Run 24x7 SSIRO YT Agent
         env:
           YT_CLIENT_ID: \${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: \${{ secrets.YT_CLIENT_SECRET }}
@@ -1230,36 +1460,80 @@ jobs:
           AUTO_PILOT_MODE: "${state.autopilot ? 'true' : 'false'}"
           DAILY_SAFE_CAP: "${state.dailySafeCap}"
         run: python ssiro_yt_agent.py
+
+      - name: Upload Audit Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ssiro-audit-report
+          path: |
+            ssiro_audit_report.json
+            ssiro_daily_state.json
+          if-no-files-found: ignore
 `;
 }
 
 function generateGithubAgentPython() {
   return `#!/usr/bin/env python3
-"""
-SSIRO YT OS — 24/7 Autonomous YouTube Agent (GitHub Actions Worker)
-Runs completely FREE on GitHub Actions using Dynamic Multi-AI Fallback (Gemini -> Groq -> NVIDIA -> OpenRouter)
-and Official YouTube Data API OAuth Refresh Token.
-"""
-import os, json, requests
+"""SSIRO YT OS — 24/7 Autonomous YouTube Agent (GitHub Actions Worker)"""
+import datetime, json, os, re, requests
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
+try:
+    from youtube_transcript_api import YouTubeTranscriptApi
+except Exception:
+    YouTubeTranscriptApi = None
+
+STATE_PATH = "ssiro_daily_state.json"
 PROVIDERS = [
-    ("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.0-flash", os.getenv("GEMINI_API_KEY")),
+    ("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.5-flash", os.getenv("GEMINI_API_KEY")),
     ("Groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile", os.getenv("GROQ_API_KEY")),
     ("NVIDIA", "https://integrate.api.nvidia.com/v1/chat/completions", "meta/llama-3.3-70b-instruct", os.getenv("NVIDIA_API_KEY")),
     ("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free", os.getenv("OPENROUTER_API_KEY")),
 ]
 
+def load_daily_state():
+    if os.path.exists(STATE_PATH):
+        try:
+            with open(STATE_PATH, "r", encoding="utf-8") as f:
+                d = json.load(f)
+                if isinstance(d, dict): return d
+        except Exception: pass
+    return {"edited_videos": {}, "daily_counts": {}}
+
+def save_daily_state(st):
+    with open(STATE_PATH, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False, indent=2)
+
+def fetch_transcript_excerpt(video_id):
+    if not YouTubeTranscriptApi: return ""
+    try:
+        items = YouTubeTranscriptApi.get_transcript(video_id, languages=["hi", "en"])
+        return " ".join(x.get("text", "") for x in items)[:1500]
+    except Exception: return ""
+
+def trim_tags_to_youtube_limit(tags, max_total_chars=450, max_count=15):
+    clean, total = [], 0
+    for t in tags or []:
+        t_str = str(t).strip()[:30]
+        if not t_str or t_str in clean: continue
+        if total + len(t_str) + 2 > max_total_chars or len(clean) >= max_count: break
+        clean.append(t_str); total += len(t_str) + 2
+    return clean
+
+def extract_json_object(raw_text):
+    m = re.search(r"\\{[\\s\\S]*\\}", raw_text or "")
+    if not m: raise ValueError("Invalid JSON")
+    return json.loads(m.group(0))
+
 def ask_master_ai(prompt):
     for name, url, model, key in PROVIDERS:
-        if not key:
-            continue
+        if not key: continue
         try:
             r = requests.post(url, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                               json={"model": model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.6}, timeout=45)
             r.raise_for_status()
-            print(f"[Master Manager] Used {name} ({model})")
             return r.json()["choices"][0]["message"]["content"]
         except Exception as e:
             print(f"[Fallback] {name} failed: {e}")
@@ -1267,11 +1541,9 @@ def ask_master_ai(prompt):
 
 def get_youtube_service():
     creds = Credentials(
-        token=None,
-        refresh_token=os.environ["YT_REFRESH_TOKEN"],
+        token=None, refresh_token=os.environ["YT_REFRESH_TOKEN"],
         token_uri="https://oauth2.googleapis.com/token",
-        client_id=os.environ["YT_CLIENT_ID"],
-        client_secret=os.environ["YT_CLIENT_SECRET"],
+        client_id=os.environ["YT_CLIENT_ID"], client_secret=os.environ["YT_CLIENT_SECRET"],
         scopes=["https://www.googleapis.com/auth/youtube.force-ssl"]
     )
     return build("youtube", "v3", credentials=creds)
@@ -1279,46 +1551,39 @@ def get_youtube_service():
 def main():
     yt = get_youtube_service()
     auto_pilot = os.getenv("AUTO_PILOT_MODE", "false").lower() == "true"
-    safe_cap = int(os.getenv("DAILY_SAFE_CAP", "3"))
+    daily_cap = max(1, int(os.getenv("DAILY_SAFE_CAP", "4")))
+    today_key = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    daily_state = load_daily_state()
+    edited_today = int(daily_state["daily_counts"].get(today_key, 0))
     ch = yt.channels().list(part="contentDetails", mine=True).execute()
     uploads_id = ch["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
-    items = yt.playlistItems().list(part="snippet", playlistId=uploads_id, maxResults=10).execute()["items"]
-
-    updated = 0
-    report = []
-    for it in items:
-        vid_id = it["snippet"]["resourceId"]["videoId"]
-        title = it["snippet"]["title"]
-        desc = it["snippet"]["description"]
-        if len(desc) < 120 or len(title) < 28:
-            suggestion = ask_master_ai(
-                f"Optimize this YouTube video metadata in Hindi/Hinglish JSON with keys title, description, tags (list). Current Title: {title} | Current Desc: {desc}"
-            )
+    pl_items = yt.playlistItems().list(part="snippet", playlistId=uploads_id, maxResults=15).execute().get("items", [])
+    vid_ids = [it["snippet"]["resourceId"]["videoId"] for it in pl_items if it.get("snippet", {}).get("resourceId", {}).get("videoId")]
+    if not vid_ids: return
+    videos = yt.videos().list(part="snippet,statistics", id=",".join(vid_ids[:50])).execute().get("items", [])
+    avg_views = sum(int(v.get("statistics", {}).get("viewCount", 0)) for v in videos) / max(1, len(videos))
+    report, updated = [], 0
+    for v in videos:
+        vid_id = v["id"]; sn = v.get("snippet", {}); title = sn.get("title", ""); desc = sn.get("description", "")
+        tags = sn.get("tags", []); category_id = sn.get("categoryId", "27"); views = int(v.get("statistics", {}).get("viewCount", 0))
+        try: age_hrs = (now_utc - datetime.datetime.fromisoformat(sn.get("publishedAt", "").replace("Z", "+00:00"))).total_seconds() / 3600.0
+        except Exception: age_hrs = 72.0
+        last_edit_iso = daily_state["edited_videos"].get(vid_id)
+        if last_edit_iso and (now_utc - datetime.datetime.fromisoformat(last_edit_iso)).total_seconds() / 86400.0 < 14: continue
+        if age_hrs < 24 or (views >= avg_views * 1.15 and len(title) >= 35 and len(desc) >= 150 and len(tags) >= 5): continue
+        if len(desc) < 150 or len(title) < 35 or len(tags) < 5:
+            suggestion = ask_master_ai(f"Optimize this YouTube video in Hindi/Hinglish STRICT JSON (keys: title, description, tags). Title: {title} | Desc: {desc[:500]} | Transcript: {fetch_transcript_excerpt(vid_id)}")
             report.append({"videoId": vid_id, "oldTitle": title, "aiSuggestion": suggestion})
-            if auto_pilot and updated < safe_cap:
+            if auto_pilot and (edited_today + updated) < daily_cap:
                 try:
-                    clean = suggestion.strip().removeprefix(chr(96)*3 + "json").removesuffix(chr(96)*3).strip()
-                    parsed = json.loads(clean)
-                    yt.videos().update(
-                        part="snippet",
-                        body={
-                            "id": vid_id,
-                            "snippet": {
-                                "title": parsed.get("title", title)[:98],
-                                "description": parsed.get("description", desc),
-                                "tags": parsed.get("tags", [])[:15],
-                                "categoryId": it["snippet"].get("categoryId", "27")
-                            }
-                        }
-                    ).execute()
-                    updated += 1
-                    print(f"[Auto-Pilot Applied] Updated {vid_id} ({updated}/{safe_cap})")
-                except Exception as up_err:
-                    print(f"[Safe Skip] Could not auto-apply {vid_id}: {up_err}")
-
-    with open("channel_os_report.json", "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, indent=2)
-    print(f"Audit complete. Flagged {len(report)} videos.")
+                    parsed = extract_json_object(suggestion)
+                    yt.videos().update(part="snippet", body={"id": vid_id, "snippet": {"title": str(parsed.get("title") or title)[:98], "description": str(parsed.get("description") or desc)[:4800], "tags": trim_tags_to_youtube_limit(parsed.get("tags") or tags), "categoryId": category_id}}).execute()
+                    updated += 1; daily_state["edited_videos"][vid_id] = now_utc.isoformat(); daily_state["daily_counts"][today_key] = edited_today + updated
+                except Exception as up_err: print(f"[Safe Skip] {vid_id}: {up_err}")
+    save_daily_state(daily_state)
+    with open("ssiro_audit_report.json", "w", encoding="utf-8") as f: json.dump(report, f, ensure_ascii=False, indent=2)
+    print(f"Audit complete. Flagged {len(report)} videos, Auto-Updated {updated}.")
 
 if __name__ == "__main__":
     main()
@@ -1394,85 +1659,87 @@ function drawVariant2DCanvas(vr, tl) {
   const W = canvas.width, H = canvas.height;
   const fontFam = (tl.detected?.font || 'Khand').replace(' Bold', '').split('/')[0].trim();
 
-  const drawScene = (img1, img2) => {
+  const drawScene = async (img1, img2) => {
+    try { if (document.fonts?.ready) await document.fonts.ready; } catch (e) {}
     ctx.clearRect(0, 0, W, H);
+    const isVert = H > W;
 
     if (vr.id === 'A') {
-      // VARIANT A: Left Deep Charcoal Text Zone + Right Evidence Frame with Red Zoom Circle & Arrow
       const g = ctx.createLinearGradient(0, 0, W, H);
       g.addColorStop(0, '#18181b');
       g.addColorStop(1, '#451a03');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, H);
 
+      const ix = isVert ? 24 : Math.round(W * 0.47);
+      const iy = isVert ? Math.round(H * 0.34) : 24;
+      const iw = isVert ? W - 48 : Math.round(W * 0.49);
+      const ih = isVert ? Math.round(H * 0.42) : Math.round(H * 0.72);
       if (img1) {
         ctx.save();
-        ctx.beginPath(); ctx.roundRect(300, 24, 316, 260, 14); ctx.clip();
-        const sc = Math.max(316 / img1.width, 260 / img1.height);
-        ctx.drawImage(img1, 300 + (316 - img1.width * sc)/2, 24 + (260 - img1.height * sc)/2, img1.width * sc, img1.height * sc);
+        ctx.beginPath(); ctx.roundRect(ix, iy, iw, ih, 14); ctx.clip();
+        const sc = Math.max(iw / img1.width, ih / img1.height);
+        ctx.drawImage(img1, ix + (iw - img1.width * sc) / 2, iy + (ih - img1.height * sc) / 2, img1.width * sc, img1.height * sc);
         ctx.restore();
       } else {
         ctx.fillStyle = 'rgba(255,255,255,0.07)';
-        ctx.fillRect(300, 24, 316, 260);
+        ctx.fillRect(ix, iy, iw, ih);
       }
-      // Red Proof Zoom Circle
       ctx.strokeStyle = '#EF4444'; ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.arc(458, 154, 58, 0, Math.PI * 2); ctx.stroke();
-      // Left 2-Line Headline
+      ctx.beginPath(); ctx.arc(ix + iw / 2, iy + ih / 2, Math.min(iw, ih) * 0.22, 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = `bold 38px "${fontFam}", Inter, sans-serif`;
-      ctx.fillText(vr.hook1.slice(0, 18), 24, 145);
+      ctx.font = `bold ${isVert ? 32 : 38}px "${fontFam}", Inter, sans-serif`;
+      ctx.fillText(String(vr.hook1 || '').slice(0, 18), 24, isVert ? 120 : 145);
       ctx.fillStyle = '#FACC15';
-      ctx.font = `bold 42px "${fontFam}", Inter, sans-serif`;
-      ctx.fillText(vr.hook2.slice(0, 18), 24, 200);
+      ctx.font = `bold ${isVert ? 36 : 42}px "${fontFam}", Inter, sans-serif`;
+      ctx.fillText(String(vr.hook2 || '').slice(0, 18), 24, isVert ? 168 : 200);
 
     } else if (vr.id === 'B') {
-      // VARIANT B: True 50/50 Split Contrast / Debate Face-Off
-      ctx.fillStyle = '#064e3b'; ctx.fillRect(0, 0, W/2, H);
-      ctx.fillStyle = '#7f1d1d'; ctx.fillRect(W/2, 0, W/2, H);
+      ctx.fillStyle = '#064e3b'; ctx.fillRect(0, 0, W / 2, H);
+      ctx.fillStyle = '#7f1d1d'; ctx.fillRect(W / 2, 0, W / 2, H);
       if (img1) {
-        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W/2 - 4, H); ctx.clip();
-        const sc = Math.max((W/2) / img1.width, H / img1.height);
-        ctx.drawImage(img1, ((W/2) - img1.width*sc)/2, (H - img1.height*sc)/2, img1.width*sc, img1.height*sc);
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W / 2 - 4, H); ctx.clip();
+        const sc = Math.max((W / 2) / img1.width, H / img1.height);
+        ctx.drawImage(img1, ((W / 2) - img1.width * sc) / 2, (H - img1.height * sc) / 2, img1.width * sc, img1.height * sc);
         ctx.restore();
       }
       if (img2) {
-        ctx.save(); ctx.beginPath(); ctx.rect(W/2 + 4, 0, W/2 - 4, H); ctx.clip();
-        const sc = Math.max((W/2) / img2.width, H / img2.height);
-        ctx.drawImage(img2, W/2 + ((W/2) - img2.width*sc)/2, (H - img2.height*sc)/2, img2.width*sc, img2.height*sc);
+        ctx.save(); ctx.beginPath(); ctx.rect(W / 2 + 4, 0, W / 2 - 4, H); ctx.clip();
+        const sc = Math.max((W / 2) / img2.width, H / img2.height);
+        ctx.drawImage(img2, W / 2 + ((W / 2) - img2.width * sc) / 2, (H - img2.height * sc) / 2, img2.width * sc, img2.height * sc);
         ctx.restore();
       }
-      // Center Divider + VS Badge
-      ctx.fillStyle = '#FACC15'; ctx.fillRect(W/2 - 3, 0, 6, H);
-      ctx.fillStyle = '#E63946'; ctx.beginPath(); ctx.arc(W/2, H/2 - 15, 28, 0, Math.PI*2); ctx.fill();
-      ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 22px Inter, sans-serif'; ctx.fillText('VS', W/2 - 15, H/2 - 7);
-      // Bottom Dark Scrim + Centered Headline
+      ctx.fillStyle = '#FACC15'; ctx.fillRect(W / 2 - 3, 0, 6, H);
+      ctx.fillStyle = '#E63946'; ctx.beginPath(); ctx.arc(W / 2, H / 2 - 15, 28, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 22px Inter, sans-serif'; ctx.fillText('VS', W / 2 - 15, H / 2 - 7);
       ctx.fillStyle = 'rgba(0,0,0,0.78)'; ctx.fillRect(0, H - 108, W, 108);
-      ctx.fillStyle = '#FFFFFF'; ctx.font = `bold 34px "${fontFam}", Inter, sans-serif`;
-      ctx.fillText(vr.hook1.slice(0, 26), 24, H - 62);
-      ctx.fillStyle = '#FACC15'; ctx.font = `bold 38px "${fontFam}", Inter, sans-serif`;
-      ctx.fillText(vr.hook2.slice(0, 26), 24, H - 18);
+      ctx.fillStyle = '#FFFFFF'; ctx.font = `bold ${isVert ? 28 : 34}px "${fontFam}", Inter, sans-serif`;
+      ctx.fillText(String(vr.hook1 || '').slice(0, 24), 24, H - 62);
+      ctx.fillStyle = '#FACC15'; ctx.font = `bold ${isVert ? 30 : 38}px "${fontFam}", Inter, sans-serif`;
+      ctx.fillText(String(vr.hook2 || '').slice(0, 24), 24, H - 18);
 
     } else {
-      // VARIANT C: Minimalist Dark Vignette + Right Cutout Portrait + Giant 2-Line Hook
-      const g = ctx.createRadialGradient(W*0.7, H*0.5, 40, W*0.5, H*0.5, W*0.7);
+      const g = ctx.createRadialGradient(W * 0.7, H * 0.5, 40, W * 0.5, H * 0.5, Math.max(W, H) * 0.7);
       g.addColorStop(0, '#3f3f46'); g.addColorStop(1, '#09090b');
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      const ix = isVert ? 40 : Math.round(W * 0.59);
+      const iy = isVert ? Math.round(H * 0.36) : 20;
+      const iw = isVert ? W - 80 : Math.round(W * 0.375);
+      const ih = isVert ? Math.round(H * 0.45) : Math.round(H * 0.89);
       if (img1) {
-        ctx.save(); ctx.beginPath(); ctx.roundRect(380, 20, 240, 320, 20); ctx.clip();
-        const sc = Math.max(240 / img1.width, 320 / img1.height);
-        ctx.drawImage(img1, 380 + (240 - img1.width*sc)/2, 20 + (320 - img1.height*sc)/2, img1.width*sc, img1.height*sc);
+        ctx.save(); ctx.beginPath(); ctx.roundRect(ix, iy, iw, ih, 20); ctx.clip();
+        const sc = Math.max(iw / img1.width, ih / img1.height);
+        ctx.drawImage(img1, ix + (iw - img1.width * sc) / 2, iy + (ih - img1.height * sc) / 2, img1.width * sc, img1.height * sc);
         ctx.restore();
       }
       ctx.fillStyle = '#FACC15';
-      ctx.font = `bold 46px "${fontFam}", Inter, sans-serif`;
-      ctx.fillText(vr.hook1.slice(0, 16), 28, 155);
+      ctx.font = `bold ${isVert ? 36 : 46}px "${fontFam}", Inter, sans-serif`;
+      ctx.fillText(String(vr.hook1 || '').slice(0, 16), 28, isVert ? 120 : 155);
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = `bold 44px "${fontFam}", Inter, sans-serif`;
-      ctx.fillText(vr.hook2.slice(0, 16), 28, 215);
+      ctx.font = `bold ${isVert ? 34 : 44}px "${fontFam}", Inter, sans-serif`;
+      ctx.fillText(String(vr.hook2 || '').slice(0, 16), 28, isVert ? 170 : 215);
     }
 
-    // Top-Left Layout Badge + Bottom-Right YouTube Timestamp Safe-Zone
     ctx.fillStyle = 'rgba(24,24,27,0.88)'; ctx.fillRect(16, 14, 155, 24);
     ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 11px Inter, sans-serif';
     ctx.fillText(`LAYOUT ${vr.id} • ${fontFam.toUpperCase()}`, 24, 30);
@@ -1509,7 +1776,7 @@ function downloadCombinedReferenceSheet(tl) {
   const sources = [];
   if (tl.hostPhoto) sources.push({ label: 'HOST (YOU)', src: tl.hostPhoto });
   if (tl.opponentPhoto) sources.push({ label: 'OPPONENT', src: tl.opponentPhoto });
-  tl.selectedWikiUrls.slice(0, 3).forEach((u, i) => sources.push({ label: `REF ${i+1}`, src: u }));
+  tl.selectedWikiUrls.slice(0, 3).forEach((u, i) => sources.push({ label: `REF ${i + 1}`, src: u }));
   if (!sources.length) { showToast('Select or upload at least 1 photo first!', 'info'); return; }
 
   const canvas = document.createElement('canvas');
@@ -1519,7 +1786,23 @@ function downloadCombinedReferenceSheet(tl) {
   ctx.fillStyle = '#18181B';
   ctx.fillRect(0, 0, 1200, 420);
   const slotW = Math.floor(1140 / sources.length);
-  let loaded = 0;
+  let finished = 0, succeeded = 0;
+  const finishIfDone = () => {
+    if (finished < sources.length) return;
+    if (succeeded === 0) {
+      showToast('External images blocked canvas export — attach photos individually.', 'error');
+      return;
+    }
+    try {
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = 'ssiro_reference_sheet.png';
+      a.click();
+      showToast(`Downloaded Reference Sheet (${succeeded}/${sources.length} photos)!`);
+    } catch (e) {
+      showToast('Browser security blocked tainted canvas export — attach photos individually.', 'error');
+    }
+  };
   sources.forEach((item, idx) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -1531,18 +1814,12 @@ function downloadCombinedReferenceSheet(tl) {
       ctx.fillStyle = '#FFFFFF';
       ctx.font = 'bold 14px Inter, sans-serif';
       ctx.fillText(item.label, x + 8, 32);
-      loaded++;
-      if (loaded === sources.length) {
-        const a = document.createElement('a');
-        a.href = canvas.toDataURL('image/png');
-        a.download = 'ssiro_reference_sheet.png';
-        a.click();
-        showToast('Downloaded Reference Sheet PNG! Attach it in ChatGPT/Gemini.');
-      }
+      finished++; succeeded++;
+      finishIfDone();
     };
     img.onerror = () => {
-      loaded++;
-      if (loaded === sources.length) showToast('Some external images blocked canvas export — attach individually.', 'info');
+      finished++;
+      finishIfDone();
     };
     img.src = item.src;
   });
@@ -1558,17 +1835,18 @@ function escapeHtml(str = '') {
 function renderThumbnailArt(video, useNew = false, compact = false) {
   const label = useNew ? video.thumbTextNew : video.thumbTextOld;
   const badge = compact ? (useNew ? 'NEW' : 'OLD') : (useNew ? 'AI' : (video.duration || 'VID'));
-  if (!useNew && video.thumbUrl) {
+  const safeThumb = sanitizeImageUrl(video.thumbUrl);
+  if (!useNew && safeThumb) {
     return `
       <div class="relative rounded-xl overflow-hidden bg-zinc-900 ${compact ? 'h-20' : 'h-28'} w-full border border-warmborder">
-        <img src="${escapeHtml(video.thumbUrl)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-cover" />
+        <img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-cover" />
         <span class="absolute top-1.5 left-1.5 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-black/70 text-white">${escapeHtml(video.type || 'Video')}</span>
         <span class="absolute bottom-1.5 right-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/80 text-white">${escapeHtml(badge)}</span>
       </div>
     `;
   }
   return `
-    <div class="relative rounded-xl overflow-hidden bg-gradient-to-br ${video.thumbBg} ${compact ? 'h-20 p-2' : 'h-28 p-2.5'} w-full flex flex-col justify-between text-white select-none border border-black/10">
+    <div class="thumb-art-card relative rounded-xl overflow-hidden bg-gradient-to-br ${video.thumbBg} ${compact ? 'h-20 p-2' : 'h-28 p-2.5'} w-full flex flex-col justify-between text-white select-none border border-black/10">
       <div class="flex items-center ${compact ? 'justify-end' : 'justify-between'} gap-1">
         ${compact ? '' : `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-black/50 truncate">${escapeHtml(video.type)}</span>`}
         <span class="text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${useNew ? 'bg-emeraldpro text-white' : 'bg-black/70 text-white'}">${escapeHtml(badge)}</span>
@@ -1583,10 +1861,7 @@ function isMobileDevice() {
 }
 
 function renderSidebarNav() {
-  const mobileOnly = isMobileDevice();
-  if (mobileOnly && state.activeTab === 'clipper') state.activeTab = 'dashboard';
-  const visibleModules = mobileOnly ? AGENT_MODULES.filter(m => m.id !== 'clipper') : AGENT_MODULES;
-  const html = visibleModules.map(m => {
+  const html = AGENT_MODULES.map(m => {
     const isActive = state.activeTab === m.id;
     const dotColor = m.status === 'Live' ? 'bg-emeraldpro' : m.status.includes('Ready') || m.status.includes('New') ? 'bg-crimson' : 'bg-amberpro';
     return `
@@ -1633,8 +1908,9 @@ function renderHeaderAndPoolStatus() {
   }
   const logoBox = document.getElementById('brandLogoBox');
   if (logoBox) {
-    if (state.customLogo) {
-      logoBox.innerHTML = `<img src="${state.customLogo}" alt="SSIRO Logo" class="w-full h-full object-cover" />`;
+    const safeLogo = sanitizeImageUrl(state.customLogo);
+    if (safeLogo) {
+      logoBox.innerHTML = `<img src="${escapeHtml(safeLogo)}" alt="SSIRO Logo" class="w-full h-full object-cover" />`;
     } else {
       logoBox.innerHTML = `<i data-lucide="play" class="w-4 h-4 text-white fill-white"></i>`;
     }
@@ -1795,7 +2071,7 @@ function renderDashboardView() {
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="text-sm font-bold text-ink truncate">${escapeHtml((state.savedChannels.find(x => x.id === state.selectedChannel)?.title) || state.oauth.channelTitle || 'Connected Channel')}</span>
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${state.oauth.connected ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800'}">${state.oauth.connected ? '● OAuth Live' : '● Synced'}</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${(state.oauth.connected && state.oauth.accessToken) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800'}">${(state.oauth.connected && state.oauth.accessToken) ? '● OAuth Live' : (state.savedChannels.length ? '● Reconnect OAuth (Read-Only)' : '● Synced')}</span>
           </div>
           <div class="text-[11px] text-muted mt-0.5">
             ${(() => {
@@ -1926,10 +2202,13 @@ function renderDoctorView() {
     `)}
 
     <div class="flex flex-wrap gap-1.5">
-      ${['All', 'Video', 'Short', 'Live'].map(f => `<button data-doc-filter="${f}" class="doc-filter-btn px-3 py-1 rounded-xl text-xs font-bold ${(state.doctorFilter || 'All') === f ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted'}">${f} (${f === 'All' ? state.videos.length : state.videos.filter(x => x.type === f).length})</button>`).join('')}
+      ${['All', 'Video', 'Short', 'Live'].map(f => {
+        const matchFn = (x) => f === 'All' || x.type === f || (f === 'Video' && x.type === 'Long Video') || (f === 'Live' && x.type === 'Live Stream');
+        return `<button data-doc-filter="${f}" class="doc-filter-btn px-3 py-1 rounded-xl text-xs font-bold ${(state.doctorFilter || 'All') === f ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted'}">${f} (${state.videos.filter(matchFn).length})</button>`;
+      }).join('')}
     </div>
     <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-      ${state.videos.filter(item => !state.doctorFilter || state.doctorFilter === 'All' || item.type === state.doctorFilter).map(item => `
+      ${state.videos.filter(item => !state.doctorFilter || state.doctorFilter === 'All' || item.type === state.doctorFilter || (state.doctorFilter === 'Video' && item.type === 'Long Video') || (state.doctorFilter === 'Live' && item.type === 'Live Stream')).map(item => `
         <div data-select-vid="${item.id}" class="video-select-card bento-card p-3.5 cursor-pointer ${item.id === v.id ? 'ring-2 ring-ink' : ''}">
           ${renderThumbnailArt(item, item.applied, true)}
           <div class="mt-2.5 flex items-start justify-between gap-2">
@@ -1937,7 +2216,7 @@ function renderDoctorView() {
             <span class="shrink-0 text-xs font-extrabold px-2 py-0.5 rounded-lg ${item.healthScore >= 75 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-crimson'}">${item.healthScore}</span>
           </div>
           <div class="mt-2 flex items-center justify-between text-[11px] text-muted">
-            <span>CTR: <strong class="text-ink">${item.ctr}%</strong></span>
+            <span>CTR: <strong class="text-ink">${item.ctr}%${item.ctrEstimated ? ' (Est.)' : ''}</strong></span>
             <span>Retention: <strong class="text-ink">${item.avgRetention}%</strong></span>
             <span>${item.views.toLocaleString()} views</span>
           </div>
@@ -2128,6 +2407,34 @@ function renderClipperView() {
       </div>
     </div>
 
+    <!-- PC ENGINE (:5050) LIVE BRIDGE -->
+    <div class="bento-card p-4 space-y-2.5 border-emerald-200">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full ${state.pcEngine.connected ? 'bg-emeraldpro pulse-dot' : 'bg-stone-300'}"></span>
+          <div class="text-xs font-bold text-ink">PC Studio Engine (:5050) — Real yt-dlp + FFmpeg Bridge</div>
+        </div>
+        <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${state.pcEngine.connected ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-muted'}">${state.pcEngine.connected ? `Connected v${escapeHtml(state.pcEngine.status?.version || '4.5')}` : 'Not Connected'}</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+        <input id="pcEngineUrlIn" type="url" value="${escapeHtml(state.pcEngine.url)}" placeholder="http://127.0.0.1:5050" class="sm:col-span-5 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
+        <input id="pcEnginePinIn" type="password" value="${escapeHtml(state.pcEngine.pin)}" placeholder="6-Digit PIN (studio_config.json)" class="sm:col-span-3 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
+        <button id="pcEngineConnectBtn" class="sm:col-span-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">Connect PC</button>
+        <button id="pcEngineAnalyzeBtn" class="sm:col-span-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600">Fetch Subtitles</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="pcEngineExtractBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Run Real FFmpeg Cut on PC</button>
+        <button id="pcEngineRefreshFilesBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">Refresh PC Files</button>
+        ${state.pcEngine.lastJobId ? `<span class="text-[11px] font-mono text-muted">Job ${escapeHtml(state.pcEngine.lastJobId)}: <strong>${escapeHtml(state.pcEngine.jobStatus || 'running')}</strong></span>` : ''}
+      </div>
+      ${state.pcEngine.jobLogs.length ? `<pre class="p-2.5 rounded-xl bg-zinc-900 text-emerald-300 text-[10px] font-mono max-h-24 overflow-y-auto">${escapeHtml(state.pcEngine.jobLogs.slice(-8).join('\n'))}</pre>` : ''}
+      ${state.pcEngine.files.inbox.length ? `
+        <div class="flex flex-wrap gap-1.5 pt-1">
+          ${state.pcEngine.files.inbox.slice(0, 6).map(f => `<button data-pc-dl="inbox/${escapeHtml(f.name)}" class="pc-dl-btn text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">⬇ ${escapeHtml(f.name)} (${f.size_mb}MB)</button>`).join('')}
+        </div>
+      ` : ''}
+    </div>
+
     <!-- PASTE ANY YOUTUBE VIDEO / LIVE LINK + BATCH STUDIO TIMESTAMPS -->
     <div class="bento-card p-4 space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2296,7 +2603,7 @@ function renderClipperView() {
             <label class="text-[11px] font-bold text-ink block mb-1">Save Clips To Drive / Folder Path</label>
             <input id="clipOutputDirIn" type="text" value="${escapeHtml(cl.outputDir)}" placeholder="e.g. D:\SSIRO_Clips" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-mono bg-[#F7F6F2] focus:outline-none focus:border-ink" />
           </div>
-          <pre class="p-3 rounded-xl bg-zinc-900 text-emerald-300 text-[11px] font-mono overflow-x-auto whitespace-pre-wrap max-h-44 overflow-y-auto">${escapeHtml(ffmpegOneLiner)}</pre>
+          <pre id="ffmpegCmdPre" class="p-3 rounded-xl bg-zinc-900 text-emerald-300 text-[11px] font-mono overflow-x-auto whitespace-pre-wrap max-h-44 overflow-y-auto">${escapeHtml(ffmpegOneLiner)}</pre>
           <details class="text-[11px] text-muted p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
             <summary class="cursor-pointer font-bold text-ink">Clipper &amp; Gemini 3-Gate Guide</summary>
             <ul class="list-disc pl-4 mt-1.5 space-y-1">
@@ -2617,8 +2924,8 @@ function renderThumbnailView() {
               <span class="text-xs font-bold text-ink">${escapeHtml(vr.label)}</span>
               <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-stone-100 text-muted">${escapeHtml(vr.angle)}</span>
             </div>
-            <div class="rounded-xl overflow-hidden border border-warmborder bg-zinc-900">
-              <canvas id="var2dCanvas_${vr.id}" width="640" height="360" class="w-full h-auto block"></canvas>
+            <div class="rounded-xl overflow-hidden border border-warmborder bg-zinc-900 flex justify-center">
+              <canvas id="var2dCanvas_${vr.id}" width="${tl.sizeRatio === '9:16' ? 360 : tl.sizeRatio === '1:1' ? 480 : 640}" height="${tl.sizeRatio === '9:16' ? 640 : tl.sizeRatio === '1:1' ? 480 : 360}" class="${tl.sizeRatio === '9:16' ? 'max-h-[380px] w-auto' : 'w-full h-auto'} block"></canvas>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
@@ -2668,8 +2975,8 @@ function renderThumbnailView() {
                   <button data-pick-winner="${idx}" class="pick-winner-btn text-[10px] font-bold px-1.5 py-0.5 rounded ${tl.winnerSlot === idx ? 'bg-emeraldpro text-white' : 'bg-white text-muted border border-warmborder'}">${tl.winnerSlot === idx ? 'Winner ✓' : 'Select'}</button>
                 </div>
                 <label class="cursor-pointer block">
-                  ${tl.slots[idx]
-                    ? `<img src="${tl.slots[idx]}" alt="Slot ${ltr}" class="w-full h-16 object-cover rounded-lg border border-warmborder" />`
+                  ${sanitizeImageUrl(tl.slots[idx])
+                    ? `<img src="${escapeHtml(sanitizeImageUrl(tl.slots[idx]))}" alt="Slot ${ltr}" class="w-full h-16 object-cover rounded-lg border border-warmborder" />`
                     : `<div class="w-full h-16 rounded-lg border border-dashed border-stone-300 bg-white flex items-center justify-center text-[10px] text-muted text-center px-1">+ Upload ${ltr}</div>`}
                   <input data-slot-upload="${idx}" type="file" accept="image/*" class="slot-upload-input hidden" />
                 </label>
@@ -2683,8 +2990,8 @@ function renderThumbnailView() {
             </div>
             <div class="${tl.simView === 'sidebar' ? 'flex gap-2.5 items-start' : 'space-y-2'}">
               <div class="${tl.simView === 'sidebar' ? 'w-40 shrink-0' : 'w-full'} relative">
-                ${tl.slots[tl.winnerSlot]
-                  ? `<img src="${tl.slots[tl.winnerSlot]}" class="w-full aspect-video object-cover rounded-xl" />`
+                ${sanitizeImageUrl(tl.slots[tl.winnerSlot])
+                  ? `<img src="${escapeHtml(sanitizeImageUrl(tl.slots[tl.winnerSlot]))}" class="w-full aspect-video object-cover rounded-xl" />`
                   : `<div class="w-full aspect-video rounded-xl bg-stone-100 border border-dashed border-stone-300 flex items-center justify-center text-xs text-muted">Upload Slot ${['A','B','C'][tl.winnerSlot]} image to preview</div>`}
                 <span class="absolute bottom-1.5 right-1.5 bg-black/80 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">${escapeHtml(v.duration || '12:40')}</span>
               </div>
@@ -2713,7 +3020,7 @@ function renderRadarView() {
     ${moduleHeader('radar')}
     <div class="bento-card p-5 space-y-4">
       <div class="flex flex-col sm:flex-row gap-2">
-        <input id="radarNicheInput" type="text" placeholder="Enter any niche or topic to scan viral gaps..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" value="" />
+        <input id="radarNicheInput" type="text" placeholder="Enter any niche or topic to scan viral gaps..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" value="${escapeHtml(state.radarQuery || '')}" />
         <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Scan Outliers</button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -2746,7 +3053,7 @@ function renderScriptView() {
       <div class="lg:col-span-5 bento-card p-5 space-y-3">
         <div>
           <label class="text-xs font-bold block mb-1">Video Topic / Title</label>
-          <input id="scriptTopicInput" type="text" placeholder="Enter your video topic..." value="" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+          <input id="scriptTopicInput" type="text" placeholder="Enter your video topic..." value="${escapeHtml(state.scriptTopic || '')}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
         </div>
         <div class="grid grid-cols-2 gap-2">
           <div>
@@ -3197,6 +3504,17 @@ function renderAll() {
   bindViewEvents();
 }
 
+function stopSsiroSmartLoops() {
+  if (window.__ssiroSmartPollTimer) {
+    clearInterval(window.__ssiroSmartPollTimer);
+    window.__ssiroSmartPollTimer = null;
+  }
+  if (window.__ssiroSmartRec) {
+    try { window.__ssiroSmartRec.stop(); } catch (e) {}
+    window.__ssiroSmartRec = null;
+  }
+}
+
 function bindViewEvents() {
   const v = getSelectedVideo() || { id: 'custom', title: state.thumbLab.manualTitle || state.thumbLab.docName || 'Custom Topic', ctr: 0, avgRetention: 0, views: 0, duration: '00:00', issues: [], transcript: state.clipperLab.customTranscript || '', description: '', clips: [] };
   document.querySelectorAll('.switch-ch-pill').forEach(btn => {
@@ -3239,8 +3557,7 @@ function bindViewEvents() {
   if (dashPaste) dashPaste.addEventListener('click', () => openPasteApplyModal(v));
 
   const dashRegen = document.getElementById('dashRegenSeoBtn');
-  if (dashRegen) dashRegen.addEventListener('click', async () => {
-    dashRegen.textContent = 'Running...';
+  if (dashRegen) dashRegen.addEventListener('click', () => withButtonLoading(dashRegen, 'Running...', async () => {
     const res = await runMasterAI({
       taskType: 'seo',
       systemPrompt: 'You are a Hindi YouTube CTR expert. Return one punchy high-CTR title only.',
@@ -3248,9 +3565,10 @@ function bindViewEvents() {
       demoFallbackFn: () => `${v.optimizedTitle} [2026 Verified]`
     });
     v.optimizedTitle = res.text.replace(/^["']|["']$/g, '').slice(0, 98);
+    saveState();
     showToast(`Re-optimized via ${res.providerUsed}`);
     renderAll();
-  });
+  }));
 
   const dashGoClip = document.getElementById('dashGoClipperBtn');
   if (dashGoClip) dashGoClip.addEventListener('click', () => { state.activeTab = 'clipper'; renderAll(); });
@@ -3267,6 +3585,24 @@ function bindViewEvents() {
   });
   if (document.getElementById('doctorRetentionCanvas')) renderRetentionChart('doctorRetentionCanvas', v);
 
+  const parseCsvRow = (line) => {
+    const cols = [];
+    let cur = '', inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+        else inQ = !inQ;
+      } else if (ch === ',' && !inQ) {
+        cols.push(cur.trim()); cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    cols.push(cur.trim());
+    return cols;
+  };
+
   const csvIn = document.getElementById('csvImportInput');
   if (csvIn) csvIn.addEventListener('change', e => {
     const file = e.target.files?.[0];
@@ -3275,21 +3611,31 @@ function bindViewEvents() {
     reader.onload = ev => {
       const lines = String(ev.target.result || '').split(/\r?\n/).filter(Boolean);
       if (lines.length < 2) { showToast('CSV appears empty', 'error'); return; }
-      const headers = lines[0].toLowerCase().split(',').map(h => h.replace(/"/g, '').trim());
+      const headers = parseCsvRow(lines[0]).map(h => h.toLowerCase());
       const titleIdx = headers.findIndex(h => h.includes('video title') || h === 'title');
       const ctrIdx = headers.findIndex(h => h.includes('click-through') || h.includes('ctr'));
       const viewsIdx = headers.findIndex(h => h === 'views');
       let updatedCount = 0;
       for (let i = 1; i < lines.length; i++) {
-        const cols = lines[i].split(',').map(c => c.replace(/"/g, '').trim());
+        const cols = parseCsvRow(lines[i]);
         const t = titleIdx >= 0 ? cols[titleIdx] : '';
-        const match = state.videos.find(x => t && x.title.toLowerCase().includes(t.toLowerCase().slice(0, 15)));
+        if (!t) continue;
+        const tNorm = t.toLowerCase().trim();
+        const match = state.videos.find(x => x.title.toLowerCase().trim() === tNorm)
+          || state.videos.find(x => tNorm.length >= 12 && x.title.toLowerCase().includes(tNorm.slice(0, 24)));
         if (match) {
-          if (ctrIdx >= 0 && !isNaN(parseFloat(cols[ctrIdx]))) match.ctr = parseFloat(cols[ctrIdx]);
-          if (viewsIdx >= 0 && !isNaN(parseInt(cols[viewsIdx], 10))) match.views = parseInt(cols[viewsIdx], 10);
+          if (ctrIdx >= 0 && !isNaN(parseFloat(cols[ctrIdx]))) {
+            match.ctr = parseFloat(cols[ctrIdx]);
+            match.ctrEstimated = false;
+          }
+          if (viewsIdx >= 0) {
+            const vNum = parseInt(String(cols[viewsIdx] || '').replace(/,/g, ''), 10);
+            if (!isNaN(vNum)) match.views = vNum;
+          }
           updatedCount++;
         }
       }
+      saveState();
       showToast(`Parsed ${file.name} (${lines.length - 1} rows, ${updatedCount} matched)`);
       addLog('Channel Doctor', `Parsed YouTube Studio CSV (${file.name})`, 'emerald');
       renderAll();
@@ -3298,8 +3644,7 @@ function bindViewEvents() {
   });
 
   const docAiBtn = document.getElementById('runDoctorAiBtn');
-  if (docAiBtn) docAiBtn.addEventListener('click', async () => {
-    docAiBtn.textContent = 'Analyzing...';
+  if (docAiBtn) docAiBtn.addEventListener('click', () => withButtonLoading(docAiBtn, 'Analyzing...', async () => {
     const res = await runMasterAI({
       taskType: 'reasoning',
       systemPrompt: 'You are a YouTube Retention & Algorithm Doctor. Give 3 crisp bullet points in Hindi/Hinglish explaining why this video underperformed and exact fixes.',
@@ -3308,12 +3653,25 @@ function bindViewEvents() {
     });
     const out = document.getElementById('doctorAiOutput');
     if (out) out.innerHTML = `<div class="text-[10px] font-bold text-crimson mb-1">Analyzed by ${escapeHtml(res.providerUsed)}</div><div class="whitespace-pre-wrap text-ink">${escapeHtml(res.text)}</div>`;
-    docAiBtn.textContent = 'Run Deep AI X-Ray';
-  });
+  }));
 
   // SEO Surgeon events
   const seoPick = document.getElementById('seoVideoPicker');
   if (seoPick) seoPick.addEventListener('change', e => { state.selectedVideoId = e.target.value; renderAll(); });
+  const refreshLiveSeoScore = () => {
+    const badge = document.getElementById('seoScoreBadge');
+    if (!badge) return;
+    const tempV = {
+      optimizedTitle: document.getElementById('seoTitleInput')?.value || '',
+      optimizedDescription: document.getElementById('seoDescInput')?.value || '',
+      optimizedTags: (document.getElementById('seoTagsInput')?.value || '').split(',').map(s => s.trim()).filter(Boolean)
+    };
+    badge.textContent = `VidIQ SEO Score: ${computeVidIqSeoScore(tempV).total}/100`;
+  };
+  ['seoTitleInput', 'seoDescInput', 'seoTagsInput'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', refreshLiveSeoScore);
+  });
   const seoPush = document.getElementById('seoPushBtn');
   if (seoPush) seoPush.addEventListener('click', () => {
     v.optimizedTitle = document.getElementById('seoTitleInput').value.trim() || v.optimizedTitle;
@@ -3322,18 +3680,43 @@ function bindViewEvents() {
     applyFixToYouTube(v.id);
   });
   const seoGen = document.getElementById('seoGenerateBtn');
-  if (seoGen) seoGen.addEventListener('click', async () => {
-    seoGen.textContent = 'Generating...';
+  if (seoGen) seoGen.addEventListener('click', () => withButtonLoading(seoGen, 'Generating...', async () => {
     const res = await runMasterAI({
       taskType: 'seo',
-      systemPrompt: 'Return a punchy Hindi/Hinglish YouTube title for maximum clicks.',
-      userPrompt: `Video: ${v.title}. Transcript: ${v.transcript}`,
-      demoFallbackFn: () => `${v.optimizedTitle}`
+      systemPrompt: 'You are a Hindi YouTube SEO expert. Return STRICT JSON ONLY with keys: title (punchy high-CTR Hindi/Hinglish <=90 chars), description (detailed SEO description with 00:00 chapters and 4 #hashtags), tags (array of 10 SEO tags).',
+      userPrompt: `Video Title: ${v.title}\nCurrent Description: ${v.description}\nTranscript: ${String(v.transcript || '').slice(0, 1800)}`,
+      demoFallbackFn: () => JSON.stringify({
+        title: v.optimizedTitle || `${v.title} — पूरा सच और प्रमाण`,
+        description: v.optimizedDescription || `${v.title} का प्रमाणित विश्लेषण।\n\n⏱️ Chapters:\n00:00 मुख्य हुक\n03:00 प्रमाण और तथ्य\n\n#SSIRO #YouTubeIndia #FactCheck`,
+        tags: v.optimizedTags?.length ? v.optimizedTags : ['youtube india', 'hindi explainer', 'fact check', 'ssiro']
+      })
     });
-    document.getElementById('seoTitleInput').value = res.text.replace(/^["']|["']$/g, '').slice(0, 98);
-    showToast(`SEO refreshed via ${res.providerUsed}`);
-    seoGen.textContent = 'Generate Fresh AI SEO';
-  });
+    try {
+      const parsed = extractJsonFromAI(res.text);
+      if (parsed.title) {
+        const t = String(parsed.title).trim().slice(0, 98);
+        document.getElementById('seoTitleInput').value = t;
+        v.optimizedTitle = t;
+      }
+      if (parsed.description) {
+        const d = String(parsed.description).trim();
+        document.getElementById('seoDescInput').value = d;
+        v.optimizedDescription = d;
+      }
+      if (Array.isArray(parsed.tags) && parsed.tags.length) {
+        v.optimizedTags = parsed.tags.map(x => String(x).trim()).filter(Boolean).slice(0, 15);
+        document.getElementById('seoTagsInput').value = v.optimizedTags.join(', ');
+      }
+      refreshLiveSeoScore();
+      saveState();
+      showToast(`Full SEO (Title + Desc + Tags) refreshed via ${res.providerUsed}`);
+    } catch (e) {
+      const cleanT = res.text.replace(/^["']|["']$/g, '').slice(0, 98);
+      if (cleanT) document.getElementById('seoTitleInput').value = cleanT;
+      refreshLiveSeoScore();
+      showToast(`Updated title via ${res.providerUsed}`, 'info');
+    }
+  }));
   const seoBG = document.getElementById('seoBridgeGemini');
   if (seoBG) seoBG.addEventListener('click', () => launchPaidBridge('gemini', v, 'SEO Title, Description & Tags Fix'));
   const seoBC = document.getElementById('seoBridgeChatGPT');
@@ -3346,8 +3729,140 @@ function bindViewEvents() {
   if (dlClip) dlClip.addEventListener('click', () => downloadFile('ssiro_auto_clipper.py', generateAutoClipperPython(v), 'text/x-python'));
   const copyFf = document.getElementById('copyFfmpegCmdBtn');
   if (copyFf) copyFf.addEventListener('click', () => {
-    const pre = document.querySelector('pre');
+    const pre = document.getElementById('ffmpegCmdPre');
     if (pre) copyText(pre.textContent, 'FFmpeg commands copied!');
+  });
+
+  // PC Engine (:5050) Live Bridge Events
+  const pcUrlIn = document.getElementById('pcEngineUrlIn');
+  if (pcUrlIn) pcUrlIn.addEventListener('input', e => { state.pcEngine.url = e.target.value.trim(); });
+  const pcPinIn = document.getElementById('pcEnginePinIn');
+  if (pcPinIn) pcPinIn.addEventListener('input', e => {
+    state.pcEngine.pin = e.target.value.trim();
+    try { sessionStorage.setItem('ssiro_pc_pin', state.pcEngine.pin); } catch (err) {}
+  });
+  const pcFetch = async (path, opts = {}) => {
+    const base = (state.pcEngine.url || 'http://127.0.0.1:5050').replace(/\/+$/, '');
+    const pin = (state.pcEngine.pin || '').trim();
+    if (!pin) throw new Error('Enter 6-digit PIN from pc-engine/studio_config.json');
+    const res = await fetch(`${base}${path}`, {
+      ...opts,
+      headers: { 'Content-Type': 'application/json', 'X-SSIRO-PIN': pin, ...(opts.headers || {}) }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `PC Engine HTTP ${res.status}`);
+    return data;
+  };
+  const pollPcJob = async (jid, onDone) => {
+    state.pcEngine.lastJobId = jid;
+    state.pcEngine.jobStatus = 'running';
+    for (let i = 0; i < 60; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      try {
+        const j = await pcFetch(`/api/job/${encodeURIComponent(jid)}`);
+        state.pcEngine.jobStatus = j.status || 'running';
+        state.pcEngine.jobLogs = Array.isArray(j.logs) ? j.logs : [];
+        if (j.status === 'done' || j.status === 'error') {
+          if (onDone) await onDone(j);
+          renderAll();
+          return;
+        }
+        if (state.activeTab === 'clipper') renderAll();
+      } catch (err) { break; }
+    }
+  };
+  const pcConnBtn = document.getElementById('pcEngineConnectBtn');
+  if (pcConnBtn) pcConnBtn.addEventListener('click', () => withButtonLoading(pcConnBtn, 'Checking...', async () => {
+    try {
+      saveState();
+      const st = await pcFetch('/api/status');
+      const files = await pcFetch('/api/files');
+      state.pcEngine.connected = true;
+      state.pcEngine.status = st;
+      state.pcEngine.files = files;
+      addLog('PC Engine', `Connected to ${state.pcEngine.url} (v${st.version})`, 'emerald');
+      showToast(`PC Engine Connected! yt-dlp=${st.yt_dlp ? 'OK' : 'Missing'}, ffmpeg=${st.ffmpeg ? 'OK' : 'Missing'}`);
+      renderAll();
+    } catch (err) {
+      state.pcEngine.connected = false;
+      showToast(`PC Engine Error: ${err.message}`, 'error');
+    }
+  }));
+  const pcRefreshBtn = document.getElementById('pcEngineRefreshFilesBtn');
+  if (pcRefreshBtn) pcRefreshBtn.addEventListener('click', () => withButtonLoading(pcRefreshBtn, '...', async () => {
+    try {
+      state.pcEngine.files = await pcFetch('/api/files');
+      renderAll();
+    } catch (err) { showToast(err.message, 'error'); }
+  }));
+  const pcAnalyzeBtn = document.getElementById('pcEngineAnalyzeBtn');
+  if (pcAnalyzeBtn) pcAnalyzeBtn.addEventListener('click', () => withButtonLoading(pcAnalyzeBtn, 'Fetching...', async () => {
+    const srcUrl = (document.getElementById('clipYoutubeUrlIn')?.value || state.clipperLab.sourceUrl || '').trim();
+    if (!srcUrl) { showToast('Paste YouTube URL first!', 'error'); return; }
+    try {
+      const { job_id } = await pcFetch('/api/scout/analyze', { method: 'POST', body: JSON.stringify({ url: srcUrl, title: v.title || 'YouTube Video' }) });
+      showToast('Fetching real subtitles & AI plan on PC Engine...');
+      await pollPcJob(job_id, async (j) => {
+        if (j.status === 'error') { showToast(j.error || 'Analyze failed', 'error'); return; }
+        if (j.transcript) {
+          v.transcript = j.transcript;
+          state.clipperLab.customTranscript = j.transcript;
+        }
+        if (j.plan) {
+          const allClips = [
+            ...(j.plan.long_debates || []).map((d, idx) => ({ id: `pc_d_${idx}`, kind: 'debate_part', label: d.title || `Debate ${idx+1}`, start: d.start, end: d.end, score: 92, reason: d.summary || '', bleeps: d.bleeps || [] })),
+            ...(j.plan.viral_shorts || []).map((s, idx) => ({ id: `pc_s_${idx}`, kind: 'short', label: s.title || `Short ${idx+1}`, start: s.start, end: s.end, score: 95, reason: s.summary || '', bleeps: s.bleeps || [] }))
+          ];
+          if (allClips.length) {
+            v.clips = allClips;
+            state.clipperLab.studioTimestamps = allClips.map(c => `${c.start}-${c.end} | ${c.label}${c.bleeps?.length ? ` | BLEEP:${c.bleeps.join(',')}` : ''}`).join('\n');
+          }
+        }
+        showToast(j.warning || 'Real subtitles & clips loaded from PC Engine!');
+      });
+    } catch (err) { showToast(err.message, 'error'); }
+  }));
+  const pcExtractBtn = document.getElementById('pcEngineExtractBtn');
+  if (pcExtractBtn) pcExtractBtn.addEventListener('click', () => withButtonLoading(pcExtractBtn, 'Cutting...', async () => {
+    const srcUrl = (document.getElementById('clipYoutubeUrlIn')?.value || state.clipperLab.sourceUrl || '').trim();
+    const tsRaw = (document.getElementById('clipStudioTsIn')?.value || state.clipperLab.studioTimestamps || '').trim()
+      || v.clips.filter(c => c.kind !== 'cut').map(c => `${c.start}-${c.end} | ${c.label}`).join('\n');
+    if (!srcUrl || !tsRaw) { showToast('Enter YouTube URL & Timestamps first!', 'error'); return; }
+    try {
+      const { job_id } = await pcFetch('/api/extract', {
+        method: 'POST',
+        body: JSON.stringify({
+          url: srcUrl,
+          timestamps: tsRaw,
+          fmt: state.clipperLab.clipFormat,
+          enhance_voice: state.clipperLab.voicePolish,
+          bleep_bad: state.clipperLab.smartBleep,
+          max_mb: state.clipperLab.compressTargetMb
+        })
+      });
+      showToast('PC FFmpeg clip extraction started!');
+      await pollPcJob(job_id, async (j) => {
+        if (j.status === 'error') { showToast(j.error || 'Extract failed', 'error'); return; }
+        state.pcEngine.files = await pcFetch('/api/files');
+        showToast(`PC Engine exported ${(j.files || []).length} clip(s)!`);
+      });
+    } catch (err) { showToast(err.message, 'error'); }
+  }));
+  document.querySelectorAll('.pc-dl-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const rel = btn.getAttribute('data-pc-dl');
+      try {
+        const base = (state.pcEngine.url || 'http://127.0.0.1:5050').replace(/\/+$/, '');
+        const res = await fetch(`${base}/download/${rel}`, { headers: { 'X-SSIRO-PIN': state.pcEngine.pin } });
+        if (!res.ok) throw new Error(`Download HTTP ${res.status}`);
+        const blob = await res.blob();
+        const u = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = u; a.download = rel.split('/').pop();
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(u), 1500);
+      } catch (err) { showToast(err.message, 'error'); }
+    });
   });
   const clipPlat = document.getElementById('clipPlatformSel');
   if (clipPlat) clipPlat.addEventListener('change', e => { state.clipperLab.platform = e.target.value; });
@@ -3400,13 +3915,13 @@ function bindViewEvents() {
     if (!raw) { showToast('Paste START-END | Title lines first', 'error'); return; }
     const parsed = raw.split(/\r?\n/).map((line, i) => {
       const parts = line.split('|').map(x => x.trim());
-      const rng = (parts[0] || '').split('-').map(x => x.trim());
-      if (rng.length < 2) return null;
+      const rng = (parts[0] || '').split(/\s*[-–—]+\s*/).map(x => x.trim());
+      if (rng.length < 2 || !rng[0] || !rng[1]) return null;
       const bleepPart = parts.find(p => p.toLowerCase().startsWith('bleep:')) || '';
       return {
         id: `st_${i}_${Date.now()}`,
         kind: (rng[1].includes(':') && (parts[1] || '').toLowerCase().includes('short')) ? 'short' : 'debate_part',
-        label: parts[1] || `Studio Clip ${i+1}`,
+        label: parts[1] || `Studio Clip ${i + 1}`,
         start: rng[0],
         end: rng[1],
         score: 94,
@@ -3420,68 +3935,107 @@ function bindViewEvents() {
     } else {
       v.clips = parsed;
     }
+    saveState();
     showToast(`Loaded ${parsed.length} Studio clips (Format: ${state.clipperLab.clipFormat.toUpperCase()}, <${state.clipperLab.compressTargetMb}MB)!`);
     renderAll();
   });
 
   const syncLinkBtn = document.getElementById('copyMobileSyncBtn');
   if (syncLinkBtn) syncLinkBtn.addEventListener('click', () => {
-    const payload = {
-      providers: state.providers.filter(p => p.apiKey).map(p => ({ id: p.id, apiKey: vaultEncryptStr(p.apiKey), model: p.model })),
-      oauth: { clientId: vaultEncryptStr(state.oauth.clientId) },
-      theme: state.theme
-    };
-    const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
-    const base = location.href.split('#')[0].split('?')[0];
-    const link = `${base}#ssiro_sync=${encoded}`;
-    copyText(link, 'Sync Link copied! Open it once on your Phone/PC to sync all keys instantly.');
+    openModal('Encrypted PC ↔ Mobile Sync (AES-256-GCM)', `
+      <p class="text-xs text-muted">अपनी API Keys को सुरक्षित रखने के लिए एक <strong>Sync Password</strong> डालें। बिना पासवर्ड के कोई भी आपका लिंक डिकोड नहीं कर पाएगा:</p>
+      <input id="syncEncryptPassIn" type="password" placeholder="Enter strong Sync Password (min 4 chars)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="genEncryptedSyncBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Encrypt &amp; Copy Sync Code</button>
+      </div>
+    `);
+    document.getElementById('genEncryptedSyncBtn').addEventListener('click', async () => {
+      const pass = (document.getElementById('syncEncryptPassIn')?.value || '').trim();
+      if (pass.length < 4) { showToast('Password must be at least 4 characters', 'error'); return; }
+      try {
+        const payload = {
+          providers: state.providers.filter(p => p.apiKey).map(p => ({ id: p.id, apiKey: p.apiKey, model: p.model })),
+          oauth: { clientId: state.oauth.clientId, ytApiKey: state.oauth.ytApiKey },
+          theme: state.theme
+        };
+        const cipher = await aesEncryptPayload(JSON.stringify(payload), pass);
+        copyText(cipher, 'AES-256 Encrypted Sync Code copied! Paste on Mobile/PC.');
+        closeModal();
+      } catch (err) {
+        showToast(`Encryption error: ${err.message}`, 'error');
+      }
+    });
   });
 
   const pasteSyncBtn = document.getElementById('pasteMobileSyncBtn');
   if (pasteSyncBtn) pasteSyncBtn.addEventListener('click', () => {
     openModal('Sync Keys from Other Device (PC ↔ Mobile)', `
-      <p class="text-xs text-muted">दूसरे डिवाइस से कॉपी किया हुआ <strong>Sync Link</strong> या <strong>Sync Code</strong> यहाँ पेस्ट करें—सारी API Keys और सेटिंग्स तुरंत सेव हो जाएँगी:</p>
-      <textarea id="syncCodePasteIn" rows="3" placeholder="Paste Sync Link or Code here..." class="w-full p-2.5 rounded-xl border border-warmborder text-xs font-mono"></textarea>
+      <p class="text-xs text-muted">दूसरे डिवाइस से कॉपी किया हुआ <strong>Encrypted Sync Code</strong> (<code>AESv2:...</code>) और उसका पासवर्ड यहाँ डालें:</p>
+      <textarea id="syncCodePasteIn" rows="3" placeholder="Paste AESv2:... Sync Code here..." class="w-full p-2.5 rounded-xl border border-warmborder text-xs font-mono"></textarea>
+      <input id="syncDecryptPassIn" type="password" placeholder="Sync Password (if AESv2 encrypted)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
       <div class="flex justify-end gap-2 pt-2">
-        <button id="applySyncCodeBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Sync &amp; Save Now</button>
+        <button id="applySyncCodeBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Decrypt &amp; Save Now</button>
       </div>
     `);
-    document.getElementById('applySyncCodeBtn').addEventListener('click', () => {
+    document.getElementById('applySyncCodeBtn').addEventListener('click', async () => {
       const raw = (document.getElementById('syncCodePasteIn')?.value || '').trim();
-      const b64 = raw.includes('#ssiro_sync=') ? raw.split('#ssiro_sync=')[1] : raw;
+      const pass = (document.getElementById('syncDecryptPassIn')?.value || '').trim();
+      const token = raw.includes('#ssiro_sync=') ? raw.split('#ssiro_sync=')[1] : raw;
       try {
-        const data = JSON.parse(decodeURIComponent(escape(atob(b64))));
+        let data;
+        if (token.startsWith('AESv2:')) {
+          if (!pass) { showToast('Enter Sync Password!', 'error'); return; }
+          data = JSON.parse(await aesDecryptPayload(token, pass));
+        } else {
+          data = JSON.parse(decodeURIComponent(escape(atob(token))));
+        }
         (data.providers || []).forEach(dp => {
           const m = state.providers.find(x => x.id === dp.id);
           if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (dp.model) m.model = dp.model; m.status = 'ok'; }
         });
         if (data.oauth?.clientId) state.oauth.clientId = vaultDecryptStr(data.oauth.clientId);
+        if (data.oauth?.ytApiKey) state.oauth.ytApiKey = vaultDecryptStr(data.oauth.ytApiKey);
         if (data.theme) state.theme = data.theme;
         saveState();
         closeModal();
-        showToast('All API Keys & Settings synced to this device!');
+        showToast('All API Keys & Settings securely decrypted and saved!');
         renderAll();
       } catch (err) {
-        showToast('Invalid Sync Link/Code', 'error');
+        showToast('Invalid Sync Code or wrong Password', 'error');
       }
     });
   });
 
   const expVault = document.getElementById('exportVaultBtn');
   if (expVault) expVault.addEventListener('click', () => {
-    const backup = {
-      providers: state.providers.map(p => ({ id: p.id, apiKey: p.apiKey, model: p.model })),
-      oauth: { clientId: state.oauth.clientId },
-      customLogo: state.customLogo,
-      hostPhoto: state.thumbLab.hostPhoto
-    };
-    downloadFile('ssiro_yt_os_vault_backup.json', JSON.stringify(backup, null, 2), 'application/json');
+    openModal('Export Encrypted Vault Backup (AES-256)', `
+      <p class="text-xs text-muted">आपकी API Keys को प्लेन-टेक्स्ट में लीक होने से बचाने के लिए बैकअप फ़ाइल पासवर्ड से एन्क्रिप्ट की जाएगी:</p>
+      <input id="vaultExportPassIn" type="password" placeholder="Set Backup Encryption Password (min 4 chars)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="confirmExportVaultBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-ink text-white">Download Encrypted Backup</button>
+      </div>
+    `);
+    document.getElementById('confirmExportVaultBtn').addEventListener('click', async () => {
+      const pass = (document.getElementById('vaultExportPassIn')?.value || '').trim();
+      if (pass.length < 4) { showToast('Password must be at least 4 characters', 'error'); return; }
+      try {
+        const backup = {
+          providers: state.providers.map(p => ({ id: p.id, apiKey: p.apiKey, model: p.model })),
+          oauth: { clientId: state.oauth.clientId, ytApiKey: state.oauth.ytApiKey },
+          customLogo: state.customLogo,
+          hostPhoto: state.thumbLab.hostPhoto
+        };
+        const encrypted = await aesEncryptPayload(JSON.stringify(backup), pass);
+        downloadFile('ssiro_yt_os_encrypted_vault.json', JSON.stringify({ version: 2, alg: 'AES-GCM-PBKDF2', encrypted }, null, 2), 'application/json');
+        closeModal();
+      } catch (err) { showToast(`Export error: ${err.message}`, 'error'); }
+    });
   });
   const wipeBtn = document.getElementById('wipeAllDataBtn');
   if (wipeBtn) wipeBtn.addEventListener('click', () => {
-    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    try { localStorage.removeItem(STORAGE_KEY); sessionStorage.removeItem('ssiro_pc_pin'); } catch (e) {}
     state.providers.forEach(p => { p.apiKey = ''; p.status = 'idle'; });
-    state.oauth = { clientId: '', accessToken: '', connected: false, channelTitle: '' };
+    state.oauth = { clientId: '', accessToken: '', connected: false, channelTitle: '', ytApiKey: '', quickHandle: '' };
     state.customLogo = null;
     state.thumbLab.hostPhoto = null;
     state.savedChannels = [];
@@ -3494,20 +4048,42 @@ function bindViewEvents() {
   if (impVault) impVault.addEventListener('change', async e => {
     const f = e.target.files?.[0];
     if (!f) return;
-    try {
-      const data = JSON.parse(await f.text());
+    const applyBackupObj = (data) => {
       if (Array.isArray(data.providers)) {
         data.providers.forEach(dp => {
           const m = state.providers.find(x => x.id === dp.id);
-          if (m && dp.apiKey) { m.apiKey = dp.apiKey; m.status = 'ready'; }
+          if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (dp.model) m.model = dp.model; m.status = 'ready'; }
         });
       }
       if (data.oauth?.clientId) state.oauth.clientId = vaultDecryptStr(data.oauth.clientId);
-      if (data.customLogo) state.customLogo = data.customLogo;
-      if (data.hostPhoto) state.thumbLab.hostPhoto = data.hostPhoto;
+      if (data.oauth?.ytApiKey) state.oauth.ytApiKey = vaultDecryptStr(data.oauth.ytApiKey);
+      if (data.customLogo) state.customLogo = sanitizeImageUrl(data.customLogo) || null;
+      if (data.hostPhoto) state.thumbLab.hostPhoto = sanitizeImageUrl(data.hostPhoto) || null;
       saveState();
       showToast('Vault Backup Restored (Keys + Creator Photo + Logo)!');
       renderAll();
+    };
+    try {
+      const parsed = JSON.parse(await f.text());
+      if (parsed.encrypted && String(parsed.encrypted).startsWith('AESv2:')) {
+        openModal('Decrypt Vault Backup', `
+          <p class="text-xs text-muted">इस बैकअप फ़ाइल को अनलॉक करने के लिए पासवर्ड डालें:</p>
+          <input id="vaultImportPassIn" type="password" placeholder="Enter Backup Password..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          <div class="flex justify-end gap-2 pt-2">
+            <button id="confirmImportVaultBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Unlock &amp; Restore</button>
+          </div>
+        `);
+        document.getElementById('confirmImportVaultBtn').addEventListener('click', async () => {
+          const pass = (document.getElementById('vaultImportPassIn')?.value || '').trim();
+          try {
+            const plain = await aesDecryptPayload(parsed.encrypted, pass);
+            applyBackupObj(JSON.parse(plain));
+            closeModal();
+          } catch (decErr) { showToast('Wrong password or corrupted backup', 'error'); }
+        });
+      } else {
+        applyBackupObj(parsed);
+      }
     } catch (err) {
       showToast('Invalid Vault JSON file', 'error');
     }
@@ -3625,24 +4201,42 @@ function bindViewEvents() {
       if (!player) { showToast('पहले ऊपर "Load Video for Preview" से अपनी वीडियो फ़ाइल चुनें!', 'info'); return; }
       const streamFn = player.captureStream || player.mozCaptureStream;
       if (!streamFn || typeof MediaRecorder === 'undefined') {
-        showToast('Your browser does not support direct stream cutting — use Start_SSIRO_Clipper.bat from the ZIP.', 'error');
+        showToast('Your browser does not support direct stream cutting — use PC Studio Engine (:5050) or Start_SSIRO_Clipper.bat.', 'error');
         return;
       }
       const sSec = parseSec(clip.start), eSec = parseSec(clip.end);
       if (eSec <= sSec) { showToast('Invalid clip timestamps', 'error'); return; }
+      if (eSec - sSec > 180) {
+        showToast('3+ मिनट के वीडियो के लिए ऊपर PC Studio Engine (:5050) या .py क्लिपर उपयोग करें (Browser cut रियल-टाइम में चलता है)।', 'info');
+      }
       btn.textContent = 'Recording Clip...';
       btn.disabled = true;
       player.currentTime = sSec;
       const stream = streamFn.call(player);
       const chunks = [];
-      const rec = new MediaRecorder(stream);
+      let rec;
+      try {
+        rec = new MediaRecorder(stream);
+      } catch (recErr) {
+        btn.textContent = '✂ Cut & Download (No CMD)';
+        btn.disabled = false;
+        showToast(`Browser recorder error: ${recErr.message}`, 'error');
+        return;
+      }
       rec.ondataavailable = ev => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+      rec.onerror = () => {
+        player.pause();
+        player.ontimeupdate = null;
+        btn.textContent = '✂ Cut & Download (No CMD)';
+        btn.disabled = false;
+        showToast('Browser recording failed — use PC Engine (:5050)', 'error');
+      };
       rec.onstop = () => {
         const blob = new Blob(chunks, { type: rec.mimeType || 'video/webm' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `ssiro_${clip.kind}_${clip.start.replace(/:/g,'-')}.webm`;
+        a.download = `ssiro_${clip.kind}_${clip.start.replace(/:/g, '-')}.webm`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -3654,6 +4248,10 @@ function bindViewEvents() {
       rec.start();
       player.play();
       player.ontimeupdate = () => {
+        if (!document.body.contains(player)) {
+          if (rec.state === 'recording') rec.stop();
+          return;
+        }
         if (player.currentTime >= eSec) {
           player.pause();
           player.ontimeupdate = null;
@@ -3678,20 +4276,20 @@ function bindViewEvents() {
       const cid = btn.getAttribute('data-handoff-clip');
       const clip = v.clips.find(x => x.id === cid);
       if (clip) {
+        const skillLabel = state.clipperLab.autoRecommendStyle ? 'Auto-Recommend' : (state.clipperLab.selectedSkills.join(', ') || 'Default');
         copyText(buildClipEditingPrompt(clip, v, state.clipperLab), 'Editing Task copied! Paste into Gemini Task Box with your cut clip.');
-        addLog('Live Clipper', `Prepared Gemini editing task [${state.clipperLab.editingSkill}] for ${clip.start}-${clip.end}`, 'ink');
+        addLog('Live Clipper', `Prepared Gemini editing task [${skillLabel}] for ${clip.start}-${clip.end}`, 'ink');
       }
     });
   });
 
   const scanTr = document.getElementById('analyzeTranscriptBtn');
-  if (scanTr) scanTr.addEventListener('click', async () => {
+  if (scanTr) scanTr.addEventListener('click', () => withButtonLoading(scanTr, 'Scanning...', async () => {
     v.transcript = document.getElementById('clipperTranscriptInput').value;
     state.clipperLab.customTranscript = v.transcript;
-    scanTr.textContent = 'Scanning...';
     const res = await runMasterAI({
       taskType: 'transcript',
-      systemPrompt: '2-Stage Boundary Mindset: Return JSON array with keys kind ("master_debate" | "debate_part" | "short" | "cut"), label, start, end, score (0-100), reason. Stage 1: Extract the FULL continuous debate (start where caller/topic begins -> end where it concludes). Stage 2: If >30m, split that exact debate continuously into 20-30m debate_parts at natural Q&A turns with zero gaps. Shorts: any natural duration (30s to 3m max) with complete Hook->Proof->Punchline.', 
+      systemPrompt: '2-Stage Boundary Mindset: Return JSON array with keys kind ("master_debate" | "debate_part" | "short" | "cut"), label, start, end, score (0-100), reason. Stage 1: Extract the FULL continuous debate (start where caller/topic begins -> end where it concludes). Stage 2: If >30m, split that exact debate continuously into 20-30m debate_parts at natural Q&A turns with zero gaps. Shorts: any natural duration (30s to 3m max) with complete Hook->Proof->Punchline.',
       userPrompt: v.transcript.slice(0, 4500),
       demoFallbackFn: () => JSON.stringify([
         { id: 'dyn_1', kind: 'short', label: 'Viral Short (<=3m): Core Proof Hook', start: '02:20', end: '04:15', score: 95, reason: 'Complete narrative arc extracted from transcript' },
@@ -3700,16 +4298,20 @@ function bindViewEvents() {
       ])
     });
     try {
-      const cleaned = res.text.replace(/```json|```/g, '').trim();
-      const parsed = JSON.parse(cleaned);
+      const parsed = extractJsonFromAI(res.text);
       if (Array.isArray(parsed) && parsed.length) {
         v.clips = parsed.map((c, idx) => ({ id: c.id || `dyn_${idx}`, kind: c.kind || 'short', label: c.label || 'Clip', start: c.start || '00:00', end: c.end || '01:00', score: Number(c.score) || 85, reason: c.reason || '' }));
+        saveState();
+        showToast(`Updated ${v.clips.length} clips & FFmpeg script via ${res.providerUsed}!`);
+        addLog('Live Clipper', `Re-scanned transcript & updated ${v.clips.length} clips`, 'crimson');
+        renderAll();
+      } else {
+        showToast('AI returned empty clip list — try adding timestamps to transcript.', 'error');
       }
-    } catch (e) { /* keep existing clips if plain text */ }
-    showToast(`Updated clips & FFmpeg script via ${res.providerUsed}!`);
-    addLog('Live Clipper', `Re-scanned transcript & updated ${v.clips.length} clips`, 'crimson');
-    renderAll();
-  });
+    } catch (e) {
+      showToast(`AI response was not valid JSON (${res.providerUsed}). Try again.`, 'error');
+    }
+  }));
 
   // Agentic 3-Slot Thumbnail Lab events
   document.querySelectorAll('.tl-mode-btn').forEach(btn => {
@@ -3743,14 +4345,21 @@ function bindViewEvents() {
     }
     renderAll();
   });
+  const rebuildThumbVariantsIfReady = () => {
+    const tl = state.thumbLab;
+    if (!tl.detected && !tl.variants.length) return;
+    const topicTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || 'Your Topic');
+    const sourceFacts = tl.inputMode === 'video' ? v.transcript : (tl.docText || tl.manualTitle || '');
+    const cls = autoClassifyTopicClient(`${topicTitle} ${sourceFacts.slice(0, 500)}`, tl.overrideFormat, tl.selectedFont);
+    tl.detected = { ...(tl.detected || {}), ...cls };
+    tl.variants = buildDynamicThreeVariants(topicTitle, sourceFacts, cls, tl);
+  };
   const tlSize = document.getElementById('thumbSizeSel');
-  if (tlSize) tlSize.addEventListener('change', e => { state.thumbLab.sizeRatio = e.target.value; renderAll(); });
+  if (tlSize) tlSize.addEventListener('change', e => { state.thumbLab.sizeRatio = e.target.value; rebuildThumbVariantsIfReady(); renderAll(); });
   const tlFmt = document.getElementById('thumbFormatOverride');
   if (tlFmt) tlFmt.addEventListener('change', e => {
     state.thumbLab.overrideFormat = e.target.value;
-    const srcText = state.thumbLab.inputMode === 'video' ? v.title : (state.thumbLab.manualTitle || state.thumbLab.docText);
-    const cls = autoClassifyTopicClient(srcText, state.thumbLab.overrideFormat);
-    state.thumbLab.detected = { ...state.thumbLab.detected, ...cls };
+    rebuildThumbVariantsIfReady();
     renderAll();
   });
   const tlTitleIn = document.getElementById('tlManualTitleInput');
@@ -3798,27 +4407,32 @@ function bindViewEvents() {
     btn.addEventListener('click', () => { state.thumbLab.debatePhotoMode = btn.getAttribute('data-debate-mode'); renderAll(); });
   });
   const hostUp = document.getElementById('tlHostPhotoInput');
-  if (hostUp) hostUp.addEventListener('change', e => {
+  if (hostUp) hostUp.addEventListener('change', async e => {
     const f = e.target.files?.[0];
     if (!f) return;
-    const r = new FileReader();
-    r.onload = ev => { state.thumbLab.hostPhoto = ev.target.result; saveState(); showToast('Creator Photo permanently saved in Vault!'); renderAll(); };
-    r.readAsDataURL(f);
+    try {
+      state.thumbLab.hostPhoto = await compressImageFile(f, 512, 0.82);
+      saveState();
+      showToast('Creator Photo compressed & saved in Vault!');
+      renderAll();
+    } catch (err) { showToast(`Photo error: ${err.message}`, 'error'); }
   });
   const oppUp = document.getElementById('tlOpponentPhotoInput');
-  if (oppUp) oppUp.addEventListener('change', e => {
+  if (oppUp) oppUp.addEventListener('change', async e => {
     const f = e.target.files?.[0];
     if (!f) return;
-    const r = new FileReader();
-    r.onload = ev => { state.thumbLab.opponentPhoto = ev.target.result; showToast('Opponent photo locked!'); renderAll(); };
-    r.readAsDataURL(f);
+    try {
+      state.thumbLab.opponentPhoto = await compressImageFile(f, 512, 0.82);
+      showToast('Opponent photo compressed & locked!');
+      renderAll();
+    } catch (err) { showToast(`Photo error: ${err.message}`, 'error'); }
   });
   const oppAiIn = document.getElementById('tlOpponentAiPromptInput');
   if (oppAiIn) oppAiIn.addEventListener('input', e => { state.thumbLab.opponentAiPrompt = e.target.value; });
 
   // Main Agentic Analyze & Build A, B, C Pipeline
   const runTlBtn = document.getElementById('runAgentThumbPipelineBtn');
-  if (runTlBtn) runTlBtn.addEventListener('click', async () => {
+  if (runTlBtn) runTlBtn.addEventListener('click', () => withButtonLoading(runTlBtn, 'Analyzing & Finding Photos...', async () => {
     const tl = state.thumbLab;
     const topicTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || '').trim();
     const sourceFacts = tl.inputMode === 'video' ? v.transcript : (tl.docText || tl.manualTitle || '').trim();
@@ -3826,7 +4440,6 @@ function bindViewEvents() {
       showToast('पहले अपना वीडियो टाइटल लिखें या PDF/Word फ़ाइल डालें!', 'error');
       return;
     }
-    runTlBtn.textContent = 'Analyzing & Finding Photos...';
     const cls = autoClassifyTopicClient(`${topicTitle} ${sourceFacts.slice(0, 500)}`, tl.overrideFormat, tl.selectedFont);
     tl.wikiQuery = extractWikiSearchKeywords(`${topicTitle} ${sourceFacts.slice(0, 300)}`);
     try {
@@ -3844,7 +4457,7 @@ function bindViewEvents() {
     addLog('Thumbnail Lab', `Auto-detected [${cls.niche} • ${cls.font}] & built A/B/C`, 'emerald');
     showToast(`Built A, B, C (${cls.niche}) + found ${tl.wikiImages.length} free photos!`);
     renderAll();
-  });
+  }));
 
   // Live Editable Line 1 / Line 2 -> live-update 2D Canvas & Prompt
   document.querySelectorAll('.edit-hook-in').forEach(inp => {
@@ -3871,9 +4484,8 @@ function bindViewEvents() {
   const wikiIn = document.getElementById('wikiSearchInput');
   if (wikiIn) wikiIn.addEventListener('input', e => { state.thumbLab.wikiQuery = e.target.value; });
   const wikiBtn = document.getElementById('wikiSearchBtn');
-  if (wikiBtn) wikiBtn.addEventListener('click', async () => {
+  if (wikiBtn) wikiBtn.addEventListener('click', () => withButtonLoading(wikiBtn, 'Searching...', async () => {
     const q = (document.getElementById('wikiSearchInput')?.value || state.thumbLab.wikiQuery || v.title).trim();
-    wikiBtn.textContent = 'Searching...';
     try {
       const imgs = await fetchWikimediaFreeImages(q);
       state.thumbLab.wikiImages = imgs;
@@ -3881,9 +4493,8 @@ function bindViewEvents() {
       renderAll();
     } catch (err) {
       showToast(`Wikimedia search error: ${err.message}`, 'error');
-      wikiBtn.textContent = 'Find Free Photos';
     }
-  });
+  }));
   document.querySelectorAll('.wiki-pick-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const idx = Number(btn.getAttribute('data-wiki-toggle'));
@@ -3952,17 +4563,16 @@ function bindViewEvents() {
     });
   });
   const pushWinBtn = document.getElementById('pushWinnerThumbBtn');
-  if (pushWinBtn) pushWinBtn.addEventListener('click', async () => {
+  if (pushWinBtn) pushWinBtn.addEventListener('click', () => withButtonLoading(pushWinBtn, 'Uploading to YouTube...', async () => {
     const idx = state.thumbLab.winnerSlot;
     const slotLetter = ['A', 'B', 'C'][idx];
-    const dataUrl = state.thumbLab.slots[idx];
+    const dataUrl = sanitizeImageUrl(state.thumbLab.slots[idx]);
     if (!dataUrl) { showToast(`First upload an image into Slot ${slotLetter}!`, 'error'); return; }
-    if (!state.oauth.connected || !state.oauth.accessToken || !v.id || v.id.startsWith('custom') || v.id.startsWith('vid_')) {
+    if (!state.oauth.connected || !state.oauth.accessToken || !v.id || v.id.startsWith('custom') || v.id.startsWith('vid_') || v.id.startsWith('studio_')) {
       addLog('Thumbnail Lab', `Locked Slot ${slotLetter} locally (connect OAuth & select synced video to push live).`, 'amber');
       showToast(`Winner Slot ${slotLetter} locked! Sync a real YouTube video via OAuth to upload live.`, 'info');
       return;
     }
-    pushWinBtn.textContent = 'Uploading to YouTube...';
     try {
       const blob = await (await fetch(dataUrl)).blob();
       const res = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(v.id)}&uploadType=media`, {
@@ -3970,24 +4580,30 @@ function bindViewEvents() {
         headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': blob.type || 'image/png' },
         body: blob
       });
+      if (res.status === 401) {
+        state.oauth.connected = false; state.oauth.accessToken = ''; saveState();
+        throw new Error('OAuth token expired (401) — reconnect Google Auth');
+      }
       if (!res.ok) throw new Error(`Thumbnails API ${res.status}`);
       addLog('Thumbnail Lab', `Pushed Slot ${slotLetter} live to YouTube (${v.id})!`, 'emerald');
       showToast(`Slot ${slotLetter} uploaded live to YouTube!`);
     } catch (err) {
       showToast(`Thumbnail upload failed: ${err.message}`, 'error');
     }
-    pushWinBtn.textContent = `Push Winner (Slot ${slotLetter}) to YouTube`;
-  });
+  }));
 
   // Radar events
+  const radarIn = document.getElementById('radarNicheInput');
+  if (radarIn) radarIn.addEventListener('input', e => { state.radarQuery = e.target.value; });
   const runRad = document.getElementById('runRadarBtn');
-  if (runRad) runRad.addEventListener('click', async () => {
-    const niche = document.getElementById('radarNicheInput').value.trim() || 'Indian History';
-    runRad.textContent = 'Scanning Outliers...';
+  if (runRad) runRad.addEventListener('click', () => withButtonLoading(runRad, 'Scanning Outliers...', async () => {
+    const niche = (document.getElementById('radarNicheInput')?.value || state.radarQuery || '').trim() || 'Indian History';
+    state.radarQuery = niche;
     let liveResults = [];
     if (state.oauth.connected && state.oauth.accessToken) {
       try {
-        const sRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&order=viewCount&maxResults=6&q=${encodeURIComponent(niche)}`, {
+        const pubAfter = new Date(Date.now() - 30 * 86400000).toISOString();
+        const sRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&order=viewCount&publishedAfter=${encodeURIComponent(pubAfter)}&maxResults=6&q=${encodeURIComponent(niche)}`, {
           headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` }
         });
         if (sRes.ok) {
@@ -4006,9 +4622,9 @@ function bindViewEvents() {
                 const oppScore = Math.min(98, Math.max(45, 55 + Math.round(Math.log10(Math.max(10, views)) * 7)));
                 return {
                   topic: it.snippet.title,
-                  demand: `Score ${oppScore}/100 • ${vph} VPH`,
+                  demand: `Score ${oppScore}/100 • ${vph} VPH (30d)`,
                   competition: `${views.toLocaleString()} views`,
-                  hook: `Outlier by ${it.snippet.channelTitle} — click to script your stronger angle.`
+                  hook: `Recent Outlier by ${it.snippet.channelTitle} — click to script your stronger angle.`
                 };
               });
             }
@@ -4018,7 +4634,8 @@ function bindViewEvents() {
     }
     if (liveResults.length) {
       state.radarResults = liveResults;
-      showToast(`Found ${liveResults.length} real YouTube Outliers!`);
+      saveState();
+      showToast(`Found ${liveResults.length} recent YouTube Outliers (last 30 days)!`);
     } else {
       const res = await runMasterAI({
         taskType: 'reasoning',
@@ -4028,29 +4645,33 @@ function bindViewEvents() {
       });
       const lines = res.text.split('\n').map(x => x.replace(/^[-*\d.)\s]+/, '').trim()).filter(Boolean).slice(0, 3);
       if (lines.length) {
-        state.radarResults = lines.map((t, i) => ({ topic: t, demand: `Score ${92 - i*5}/100`, competition: 'Low Competition', hook: 'Click to build a 30-sec retention hook.' }));
+        state.radarResults = lines.map((t, i) => ({ topic: t, demand: `Score ${92 - i * 5}/100`, competition: 'Low Competition', hook: 'Click to build a 30-sec retention hook.' }));
       }
+      saveState();
       showToast(`Keyword Opportunity scan complete (${res.providerUsed})`);
     }
     renderAll();
-  });
+  }));
   document.querySelectorAll('.send-to-script-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      state.scriptTopic = btn.getAttribute('data-send-script') || '';
       state.activeTab = 'script';
+      saveState();
       renderAll();
-      const inp = document.getElementById('scriptTopicInput');
-      if (inp) inp.value = btn.getAttribute('data-send-script');
       showToast('Topic sent to Script Architect!');
     });
   });
 
   // Script Architect events
+  const scrTopicIn = document.getElementById('scriptTopicInput');
+  if (scrTopicIn) scrTopicIn.addEventListener('input', e => { state.scriptTopic = e.target.value; });
   const genScr = document.getElementById('generateScriptBtn');
-  if (genScr) genScr.addEventListener('click', async () => {
-    const topic = document.getElementById('scriptTopicInput').value.trim();
+  if (genScr) genScr.addEventListener('click', () => withButtonLoading(genScr, 'Writing...', async () => {
+    const topic = (document.getElementById('scriptTopicInput')?.value || state.scriptTopic || '').trim();
+    if (!topic) { showToast('Enter a video topic first!', 'error'); return; }
+    state.scriptTopic = topic;
     const fmt = document.getElementById('scriptFormatSelect').value;
     const lang = document.getElementById('scriptLangSelect').value;
-    genScr.textContent = 'Writing...';
     const res = await runMasterAI({
       taskType: 'general',
       systemPrompt: `Write a high-retention YouTube ${fmt} script outline in ${lang} with 0-30s hook, chapters, and B-Roll cues.`,
@@ -4058,8 +4679,9 @@ function bindViewEvents() {
       demoFallbackFn: () => `🎬 HOOK (00:00-00:30) — ${topic}\n"आज हम जिस सच को सामने लाने जा रहे हैं, वह आपकी पूरी सोच बदल देगा..."\n\n📌 PART 1: मुख्य प्रमाण और संदर्भ\n📌 PART 2: आम गलतियाँ और फैक्ट-चेक\n📌 OUTRO: अगले वीडियो के लिए क्यूरियोसिटी लूप`
     });
     state.scriptResult = `[Generated via ${res.providerUsed}]\n\n${res.text}`;
+    saveState();
     renderAll();
-  });
+  }));
   const copyScr = document.getElementById('copyScriptBtn');
   if (copyScr) copyScr.addEventListener('click', () => copyText(document.getElementById('scriptOutputPre').textContent, 'Script copied!'));
 
@@ -4093,16 +4715,16 @@ function bindViewEvents() {
     });
   });
   const pullCmBtn = document.getElementById('pullLiveCommentsBtn');
-  if (pullCmBtn) pullCmBtn.addEventListener('click', async () => {
+  if (pullCmBtn) pullCmBtn.addEventListener('click', () => withButtonLoading(pullCmBtn, 'Pulling...', async () => {
     if (!state.oauth.connected || !state.oauth.accessToken || !v.id || v.id.startsWith('custom')) {
       showToast('Connect YouTube OAuth & sync a video first!', 'error');
       return;
     }
-    pullCmBtn.textContent = 'Pulling...';
     try {
       const res = await fetch(`https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&maxResults=12&videoId=${encodeURIComponent(v.id)}`, {
         headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` }
       });
+      if (res.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
       if (!res.ok) throw new Error(`Comments API ${res.status}`);
       const data = await res.json();
       const rawItems = data.items || [];
@@ -4122,21 +4744,20 @@ function bindViewEvents() {
           replied: false
         };
       });
-      addLog('Comment Miner', `Pulled ${state.comments.length} real comments on "${v.title.slice(0,26)}..."`, 'emerald');
+      addLog('Comment Miner', `Pulled ${state.comments.length} real comments on "${v.title.slice(0, 26)}..."`, 'emerald');
       showToast(`Loaded ${state.comments.length} real YouTube comments!`);
       renderAll();
     } catch (err) {
       showToast(`Comments pull failed: ${err.message}`, 'error');
-      pullCmBtn.textContent = 'Pull Real Comments (OAuth)';
     }
-  });
+  }));
 
   document.querySelectorAll('.idea-from-cm-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      state.scriptTopic = btn.getAttribute('data-idea-from-cm') || '';
       state.activeTab = 'script';
+      saveState();
       renderAll();
-      const inp = document.getElementById('scriptTopicInput');
-      if (inp) inp.value = btn.getAttribute('data-idea-from-cm');
       showToast('Viewer question converted to Script Topic!');
     });
   });
@@ -4147,7 +4768,7 @@ function bindViewEvents() {
   const smLiveIn = document.getElementById('smLiveVideoIn');
   if (smLiveIn) smLiveIn.addEventListener('input', e => { state.ssiroSmart.liveVideoInput = e.target.value; });
   const smKnowIn = document.getElementById('smKnowledgeIn');
-  if (smKnowledgeIn = document.getElementById('smKnowledgeIn')) smKnowledgeIn.addEventListener('input', e => { state.ssiroSmart.channelKnowledge = e.target.value; });
+  if (smKnowIn) smKnowIn.addEventListener('input', e => { state.ssiroSmart.channelKnowledge = e.target.value; });
   const smBanCb = document.getElementById('smAutoBanCb');
   if (smBanCb) smBanCb.addEventListener('change', e => { state.ssiroSmart.autoBanOnRepeat = e.target.checked; });
   const smVoiceCb = document.getElementById('smVoiceListenCb');
@@ -4174,31 +4795,50 @@ function bindViewEvents() {
   });
 
   const smDetectBtn = document.getElementById('smDetectLiveBtn');
-  if (smDetectBtn) smDetectBtn.addEventListener('click', async () => {
+  if (smDetectBtn) smDetectBtn.addEventListener('click', () => withButtonLoading(smDetectBtn, 'Checking...', async () => {
     const tok = state.ssiroSmart.botToken || state.oauth.accessToken;
     if (!tok) { showToast('Connect OAuth first!', 'error'); return; }
-    smDetectBtn.textContent = 'Checking...';
     try {
-      const res = await fetch('https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active', {
-        headers: { 'Authorization': `Bearer ${tok}` }
-      });
-      const d = await res.json();
-      const b = d.items?.[0];
+      let b = null;
+      const manualId = (state.ssiroSmart.liveVideoInput || '').trim();
+      const vidMatch = manualId.match(/(?:v=|youtu\.be\/|live\/)([A-Za-z0-9_-]{11})/) || (manualId.length === 11 ? [null, manualId] : null);
+      if (vidMatch && vidMatch[1]) {
+        const vr = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails,snippet&id=${encodeURIComponent(vidMatch[1])}`, {
+          headers: { 'Authorization': `Bearer ${tok}` }
+        });
+        const vd = await vr.json();
+        const item = vd.items?.[0];
+        if (item?.liveStreamingDetails?.activeLiveChatId) {
+          b = { id: item.id, snippet: { title: item.snippet?.title || 'Live', liveChatId: item.liveStreamingDetails.activeLiveChatId } };
+        }
+      } else {
+        const res = await fetch('https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active', {
+          headers: { 'Authorization': `Bearer ${tok}` }
+        });
+        const d = await res.json();
+        b = d.items?.[0];
+      }
       if (b?.snippet?.liveChatId) {
         state.ssiroSmart.liveChatId = b.snippet.liveChatId;
         state.ssiroSmart.liveVideoInput = b.id;
+        state.ssiroSmart.nextPageToken = '';
         showToast(`Active Live Found: ${b.snippet.title}`);
+        renderAll();
       } else {
-        showToast('No active live stream detected right now (paste Live Video ID if needed)', 'info');
+        showToast('No active live stream detected right now (paste Live Video URL/ID if needed)', 'info');
       }
     } catch (e) { showToast(`Detect error: ${e.message}`, 'error'); }
-    renderAll();
-  });
+  }));
 
   const processLiveMessage = async (author, text, authorChannelId = null) => {
     const sm = state.ssiroSmart;
     const tok = sm.botToken || state.oauth.accessToken;
-    const isSpam = /(http|bit\.ly|earn \$|free money|telegram|whatsapp me|चूतिया|गाली|बकवास)/i.test(text);
+    const cleanTxt = String(text || '').trim();
+    // Quota Guard: skip generic short greetings/noise so free daily quota isn't wasted
+    if (/^(hi+|hello+|hey+|ok+|nice+|good|namaste|ram ram|radhe radhe|jai shree ram|👍|❤️|🔥|\.+)$/i.test(cleanTxt) || cleanTxt.length < 4) {
+      return;
+    }
+    const isSpam = /(http|bit\.ly|earn \$|free money|telegram|whatsapp me|चूतिया|गाली|बकवास)/i.test(cleanTxt);
     if (isSpam) {
       sm.strikes[author] = (sm.strikes[author] || 0) + 1;
       const strike = sm.strikes[author];
@@ -4218,17 +4858,22 @@ function bindViewEvents() {
         }
         sm.quotaUsed += 50;
       }
-      sm.modLogs.unshift({ viewer: author, comment: text, reply, kind: strike >= 2 ? 'ban' : 'warn' });
+      sm.modLogs.unshift({ viewer: author, comment: cleanTxt, reply, kind: strike >= 2 ? 'ban' : 'warn' });
       return;
     }
 
-    // Match channel video + Master AI Sense/Fact-check reply
-    const matchedVid = findBestChannelVideoForTopic(text);
+    // Cooldown check to prevent flooding live chat
+    const nowMs = Date.now();
+    if (nowMs - (sm.lastReplyAt || 0) < (sm.cooldownSec || 12) * 1000 && tok && sm.liveChatId) {
+      return;
+    }
+
+    const matchedVid = findBestChannelVideoForTopic(cleanTxt);
     const vidNote = matchedVid ? `Recommended Video: "${matchedVid.title}" (https://youtu.be/${matchedVid.id})` : 'No exact video match in synced list.';
     const res = await runMasterAI({
       taskType: 'general',
       systemPrompt: `You are ${sm.botName}, an intelligent Hindi YouTube Live Moderator. Channel Facts: ${sm.channelKnowledge.slice(0, 800)}. ${vidNote}. Reply in 1-2 crisp, polite sentences (<180 chars) tagging @${author}. If they make a factual error, gently correct using Channel Facts and include the video link if available.`,
-      userPrompt: `${author} says in live chat: ${text}`,
+      userPrompt: `${author} says in live chat: ${cleanTxt}`,
       demoFallbackFn: () => matchedVid
         ? `@${author} इस विषय पर हमारा प्रमाणित वीडियो देखें: "${matchedVid.title}" 👉 https://youtu.be/${matchedVid.id}`
         : `@${author} आपका प्रश्न नोट कर लिया गया है—लाइव चर्चा में प्रमाणों सहित उत्तर दिया जा रहा है!`
@@ -4241,37 +4886,97 @@ function bindViewEvents() {
       }).catch(() => {});
       sm.quotaUsed += 50;
     }
-    sm.modLogs.unshift({ viewer: author, comment: text, reply: finalReply, kind: matchedVid ? 'link' : 'reply' });
+    sm.lastReplyAt = Date.now();
+    sm.modLogs.unshift({ viewer: author, comment: cleanTxt, reply: finalReply, kind: matchedVid ? 'link' : 'reply' });
   };
 
+  const pollLiveChatOnce = async () => {
+    const sm = state.ssiroSmart;
+    const tok = sm.botToken || state.oauth.accessToken;
+    if (!tok || !sm.liveChatId) {
+      showToast('Connect Bot OAuth & Auto-Detect Active Live first!', 'error');
+      return;
+    }
+    try {
+      const url = `https://www.googleapis.com/youtube/v3/liveChat/messages?liveChatId=${encodeURIComponent(sm.liveChatId)}&part=snippet,authorDetails&maxResults=25${sm.nextPageToken ? `&pageToken=${encodeURIComponent(sm.nextPageToken)}` : ''}`;
+      const res = await fetch(url, { headers: { 'Authorization': `Bearer ${tok}` } });
+      if (res.status === 401) {
+        sm.running = false;
+        stopSsiroSmartLoops();
+        throw new Error('Bot OAuth token expired (401) — reconnect OAuth');
+      }
+      if (!res.ok) throw new Error(`LiveChat API ${res.status}`);
+      const data = await res.json();
+      sm.nextPageToken = data.nextPageToken || sm.nextPageToken;
+      sm.quotaUsed += 5;
+      let handled = 0;
+      for (const item of (data.items || [])) {
+        if (sm.seenMsgIds.includes(item.id)) continue;
+        sm.seenMsgIds.push(item.id);
+        if (sm.seenMsgIds.length > 200) sm.seenMsgIds.shift();
+        if (item.authorDetails?.isChatOwner || item.authorDetails?.isChatModerator) continue;
+        const msgTxt = item.snippet?.displayMessage || '';
+        const author = item.authorDetails?.displayName || 'Viewer';
+        const chId = item.authorDetails?.channelId || null;
+        await processLiveMessage(author, msgTxt, chId);
+        handled++;
+      }
+      if (handled > 0 || state.activeTab === 'ssiro_smart') renderAll();
+    } catch (err) {
+      showToast(`Live Chat Poll error: ${err.message}`, 'error');
+    }
+  };
+
+  const smPollBtn = document.getElementById('smPollNowBtn');
+  if (smPollBtn) smPollBtn.addEventListener('click', () => withButtonLoading(smPollBtn, 'Polling...', pollLiveChatOnce));
+
   const smTestBtn = document.getElementById('smTestReplyBtn');
-  if (smTestBtn) smTestBtn.addEventListener('click', async () => {
+  if (smTestBtn) smTestBtn.addEventListener('click', () => withButtonLoading(smTestBtn, '...', async () => {
     const txt = (document.getElementById('smTestCommentIn')?.value || '').trim();
     if (!txt) return;
-    smTestBtn.textContent = '...';
     await processLiveMessage('ViewerTest', txt);
-    document.getElementById('smTestCommentIn').value = '';
+    const inp = document.getElementById('smTestCommentIn');
+    if (inp) inp.value = '';
     renderAll();
-  });
+  }));
 
   const smToggleBtn = document.getElementById('smToggleRunBtn');
   if (smToggleBtn) smToggleBtn.addEventListener('click', () => {
     state.ssiroSmart.running = !state.ssiroSmart.running;
-    if (state.ssiroSmart.running && state.ssiroSmart.voiceListen) {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (SR) {
-        const rec = new SR();
-        rec.lang = 'hi-IN'; rec.continuous = true; rec.interimResults = false;
-        rec.onresult = async (ev) => {
-          if (!state.ssiroSmart.running) { try { rec.stop(); } catch(e){} return; }
-          const spoken = ev.results?.[ev.results.length - 1]?.[0]?.transcript || '';
-          const match = findBestChannelVideoForTopic(spoken);
-          if (match) {
-            state.ssiroSmart.modLogs.unshift({ viewer: 'Host Voice Match', comment: spoken, reply: `Auto-linked: "${match.title}" 👉 https://youtu.be/${match.id}`, kind: 'link' });
-            renderAll();
-          }
-        };
-        try { rec.start(); } catch (e) {}
+    stopSsiroSmartLoops();
+    if (state.ssiroSmart.running) {
+      if (state.ssiroSmart.liveChatId && (state.ssiroSmart.botToken || state.oauth.accessToken)) {
+        pollLiveChatOnce();
+        window.__ssiroSmartPollTimer = setInterval(() => {
+          if (state.ssiroSmart.running) pollLiveChatOnce();
+        }, Math.max(8000, (state.ssiroSmart.cooldownSec || 12) * 1000));
+      }
+      if (state.ssiroSmart.voiceListen) {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SR) {
+          const rec = new SR();
+          rec.lang = 'hi-IN'; rec.continuous = true; rec.interimResults = false;
+          rec.onresult = async (ev) => {
+            if (!state.ssiroSmart.running) { try { rec.stop(); } catch (e) {} return; }
+            const spoken = ev.results?.[ev.results.length - 1]?.[0]?.transcript || '';
+            const match = findBestChannelVideoForTopic(spoken);
+            if (match) {
+              const linkMsg = `📌 संदर्भ वीडियो: "${match.title}" 👉 https://youtu.be/${match.id}`;
+              const tok = state.ssiroSmart.botToken || state.oauth.accessToken;
+              if (tok && state.ssiroSmart.liveChatId) {
+                await fetch('https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet', {
+                  method: 'POST', headers: { 'Authorization': `Bearer ${tok}`, 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ snippet: { liveChatId: state.ssiroSmart.liveChatId, type: 'textMessageEvent', textMessageDetails: { messageText: linkMsg.slice(0, 195) } } })
+                }).catch(() => {});
+                state.ssiroSmart.quotaUsed += 50;
+              }
+              state.ssiroSmart.modLogs.unshift({ viewer: 'Host Voice Match', comment: spoken, reply: linkMsg, kind: 'link' });
+              if (state.activeTab === 'ssiro_smart') renderAll();
+            }
+          };
+          window.__ssiroSmartRec = rec;
+          try { rec.start(); } catch (e) {}
+        }
       }
     }
     showToast(state.ssiroSmart.running ? `${state.ssiroSmart.botName} Live Moderator Activated!` : 'SSIRO Smart Paused');
@@ -4286,22 +4991,35 @@ function bindViewEvents() {
     });
   });
   const regRep = document.getElementById('regenRepurposeBtn');
-  if (regRep) regRep.addEventListener('click', async () => {
-    regRep.textContent = 'Generating...';
+  if (regRep) regRep.addEventListener('click', () => withButtonLoading(regRep, 'Generating...', async () => {
     const res = await runMasterAI({
       taskType: 'seo',
-      systemPrompt: 'Create a short Hindi Telegram broadcast promo for this YouTube video.',
-      userPrompt: v.optimizedTitle,
-      demoFallbackFn: () => `🔥 अभी देखें: ${v.optimizedTitle}\nपूरा प्रमाणित विश्लेषण अब लाइव है!`
+      systemPrompt: 'Return STRICT JSON ONLY with keys: communityPoll (Hindi YouTube Community Poll with 3 numbered options), telegramPost (engaging Hindi/Hinglish Telegram/WhatsApp promo), xThread (3-tweet Hindi/Hinglish thread).',
+      userPrompt: `Video Title: ${v.optimizedTitle || v.title}\nDescription: ${String(v.optimizedDescription || v.description || '').slice(0, 400)}\nLink: https://youtube.com/watch?v=${v.id}`,
+      demoFallbackFn: () => JSON.stringify({
+        communityPoll: `📊 नया पोल:\n${v.optimizedTitle || v.title} — आपका क्या विचार है?\n1️⃣ हाँ, प्रमाण ठोस हैं\n2️⃣ नहीं, और तथ्य चाहिए\n3️⃣ पूरा वीडियो देखें`,
+        telegramPost: `🔥 नया वीडियो लाइव!\n\n📌 ${v.optimizedTitle || v.title}\n▶️ https://youtube.com/watch?v=${v.id}`,
+        xThread: `1/ ${v.optimizedTitle || v.title} 🧵👇\n\n2/ पूरा विश्लेषण और प्रमाण यहाँ देखें: https://youtube.com/watch?v=${v.id}`
+      })
     });
-    state.repurposeResult = {
-      communityPoll: `📊 नया पोल:\n${v.optimizedTitle} — आपका क्या विचार है?\n1️⃣ सहमत\n2️⃣ असहमत`,
-      telegramPost: res.text,
-      xThread: `1/ नया वीडियो लाइव 🧵👇\n${v.optimizedTitle}`
-    };
-    showToast(`Repurposed via ${res.providerUsed}`);
+    try {
+      const parsed = extractJsonFromAI(res.text);
+      state.repurposeResult = {
+        communityPoll: parsed.communityPoll || `📊 नया पोल:\n${v.optimizedTitle || v.title}`,
+        telegramPost: parsed.telegramPost || res.text,
+        xThread: parsed.xThread || `1/ ${v.optimizedTitle || v.title}`
+      };
+    } catch (e) {
+      state.repurposeResult = {
+        communityPoll: `📊 नया पोल:\n${v.optimizedTitle || v.title} — आपका क्या विचार है?\n1️⃣ सहमत\n2️⃣ असहमत`,
+        telegramPost: res.text,
+        xThread: `1/ नया वीडियो लाइव 🧵👇\n${v.optimizedTitle || v.title}`
+      };
+    }
+    saveState();
+    showToast(`Repurposed all 3 platforms via ${res.providerUsed}`);
     renderAll();
-  });
+  }));
 
   // AI Command Chat events
   const sendChat = async (customText) => {
@@ -4405,10 +5123,11 @@ function bindViewEvents() {
   if (saveOauth) saveOauth.addEventListener('click', () => {
     state.oauth.clientId = document.getElementById('oauthClientIdInput').value.trim();
     state.oauth.accessToken = document.getElementById('oauthTokenInput').value.trim();
-    state.oauth.connected = Boolean(state.oauth.clientId);
+    state.oauth.connected = Boolean(state.oauth.accessToken);
     saveState();
-    showToast('OAuth settings saved safely in your browser!');
+    showToast(state.oauth.connected ? 'OAuth Client ID & Token saved!' : 'OAuth Client ID saved (click Google Auth to sign in)!');
     addLog('Security', 'Updated local Google OAuth 2.0 configuration', 'emerald');
+    renderHeaderAndPoolStatus();
   });
 
   const ogBtn = document.getElementById('oauthGuideBtn');
@@ -4426,14 +5145,13 @@ function bindViewEvents() {
   });
 
   const qSyncBtn = document.getElementById('quickSyncHandleBtn');
-  if (qSyncBtn) qSyncBtn.addEventListener('click', async () => {
+  if (qSyncBtn) qSyncBtn.addEventListener('click', () => withButtonLoading(qSyncBtn, 'Syncing...', async () => {
     const handleRaw = (document.getElementById('quickYtHandleIn')?.value || '').trim();
     const apiKey = (document.getElementById('quickYtApiKeyIn')?.value || '').trim();
     if (!handleRaw || !apiKey) { showToast('Enter both @ChannelHandle and YouTube API Key!', 'error'); return; }
     state.oauth.quickHandle = handleRaw;
     state.oauth.ytApiKey = apiKey;
     saveState();
-    qSyncBtn.textContent = 'Syncing...';
     try {
       const cleanH = handleRaw.replace(/^https?:\/\/(www\.)?youtube\.com\//, '').split('/')[0];
       const param = cleanH.startsWith('UC') ? `id=${encodeURIComponent(cleanH)}` : `forHandle=${encodeURIComponent(cleanH.startsWith('@') ? cleanH : '@' + cleanH)}`;
@@ -4444,8 +5162,9 @@ function bindViewEvents() {
       if (!chItem) throw new Error('Channel not found — check @Handle');
       const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
       let allIds = [], pageTok = '';
-      for (let pg = 0; pg < 2; pg++) {
+      for (let pg = 0; pg < 3; pg++) {
         const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}&key=${encodeURIComponent(apiKey)}`);
+        if (!plRes.ok) throw new Error(`Playlist API ${plRes.status}`);
         const plData = await plRes.json();
         allIds.push(...(plData.items || []).map(x => x.snippet?.resourceId?.videoId).filter(Boolean));
         if (!plData.nextPageToken) break;
@@ -4456,22 +5175,23 @@ function bindViewEvents() {
         const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${allIds.slice(i, i + 50).join(',')}&key=${encodeURIComponent(apiKey)}`);
         if (vRes.ok) { const vd = await vRes.json(); allItems.push(...(vd.items || [])); }
       }
-      const vData = { items: allItems };
-      const vids = (vData.items || []).map(item => {
+      const vids = allItems.map(item => {
         const views = parseInt(item.statistics?.viewCount || '0', 10);
         const tags = item.snippet?.tags || [];
         const desc = item.snippet?.description || '';
         const score = Math.min(95, Math.max(32, (tags.length >= 5 ? 40 : 20) + (desc.length > 200 ? 30 : 12) + (views > 1000 ? 20 : 10)));
         return {
           id: item.id, channelId: chItem.id, categoryId: item.snippet?.categoryId || '27',
+          defaultLanguage: item.snippet?.defaultLanguage || '', defaultAudioLanguage: item.snippet?.defaultAudioLanguage || '',
           thumbUrl: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
           title: item.snippet?.title || 'Untitled', optimizedTitle: item.snippet?.title || 'Untitled',
           description: desc, optimizedDescription: desc, tags, optimizedTags: [...tags],
-          hashtags: [], optimizedHashtags: ['#SSIRO'], views, ctr: 4.5, predictedCtr: 8.2, avgRetention: 45,
-          publishedAt: item.snippet?.publishedAt || '', duration: item.contentDetails?.duration?.replace('PT','') || 'Video', type: item.liveStreamingDetails ? 'Live' : (/^PT(\d{1,2}S|1M0S)$/i.test(item.contentDetails?.duration || '') ? 'Short' : 'Video'), healthScore: score,
-          status: score >= 70 ? 'healthy' : 'critical', issues: score >= 70 ? ['Healthy Metadata'] : ['Needs SEO Optimization'],
+          hashtags: [], optimizedHashtags: ['#SSIRO'], views, ctr: 4.5, ctrEstimated: true, predictedCtr: 8.2, avgRetention: 45,
+          publishedAt: item.snippet?.publishedAt || '', duration: item.contentDetails?.duration?.replace('PT', '') || 'Video',
+          type: item.liveStreamingDetails ? 'Live' : (/^PT(\d{1,2}S|1M0S)$/i.test(item.contentDetails?.duration || '') ? 'Short' : 'Video'),
+          healthScore: score, status: score >= 70 ? 'healthy' : 'critical', issues: score >= 70 ? ['Healthy Metadata'] : ['Needs SEO Optimization'],
           retentionCurve: [100,78,66,60,54,48,42,36,30], retentionLabels: ['0%','12%','25%','37%','50%','62%','75%','87%','100%'],
-          thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: (item.snippet?.title || '').slice(0,26), thumbTextNew: 'Click AI Re-Optimize',
+          thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: (item.snippet?.title || '').slice(0, 26), thumbTextNew: 'Click AI Re-Optimize',
           applied: false, transcript: 'Paste transcript here for clipping...', clips: []
         };
       });
@@ -4482,15 +5202,15 @@ function bindViewEvents() {
       state.selectedChannel = chItem.id;
       state.selectedVideoId = vids[0]?.id || null;
       state.oauth.channelTitle = chItem.snippet.title;
+      saveState();
       addLog('Easy Sync', `Synced ${vids.length} videos from ${chItem.snippet.title}`, 'emerald');
       showToast(`Synced ${vids.length} videos from ${chItem.snippet.title}!`);
       state.activeTab = 'dashboard';
       renderAll();
     } catch (err) {
       showToast(`Easy Sync failed: ${err.message}`, 'error');
-      qSyncBtn.textContent = 'Instant Sync Channel Videos (No OAuth)';
     }
-  });
+  }));
 
   const gsiBtn = document.getElementById('googleSignInBtn');
   if (gsiBtn) gsiBtn.addEventListener('click', () => {
@@ -4523,17 +5243,15 @@ function bindViewEvents() {
   });
 
   const logoIn = document.getElementById('customLogoUploadIn');
-  if (logoIn) logoIn.addEventListener('change', e => {
+  if (logoIn) logoIn.addEventListener('change', async e => {
     const f = e.target.files?.[0];
     if (!f) return;
-    const r = new FileReader();
-    r.onload = ev => {
-      state.customLogo = ev.target.result;
+    try {
+      state.customLogo = await compressImageFile(f, 256, 0.85);
       saveState();
-      showToast('Custom App Logo updated!');
+      showToast('Custom App Logo compressed & updated!');
       renderAll();
-    };
-    r.readAsDataURL(f);
+    } catch (err) { showToast(`Logo error: ${err.message}`, 'error'); }
   });
 
   const rstLogo = document.getElementById('resetLogoBtn');
@@ -4545,12 +5263,11 @@ function bindViewEvents() {
   });
 
   const syncYt = document.getElementById('syncLiveYtBtn');
-  if (syncYt) syncYt.addEventListener('click', async () => {
+  if (syncYt) syncYt.addEventListener('click', () => withButtonLoading(syncYt, 'Syncing...', async () => {
     const token = (document.getElementById('oauthTokenInput')?.value || state.oauth.accessToken || '').trim();
     if (!token) { showToast('Paste your Google OAuth Access Token first', 'error'); return; }
     state.oauth.accessToken = token;
     state.oauth.connected = true;
-    syncYt.textContent = 'Syncing...';
     try {
       let userEmail = '';
       try {
@@ -4560,6 +5277,7 @@ function bindViewEvents() {
       const chRes = await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails,statistics&mine=true', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
+      if (chRes.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
       if (!chRes.ok) throw new Error(`Channels API ${chRes.status}`);
       const chData = await chRes.json();
       const chItem = chData.items?.[0];
@@ -4588,7 +5306,6 @@ function bindViewEvents() {
           allItems.push(...(vd.items || []));
         }
       }
-      const vData = { items: allItems };
       const ids = allIds.slice(0, 50);
       let retentionMap = {};
       try {
@@ -4601,7 +5318,7 @@ function bindViewEvents() {
           (aData.rows || []).forEach(r => { retentionMap[r[0]] = Math.round(Number(r[1]) || 45); });
         }
       } catch (e) { /* Analytics optional fallback */ }
-      state.videos = (vData.items || []).map(item => {
+      state.videos = allItems.map(item => {
         const views = parseInt(item.statistics?.viewCount || '0', 10);
         const tags = item.snippet?.tags || [];
         const desc = item.snippet?.description || '';
@@ -4610,6 +5327,8 @@ function bindViewEvents() {
           id: item.id,
           channelId: chItem.id,
           categoryId: item.snippet?.categoryId || '27',
+          defaultLanguage: item.snippet?.defaultLanguage || '',
+          defaultAudioLanguage: item.snippet?.defaultAudioLanguage || '',
           thumbUrl: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
           isLive: Boolean(item.liveStreamingDetails),
           title: item.snippet?.title || 'Untitled',
@@ -4622,10 +5341,11 @@ function bindViewEvents() {
           optimizedHashtags: ['#SSIRO', '#YouTube'],
           views,
           ctr: 4.5,
+          ctrEstimated: true,
           predictedCtr: 8.2,
           avgRetention: retentionMap[item.id] || 45,
           publishedAt: item.snippet?.publishedAt || '',
-          duration: item.contentDetails?.duration?.replace('PT','') || 'Live',
+          duration: item.contentDetails?.duration?.replace('PT', '') || 'Live',
           type: item.liveStreamingDetails ? 'Live' : (/^PT(\d{1,2}S|1M0S)$/i.test(item.contentDetails?.duration || '') ? 'Short' : 'Video'),
           healthScore: score,
           status: score >= 70 ? 'healthy' : 'critical',
@@ -4645,7 +5365,9 @@ function bindViewEvents() {
       const chId = chItem.id;
       const chTitle = chItem.snippet?.title || 'My Channel';
       const existingIdx = state.savedChannels.findIndex(x => x.id === chId);
-      const chAvatar = chItem.snippet?.thumbnails?.default?.url || ''; const chSubs = chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : ''; const chEntry = { id: chId, title: chTitle, email: userEmail, avatar: chAvatar, subs: chSubs, videos: state.videos, accessToken: token };
+      const chAvatar = chItem.snippet?.thumbnails?.default?.url || '';
+      const chSubs = chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '';
+      const chEntry = { id: chId, title: chTitle, email: userEmail, avatar: chAvatar, subs: chSubs, videos: state.videos, accessToken: token };
       if (existingIdx >= 0) state.savedChannels[existingIdx] = chEntry;
       else state.savedChannels.push(chEntry);
       state.selectedChannel = chId;
@@ -4657,10 +5379,10 @@ function bindViewEvents() {
       state.activeTab = 'dashboard';
       renderAll();
     } catch (err) {
+      state.oauth.connected = false;
       showToast(`Sync failed: ${err.message}`, 'error');
-      syncYt.textContent = 'Sync Real YouTube Videos';
     }
-  });
+  }));
 
   const schSel = document.getElementById('scheduleHoursSelect');
   if (schSel) schSel.addEventListener('change', e => { state.scheduleHours = Number(e.target.value); saveState(); });
@@ -4719,7 +5441,7 @@ document.getElementById('channelSelector').addEventListener('change', e => {
   renderAll();
 });
 
-document.getElementById('runAuditBtn').addEventListener('click', async () => {
+document.getElementById('runAuditBtn').addEventListener('click', () => {
   if (!state.videos.length) {
     state.activeTab = 'autopilot';
     renderAll();
@@ -4727,33 +5449,33 @@ document.getElementById('runAuditBtn').addEventListener('click', async () => {
     return;
   }
   const btn = document.getElementById('runAuditBtn');
-  btn.textContent = 'Auditing...';
-  let fixed = 0;
-  const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
-  for (const vid of state.videos.slice(0, 10)) {
-    const scoreObj = computeVidIqSeoScore(vid);
-    vid.healthScore = scoreObj.total;
-    const win = evaluateVideoActionWindow(vid, avgV);
-    if (win.shouldEdit && fixed < 4) {
-      const res = await runMasterAI({
-        taskType: 'seo',
-        systemPrompt: 'Return JSON with keys: title (punchy Hindi/Hinglish <90 chars), tags (array of 8 SEO tags).',
-        userPrompt: `Optimize YouTube video: ${vid.title}`,
-        demoFallbackFn: () => JSON.stringify({ title: `${vid.title} | पूरा सच और प्रमाण`, tags: ['youtube', 'hindi', 'documentary', 'ssiro'] })
-      });
-      try {
-        const clean = res.text.replace(/```json|```/g, '').trim();
-        const p = JSON.parse(clean);
-        if (p.title) vid.optimizedTitle = p.title;
-        if (Array.isArray(p.tags)) vid.optimizedTags = p.tags;
-        fixed++;
-      } catch (e) { /* keep existing */ }
+  withButtonLoading(btn, 'Auditing...', async () => {
+    let fixed = 0;
+    const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
+    for (const vid of state.videos.slice(0, 10)) {
+      const scoreObj = computeVidIqSeoScore(vid);
+      vid.healthScore = scoreObj.total;
+      const win = evaluateVideoActionWindow(vid, avgV);
+      if (win.shouldEdit && fixed < 4) {
+        const res = await runMasterAI({
+          taskType: 'seo',
+          systemPrompt: 'Return JSON with keys: title (punchy Hindi/Hinglish <90 chars), tags (array of 8 SEO tags).',
+          userPrompt: `Optimize YouTube video: ${vid.title}`,
+          demoFallbackFn: () => JSON.stringify({ title: `${vid.title} | पूरा सच और प्रमाण`, tags: ['youtube', 'hindi', 'documentary', 'ssiro'] })
+        });
+        try {
+          const p = extractJsonFromAI(res.text);
+          if (p.title) vid.optimizedTitle = String(p.title).slice(0, 98);
+          if (Array.isArray(p.tags)) vid.optimizedTags = p.tags.map(t => String(t).trim()).filter(Boolean).slice(0, 15);
+          fixed++;
+        } catch (e) { /* keep existing */ }
+      }
     }
-  }
-  btn.innerHTML = `<i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>Run Full Audit</span>`;
-  addLog('Master Manager', `Audited ${state.videos.length} videos — generated ${fixed} AI SEO upgrades.`, 'emerald');
-  showToast(`Full Audit Complete: ${fixed} SEO upgrades ready!`);
-  renderAll();
+    saveState();
+    addLog('Master Manager', `Audited ${state.videos.length} videos — generated ${fixed} AI SEO upgrades.`, 'emerald');
+    showToast(`Full Audit Complete: ${fixed} SEO upgrades ready!`);
+    renderAll();
+  });
 });
 
 document.getElementById('openAiPoolBtn').addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
@@ -4982,16 +5704,42 @@ document.getElementById('floatMicBtn').addEventListener('click', () => {
 loadState();
 try {
   if (location.hash && location.hash.startsWith('#ssiro_sync=')) {
-    const b64 = location.hash.slice('#ssiro_sync='.length);
-    const data = JSON.parse(decodeURIComponent(escape(atob(b64))));
-    (data.providers || []).forEach(dp => {
-      const m = state.providers.find(x => x.id === dp.id);
-      if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (dp.model) m.model = dp.model; m.status = 'ok'; }
-    });
-    if (data.oauth?.clientId) state.oauth.clientId = vaultDecryptStr(data.oauth.clientId);
-    if (data.theme) state.theme = data.theme;
-    saveState();
+    const token = location.hash.slice('#ssiro_sync='.length);
     history.replaceState(null, '', location.pathname + location.search);
+    if (token.startsWith('AESv2:')) {
+      setTimeout(() => {
+        openModal('Decrypt Sync Link (AES-256)', `
+          <p class="text-xs text-muted">इस Sync Link को अनलॉक करने के लिए Sync Password डालें:</p>
+          <input id="hashSyncPassIn" type="password" placeholder="Enter Sync Password..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          <div class="flex justify-end gap-2 pt-2">
+            <button id="hashSyncApplyBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Decrypt &amp; Sync</button>
+          </div>
+        `);
+        document.getElementById('hashSyncApplyBtn').addEventListener('click', async () => {
+          const pass = (document.getElementById('hashSyncPassIn')?.value || '').trim();
+          try {
+            const data = JSON.parse(await aesDecryptPayload(token, pass));
+            (data.providers || []).forEach(dp => {
+              const m = state.providers.find(x => x.id === dp.id);
+              if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (dp.model) m.model = dp.model; m.status = 'ok'; }
+            });
+            if (data.oauth?.clientId) state.oauth.clientId = vaultDecryptStr(data.oauth.clientId);
+            if (data.oauth?.ytApiKey) state.oauth.ytApiKey = vaultDecryptStr(data.oauth.ytApiKey);
+            if (data.theme) state.theme = data.theme;
+            saveState(); closeModal(); showToast('Encrypted Sync applied!'); renderAll();
+          } catch (err) { showToast('Wrong Sync Password', 'error'); }
+        });
+      }, 150);
+    } else {
+      const data = JSON.parse(decodeURIComponent(escape(atob(token))));
+      (data.providers || []).forEach(dp => {
+        const m = state.providers.find(x => x.id === dp.id);
+        if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (dp.model) m.model = dp.model; m.status = 'ok'; }
+      });
+      if (data.oauth?.clientId) state.oauth.clientId = vaultDecryptStr(data.oauth.clientId);
+      if (data.theme) state.theme = data.theme;
+      saveState();
+    }
   }
 } catch (e) { /* ignore invalid hash */ }
 renderAll();

@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.pyo
+pc-engine/studio_config.json
+pc-engine/studio_config.corrupt.json
+pc-engine/sync_local/
+pc-engine/__sub_*/
+pc-engine/__render_*/
+ssiro_audit_report.json
+ssiro_daily_state.json
+.DS_Store
