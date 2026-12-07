@@ -732,6 +732,62 @@ async function withButtonLoading(btn, loadingLabel, fn) {
   }
 }
 
+function parseIsoDuration(iso = '') {
+  const s = String(iso || '').trim().toUpperCase();
+  const normalized = s.startsWith('PT') ? s : (s.startsWith('P') ? s : `PT${s}`);
+  const m = normalized.match(/^P(?:\d+D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  if (!m) return { seconds: 0, formatted: s && s !== 'LIVE' ? s : '0:00' };
+  const h = parseInt(m[1] || '0', 10);
+  const min = parseInt(m[2] || '0', 10);
+  const sec = parseInt(m[3] || '0', 10);
+  const total = h * 3600 + min * 60 + sec;
+  const formatted = h > 0
+    ? `${h}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+    : `${min}:${String(sec).padStart(2, '0')}`;
+  return { seconds: total, formatted };
+}
+
+async function fetchPlaylistIdSet(playlistId, headers = {}, apiKey = '') {
+  const ids = new Set();
+  if (!playlistId) return ids;
+  try {
+    let pageTok = '';
+    for (let pg = 0; pg < 3; pg++) {
+      const keyParam = apiKey ? `&key=${encodeURIComponent(apiKey)}` : '';
+      const url = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${encodeURIComponent(playlistId)}${pageTok ? `&pageToken=${encodeURIComponent(pageTok)}` : ''}${keyParam}`;
+      const res = await fetch(url, { headers });
+      if (!res.ok) break;
+      const data = await res.json();
+      (data.items || []).forEach(it => {
+        const vid = it.snippet?.resourceId?.videoId;
+        if (vid) ids.add(vid);
+      });
+      if (!data.nextPageToken) break;
+      pageTok = data.nextPageToken;
+    }
+  } catch (e) { /* optional playlist */ }
+  return ids;
+}
+
+function classifyYouTubeVideoType(item, shortsSet = new Set(), liveSet = new Set()) {
+  const dur = parseIsoDuration(item.contentDetails?.duration || '');
+  const titleDesc = `${item.snippet?.title || ''} ${item.snippet?.description || ''} ${(item.snippet?.tags || []).join(' ')}`;
+  const lbc = item.snippet?.liveBroadcastContent || 'none';
+  // Live: ONLY if in channel's official UULV (Live) playlist, currently broadcasting/upcoming,
+  // or has active/concurrent live viewers (avoids falsely marking regular uploaded Premieres as Live!)
+  const hasRealLiveSignal = liveSet.has(item.id)
+    || lbc === 'live'
+    || lbc === 'upcoming'
+    || Boolean(item.liveStreamingDetails?.concurrentViewers)
+    || Boolean(item.liveStreamingDetails?.activeLiveChatId);
+  if (hasRealLiveSignal) return 'Live';
+  // Short: ONLY if in channel's official UUSH (Shorts) playlist, or <=60s, or <=180s with #shorts tag
+  if (shortsSet.has(item.id) || (dur.seconds > 0 && dur.seconds <= 60) || (dur.seconds > 0 && dur.seconds <= 180 && /#shorts\b/i.test(titleDesc))) {
+    return 'Short';
+  }
+  return 'Video';
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -782,7 +838,13 @@ function loadState() {
       state.selectedChannel = saved.selectedChannel || saved.savedChannels[0].id;
       const activeCh = state.savedChannels.find(x => x.id === state.selectedChannel) || state.savedChannels[0];
       if (activeCh) {
-        state.videos = activeCh.videos || [];
+        state.videos = (activeCh.videos || []).map(vid => {
+          const dur = parseIsoDuration(vid.duration || '');
+          const fixedDur = (vid.duration && !/^\d+:\d{2}/.test(vid.duration) && dur.seconds > 0) ? dur.formatted : (vid.duration || '0:00');
+          let fixedType = vid.type || 'Video';
+          if (fixedType === 'Video' && dur.seconds > 0 && dur.seconds <= 60) fixedType = 'Short';
+          return { ...vid, duration: fixedDur, type: fixedType };
+        });
         state.selectedVideoId = state.videos[0]?.id || null;
         state.oauth.channelTitle = activeCh.title || '';
       }
@@ -1834,26 +1896,115 @@ function escapeHtml(str = '') {
 
 function renderThumbnailArt(video, useNew = false, compact = false) {
   const label = useNew ? video.thumbTextNew : video.thumbTextOld;
-  const badge = compact ? (useNew ? 'NEW' : 'OLD') : (useNew ? 'AI' : (video.duration || 'VID'));
+  const badge = compact ? (video.duration || (useNew ? 'NEW' : 'VID')) : (useNew ? 'AI' : (video.duration || 'VID'));
   const safeThumb = sanitizeImageUrl(video.thumbUrl);
-  if (!useNew && safeThumb) {
+  const typeColor = video.type === 'Short' ? 'bg-crimson text-white' : video.type === 'Live' ? 'bg-amberpro text-white' : 'bg-black/75 text-white';
+  if (safeThumb) {
     return `
-      <div class="relative rounded-xl overflow-hidden bg-zinc-900 ${compact ? 'h-20' : 'h-28'} w-full border border-warmborder">
-        <img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-cover" />
-        <span class="absolute top-1.5 left-1.5 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-black/70 text-white">${escapeHtml(video.type || 'Video')}</span>
-        <span class="absolute bottom-1.5 right-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/80 text-white">${escapeHtml(badge)}</span>
+      <div class="group relative rounded-xl overflow-hidden bg-zinc-950 aspect-video w-full border border-warmborder flex items-center justify-center">
+        <img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-contain" loading="lazy" />
+        <span class="absolute top-2 left-2 text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${typeColor} shadow-sm">${escapeHtml(video.type || 'Video')}</span>
+        ${useNew ? `<span class="absolute top-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-md bg-emeraldpro text-white shadow-sm">SEO Fixed ✓</span>` : ''}
+        <span class="absolute bottom-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-md bg-black/85 text-white font-mono">${escapeHtml(video.duration || badge)}</span>
+        <span class="opacity-0 group-hover:opacity-100 transition-opacity absolute inset-0 bg-black/35 flex items-center justify-center">
+          <span class="text-[11px] font-bold px-3 py-1.5 rounded-full bg-white text-ink shadow-lg">🔍 पूरा स्टेटस देखें</span>
+        </span>
       </div>
     `;
   }
   return `
-    <div class="thumb-art-card relative rounded-xl overflow-hidden bg-gradient-to-br ${video.thumbBg} ${compact ? 'h-20 p-2' : 'h-28 p-2.5'} w-full flex flex-col justify-between text-white select-none border border-black/10">
-      <div class="flex items-center ${compact ? 'justify-end' : 'justify-between'} gap-1">
-        ${compact ? '' : `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-black/50 truncate">${escapeHtml(video.type)}</span>`}
-        <span class="text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${useNew ? 'bg-emeraldpro text-white' : 'bg-black/70 text-white'}">${escapeHtml(badge)}</span>
+    <div class="thumb-art-card group relative rounded-xl overflow-hidden bg-gradient-to-br ${video.thumbBg} aspect-video p-3 w-full flex flex-col justify-between text-white select-none border border-black/10">
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${typeColor} truncate">${escapeHtml(video.type || 'Video')}</span>
+        <span class="text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${useNew ? 'bg-emeraldpro text-white' : 'bg-black/75 text-white'} font-mono">${escapeHtml(badge)}</span>
       </div>
-      <div class="font-extrabold ${compact ? 'text-[10px]' : 'text-xs'} leading-tight drop-shadow-sm line-clamp-2 ${useNew ? 'text-amber-300' : 'text-white'}">${escapeHtml(label)}</div>
+      <div class="font-extrabold ${compact ? 'text-xs' : 'text-sm'} leading-tight drop-shadow-sm line-clamp-2 ${useNew ? 'text-amber-300' : 'text-white'}">${escapeHtml(label)}</div>
     </div>
   `;
+}
+
+function openVideoStatusModal(video) {
+  if (!video) return;
+  const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
+  const win = evaluateVideoActionWindow(video, avgV);
+  const seo = computeVidIqSeoScore(video);
+  const safeThumb = sanitizeImageUrl(video.thumbUrl);
+  const pubStr = video.publishedAt ? new Date(video.publishedAt).toLocaleDateString('hi-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  const ytLink = !String(video.id).startsWith('vid_') && !String(video.id).startsWith('studio_') && !String(video.id).startsWith('custom')
+    ? (video.type === 'Short' ? `https://www.youtube.com/shorts/${video.id}` : `https://www.youtube.com/watch?v=${video.id}`)
+    : '';
+  openModal(`VidIQ Video Status — ${video.type || 'Video'}`, `
+    <div class="space-y-4">
+      <div class="rounded-2xl overflow-hidden bg-zinc-950 border border-warmborder aspect-video w-full flex items-center justify-center relative">
+        ${safeThumb
+          ? `<img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-contain" />`
+          : `<div class="p-6 text-center text-white font-bold text-sm">${escapeHtml(video.title || '')}</div>`}
+        <span class="absolute top-2.5 left-2.5 text-[11px] font-bold px-2.5 py-1 rounded-lg ${video.type === 'Short' ? 'bg-crimson text-white' : video.type === 'Live' ? 'bg-amberpro text-white' : 'bg-black/80 text-white'}">${escapeHtml(video.type || 'Video')}</span>
+        <span class="absolute bottom-2.5 right-2.5 text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-black/85 text-white">${escapeHtml(video.duration || '0:00')}</span>
+      </div>
+
+      <div>
+        <div class="text-sm font-extrabold text-ink leading-snug">${escapeHtml(video.title || 'Untitled')}</div>
+        <div class="text-[11px] text-muted mt-1">Published: ${escapeHtml(pubStr)} • Health Score: <strong class="${video.healthScore >= 75 ? 'text-emerald-700' : 'text-crimson'}">${video.healthScore}/100</strong></div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="text-[10px] text-muted">Views</div>
+          <div class="text-sm font-extrabold text-ink">${(video.views || 0).toLocaleString()}</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="text-[10px] text-muted">Likes / Comments</div>
+          <div class="text-sm font-extrabold text-ink">${(video.likes || 0).toLocaleString()} / ${(video.commentCount || 0).toLocaleString()}</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="text-[10px] text-muted">Avg Retention</div>
+          <div class="text-sm font-extrabold text-ink">${video.avgRetention || 0}%</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="text-[10px] text-muted">CTR</div>
+          <div class="text-sm font-extrabold text-ink">${video.ctrEstimated ? 'Import CSV' : `${video.ctr}%`}</div>
+        </div>
+      </div>
+
+      <div class="p-3 rounded-xl border ${win.tone === 'emerald' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : win.tone === 'amber' ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-red-50 border-red-200 text-crimson'} text-xs space-y-1">
+        <div class="font-bold">${escapeHtml(win.badge)}</div>
+        <div>${escapeHtml(win.reason)}</div>
+      </div>
+
+      <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-ink">VidIQ SEO Checklist Score</span>
+          <span class="text-xs font-extrabold ${seo.total >= 75 ? 'text-emerald-700' : 'text-crimson'}">${seo.total}/100</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+          <div class="p-2 rounded-lg bg-white border border-warmborder">Title: <strong>${seo.titlePts}/25</strong></div>
+          <div class="p-2 rounded-lg bg-white border border-warmborder">Desc/Chap: <strong>${seo.descPts}/25</strong></div>
+          <div class="p-2 rounded-lg bg-white border border-warmborder">Tags (${(video.tags || []).length}): <strong>${seo.tagsPts}/25</strong></div>
+          <div class="p-2 rounded-lg bg-white border border-warmborder">Hashtags: <strong>${seo.hashPts}/25</strong></div>
+        </div>
+        <div class="flex flex-wrap gap-1.5 pt-1">
+          ${(video.issues || []).map(iss => `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-warmborder text-ink">${escapeHtml(iss)}</span>`).join('')}
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button id="modalGoXrayBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">📊 Deep Retention X-Ray</button>
+        <button id="modalGoSeoBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">🪄 Fix in SEO Surgeon</button>
+        <button id="modalGoThumbBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">🖼️ Thumbnail Lab</button>
+        <button id="modalGoClipBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">✂️ Live Clipper</button>
+        ${ytLink ? `<a href="${escapeHtml(ytLink)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">▶ Watch on YouTube</a>` : ''}
+      </div>
+    </div>
+  `);
+  document.getElementById('modalGoXrayBtn')?.addEventListener('click', () => {
+    closeModal();
+    if (state.activeTab !== 'doctor') { state.activeTab = 'doctor'; renderAll(); }
+    setTimeout(() => document.getElementById('doctorDeepXrayCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  });
+  document.getElementById('modalGoSeoBtn')?.addEventListener('click', () => { closeModal(); state.activeTab = 'seo'; renderAll(); });
+  document.getElementById('modalGoThumbBtn')?.addEventListener('click', () => { closeModal(); state.activeTab = 'thumbnail'; renderAll(); });
+  document.getElementById('modalGoClipBtn')?.addEventListener('click', () => { closeModal(); state.activeTab = 'clipper'; renderAll(); });
 }
 
 function isMobileDevice() {
@@ -2038,7 +2189,7 @@ function renderDashboardView() {
             <div class="text-xs font-bold text-ink">2. Build 3 Thumbnails (A/B/C)</div>
             <div class="text-[11px] text-muted">Enter Title or upload PDF/Word to research &amp; design thumbnails.</div>
           </button>
-          <button data-quick-go="clipper" class="hidden md:block quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1">
+          <button data-quick-go="clipper" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1">
             <div class="text-xs font-bold text-ink">3. Cut Shorts &amp; Debate Parts</div>
             <div class="text-[11px] text-muted">Paste transcript or load video to extract clips &amp; FFmpeg script.</div>
           </button>
@@ -2047,9 +2198,13 @@ function renderDashboardView() {
     `;
   }
 
-  const avgCtr = (state.videos.reduce((s, x) => s + x.ctr, 0) / state.videos.length).toFixed(1);
+  const realCtrVids = state.videos.filter(x => !x.ctrEstimated && x.ctr > 0);
+  const avgCtr = realCtrVids.length ? `${(realCtrVids.reduce((s, x) => s + x.ctr, 0) / realCtrVids.length).toFixed(1)}%` : 'CSV Needed';
   const avgRet = Math.round(state.videos.reduce((s, x) => s + x.avgRetention, 0) / state.videos.length);
   const pendingFixes = state.videos.filter(x => !x.applied && x.status !== 'healthy').length;
+  const countVideos = state.videos.filter(x => x.type === 'Video' || x.type === 'Long Video').length;
+  const countShorts = state.videos.filter(x => x.type === 'Short').length;
+  const countLive = state.videos.filter(x => x.type === 'Live' || x.type === 'Live Stream').length;
 
   return `
     ${moduleHeader('dashboard', `
@@ -2076,7 +2231,8 @@ function renderDashboardView() {
           <div class="text-[11px] text-muted mt-0.5">
             ${(() => {
               const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
-              return `${curCh?.email ? `${escapeHtml(curCh.email)} • ` : ''}${curCh?.subs ? `${curCh.subs} Subscribers • ` : ''}${state.videos.length} Videos`;
+              const breakdown = `${countVideos} Videos • ${countShorts} Shorts${countLive ? ` • ${countLive} Live` : ''}`;
+              return `${curCh?.email ? `${escapeHtml(curCh.email)} • ` : ''}${curCh?.subs ? `${curCh.subs} Subscribers • ` : ''}${breakdown}`;
             })()}
           </div>
         </div>
@@ -2093,7 +2249,7 @@ function renderDashboardView() {
       <div class="bento-card p-4">
         <div class="text-[11px] font-medium text-muted">Channel Avg CTR</div>
         <div class="mt-1 flex items-baseline gap-2">
-          <span class="text-2xl font-extrabold text-ink">${avgCtr}%</span>
+          <span class="text-xl sm:text-2xl font-extrabold text-ink">${avgCtr}</span>
         </div>
       </div>
       <div class="bento-card p-4">
@@ -2125,9 +2281,11 @@ function renderDashboardView() {
             </h2>
             <span class="text-xs font-bold px-2 py-0.5 rounded-lg ${v.healthScore >= 75 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-crimson'}">Health ${v.healthScore}/100</span>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-            <div class="sm:col-span-5">${renderThumbnailArt(v, v.applied)}</div>
-            <div class="sm:col-span-7 flex flex-wrap gap-1.5 content-start">
+          <div class="space-y-3">
+            <div id="dashThumbInspectBtn" class="cursor-pointer rounded-xl overflow-hidden hover:ring-2 hover:ring-crimson transition" title="क्लिक करके पूरा थंबनेल और VidIQ स्टेटस देखें">
+              ${renderThumbnailArt(v, v.applied, false)}
+            </div>
+            <div class="flex flex-wrap gap-1.5 content-start">
               ${v.issues.map(iss => `<span class="text-[11px] font-semibold px-2.5 py-1 rounded-lg ${v.applied ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${escapeHtml(iss)}</span>`).join('')}
             </div>
           </div>
@@ -2160,7 +2318,7 @@ function renderDashboardView() {
       <div class="lg:col-span-6 flex flex-col gap-4">
         <div class="bento-card p-4 sm:p-5 space-y-3">
           <div class="flex items-center justify-between gap-2">
-            <div><h2 class="text-sm font-bold text-ink">Live Stream Cut &amp; Viral Shorts</h2><p class="text-[11px] text-muted">Audience Retention Curve</p></div>
+            <div><h2 class="text-sm font-bold text-ink">${v.type === 'Live' || v.type === 'Live Stream' ? 'Live Stream Cut &amp; Viral Shorts' : v.type === 'Short' ? 'Short Retention &amp; Clip Breakdown' : 'Video Retention Curve &amp; Clips'}</h2><p class="text-[11px] text-muted">Audience Retention Curve (${escapeHtml(v.type || 'Video')} • ${escapeHtml(v.duration || '0:00')})</p></div>
             <button id="dashGoClipperBtn" class="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800 transition shrink-0">FFmpeg Clips</button>
           </div>
           <div class="relative h-44 w-full"><canvas id="dashRetentionCanvas"></canvas></div>
@@ -2193,6 +2351,10 @@ function renderDoctorView() {
       </div>
     `;
   }
+  const liveCount = state.videos.filter(x => x.type === 'Live' || x.type === 'Live Stream').length;
+  if (state.doctorFilter === 'Live' && liveCount === 0) state.doctorFilter = 'All';
+  const docTabs = liveCount > 0 ? ['All', 'Video', 'Short', 'Live'] : ['All', 'Video', 'Short'];
+  const matchDoctorFilter = (x, f) => f === 'All' || x.type === f || (f === 'Video' && x.type === 'Long Video') || (f === 'Live' && x.type === 'Live Stream');
   return `
     ${moduleHeader('doctor', `
       <label class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold bg-white border border-warmborder px-3 py-1.5 rounded-xl hover:bg-stone-50">
@@ -2201,30 +2363,33 @@ function renderDoctorView() {
       </label>
     `)}
 
-    <div class="flex flex-wrap gap-1.5">
-      ${['All', 'Video', 'Short', 'Live'].map(f => {
-        const matchFn = (x) => f === 'All' || x.type === f || (f === 'Video' && x.type === 'Long Video') || (f === 'Live' && x.type === 'Live Stream');
-        return `<button data-doc-filter="${f}" class="doc-filter-btn px-3 py-1 rounded-xl text-xs font-bold ${(state.doctorFilter || 'All') === f ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted'}">${f} (${state.videos.filter(matchFn).length})</button>`;
-      }).join('')}
+    <div class="flex flex-wrap items-center gap-1.5">
+      ${docTabs.map(f => `<button data-doc-filter="${f}" class="doc-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold ${(state.doctorFilter || 'All') === f ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted'}">${f} (${state.videos.filter(x => matchDoctorFilter(x, f)).length})</button>`).join('')}
+      ${liveCount === 0 ? `<span class="text-[11px] text-muted px-2.5 py-1 rounded-xl bg-stone-100">0 Live Streams</span>` : ''}
+      <span class="text-[11px] text-muted ml-auto hidden sm:inline">किसी भी वीडियो पर क्लिक करें → पूरा VidIQ स्टेटस खुलेगा</span>
     </div>
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-      ${state.videos.filter(item => !state.doctorFilter || state.doctorFilter === 'All' || item.type === state.doctorFilter || (state.doctorFilter === 'Video' && item.type === 'Long Video') || (state.doctorFilter === 'Live' && item.type === 'Live Stream')).map(item => `
-        <div data-select-vid="${item.id}" class="video-select-card bento-card p-3.5 cursor-pointer ${item.id === v.id ? 'ring-2 ring-ink' : ''}">
-          ${renderThumbnailArt(item, item.applied, true)}
-          <div class="mt-2.5 flex items-start justify-between gap-2">
-            <div class="text-xs font-bold text-ink line-clamp-2">${escapeHtml(item.title)}</div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      ${state.videos.filter(item => matchDoctorFilter(item, state.doctorFilter || 'All')).map(item => `
+        <div data-select-vid="${item.id}" class="video-select-card bento-card p-3.5 cursor-pointer hover:border-ink transition ${item.id === v.id ? 'ring-2 ring-crimson' : ''}">
+          ${renderThumbnailArt(item, item.applied, false)}
+          <div class="mt-3 flex items-start justify-between gap-2">
+            <div class="text-xs font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(item.title)}</div>
             <span class="shrink-0 text-xs font-extrabold px-2 py-0.5 rounded-lg ${item.healthScore >= 75 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-crimson'}">${item.healthScore}</span>
           </div>
           <div class="mt-2 flex items-center justify-between text-[11px] text-muted">
-            <span>CTR: <strong class="text-ink">${item.ctr}%${item.ctrEstimated ? ' (Est.)' : ''}</strong></span>
-            <span>Retention: <strong class="text-ink">${item.avgRetention}%</strong></span>
+            <span>CTR: <strong class="text-ink">${item.ctrEstimated ? 'Est.' : `${item.ctr}%`}</strong></span>
+            <span>Ret: <strong class="text-ink">${item.avgRetention}%</strong></span>
             <span>${item.views.toLocaleString()} views</span>
+          </div>
+          <div class="mt-2 pt-2 border-t border-warmborder flex items-center justify-between text-[10px] font-semibold">
+            <span class="text-muted">SEO ${computeVidIqSeoScore(item).total}/100 • ${(item.likes || 0).toLocaleString()} likes</span>
+            <span class="text-crimson">View Status →</span>
           </div>
         </div>
       `).join('')}
     </div>
 
-    <div class="bento-card p-5 space-y-4">
+    <div id="doctorDeepXrayCard" class="bento-card p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-bold text-ink">Deep X-Ray Diagnosis: ${escapeHtml(v.title)}</h2>
@@ -2240,7 +2405,7 @@ function renderDoctorView() {
       <div id="doctorAiOutput" class="rounded-xl bg-[#F7F6F2] border border-warmborder p-4 text-xs leading-relaxed space-y-2">
         <div class="font-bold text-ink">Diagnostic Summary:</div>
         <ul class="list-disc pl-4 space-y-1 text-muted">
-          <li><strong>Packaging Verdict:</strong> CTR is <strong>${v.ctr}%</strong> (${v.ctr < 5 ? 'Below healthy 6%+ benchmark — Title & Thumbnail need immediate upgrade' : 'Strong packaging performance'}).</li>
+          <li><strong>Packaging Verdict:</strong> ${v.ctrEstimated ? 'CTR अभी अनुमानित है (असली CTR देखने के लिए ऊपर <strong>Import Studio CSV</strong> अपलोड करें)।' : `CTR is <strong>${v.ctr}%</strong> (${v.ctr < 5 ? 'Below healthy 6%+ benchmark — Title & Thumbnail need immediate upgrade' : 'Strong packaging performance'}).`}</li>
           <li><strong>Retention Verdict:</strong> Average retention is <strong>${v.avgRetention}%</strong>. Biggest viewer drop happens in the opening intro segment.</li>
           <li><strong>Recommended Action:</strong> Apply SEO Surgeon fix + cut dead-air segments via Live Clipper.</li>
         </ul>
@@ -2546,7 +2711,7 @@ function renderClipperView() {
         ` : ''}
 
         <div class="space-y-3">
-          ${v.clips.map(c => {
+          ${v.clips.length ? v.clips.map(c => {
             const m = c.metrics || { hook: c.score, info: Math.max(70, c.score - 4), heat: Math.max(68, c.score - 6), reupload: c.score };
             const sb = cl.storyboards[c.id];
             return `
@@ -2587,7 +2752,7 @@ function renderClipperView() {
                 </div>
               ` : ''}
             </div>
-          `;}).join('')}
+          `;}).join('') : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted text-center">अभी कोई क्लिप नहीं बनी है — ऊपर PC Studio Engine से <strong>Fetch Subtitles</strong> दबाएँ या नीचे ट्रांसक्रिप्ट पेस्ट करके <strong>AI Re-Scan Transcript</strong> चलाएँ।</div>`}
         </div>
 
         <div class="pt-2">
@@ -3573,6 +3738,9 @@ function bindViewEvents() {
   const dashGoClip = document.getElementById('dashGoClipperBtn');
   if (dashGoClip) dashGoClip.addEventListener('click', () => { state.activeTab = 'clipper'; renderAll(); });
 
+  const dashThumbInspect = document.getElementById('dashThumbInspectBtn');
+  if (dashThumbInspect) dashThumbInspect.addEventListener('click', () => openVideoStatusModal(v));
+
   const dashThumb = document.getElementById('dashOpenThumbLab');
   if (dashThumb) dashThumb.addEventListener('click', () => { state.activeTab = 'thumbnail'; renderAll(); });
 
@@ -3581,7 +3749,13 @@ function bindViewEvents() {
     btn.addEventListener('click', () => { state.doctorFilter = btn.getAttribute('data-doc-filter'); renderAll(); });
   });
   document.querySelectorAll('.video-select-card').forEach(card => {
-    card.addEventListener('click', () => { state.selectedVideoId = card.getAttribute('data-select-vid'); renderAll(); });
+    card.addEventListener('click', () => {
+      const vidId = card.getAttribute('data-select-vid');
+      state.selectedVideoId = vidId;
+      const picked = state.videos.find(x => x.id === vidId) || v;
+      renderAll();
+      openVideoStatusModal(picked);
+    });
   });
   if (document.getElementById('doctorRetentionCanvas')) renderRetentionChart('doctorRetentionCanvas', v);
 
@@ -5161,6 +5335,11 @@ function bindViewEvents() {
       const chItem = chData.items?.[0];
       if (!chItem) throw new Error('Channel not found — check @Handle');
       const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
+      const chSuffix = chItem.id.startsWith('UC') ? chItem.id.slice(2) : '';
+      const [shortsSet, liveSet] = await Promise.all([
+        fetchPlaylistIdSet(chSuffix ? `UUSH${chSuffix}` : '', {}, apiKey),
+        fetchPlaylistIdSet(chSuffix ? `UULV${chSuffix}` : '', {}, apiKey)
+      ]);
       let allIds = [], pageTok = '';
       for (let pg = 0; pg < 3; pg++) {
         const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}&key=${encodeURIComponent(apiKey)}`);
@@ -5177,18 +5356,23 @@ function bindViewEvents() {
       }
       const vids = allItems.map(item => {
         const views = parseInt(item.statistics?.viewCount || '0', 10);
+        const likes = parseInt(item.statistics?.likeCount || '0', 10);
+        const commentCount = parseInt(item.statistics?.commentCount || '0', 10);
         const tags = item.snippet?.tags || [];
         const desc = item.snippet?.description || '';
+        const dur = parseIsoDuration(item.contentDetails?.duration || '');
+        const vidType = classifyYouTubeVideoType(item, shortsSet, liveSet);
         const score = Math.min(95, Math.max(32, (tags.length >= 5 ? 40 : 20) + (desc.length > 200 ? 30 : 12) + (views > 1000 ? 20 : 10)));
         return {
           id: item.id, channelId: chItem.id, categoryId: item.snippet?.categoryId || '27',
           defaultLanguage: item.snippet?.defaultLanguage || '', defaultAudioLanguage: item.snippet?.defaultAudioLanguage || '',
-          thumbUrl: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
+          thumbUrl: item.snippet?.thumbnails?.maxres?.url || item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
+          isLive: vidType === 'Live',
           title: item.snippet?.title || 'Untitled', optimizedTitle: item.snippet?.title || 'Untitled',
           description: desc, optimizedDescription: desc, tags, optimizedTags: [...tags],
-          hashtags: [], optimizedHashtags: ['#SSIRO'], views, ctr: 4.5, ctrEstimated: true, predictedCtr: 8.2, avgRetention: 45,
-          publishedAt: item.snippet?.publishedAt || '', duration: item.contentDetails?.duration?.replace('PT', '') || 'Video',
-          type: item.liveStreamingDetails ? 'Live' : (/^PT(\d{1,2}S|1M0S)$/i.test(item.contentDetails?.duration || '') ? 'Short' : 'Video'),
+          hashtags: [], optimizedHashtags: ['#SSIRO'], views, likes, commentCount, ctr: 4.5, ctrEstimated: true, predictedCtr: 8.2, avgRetention: 45,
+          publishedAt: item.snippet?.publishedAt || '', duration: dur.formatted,
+          type: vidType,
           healthScore: score, status: score >= 70 ? 'healthy' : 'critical', issues: score >= 70 ? ['Healthy Metadata'] : ['Needs SEO Optimization'],
           retentionCurve: [100,78,66,60,54,48,42,36,30], retentionLabels: ['0%','12%','25%','37%','50%','62%','75%','87%','100%'],
           thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: (item.snippet?.title || '').slice(0, 26), thumbTextNew: 'Click AI Re-Optimize',
@@ -5283,10 +5467,16 @@ function bindViewEvents() {
       const chItem = chData.items?.[0];
       if (!chItem) throw new Error('No YouTube channel found on this account');
       const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
+      const chSuffix = chItem.id.startsWith('UC') ? chItem.id.slice(2) : '';
+      const authHdr = { 'Authorization': `Bearer ${token}` };
+      const [shortsSet, liveSet] = await Promise.all([
+        fetchPlaylistIdSet(chSuffix ? `UUSH${chSuffix}` : '', authHdr),
+        fetchPlaylistIdSet(chSuffix ? `UULV${chSuffix}` : '', authHdr)
+      ]);
       let allIds = [], pageTok = '';
       for (let pg = 0; pg < 3; pg++) {
         const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}`, {
-          headers: { 'Authorization': `Bearer ${token}` }
+          headers: authHdr
         });
         if (!plRes.ok) throw new Error(`Playlist API ${plRes.status}`);
         const plData = await plRes.json();
@@ -5299,7 +5489,7 @@ function bindViewEvents() {
       for (let i = 0; i < allIds.length; i += 50) {
         const chunk = allIds.slice(i, i + 50);
         const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${chunk.join(',')}`, {
-          headers: { 'Authorization': `Bearer ${token}` }
+          headers: authHdr
         });
         if (vRes.ok) {
           const vd = await vRes.json();
@@ -5312,7 +5502,7 @@ function bindViewEvents() {
         const endD = new Date().toISOString().slice(0, 10);
         const startD = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
         const aUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=averageViewPercentage&dimensions=video&filters=video==${ids.join(',')}`;
-        const aRes = await fetch(aUrl, { headers: { 'Authorization': `Bearer ${token}` } });
+        const aRes = await fetch(aUrl, { headers: authHdr });
         if (aRes.ok) {
           const aData = await aRes.json();
           (aData.rows || []).forEach(r => { retentionMap[r[0]] = Math.round(Number(r[1]) || 45); });
@@ -5320,8 +5510,12 @@ function bindViewEvents() {
       } catch (e) { /* Analytics optional fallback */ }
       state.videos = allItems.map(item => {
         const views = parseInt(item.statistics?.viewCount || '0', 10);
+        const likes = parseInt(item.statistics?.likeCount || '0', 10);
+        const commentCount = parseInt(item.statistics?.commentCount || '0', 10);
         const tags = item.snippet?.tags || [];
         const desc = item.snippet?.description || '';
+        const dur = parseIsoDuration(item.contentDetails?.duration || '');
+        const vidType = classifyYouTubeVideoType(item, shortsSet, liveSet);
         const score = Math.min(95, Math.max(32, (tags.length >= 5 ? 40 : 20) + (desc.length > 200 ? 30 : 12) + (views > 1000 ? 20 : 10)));
         return {
           id: item.id,
@@ -5329,8 +5523,8 @@ function bindViewEvents() {
           categoryId: item.snippet?.categoryId || '27',
           defaultLanguage: item.snippet?.defaultLanguage || '',
           defaultAudioLanguage: item.snippet?.defaultAudioLanguage || '',
-          thumbUrl: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
-          isLive: Boolean(item.liveStreamingDetails),
+          thumbUrl: item.snippet?.thumbnails?.maxres?.url || item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
+          isLive: vidType === 'Live',
           title: item.snippet?.title || 'Untitled',
           optimizedTitle: item.snippet?.title || 'Untitled',
           description: desc,
@@ -5340,13 +5534,15 @@ function bindViewEvents() {
           hashtags: [],
           optimizedHashtags: ['#SSIRO', '#YouTube'],
           views,
+          likes,
+          commentCount,
           ctr: 4.5,
           ctrEstimated: true,
           predictedCtr: 8.2,
           avgRetention: retentionMap[item.id] || 45,
           publishedAt: item.snippet?.publishedAt || '',
-          duration: item.contentDetails?.duration?.replace('PT', '') || 'Live',
-          type: item.liveStreamingDetails ? 'Live' : (/^PT(\d{1,2}S|1M0S)$/i.test(item.contentDetails?.duration || '') ? 'Short' : 'Video'),
+          duration: dur.formatted,
+          type: vidType,
           healthScore: score,
           status: score >= 70 ? 'healthy' : 'critical',
           issues: score >= 70 ? ['Healthy Metadata'] : ['Needs SEO Optimization', tags.length < 5 ? 'Low Tags' : 'Review Hook'],
@@ -5357,9 +5553,7 @@ function bindViewEvents() {
           thumbTextNew: 'Click AI Re-Optimize',
           applied: false,
           transcript: 'Paste video transcript here for AI timestamp clipping...',
-          clips: [
-            { id: 'live_c1', kind: 'short', label: 'Run AI Re-Scan Transcript to detect Shorts', start: '01:00', end: '01:55', score: 85, reason: 'Ready for transcript analysis' }
-          ]
+          clips: []
         };
       });
       const chId = chItem.id;
@@ -5431,10 +5625,17 @@ document.getElementById('channelSelector').addEventListener('change', e => {
     state.selectedChannel = val;
     const ch = state.savedChannels.find(x => x.id === val);
     if (ch) {
-      state.videos = ch.videos;
-      state.selectedVideoId = ch.videos[0]?.id || null;
+      state.videos = (ch.videos || []).map(vid => {
+        const dur = parseIsoDuration(vid.duration || '');
+        const fixedDur = (vid.duration && !/^\d+:\d{2}/.test(vid.duration) && dur.seconds > 0) ? dur.formatted : (vid.duration || '0:00');
+        let fixedType = vid.type || 'Video';
+        if (fixedType === 'Video' && dur.seconds > 0 && dur.seconds <= 60) fixedType = 'Short';
+        return { ...vid, duration: fixedDur, type: fixedType };
+      });
+      state.selectedVideoId = state.videos[0]?.id || null;
       if (ch.accessToken) state.oauth.accessToken = ch.accessToken;
       state.oauth.channelTitle = ch.title;
+      saveState();
       showToast(`Switched to channel: ${ch.title}`);
     }
   }
