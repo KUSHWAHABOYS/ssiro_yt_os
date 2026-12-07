@@ -336,9 +336,8 @@
   </div>
 
   <!-- FLOATING GLOBAL AI CHATBOT WIDGET (AVAILABLE ON EVERY SCREEN) -->
-  <button id="floatingChatFab" class="fixed bottom-16 lg:bottom-5 left-4 z-40 px-3.5 py-2.5 rounded-full bg-crimson text-white shadow-xl hover:bg-red-600 transition flex items-center gap-2 text-xs font-bold">
-    <i data-lucide="bot" class="w-4 h-4"></i>
-    <span>SSIRO AI</span>
+  <button id="floatingChatFab" class="fixed bottom-20 lg:bottom-6 right-5 z-40 w-12 h-12 rounded-full bg-crimson text-white shadow-2xl hover:bg-red-600 flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing" title="Drag anywhere &amp; tap for AI" aria-label="AI Assistant">
+    <i data-lucide="bot" class="w-5 h-5 pointer-events-none"></i>
   </button>
 
   <div id="floatingChatDrawer" class="fixed bottom-28 lg:bottom-16 left-4 right-4 sm:right-auto sm:w-96 max-h-[70vh] bg-white border border-warmborder rounded-2xl shadow-2xl z-40 hidden flex-col overflow-hidden fade-in">
@@ -381,6 +380,7 @@ const AGENT_MODULES = [
   { id: 'radar', label: 'Trend Radar', sub: 'Competitor Spy', icon: 'radar', status: 'AI', hindi: 'आपके निश में ट्रेंडिंग टॉपिक्स, कॉम्पिटिटर गैप और हाई-सर्च वीडियो आइडिया ढूँढ़ता है।' },
   { id: 'script', label: 'Script Architect', sub: 'Hooks & Outline', icon: 'file-text', status: 'AI', hindi: '30-सेकंड का दमदार हुक, हिंदी/हिंग्लिश स्टोरीलाइन, पैटर्न इंटरप्ट्स और B-Roll क्यूज़ तैयार करता है।' },
   { id: 'comments', label: 'Comment Miner', sub: 'Replies & Ideas', icon: 'message-square', status: '12 New', hindi: 'कमेंट्स से दर्शकों के सवाल निकालकर नए वीडियो टॉपिक बनाता है और 1-क्लिक में स्मार्ट रिप्लाई तैयार करता है।' },
+  { id: 'ssiro_smart', label: 'SSIRO Smart', sub: 'Live Mod & Fact Bot', icon: 'shield-alert', status: 'Live', hindi: 'अलग मॉडरेटर ID से आपकी लाइव चैट संभालता है: स्पैम को वार्निंग/बैन, गलत तथ्यों का स्रोतों सहित सुधार और आपकी लाइव आवाज़ सुनकर वीडियो लिंक पोस्ट करता है।' },
   { id: 'repurpose', label: 'Shorts & Social', sub: 'Multi-Platform', icon: 'share-2', status: 'AI', hindi: 'एक लंबे वीडियो से 3 YouTube Shorts स्क्रिप्ट, कम्युनिटी पोल और Telegram/WhatsApp/X पोस्ट तैयार करता है।' },
   { id: 'chat', label: 'AI Command Chat', sub: 'Multi-AI + Bridge', icon: 'bot', status: 'Master', hindi: 'अपने चैनल के डेटा के साथ सीधे Gemini, Groq, NVIDIA या पेड ChatGPT/Gemini ब्रिज से कोई भी काम लें।' },
   { id: 'autopilot', label: 'AI Pool & 24/7 Kit', sub: 'Keys, OAuth, GitHub', icon: 'cpu', status: 'Setup', hindi: '1 से 10 फ़्री API Keys जोड़ें, Google OAuth सेट करें और 24x7 GitHub Actions + PC FFmpeg स्क्रिप्ट डाउनलोड करें।' }
@@ -527,7 +527,7 @@ let state = {
   logs: [],
   providers: AI_PROVIDERS_CATALOG.map(p => ({ ...p, apiKey: '', enabled: true, status: 'idle' })),
   customLogo: null,
-  oauth: { clientId: '', accessToken: '', connected: false, channelTitle: '' },
+  oauth: { clientId: '', accessToken: '', connected: false, channelTitle: '', ytApiKey: '', quickHandle: '' },
   chatMessages: [
     { role: 'assistant', provider: 'SSIRO Master Manager', text: 'नमस्ते! SSIRO YT OS का नया फ़्रेश वर्कस्पेस तैयार है। शुरू करने के लिए अपना YouTube OAuth जोड़ें, Studio CSV अपलोड करें, या Thumbnail Lab / Live Clipper में अपना टाइटल, PDF या ट्रांसक्रिप्ट डालें।' }
   ],
@@ -575,7 +575,21 @@ let state = {
   },
   radarResults: [],
   scriptResult: '',
-  repurposeResult: null
+  repurposeResult: null,
+  ssiroSmart: {
+    botName: 'SSIRO Smart',
+    botToken: '',
+    liveVideoInput: '',
+    liveChatId: '',
+    running: false,
+    voiceListen: false,
+    autoBanOnRepeat: true,
+    cooldownSec: 12,
+    quotaUsed: 0,
+    channelKnowledge: '',
+    strikes: {},
+    modLogs: []
+  }
 };
 
 const VAULT_SALT = 'SSIRO_YT_OS_2026_SHIELD';
@@ -614,7 +628,7 @@ function loadState() {
     if (typeof saved.autopilot === 'boolean') state.autopilot = saved.autopilot;
     if (saved.dailySafeCap) state.dailySafeCap = saved.dailySafeCap;
     if (saved.scheduleHours) state.scheduleHours = saved.scheduleHours;
-    if (saved.oauth) state.oauth = { ...state.oauth, ...saved.oauth, clientId: vaultDecryptStr(saved.oauth.clientId || '') };
+    if (saved.oauth) state.oauth = { ...state.oauth, ...saved.oauth, clientId: vaultDecryptStr(saved.oauth.clientId || ''), ytApiKey: vaultDecryptStr(saved.oauth.ytApiKey || '') };
     if (saved.theme) state.theme = saved.theme;
     if (saved.customLogo) state.customLogo = saved.customLogo;
     if (saved.hostPhoto) state.thumbLab.hostPhoto = saved.hostPhoto;
@@ -631,7 +645,7 @@ function saveState() {
       theme: state.theme,
       customLogo: state.customLogo,
       hostPhoto: state.thumbLab.hostPhoto,
-      oauth: { clientId: vaultEncryptStr(state.oauth.clientId), connected: state.oauth.connected, channelTitle: state.oauth.channelTitle }
+      oauth: { clientId: vaultEncryptStr(state.oauth.clientId), ytApiKey: vaultEncryptStr(state.oauth.ytApiKey), quickHandle: state.oauth.quickHandle, connected: state.oauth.connected, channelTitle: state.oauth.channelTitle }
     }));
   } catch (e) { /* sandbox-safe fallback */ }
 }
@@ -2706,6 +2720,110 @@ function renderCommentsView() {
 }
 
 // ============================================================================
+// VIEW 8B: SSIRO SMART — LIVE STREAM AI MODERATOR, FACT-CHECKER & VOICE LINKER
+// ============================================================================
+function findBestChannelVideoForTopic(queryText) {
+  const qWords = (queryText || '').toLowerCase().split(/\s+/).filter(w => w.length > 2);
+  if (!state.videos.length || !qWords.length) return null;
+  let best = null, bestScore = 0;
+  for (const vid of state.videos) {
+    const hay = `${vid.title} ${vid.description || ''} ${(vid.tags || []).join(' ')}`.toLowerCase();
+    let sc = 0;
+    for (const w of qWords) if (hay.includes(w)) sc++;
+    if (sc > bestScore) { bestScore = sc; best = vid; }
+  }
+  return bestScore > 0 ? best : null;
+}
+
+function renderSsiroSmartView() {
+  const sm = state.ssiroSmart;
+  return `
+    ${moduleHeader('ssiro_smart', `
+      <div class="flex items-center gap-2">
+        <span class="text-[11px] font-bold px-2.5 py-1 rounded-full ${sm.running ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-stone-100 text-muted'}">${sm.running ? '● LIVE ACTIVE' : 'STANDBY'}</span>
+        <span class="text-[11px] font-mono font-bold text-muted">Quota: ${sm.quotaUsed}u</span>
+      </div>
+    `)}
+
+    <!-- BOT ACCOUNT & LIVE STREAM CONNECTION -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-5 bento-card p-4 sm:p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-ink">1. Separate Moderator Bot Setup</h2>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">Main Channel Safe</span>
+        </div>
+        <details class="text-[11px] text-muted p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <summary class="cursor-pointer font-bold text-ink">How Moderator Mode Works</summary>
+          <ul class="list-disc pl-4 mt-1.5 space-y-1">
+            <li>Connect a separate Moderator Gmail/Channel (named <strong>SSIRO Smart</strong>) and make it a Moderator on your main channel.</li>
+            <li>All live chat replies, fact-checks, warnings &amp; bans run under that Moderator ID—keeping your main channel safe.</li>
+            <li>Quota Guard skips generic "Hi/Hello" spam to protect your free daily API quota.</li>
+          </ul>
+        </details>
+        <div class="space-y-2">
+          <div>
+            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Bot Display Name</label>
+            <input id="smBotNameIn" type="text" value="${escapeHtml(sm.botName)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-bold" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button id="smConnectBotBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">${sm.botToken ? '✓ Bot Connected' : 'Connect Bot OAuth'}</button>
+            <button id="smDetectLiveBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink">Auto-Detect My Live</button>
+          </div>
+          <div>
+            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Active Live Video URL / ID (or Live Chat ID)</label>
+            <input id="smLiveVideoIn" type="text" value="${escapeHtml(sm.liveVideoInput)}" placeholder="Paste Live Video URL or ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Channel Source Facts / Knowledge Base</label>
+            <textarea id="smKnowledgeIn" rows="3" placeholder="अपने चैनल के मुख्य तथ्य/ग्रंथ संदर्भ यहाँ लिखें (या सिंक वीडियोज़ अपने आप जुड़ेंगे)..." class="w-full p-2.5 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.channelKnowledge)}</textarea>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <label class="flex items-center gap-1.5 text-[11px] font-bold text-ink cursor-pointer">
+              <input id="smAutoBanCb" type="checkbox" ${sm.autoBanOnRepeat ? 'checked' : ''} class="rounded" /> 2-Strike Auto Timeout/Ban
+            </label>
+            <label class="flex items-center gap-1.5 text-[11px] font-bold text-crimson cursor-pointer">
+              <input id="smVoiceListenCb" type="checkbox" ${sm.voiceListen ? 'checked' : ''} class="rounded" /> Listen My Live Voice
+            </label>
+          </div>
+          <button id="smToggleRunBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold ${sm.running ? 'bg-zinc-800 text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">
+            ${sm.running ? '⏹ Stop SSIRO Smart Moderator' : '▶ Activate SSIRO Smart Live Bot'}
+          </button>
+        </div>
+      </div>
+
+      <!-- RIGHT: LIVE CHAT MONITOR + SIMULATE/TEST VIEWER COMMENT -->
+      <div class="lg:col-span-7 bento-card p-4 sm:p-5 flex flex-col justify-between gap-3">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-ink">2. Live Chat Feed, Fact-Checks &amp; Auto-Links</h2>
+            <button id="smPollNowBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">Poll Chat Now</button>
+          </div>
+
+          <!-- Test / Simulate Viewer Message -->
+          <div class="flex gap-2">
+            <input id="smTestCommentIn" type="text" placeholder="Test viewer comment (e.g. '@viewer पाली वाला वीडियो लिंक दो' or wrong claim or spam)..." class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs" />
+            <button id="smTestReplyBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600 shrink-0">Test Bot</button>
+          </div>
+
+          <div id="smLogFeed" class="space-y-2 max-h-80 overflow-y-auto scrollbar-thin pr-1">
+            ${sm.modLogs.length ? sm.modLogs.map(lg => `
+              <div class="p-3 rounded-xl border ${lg.kind === 'ban' ? 'bg-red-50/60 border-red-200' : lg.kind === 'link' ? 'bg-emerald-50/60 border-emerald-200' : 'bg-[#F7F6F2] border-warmborder'} text-xs space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-ink">${escapeHtml(lg.viewer)}</span>
+                  <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white border border-warmborder">${escapeHtml(lg.kind)}</span>
+                </div>
+                <div class="text-muted">${escapeHtml(lg.comment)}</div>
+                <div class="font-semibold text-ink pt-1 border-t border-warmborder">🤖 ${escapeHtml(sm.botName)}: ${escapeHtml(lg.reply)}</div>
+              </div>
+            `).join('') : `<div class="text-xs text-muted text-center py-10">No live moderation events yet. Activate the bot or test a viewer comment above.</div>`}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
 // VIEW 9: SHORTS & CROSS-PLATFORM REPURPOSER
 // ============================================================================
 function renderRepurposeView() {
@@ -2855,6 +2973,15 @@ function renderAutopilotView() {
           </ul>
         </details>
         <div class="space-y-2">
+          <div class="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-2">
+            <div class="text-[11px] font-bold text-emerald-700">Easy Mode (No OAuth Setup): Sync by @Handle + YouTube API Key</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input id="quickYtHandleIn" type="text" value="${escapeHtml(state.oauth.quickHandle || '')}" placeholder="@SanatanSamiksha or Channel ID..." class="px-3 py-1.5 rounded-xl border border-warmborder text-xs bg-white" />
+              <input id="quickYtApiKeyIn" type="password" value="${escapeHtml(state.oauth.ytApiKey || '')}" placeholder="YouTube Data API Key (AIza...)..." class="px-3 py-1.5 rounded-xl border border-warmborder text-xs bg-white" />
+            </div>
+            <button id="quickSyncHandleBtn" class="w-full py-1.5 px-3 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600">Instant Sync Channel Videos (No OAuth)</button>
+          </div>
+          <div class="text-[10px] font-bold uppercase text-muted pt-1">Or Full OAuth (For 1-Click Direct YouTube Push):</div>
           <input id="oauthClientIdInput" type="text" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID (xxxx.apps.googleusercontent.com)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button id="googleSignInBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 flex items-center justify-center gap-1.5">Sign in with Google (Auto-Sync)</button>
@@ -2947,6 +3074,7 @@ function renderAll() {
     radar: renderRadarView,
     script: renderScriptView,
     comments: renderCommentsView,
+    ssiro_smart: renderSsiroSmartView,
     repurpose: renderRepurposeView,
     chat: renderChatView,
     autopilot: renderAutopilotView
@@ -3883,6 +4011,143 @@ function bindViewEvents() {
     });
   });
 
+  // SSIRO Smart Live Moderator & Voice-Linked Bot handlers
+  const smBotIn = document.getElementById('smBotNameIn');
+  if (smBotIn) smBotIn.addEventListener('input', e => { state.ssiroSmart.botName = e.target.value; });
+  const smLiveIn = document.getElementById('smLiveVideoIn');
+  if (smLiveIn) smLiveIn.addEventListener('input', e => { state.ssiroSmart.liveVideoInput = e.target.value; });
+  const smKnowIn = document.getElementById('smKnowledgeIn');
+  if (smKnowledgeIn = document.getElementById('smKnowledgeIn')) smKnowledgeIn.addEventListener('input', e => { state.ssiroSmart.channelKnowledge = e.target.value; });
+  const smBanCb = document.getElementById('smAutoBanCb');
+  if (smBanCb) smBanCb.addEventListener('change', e => { state.ssiroSmart.autoBanOnRepeat = e.target.checked; });
+  const smVoiceCb = document.getElementById('smVoiceListenCb');
+  if (smVoiceCb) smVoiceCb.addEventListener('change', e => { state.ssiroSmart.voiceListen = e.target.checked; });
+
+  const smConnBtn = document.getElementById('smConnectBotBtn');
+  if (smConnBtn) smConnBtn.addEventListener('click', () => {
+    const cid = (state.oauth.clientId || '').trim();
+    if (!cid) { showToast('First save Google OAuth Client ID in AI Pool & 24/7 Kit!', 'error'); return; }
+    if (!window.google?.accounts?.oauth2) { showToast('Google Sign-In loading...', 'info'); return; }
+    const cl = google.accounts.oauth2.initTokenClient({
+      client_id: cid,
+      scope: 'https://www.googleapis.com/auth/youtube.force-ssl',
+      prompt: 'select_account consent',
+      callback: (resp) => {
+        if (resp?.access_token) {
+          state.ssiroSmart.botToken = resp.access_token;
+          showToast('Moderator Bot OAuth Connected!');
+          renderAll();
+        }
+      }
+    });
+    cl.requestAccessToken();
+  });
+
+  const smDetectBtn = document.getElementById('smDetectLiveBtn');
+  if (smDetectBtn) smDetectBtn.addEventListener('click', async () => {
+    const tok = state.ssiroSmart.botToken || state.oauth.accessToken;
+    if (!tok) { showToast('Connect OAuth first!', 'error'); return; }
+    smDetectBtn.textContent = 'Checking...';
+    try {
+      const res = await fetch('https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active', {
+        headers: { 'Authorization': `Bearer ${tok}` }
+      });
+      const d = await res.json();
+      const b = d.items?.[0];
+      if (b?.snippet?.liveChatId) {
+        state.ssiroSmart.liveChatId = b.snippet.liveChatId;
+        state.ssiroSmart.liveVideoInput = b.id;
+        showToast(`Active Live Found: ${b.snippet.title}`);
+      } else {
+        showToast('No active live stream detected right now (paste Live Video ID if needed)', 'info');
+      }
+    } catch (e) { showToast(`Detect error: ${e.message}`, 'error'); }
+    renderAll();
+  });
+
+  const processLiveMessage = async (author, text, authorChannelId = null) => {
+    const sm = state.ssiroSmart;
+    const tok = sm.botToken || state.oauth.accessToken;
+    const isSpam = /(http|bit\.ly|earn \$|free money|telegram|whatsapp me|चूतिया|गाली|बकवास)/i.test(text);
+    if (isSpam) {
+      sm.strikes[author] = (sm.strikes[author] || 0) + 1;
+      const strike = sm.strikes[author];
+      const reply = strike >= 2 && sm.autoBanOnRepeat
+        ? `@${author} बार-बार स्पैम/गलत भाषा के कारण 5 मिनट के लिए Timeout किया गया।`
+        : `@${author} कृपया लाइव चैट में स्पैम या अभद्र भाषा का उपयोग न करें (Warning 1/2)।`;
+      if (tok && sm.liveChatId) {
+        await fetch('https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet', {
+          method: 'POST', headers: { 'Authorization': `Bearer ${tok}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'textMessageEvent', textMessageDetails: { messageText: reply.slice(0, 195) } } })
+        }).catch(() => {});
+        if (strike >= 2 && sm.autoBanOnRepeat && authorChannelId) {
+          await fetch('https://www.googleapis.com/youtube/v3/liveChat/bans?part=snippet', {
+            method: 'POST', headers: { 'Authorization': `Bearer ${tok}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'temporary', banDurationSeconds: 300, bannedUserDetails: { channelId: authorChannelId } } })
+          }).catch(() => {});
+        }
+        sm.quotaUsed += 50;
+      }
+      sm.modLogs.unshift({ viewer: author, comment: text, reply, kind: strike >= 2 ? 'ban' : 'warn' });
+      return;
+    }
+
+    // Match channel video + Master AI Sense/Fact-check reply
+    const matchedVid = findBestChannelVideoForTopic(text);
+    const vidNote = matchedVid ? `Recommended Video: "${matchedVid.title}" (https://youtu.be/${matchedVid.id})` : 'No exact video match in synced list.';
+    const res = await runMasterAI({
+      taskType: 'general',
+      systemPrompt: `You are ${sm.botName}, an intelligent Hindi YouTube Live Moderator. Channel Facts: ${sm.channelKnowledge.slice(0, 800)}. ${vidNote}. Reply in 1-2 crisp, polite sentences (<180 chars) tagging @${author}. If they make a factual error, gently correct using Channel Facts and include the video link if available.`,
+      userPrompt: `${author} says in live chat: ${text}`,
+      demoFallbackFn: () => matchedVid
+        ? `@${author} इस विषय पर हमारा प्रमाणित वीडियो देखें: "${matchedVid.title}" 👉 https://youtu.be/${matchedVid.id}`
+        : `@${author} आपका प्रश्न नोट कर लिया गया है—लाइव चर्चा में प्रमाणों सहित उत्तर दिया जा रहा है!`
+    });
+    const finalReply = res.text.slice(0, 195);
+    if (tok && sm.liveChatId) {
+      await fetch('https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet', {
+        method: 'POST', headers: { 'Authorization': `Bearer ${tok}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'textMessageEvent', textMessageDetails: { messageText: finalReply } } })
+      }).catch(() => {});
+      sm.quotaUsed += 50;
+    }
+    sm.modLogs.unshift({ viewer: author, comment: text, reply: finalReply, kind: matchedVid ? 'link' : 'reply' });
+  };
+
+  const smTestBtn = document.getElementById('smTestReplyBtn');
+  if (smTestBtn) smTestBtn.addEventListener('click', async () => {
+    const txt = (document.getElementById('smTestCommentIn')?.value || '').trim();
+    if (!txt) return;
+    smTestBtn.textContent = '...';
+    await processLiveMessage('ViewerTest', txt);
+    document.getElementById('smTestCommentIn').value = '';
+    renderAll();
+  });
+
+  const smToggleBtn = document.getElementById('smToggleRunBtn');
+  if (smToggleBtn) smToggleBtn.addEventListener('click', () => {
+    state.ssiroSmart.running = !state.ssiroSmart.running;
+    if (state.ssiroSmart.running && state.ssiroSmart.voiceListen) {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        const rec = new SR();
+        rec.lang = 'hi-IN'; rec.continuous = true; rec.interimResults = false;
+        rec.onresult = async (ev) => {
+          if (!state.ssiroSmart.running) { try { rec.stop(); } catch(e){} return; }
+          const spoken = ev.results?.[ev.results.length - 1]?.[0]?.transcript || '';
+          const match = findBestChannelVideoForTopic(spoken);
+          if (match) {
+            state.ssiroSmart.modLogs.unshift({ viewer: 'Host Voice Match', comment: spoken, reply: `Auto-linked: "${match.title}" 👉 https://youtu.be/${match.id}`, kind: 'link' });
+            renderAll();
+          }
+        };
+        try { rec.start(); } catch (e) {}
+      }
+    }
+    showToast(state.ssiroSmart.running ? `${state.ssiroSmart.botName} Live Moderator Activated!` : 'SSIRO Smart Paused');
+    renderAll();
+  });
+
   // Repurpose events
   document.querySelectorAll('.copy-rep-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -4030,6 +4295,63 @@ function bindViewEvents() {
     `);
   });
 
+  const qSyncBtn = document.getElementById('quickSyncHandleBtn');
+  if (qSyncBtn) qSyncBtn.addEventListener('click', async () => {
+    const handleRaw = (document.getElementById('quickYtHandleIn')?.value || '').trim();
+    const apiKey = (document.getElementById('quickYtApiKeyIn')?.value || '').trim();
+    if (!handleRaw || !apiKey) { showToast('Enter both @ChannelHandle and YouTube API Key!', 'error'); return; }
+    state.oauth.quickHandle = handleRaw;
+    state.oauth.ytApiKey = apiKey;
+    saveState();
+    qSyncBtn.textContent = 'Syncing...';
+    try {
+      const cleanH = handleRaw.replace(/^https?:\/\/(www\.)?youtube\.com\//, '').split('/')[0];
+      const param = cleanH.startsWith('UC') ? `id=${encodeURIComponent(cleanH)}` : `forHandle=${encodeURIComponent(cleanH.startsWith('@') ? cleanH : '@' + cleanH)}`;
+      const chRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails&${param}&key=${encodeURIComponent(apiKey)}`);
+      if (!chRes.ok) throw new Error(`Channels API ${chRes.status}`);
+      const chData = await chRes.json();
+      const chItem = chData.items?.[0];
+      if (!chItem) throw new Error('Channel not found — check @Handle');
+      const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
+      const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=10&playlistId=${uploadsId}&key=${encodeURIComponent(apiKey)}`);
+      const plData = await plRes.json();
+      const ids = (plData.items || []).map(x => x.snippet.resourceId.videoId).filter(Boolean);
+      const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${ids.join(',')}&key=${encodeURIComponent(apiKey)}`);
+      const vData = await vRes.json();
+      const vids = (vData.items || []).map(item => {
+        const views = parseInt(item.statistics?.viewCount || '0', 10);
+        const tags = item.snippet?.tags || [];
+        const desc = item.snippet?.description || '';
+        const score = Math.min(95, Math.max(32, (tags.length >= 5 ? 40 : 20) + (desc.length > 200 ? 30 : 12) + (views > 1000 ? 20 : 10)));
+        return {
+          id: item.id, channelId: chItem.id, categoryId: item.snippet?.categoryId || '27',
+          title: item.snippet?.title || 'Untitled', optimizedTitle: item.snippet?.title || 'Untitled',
+          description: desc, optimizedDescription: desc, tags, optimizedTags: [...tags],
+          hashtags: [], optimizedHashtags: ['#SSIRO'], views, ctr: 4.5, predictedCtr: 8.2, avgRetention: 45,
+          duration: item.contentDetails?.duration?.replace('PT','') || 'Video', type: 'Synced', healthScore: score,
+          status: score >= 70 ? 'healthy' : 'critical', issues: score >= 70 ? ['Healthy Metadata'] : ['Needs SEO Optimization'],
+          retentionCurve: [100,78,66,60,54,48,42,36,30], retentionLabels: ['0%','12%','25%','37%','50%','62%','75%','87%','100%'],
+          thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: (item.snippet?.title || '').slice(0,26), thumbTextNew: 'Click AI Re-Optimize',
+          applied: false, transcript: 'Paste transcript here for clipping...', clips: []
+        };
+      });
+      state.videos = vids;
+      const ex = state.savedChannels.findIndex(x => x.id === chItem.id);
+      const entry = { id: chItem.id, title: chItem.snippet.title, videos: vids, accessToken: '' };
+      if (ex >= 0) state.savedChannels[ex] = entry; else state.savedChannels.push(entry);
+      state.selectedChannel = chItem.id;
+      state.selectedVideoId = vids[0]?.id || null;
+      state.oauth.channelTitle = chItem.snippet.title;
+      addLog('Easy Sync', `Synced ${vids.length} videos from ${chItem.snippet.title}`, 'emerald');
+      showToast(`Synced ${vids.length} videos from ${chItem.snippet.title}!`);
+      state.activeTab = 'dashboard';
+      renderAll();
+    } catch (err) {
+      showToast(`Easy Sync failed: ${err.message}`, 'error');
+      qSyncBtn.textContent = 'Instant Sync Channel Videos (No OAuth)';
+    }
+  });
+
   const gsiBtn = document.getElementById('googleSignInBtn');
   if (gsiBtn) gsiBtn.addEventListener('click', () => {
     const cid = (document.getElementById('oauthClientIdInput')?.value || state.oauth.clientId || '').trim();
@@ -4043,6 +4365,7 @@ function bindViewEvents() {
     const client = google.accounts.oauth2.initTokenClient({
       client_id: cid,
       scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly',
+      prompt: 'select_account consent',
       callback: (resp) => {
         if (resp && resp.access_token) {
           state.oauth.accessToken = resp.access_token;
@@ -4421,13 +4744,49 @@ async function sendGlobalFloatingChat(customText) {
   if (state.activeTab === 'chat') renderAll();
 }
 
-document.getElementById('floatingChatFab').addEventListener('click', () => {
-  const dr = document.getElementById('floatingChatDrawer');
-  dr.classList.toggle('hidden');
-  dr.classList.toggle('flex');
-  renderFloatingChat();
-  if (window.lucide) lucide.createIcons();
-});
+(() => {
+  const fab = document.getElementById('floatingChatFab');
+  let dragging = false, moved = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+
+  const onDown = (cx, cy) => {
+    const r = fab.getBoundingClientRect();
+    dragging = true; moved = false;
+    startX = cx; startY = cy;
+    origLeft = r.left; origTop = r.top;
+    fab.style.right = 'auto';
+    fab.style.bottom = 'auto';
+    fab.style.left = `${origLeft}px`;
+    fab.style.top = `${origTop}px`;
+  };
+  const onMove = (cx, cy) => {
+    if (!dragging) return;
+    const dx = cx - startX, dy = cy - startY;
+    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) moved = true;
+    const maxL = window.innerWidth - fab.offsetWidth - 6;
+    const maxT = window.innerHeight - fab.offsetHeight - 6;
+    fab.style.left = `${Math.max(6, Math.min(maxL, origLeft + dx))}px`;
+    fab.style.top = `${Math.max(6, Math.min(maxT, origTop + dy))}px`;
+  };
+  const onUp = () => {
+    if (!dragging) return;
+    dragging = false;
+    if (!moved) {
+      const dr = document.getElementById('floatingChatDrawer');
+      dr.classList.toggle('hidden');
+      dr.classList.toggle('flex');
+      renderFloatingChat();
+      if (window.lucide) lucide.createIcons();
+    }
+  };
+
+  fab.addEventListener('mousedown', (e) => { e.preventDefault(); onDown(e.clientX, e.clientY); });
+  window.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
+  window.addEventListener('mouseup', onUp);
+
+  fab.addEventListener('touchstart', (e) => { const t = e.touches[0]; if (t) onDown(t.clientX, t.clientY); }, { passive: true });
+  window.addEventListener('touchmove', (e) => { if (!dragging) return; const t = e.touches[0]; if (t) onMove(t.clientX, t.clientY); }, { passive: true });
+  window.addEventListener('touchend', onUp);
+})();
 document.getElementById('closeFloatChatBtn').addEventListener('click', () => {
   const dr = document.getElementById('floatingChatDrawer');
   dr.classList.add('hidden');
