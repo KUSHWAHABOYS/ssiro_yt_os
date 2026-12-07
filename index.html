@@ -6,9 +6,12 @@
   <title>SSIRO YT OS — SSIRO YT Solution (24/7 AI Studio)</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Khand:wght@700&family=Montserrat:wght@800&family=Poppins:wght@700;800&family=Rozha+One&family=Teko:wght@700&display=swap" rel="stylesheet" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <meta name="theme-color" content="#E63946" />
+  <meta id="metaThemeColor" name="theme-color" content="#F7F6F2" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
@@ -36,17 +39,36 @@
     };
   </script>
   <style>
+    :root {
+      --bg-canvas: #F7F6F2;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #F7F6F2;
+      --bg-hover: #EFECE5;
+      --border-warm: #E7E5DF;
+      --text-ink: #18181B;
+      --text-muted: #64625D;
+    }
+    body.dark-mode {
+      --bg-canvas: #0B0D14;
+      --bg-surface: #141824;
+      --bg-subtle: #1B2030;
+      --bg-hover: #232A3E;
+      --border-warm: #272E42;
+      --text-ink: #F4F4F5;
+      --text-muted: #9CA3AF;
+    }
     * { box-sizing: border-box; }
     body {
-      background-color: #F7F6F2;
-      color: #18181B;
+      background-color: var(--bg-canvas);
+      color: var(--text-ink);
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       -webkit-font-smoothing: antialiased;
       overflow-x: hidden;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
     .bento-card {
-      background: #FFFFFF;
-      border: 1px solid #E7E5DF;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-warm);
       border-radius: 18px;
       box-shadow: 0 1px 2px rgba(24, 24, 27, 0.03), 0 4px 16px rgba(24, 24, 27, 0.02);
       transition: border-color 0.2s ease, box-shadow 0.2s ease;
@@ -58,10 +80,36 @@
       transition: all 0.16s ease;
     }
     .nav-item.active {
-      background: #EFECE5;
-      color: #18181B;
+      background: var(--bg-hover);
+      color: var(--text-ink);
       font-weight: 600;
     }
+    body.dark-mode header, body.dark-mode #mobileDrawer, body.dark-mode #mobileBottomNav {
+      background-color: rgba(11, 13, 20, 0.94) !important;
+      border-color: var(--border-warm) !important;
+    }
+    body.dark-mode .text-ink { color: var(--text-ink) !important; }
+    body.dark-mode .text-muted { color: var(--text-muted) !important; }
+    body.dark-mode .border-warmborder { border-color: var(--border-warm) !important; }
+    body.dark-mode .bg-white { background-color: var(--bg-surface) !important; }
+    body.dark-mode .bg-\[\#F7F6F2\], body.dark-mode .bg-stone-50, body.dark-mode .bg-stone-100 { background-color: var(--bg-subtle) !important; color: var(--text-ink); }
+    body.dark-mode input, body.dark-mode select, body.dark-mode textarea {
+      background-color: var(--bg-subtle) !important;
+      color: var(--text-ink) !important;
+      border-color: var(--border-warm) !important;
+    }
+    body.dark-mode #modalBox { background-color: var(--bg-surface) !important; color: var(--text-ink) !important; }
+    body.dark-mode .bg-white\/90, body.dark-mode .bg-white\/95 { background-color: rgba(20, 24, 36, 0.95) !important; }
+    body.dark-mode .bg-stone-200 { background-color: #262D40 !important; color: var(--text-ink) !important; }
+    body.dark-mode .bg-gradient-to-br, body.dark-mode .bg-gradient-to-r { background-image: none !important; background-color: var(--bg-surface) !important; }
+    body.dark-mode button.bg-ink, body.dark-mode .bg-ink { background-color: #F4F4F5 !important; color: #18181B !important; }
+    body.dark-mode button.bg-ink:hover { background-color: #E4E4E7 !important; }
+    body.dark-mode .hover\:bg-stone-100:hover, body.dark-mode .hover\:bg-stone-200:hover, body.dark-mode .hover\:bg-stone-50:hover { background-color: var(--bg-hover) !important; }
+    body.dark-mode .bg-emerald-50, body.dark-mode .bg-emerald-50\/40, body.dark-mode .bg-emerald-50\/60 { background-color: rgba(16, 185, 129, 0.14) !important; border-color: rgba(16, 185, 129, 0.35) !important; }
+    body.dark-mode .text-emerald-700 { color: #6EE7B7 !important; }
+    body.dark-mode .bg-amber-50, body.dark-mode .bg-amber-50\/60 { background-color: rgba(245, 158, 11, 0.14) !important; border-color: rgba(245, 158, 11, 0.35) !important; }
+    body.dark-mode .text-amber-800, body.dark-mode .text-amber-900 { color: #FCD34D !important; }
+    body.dark-mode .bg-red-50, body.dark-mode .bg-red-50\/30, body.dark-mode .bg-red-50\/60 { background-color: rgba(230, 57, 70, 0.15) !important; border-color: rgba(230, 57, 70, 0.35) !important; }
     .toggle-track {
       transition: background-color 0.2s ease;
     }
@@ -90,53 +138,78 @@
 <body class="min-h-screen flex flex-col">
 
   <!-- TOP COMMAND BAR -->
-  <header class="sticky top-0 z-30 bg-[#F7F6F2]/90 backdrop-blur-md border-b border-warmborder">
-    <div class="max-w-[1600px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <button id="mobileMenuBtn" class="lg:hidden p-2 rounded-xl border border-warmborder bg-white text-ink hover:bg-stone-50" aria-label="Open Agents Menu">
-          <i data-lucide="menu" class="w-4 h-4"></i>
-        </button>
-        <div class="flex items-center gap-2 shrink-0">
-          <div id="brandLogoBox" class="w-8 h-8 rounded-xl bg-crimson flex items-center justify-center shadow-sm overflow-hidden">
-            <i data-lucide="play" class="w-4 h-4 text-white fill-white"></i>
+  <header class="sticky top-0 z-30 bg-[#F7F6F2]/92 backdrop-blur-md border-b border-warmborder">
+    <div class="max-w-[1920px] mx-auto px-3 sm:px-5 py-2 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+      <!-- Row 1: Brand + Essential Status & Theme Toggle -->
+      <div class="flex items-center justify-between gap-2 min-w-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <button id="mobileMenuBtn" class="lg:hidden p-2 rounded-xl border border-warmborder bg-white text-ink hover:bg-stone-50 shrink-0" aria-label="Open Agents Menu">
+            <i data-lucide="menu" class="w-4 h-4"></i>
+          </button>
+          <div class="flex items-center gap-2 shrink-0">
+            <div id="brandLogoBox" class="w-8 h-8 rounded-xl bg-crimson flex items-center justify-center shadow-sm overflow-hidden shrink-0">
+              <i data-lucide="play" class="w-4 h-4 text-white fill-white"></i>
+            </div>
+            <div class="leading-tight">
+              <div class="font-bold text-sm sm:text-base tracking-tight text-ink whitespace-nowrap">SSIRO YT OS</div>
+              <div class="text-[10px] font-medium text-muted hidden sm:block whitespace-nowrap">SSIRO YT Solution • 24/7 AI</div>
+            </div>
           </div>
-          <div class="leading-tight">
-            <div class="font-bold text-sm sm:text-base tracking-tight text-ink">SSIRO YT OS</div>
-            <div class="text-[10px] font-medium text-muted hidden sm:block">SSIRO YT Solution • 24/7 AI</div>
+          <div class="hidden xl:flex items-center gap-2 ml-3 pl-3 border-l border-warmborder shrink-0">
+            <span class="text-xs font-medium text-muted">24/7 Auto-Pilot</span>
+            <button id="autopilotToggle" role="switch" aria-checked="true" class="toggle-track relative inline-flex h-6 w-11 items-center rounded-full bg-emeraldpro p-0.5 cursor-pointer">
+              <span id="autopilotThumb" class="toggle-thumb inline-block h-5 w-5 rounded-full bg-white shadow transform translate-x-5"></span>
+            </button>
+            <span id="autopilotLabel" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">ON</span>
           </div>
         </div>
-        <div class="hidden md:flex items-center gap-2 ml-3 pl-3 border-l border-warmborder">
-          <span class="text-xs font-medium text-muted">24/7 Auto-Pilot</span>
-          <button id="autopilotToggle" role="switch" aria-checked="true" class="toggle-track relative inline-flex h-6 w-11 items-center rounded-full bg-emeraldpro p-0.5 cursor-pointer">
-            <span id="autopilotThumb" class="toggle-thumb inline-block h-5 w-5 rounded-full bg-white shadow transform translate-x-5"></span>
+
+        <!-- Mobile quick right icons + Desktop full right controls -->
+        <div class="flex items-center gap-1.5 shrink-0 lg:hidden">
+          <button id="themeToggleBtnMobile" class="theme-toggle-btn p-2 rounded-xl bg-white border border-warmborder text-ink" title="Light / Dark Mode">
+            <i data-lucide="moon" class="w-4 h-4"></i>
           </button>
-          <span id="autopilotLabel" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">ON</span>
+          <button id="openAiPoolBtnMobile" class="inline-flex items-center gap-1.5 text-[11px] font-bold bg-white border border-warmborder px-2.5 py-1.5 rounded-xl whitespace-nowrap">
+            <span class="w-2 h-2 rounded-full bg-emeraldpro pulse-dot"></span>
+            <span id="poolCountBadgeMobile">0 Keys</span>
+          </button>
+          <button id="openHelpBtnMobile" class="p-2 rounded-xl bg-white border border-warmborder text-muted hover:text-ink" title="हिंदी गाइड">
+            <i data-lucide="help-circle" class="w-4 h-4"></i>
+          </button>
         </div>
       </div>
 
-      <div class="flex items-center gap-2">
-        <select id="channelSelector" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 text-ink focus:outline-none focus:border-ink max-w-[140px] sm:max-w-[190px] truncate">
+      <!-- Row 2 on Mobile / Right Side on Desktop -->
+      <div class="flex items-center justify-between lg:justify-end gap-2 w-full lg:w-auto">
+        <select id="channelSelector" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 text-ink focus:outline-none focus:border-ink flex-1 lg:flex-none lg:max-w-[190px] truncate">
           <option value="live">My Channel (Fresh)</option>
-          <option value="oauth">Connect YouTube OAuth</option>
+          <option value="oauth">+ Connect YouTube OAuth</option>
         </select>
 
-        <button id="installPwaBtn" class="inline-flex items-center gap-1.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-xl hover:bg-emerald-100 transition" title="Install as Mobile / PC App">
+        <button id="installPwaBtn" class="inline-flex items-center gap-1.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-xl hover:bg-emerald-100 transition whitespace-nowrap shrink-0" title="Install as Mobile / PC App">
           <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
-          <span class="hidden sm:inline">Install App</span>
+          <span>Install App</span>
         </button>
 
-        <button id="runAuditBtn" class="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold bg-ink text-white px-3 py-1.5 rounded-xl hover:bg-zinc-800 transition">
+        <button id="runAuditBtn" class="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold bg-ink text-white px-3 py-1.5 rounded-xl hover:bg-zinc-800 transition whitespace-nowrap shrink-0">
           <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
           <span>Run Full Audit</span>
         </button>
 
-        <button id="openAiPoolBtn" class="inline-flex items-center gap-1.5 text-xs font-medium bg-white border border-warmborder px-2.5 py-1.5 rounded-xl hover:bg-stone-50 transition">
+        <button id="fullscreenBtn" class="hidden lg:inline-flex p-2 rounded-xl bg-white border border-warmborder text-ink hover:bg-stone-50 transition shrink-0" title="Toggle Fullscreen Software View">
+          <i data-lucide="maximize-2" class="w-4 h-4"></i>
+        </button>
+        <button id="themeToggleBtn" class="theme-toggle-btn hidden lg:inline-flex p-2 rounded-xl bg-white border border-warmborder text-ink hover:bg-stone-50 transition shrink-0" title="Switch Light / Dark Mode">
+          <i data-lucide="moon" class="w-4 h-4"></i>
+        </button>
+
+        <button id="openAiPoolBtn" class="hidden lg:inline-flex items-center gap-1.5 text-xs font-medium bg-white border border-warmborder px-2.5 py-1.5 rounded-xl hover:bg-stone-50 transition whitespace-nowrap shrink-0">
           <span id="poolStatusDot" class="w-2 h-2 rounded-full bg-emeraldpro pulse-dot"></span>
-          <span id="poolStatusText" class="hidden sm:inline">AI Pool: Demo</span>
+          <span id="poolStatusText">AI Pool: Demo</span>
           <span id="poolCountBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-stone-100 text-ink">0 Keys</span>
         </button>
 
-        <button id="openHelpBtn" class="p-2 rounded-xl bg-white border border-warmborder text-muted hover:text-ink hover:bg-stone-50" title="हिंदी गाइड / Help">
+        <button id="openHelpBtn" class="hidden lg:inline-flex p-2 rounded-xl bg-white border border-warmborder text-muted hover:text-ink hover:bg-stone-50 shrink-0" title="हिंदी गाइड / Help">
           <i data-lucide="help-circle" class="w-4 h-4"></i>
         </button>
       </div>
@@ -158,7 +231,7 @@
   </aside>
 
   <!-- MAIN WORKSPACE SHELL -->
-  <div class="max-w-[1600px] w-full mx-auto flex-1 flex px-3 sm:px-5 py-4 gap-4 pb-20 lg:pb-6">
+  <div class="max-w-[1920px] w-full mx-auto flex-1 flex px-3 sm:px-5 py-4 gap-4 pb-20 lg:pb-6">
 
     <!-- LEFT AGENT SQUAD SIDEBAR (DESKTOP) -->
     <aside class="hidden lg:flex flex-col w-60 shrink-0 gap-3">
@@ -178,9 +251,7 @@
           </span>
           <button id="sidebarConfigAiBtn" class="text-[11px] font-semibold text-crimson hover:underline">Manage</button>
         </div>
-        <p id="sidebarOrchestratorSummary" class="text-[11px] text-muted leading-relaxed">
-          Smart Demo Engine active. Add 1 to 10 free API keys (Gemini, Groq, NVIDIA) for dynamic parallel delegation.
-        </p>
+        <div id="sidebarOrchestratorSummary" class="text-[11px] font-medium text-muted">Demo Mode</div>
         <div id="sidebarActivePills" class="flex flex-wrap gap-1"></div>
       </div>
 
@@ -189,7 +260,7 @@
         <div class="text-xs font-bold text-ink flex items-center gap-1.5">
           <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-emeraldpro"></i> Paid App Bridge
         </div>
-        <p class="text-[11px] text-muted leading-snug">Use your paid Gemini or ChatGPT subscription with 1-click full channel context.</p>
+
         <div class="grid grid-cols-2 gap-1.5 pt-1">
           <button id="quickBridgeGemini" class="text-[11px] font-semibold py-1.5 px-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink transition">My Gemini</button>
           <button id="quickBridgeChatGPT" class="text-[11px] font-semibold py-1.5 px-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink transition">My ChatGPT</button>
@@ -224,7 +295,7 @@
   </div>
 
   <!-- MOBILE BOTTOM NAV BAR -->
-  <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-warmborder px-2 py-1.5 flex items-center justify-around">
+  <nav id="mobileBottomNav" class="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-warmborder px-2 py-1.5 flex items-center justify-around">
     <button data-mobile-tab="dashboard" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-crimson">
       <i data-lucide="layout-grid" class="w-4 h-4"></i>
       <span class="text-[10px] font-semibold">Home</span>
@@ -237,9 +308,9 @@
       <i data-lucide="image" class="w-4 h-4"></i>
       <span class="text-[10px] font-medium">Thumbs</span>
     </button>
-    <button data-mobile-tab="clipper" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-muted">
-      <i data-lucide="scissors" class="w-4 h-4"></i>
-      <span class="text-[10px] font-medium">Clipper</span>
+    <button data-mobile-tab="doctor" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-1.5 py-1 rounded-xl text-muted">
+      <i data-lucide="stethoscope" class="w-4 h-4"></i>
+      <span class="text-[10px] font-medium">Doctor</span>
     </button>
     <button data-mobile-tab="chat" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-muted">
       <i data-lucide="bot" class="w-4 h-4"></i>
@@ -406,7 +477,7 @@ const DEFAULT_LOGS = [
 ];
 
 const AI_PROVIDERS_CATALOG = [
-  { id: 'gemini', name: 'Google Gemini (AI Studio)', skill: 'Vision + Long Context (2M)', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.0-flash', freeNote: 'Free Tier (No Card)', badge: 'Vision + Transcript' },
+  { id: 'gemini', name: 'Google Gemini (AI Studio)', skill: 'Vision + Long Context (2M)', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', freeNote: 'Free Tier (No Card)', badge: 'Vision + Transcript' },
   { id: 'groq', name: 'Groq Cloud', skill: 'Ultra-Fast SEO & Replies', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile', freeNote: 'Generous Free Tier', badge: 'Fastest Speed' },
   { id: 'nvidia', name: 'NVIDIA NIM', skill: 'Deep Reasoning & X-Ray', endpoint: 'https://integrate.api.nvidia.com/v1/chat/completions', model: 'meta/llama-3.3-70b-instruct', freeNote: 'Free Developer Credits', badge: 'Deep Analysis' },
   { id: 'github', name: 'GitHub Models', skill: 'GPT-4o Free Access', endpoint: 'https://models.inference.ai.azure.com/chat/completions', model: 'gpt-4o-mini', freeNote: 'Free with GitHub Token', badge: 'GPT-4o Free' },
@@ -415,8 +486,10 @@ const AI_PROVIDERS_CATALOG = [
 ];
 
 let state = {
+  theme: 'light',
   activeTab: 'dashboard',
   selectedChannel: 'live',
+  savedChannels: [], // [{ id, title, videos, accessToken }]
   selectedVideoId: null,
   autopilot: true,
   dailySafeCap: 4,
@@ -437,6 +510,7 @@ let state = {
     docName: '',
     docText: '',
     sizeRatio: '16:9',
+    selectedFont: 'auto',
     overrideFormat: 'auto',
     debatePhotoMode: 'my_plus_ai',
     hostPhoto: null,
@@ -450,7 +524,8 @@ let state = {
     wikiQuery: '',
     wikiImages: [],
     selectedWikiUrls: [],
-    strictPhotoLock: true
+    strictPhotoLock: true,
+    lineMode: '2line' // '1line' | '2line'
   },
   clipperLab: {
     platform: 'yt_shorts',
@@ -463,7 +538,12 @@ let state = {
     localVideoName: '',
     previewRange: null,
     customTranscript: '',
-    storyboards: {}
+    sourceUrl: '',
+    storyboards: {},
+    clipFormat: 'mp4',
+    compressTargetMb: 42,
+    voicePolish: true,
+    studioTimestamps: ''
   },
   radarResults: [],
   scriptResult: '',
@@ -485,7 +565,9 @@ function loadState() {
     if (saved.dailySafeCap) state.dailySafeCap = saved.dailySafeCap;
     if (saved.scheduleHours) state.scheduleHours = saved.scheduleHours;
     if (saved.oauth) state.oauth = { ...state.oauth, ...saved.oauth };
+    if (saved.theme) state.theme = saved.theme;
     if (saved.customLogo) state.customLogo = saved.customLogo;
+    if (saved.hostPhoto) state.thumbLab.hostPhoto = saved.hostPhoto;
   } catch (e) { /* sandbox-safe fallback */ }
 }
 
@@ -496,7 +578,9 @@ function saveState() {
       dailySafeCap: state.dailySafeCap,
       scheduleHours: state.scheduleHours,
       providers: state.providers.map(p => ({ id: p.id, apiKey: p.apiKey, model: p.model, enabled: p.enabled })),
+      theme: state.theme,
       customLogo: state.customLogo,
+      hostPhoto: state.thumbLab.hostPhoto,
       oauth: { clientId: state.oauth.clientId, connected: state.oauth.connected, channelTitle: state.oauth.channelTitle }
     }));
   } catch (e) { /* sandbox-safe fallback */ }
@@ -604,45 +688,136 @@ function pickProviderChain(taskType = 'general', preferredId = 'auto') {
   return [...active].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 }
 
-async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', systemPrompt, userPrompt, demoFallbackFn }) {
-  const chain = pickProviderChain(taskType, preferredProvider);
-  if (chain.length === 0) {
-    return { text: demoFallbackFn(), providerUsed: 'Smart Demo Engine (0 Keys)' };
-  }
-  for (const prov of chain) {
-    try {
-      const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${prov.apiKey.trim()}` };
-      if (prov.id === 'openrouter') {
-        headers['HTTP-Referer'] = 'https://channel-os.github.io';
-        headers['X-Title'] = 'SSIRO YT OS';
+async function autoDiscoverBestFreeModel(prov) {
+  const key = (prov.apiKey || '').trim();
+  if (!key) return prov.model;
+  try {
+    if (prov.id === 'gemini') {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+      if (res.ok) {
+        const data = await res.json();
+        const names = (data.models || [])
+          .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+          .map(m => (m.name || '').replace('models/', ''));
+        const preferred = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+        const hit = preferred.find(p => names.includes(p)) || names.find(n => n.includes('flash') && !n.includes('8b')) || names[0];
+        if (hit) prov.model = hit;
       }
-      const res = await fetch(prov.endpoint, {
+    } else if (prov.id === 'groq') {
+      const res = await fetch('https://api.groq.com/openai/v1/models', { headers: { 'Authorization': `Bearer ${key}` } });
+      if (res.ok) {
+        const data = await res.json();
+        const ids = (data.data || []).map(m => m.id);
+        const preferred = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'qwen-2.5-32b', 'mixtral-8x7b-32768'];
+        const hit = preferred.find(p => ids.includes(p)) || ids.find(id => !id.includes('whisper') && !id.includes('guard')) || ids[0];
+        if (hit) prov.model = hit;
+      }
+    } else if (prov.id === 'openrouter') {
+      const res = await fetch('https://openrouter.ai/api/v1/models', { headers: { 'Authorization': `Bearer ${key}` } });
+      if (res.ok) {
+        const data = await res.json();
+        const freeIds = (data.data || []).filter(m => m.id.endsWith(':free') || (m.pricing && Number(m.pricing.prompt) === 0)).map(m => m.id);
+        const preferred = ['meta-llama/llama-3.3-70b-instruct:free', 'google/gemini-2.0-flash-exp:free', 'deepseek/deepseek-r1:free', 'qwen/qwen-2.5-72b-instruct:free'];
+        const hit = preferred.find(p => freeIds.includes(p)) || freeIds[0];
+        if (hit) prov.model = hit;
+      }
+    } else if (prov.id === 'nvidia') {
+      const res = await fetch('https://integrate.api.nvidia.com/v1/models', { headers: { 'Authorization': `Bearer ${key}` } });
+      if (res.ok) {
+        const data = await res.json();
+        const ids = (data.data || []).map(m => m.id);
+        const preferred = ['meta/llama-3.3-70b-instruct', 'deepseek-ai/deepseek-r1', 'qwen/qwen2.5-72b-instruct'];
+        const hit = preferred.find(p => ids.includes(p)) || ids[0];
+        if (hit) prov.model = hit;
+      }
+    }
+  } catch (e) { /* keep default model if /models blocked */ }
+  return prov.model;
+}
+
+async function callSingleProvider(prov, systemPrompt, userPrompt, history = []) {
+  const key = prov.apiKey.trim();
+  if (prov.id === 'gemini') {
+    const modelsToTry = [prov.model || 'gemini-2.5-flash', 'gemini-2.0-flash'];
+    let lastErr = '';
+    for (const mName of modelsToTry) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${mName}:generateContent?key=${encodeURIComponent(key)}`;
+      const contents = [];
+      for (const h of history) {
+        if (!h.text) continue;
+        contents.push({ role: h.role === 'user' ? 'user' : 'model', parts: [{ text: h.text }] });
+      }
+      contents.push({ role: 'user', parts: [{ text: userPrompt }] });
+      const res = await fetch(url, {
         method: 'POST',
-        headers,
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: prov.model,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt }
-          ],
-          temperature: 0.7,
-          max_tokens: 900
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents,
+          generationConfig: { temperature: 0.7, maxOutputTokens: 1200 }
         })
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      const content = data?.choices?.[0]?.message?.content;
-      if (!content) throw new Error('Empty AI response');
+      if (res.ok) {
+        const data = await res.json();
+        const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (txt) return txt;
+      } else {
+        const errBody = await res.text().catch(() => '');
+        lastErr = `Gemini ${mName} HTTP ${res.status} ${errBody.slice(0, 120)}`;
+      }
+    }
+    throw new Error(lastErr || 'Gemini call failed');
+  }
+
+  // OpenAI-compatible providers (Groq, OpenRouter, OpenAI, NVIDIA, GitHub)
+  const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` };
+  if (prov.id === 'openrouter') {
+    headers['HTTP-Referer'] = location.origin || 'https://kushwahaboys.github.io';
+    headers['X-Title'] = 'SSIRO YT OS';
+  }
+  const messages = [{ role: 'system', content: systemPrompt }];
+  for (const h of history) {
+    if (h.text) messages.push({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text });
+  }
+  messages.push({ role: 'user', content: userPrompt });
+  const res = await fetch(prov.endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ model: prov.model, messages, temperature: 0.7, max_tokens: 1000 })
+  });
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    throw new Error(`${prov.name} HTTP ${res.status} ${errBody.slice(0, 120)}`);
+  }
+  const data = await res.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) throw new Error('Empty AI response');
+  return content;
+}
+
+async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', systemPrompt, userPrompt, history = [], demoFallbackFn }) {
+  const chain = pickProviderChain(taskType, preferredProvider);
+  if (chain.length === 0) {
+    return { text: demoFallbackFn(), providerUsed: 'Demo Mode (Add API Key in 24/7 Kit)' };
+  }
+  const errors = [];
+  for (const prov of chain) {
+    try {
+      const content = await callSingleProvider(prov, systemPrompt, userPrompt, history);
       prov.status = 'ok';
       addLog('Master Manager', `Routed [${taskType}] to ${prov.name} (${prov.model})`, 'emerald');
       return { text: content, providerUsed: `${prov.name} (${prov.model})` };
     } catch (err) {
       prov.status = 'warn';
-      addLog('Master Manager', `${prov.name} failed (${err.message}), auto-switching to next provider...`, 'amber');
+      errors.push(`${prov.name}: ${err.message}`);
+      addLog('Master Manager', `${prov.name} failed (${err.message.slice(0, 80)}), switching...`, 'amber');
     }
   }
-  showToast('All live API keys hit limit/error — using Smart Demo Fallback', 'info');
-  return { text: demoFallbackFn(), providerUsed: 'Smart Demo Fallback' };
+  showToast('API call failed — check key or CORS in AI Pool', 'error');
+  return {
+    text: `⚠️ आपकी डाली हुई API Key से जवाब नहीं मिल पाया (कारण नीचे देखें):\n• ${errors.join('\n• ')}\n\nसुझाव: AI Pool में अपनी Key के सामने "Test & Save" दबाकर जाँचें (Gemini या Groq Key ब्राउज़र में सबसे तेज़ और 100% CORS-फ़्री चलती है)।`,
+    providerUsed: 'API Error Diagnostic'
+  };
 }
 
 // ============================================================================
@@ -784,8 +959,9 @@ SSIRO YT OS — 1-Click Local FFmpeg Auto-Clipper + <90MB Gemini-Safe Compressor
 Video: ${video.title}
 Output Folder: ${outDirEsc}
 Usage:
-  1. Cut + Auto-Compress (<90MB for Gemini): python ssiro_auto_clipper.py "your_video.mp4"
-  2. Clean Drive Folder                    : python ssiro_auto_clipper.py --clean
+  1. Cut from Local File: python ssiro_auto_clipper.py "your_video.mp4"
+  2. Cut from YouTube URL: python ssiro_auto_clipper.py --url "${(state.clipperLab?.sourceUrl || 'https://www.youtube.com/watch?v=VIDEO_ID').replace(/"/g, '')}"
+  3. Clean Drive Folder  : python ssiro_auto_clipper.py --clean
 """
 import os, sys, shutil, subprocess
 
@@ -809,9 +985,19 @@ def export_gemini_safe(raw_path, gemini_path, dur_sec, is_vertical):
     audio_kbps = 96
     video_kbps = max(240, min(3500, int(total_kbps - audio_kbps)))
     scale_filter = "crop=ih*9/16:ih,scale=720:1280" if is_vertical else "scale=-2:720"
+    studio_af = (
+        "highpass=f=60,afftdn=nf=-25,"
+        "equalizer=f=110:t=q:w=1.1:g=4.0,"
+        "equalizer=f=300:t=q:w=1.4:g=-2.5,"
+        "equalizer=f=3200:t=q:w=1.2:g=3.0,"
+        "equalizer=f=8500:t=q:w=1.4:g=2.2,"
+        "acompressor=threshold=-16dB:ratio=2.5:attack=10:release=140:makeup=2,"
+        "alimiter=limit=0.92,loudnorm=I=-14:TP=-1.0:LRA=9"
+    )
     cmd = [
         "ffmpeg", "-y", "-i", raw_path,
         "-vf", scale_filter,
+        "-af", studio_af,
         "-c:v", "libx264", "-preset", "slow",
         "-b:v", f"{video_kbps}k", "-maxrate", f"{int(video_kbps*1.25)}k", "-bufsize", f"{video_kbps*2}k",
         "-c:a", "aac", "-b:a", f"{audio_kbps}k",
@@ -830,9 +1016,16 @@ def main():
             print("Folder already clean:", OUT_DIR)
         return
     if len(sys.argv) < 2:
-        print("Usage: python ssiro_auto_clipper.py <path_to_video.mp4>  OR  --clean")
+        print("Usage: python ssiro_auto_clipper.py <video.mp4> | --url <youtube_url> | --clean")
         sys.exit(1)
-    src = sys.argv[1]
+    os.makedirs(OUT_DIR, exist_ok=True)
+    if sys.argv[1] == "--url" and len(sys.argv) >= 3:
+        yt_url = sys.argv[2]
+        src = os.path.join(OUT_DIR, "_downloaded_source.mp4")
+        print("Downloading video via yt-dlp from:", yt_url)
+        subprocess.run(["yt-dlp", "-f", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best", "-o", src, yt_url], check=True)
+    else:
+        src = sys.argv[1]
     os.makedirs(OUT_DIR, exist_ok=True)
     for c in CLIPS:
         raw_path = os.path.join(OUT_DIR, c["name"])
@@ -1072,102 +1265,101 @@ function drawVariant2DCanvas(vr, tl) {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
-  ctx.clearRect(0, 0, W, H);
+  const fontFam = (tl.detected?.font || 'Khand').replace(' Bold', '').split('/')[0].trim();
 
-  // Background gradient per variant
-  const grads = {
-    A: ['#1c1917', '#451a03'],
-    B: ['#0f172a', '#3f1d2b'],
-    C: ['#18181b', '#27272a']
-  };
-  const g = ctx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, (grads[vr.id] || grads.A)[0]);
-  g.addColorStop(1, (grads[vr.id] || grads.A)[1]);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
+  const drawScene = (img1, img2) => {
+    ctx.clearRect(0, 0, W, H);
 
-  // Helper to draw image cover if loaded
-  const drawImgBox = (src, x, y, w, h, borderCol) => {
-    if (!src) {
-      ctx.fillStyle = 'rgba(255,255,255,0.08)';
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = borderCol || 'rgba(255,255,255,0.25)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x, y, w, h);
-      return;
+    if (vr.id === 'A') {
+      // VARIANT A: Left Deep Charcoal Text Zone + Right Evidence Frame with Red Zoom Circle & Arrow
+      const g = ctx.createLinearGradient(0, 0, W, H);
+      g.addColorStop(0, '#18181b');
+      g.addColorStop(1, '#451a03');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+
+      if (img1) {
+        ctx.save();
+        ctx.beginPath(); ctx.roundRect(300, 24, 316, 260, 14); ctx.clip();
+        const sc = Math.max(316 / img1.width, 260 / img1.height);
+        ctx.drawImage(img1, 300 + (316 - img1.width * sc)/2, 24 + (260 - img1.height * sc)/2, img1.width * sc, img1.height * sc);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = 'rgba(255,255,255,0.07)';
+        ctx.fillRect(300, 24, 316, 260);
+      }
+      // Red Proof Zoom Circle
+      ctx.strokeStyle = '#EF4444'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(458, 154, 58, 0, Math.PI * 2); ctx.stroke();
+      // Left 2-Line Headline
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `bold 38px "${fontFam}", Inter, sans-serif`;
+      ctx.fillText(vr.hook1.slice(0, 18), 24, 145);
+      ctx.fillStyle = '#FACC15';
+      ctx.font = `bold 42px "${fontFam}", Inter, sans-serif`;
+      ctx.fillText(vr.hook2.slice(0, 18), 24, 200);
+
+    } else if (vr.id === 'B') {
+      // VARIANT B: True 50/50 Split Contrast / Debate Face-Off
+      ctx.fillStyle = '#064e3b'; ctx.fillRect(0, 0, W/2, H);
+      ctx.fillStyle = '#7f1d1d'; ctx.fillRect(W/2, 0, W/2, H);
+      if (img1) {
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W/2 - 4, H); ctx.clip();
+        const sc = Math.max((W/2) / img1.width, H / img1.height);
+        ctx.drawImage(img1, ((W/2) - img1.width*sc)/2, (H - img1.height*sc)/2, img1.width*sc, img1.height*sc);
+        ctx.restore();
+      }
+      if (img2) {
+        ctx.save(); ctx.beginPath(); ctx.rect(W/2 + 4, 0, W/2 - 4, H); ctx.clip();
+        const sc = Math.max((W/2) / img2.width, H / img2.height);
+        ctx.drawImage(img2, W/2 + ((W/2) - img2.width*sc)/2, (H - img2.height*sc)/2, img2.width*sc, img2.height*sc);
+        ctx.restore();
+      }
+      // Center Divider + VS Badge
+      ctx.fillStyle = '#FACC15'; ctx.fillRect(W/2 - 3, 0, 6, H);
+      ctx.fillStyle = '#E63946'; ctx.beginPath(); ctx.arc(W/2, H/2 - 15, 28, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 22px Inter, sans-serif'; ctx.fillText('VS', W/2 - 15, H/2 - 7);
+      // Bottom Dark Scrim + Centered Headline
+      ctx.fillStyle = 'rgba(0,0,0,0.78)'; ctx.fillRect(0, H - 108, W, 108);
+      ctx.fillStyle = '#FFFFFF'; ctx.font = `bold 34px "${fontFam}", Inter, sans-serif`;
+      ctx.fillText(vr.hook1.slice(0, 26), 24, H - 62);
+      ctx.fillStyle = '#FACC15'; ctx.font = `bold 38px "${fontFam}", Inter, sans-serif`;
+      ctx.fillText(vr.hook2.slice(0, 26), 24, H - 18);
+
+    } else {
+      // VARIANT C: Minimalist Dark Vignette + Right Cutout Portrait + Giant 2-Line Hook
+      const g = ctx.createRadialGradient(W*0.7, H*0.5, 40, W*0.5, H*0.5, W*0.7);
+      g.addColorStop(0, '#3f3f46'); g.addColorStop(1, '#09090b');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      if (img1) {
+        ctx.save(); ctx.beginPath(); ctx.roundRect(380, 20, 240, 320, 20); ctx.clip();
+        const sc = Math.max(240 / img1.width, 320 / img1.height);
+        ctx.drawImage(img1, 380 + (240 - img1.width*sc)/2, 20 + (320 - img1.height*sc)/2, img1.width*sc, img1.height*sc);
+        ctx.restore();
+      }
+      ctx.fillStyle = '#FACC15';
+      ctx.font = `bold 46px "${fontFam}", Inter, sans-serif`;
+      ctx.fillText(vr.hook1.slice(0, 16), 28, 155);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `bold 44px "${fontFam}", Inter, sans-serif`;
+      ctx.fillText(vr.hook2.slice(0, 16), 28, 215);
     }
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x, y, w, h);
-      ctx.clip();
-      const scale = Math.max(w / img.width, h / img.height);
-      const iw = img.width * scale, ih = img.height * scale;
-      ctx.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
-      ctx.restore();
-      ctx.strokeStyle = borderCol || '#FBBF24';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(x, y, w, h);
-      drawOverlayText();
-    };
-    img.src = src;
+
+    // Top-Left Layout Badge + Bottom-Right YouTube Timestamp Safe-Zone
+    ctx.fillStyle = 'rgba(24,24,27,0.88)'; ctx.fillRect(16, 14, 155, 24);
+    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 11px Inter, sans-serif';
+    ctx.fillText(`LAYOUT ${vr.id} • ${fontFam.toUpperCase()}`, 24, 30);
+    ctx.fillStyle = 'rgba(0,0,0,0.88)'; ctx.fillRect(W - 86, H - 34, 72, 22);
+    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 12px monospace'; ctx.fillText('18:42', W - 67, H - 19);
   };
 
-  const drawOverlayText = () => {
-    // Dark scrim for text readability
-    const sc = ctx.createLinearGradient(0, H * 0.45, 0, H);
-    sc.addColorStop(0, 'rgba(0,0,0,0)');
-    sc.addColorStop(1, 'rgba(0,0,0,0.82)');
-    ctx.fillStyle = sc;
-    ctx.fillRect(0, H * 0.45, W, H * 0.55);
-
-    // 2-Line Bold Hook
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 34px Inter, sans-serif';
-    ctx.fillText(vr.hook1.slice(0, 22), 26, H - 72);
-    ctx.fillStyle = '#FBBF24';
-    ctx.font = 'bold 36px Inter, sans-serif';
-    ctx.fillText(vr.hook2.slice(0, 22), 26, H - 28);
-
-    // Badge top-left
-    ctx.fillStyle = '#E63946';
-    ctx.fillRect(20, 18, 128, 26);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 13px Inter, sans-serif';
-    ctx.fillText(`2D BLUEPRINT: ${vr.id}`, 30, 36);
-
-    // YouTube Timestamp Safe-Zone Box (Bottom-Right)
-    ctx.fillStyle = 'rgba(0,0,0,0.85)';
-    ctx.fillRect(W - 92, H - 36, 78, 24);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 12px monospace';
-    ctx.fillText('18:42', W - 72, H - 20);
-  };
-
-  const wikiUrl = tl.selectedWikiUrls[0] || null;
-  if (tl.detected.format === 'debate' && vr.id === 'B') {
-    drawImgBox(tl.hostPhoto, 20, 56, 280, 200, '#10B981');
-    drawImgBox(tl.opponentPhoto || wikiUrl, 340, 56, 280, 200, '#E63946');
-    ctx.fillStyle = '#E63946';
-    ctx.beginPath();
-    ctx.arc(320, 156, 24, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 18px Inter, sans-serif';
-    ctx.fillText('VS', 307, 163);
-  } else if (vr.id === 'A') {
-    drawImgBox(wikiUrl || tl.hostPhoto, 330, 36, 286, 220, '#E63946');
-    ctx.strokeStyle = '#E63946';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(473, 146, 54, 0, Math.PI * 2);
-    ctx.stroke();
-  } else {
-    drawImgBox(tl.hostPhoto || wikiUrl, 360, 36, 250, 220, '#FBBF24');
-  }
-  drawOverlayText();
+  const src1 = vr.id === 'B' ? (tl.hostPhoto || tl.selectedWikiUrls[0]) : (tl.selectedWikiUrls[0] || tl.hostPhoto);
+  const src2 = vr.id === 'B' ? (tl.opponentPhoto || tl.selectedWikiUrls[1] || tl.selectedWikiUrls[0]) : null;
+  let img1 = null, img2 = null, pending = (src1 ? 1 : 0) + (src2 ? 1 : 0);
+  if (pending === 0) { drawScene(null, null); return; }
+  const done = () => { pending--; if (pending <= 0) drawScene(img1, img2); };
+  if (src1) { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => { img1 = i; done(); }; i.onerror = done; i.src = src1; }
+  if (src2) { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => { img2 = i; done(); }; i.onerror = done; i.src = src2; }
 }
 
 async function fetchWikimediaFreeImages(query) {
@@ -1250,8 +1442,15 @@ function renderThumbnailArt(video, useNew = false, compact = false) {
   `;
 }
 
+function isMobileDevice() {
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 768;
+}
+
 function renderSidebarNav() {
-  const html = AGENT_MODULES.map(m => {
+  const mobileOnly = isMobileDevice();
+  if (mobileOnly && state.activeTab === 'clipper') state.activeTab = 'dashboard';
+  const visibleModules = mobileOnly ? AGENT_MODULES.filter(m => m.id !== 'clipper') : AGENT_MODULES;
+  const html = visibleModules.map(m => {
     const isActive = state.activeTab === m.id;
     const dotColor = m.status === 'Live' ? 'bg-emeraldpro' : m.status.includes('Ready') || m.status.includes('New') ? 'bg-crimson' : 'bg-amberpro';
     return `
@@ -1286,6 +1485,16 @@ function renderSidebarNav() {
 }
 
 function renderHeaderAndPoolStatus() {
+  const chSel = document.getElementById('channelSelector');
+  if (chSel) {
+    if (state.savedChannels.length > 0) {
+      chSel.innerHTML = state.savedChannels.map(ch =>
+        `<option value="${escapeHtml(ch.id)}" ${state.selectedChannel === ch.id ? 'selected' : ''}>${escapeHtml(ch.title)} (${ch.videos.length})</option>`
+      ).join('') + `<option value="oauth">+ Connect Another Channel (OAuth)</option>`;
+    } else {
+      chSel.innerHTML = `<option value="live" selected>My Channel (Fresh)</option><option value="oauth">+ Connect YouTube OAuth</option>`;
+    }
+  }
   const logoBox = document.getElementById('brandLogoBox');
   if (logoBox) {
     if (state.customLogo) {
@@ -1309,18 +1518,26 @@ function renderHeaderAndPoolStatus() {
     : 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-muted border border-warmborder';
 
   document.getElementById('poolCountBadge').textContent = `${active.length} Key${active.length === 1 ? '' : 's'}`;
+  const mobBadge = document.getElementById('poolCountBadgeMobile');
+  if (mobBadge) mobBadge.textContent = `${active.length} Key${active.length === 1 ? '' : 's'}`;
+  document.body.classList.toggle('dark-mode', state.theme === 'dark');
+  const mtc = document.getElementById('metaThemeColor');
+  if (mtc) mtc.setAttribute('content', state.theme === 'dark' ? '#0B0D14' : '#F7F6F2');
+  document.querySelectorAll('.theme-toggle-btn').forEach(btn => {
+    btn.innerHTML = `<i data-lucide="${state.theme === 'dark' ? 'sun' : 'moon'}" class="w-4 h-4"></i>`;
+  });
   document.getElementById('poolStatusText').textContent = active.length > 0 ? `AI Pool: Live` : `AI Pool: Demo`;
 
   const summary = document.getElementById('sidebarOrchestratorSummary');
   const pills = document.getElementById('sidebarActivePills');
   if (active.length === 0) {
-    summary.textContent = 'Demo Engine active. Add 1 to 10 free API keys for live Master Manager routing.';
-    pills.innerHTML = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-stone-100 text-muted font-medium">Demo Mode</span>`;
+    summary.textContent = '0 Live Keys (Demo)';
+    pills.innerHTML = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-stone-100 text-muted font-medium">Demo</span>`;
   } else if (active.length === 1) {
-    summary.textContent = `1 active AI (${active[0].name}) handling all 10 modules sequentially with zero crash.`;
+    summary.textContent = `1 Active AI`;
     pills.innerHTML = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">${active[0].name.split(' ')[0]}</span>`;
   } else {
-    summary.textContent = `${active.length} active AIs working in parallel — tasks auto-routed by skill + failover.`;
+    summary.textContent = `${active.length} Active AIs (Auto-Route)`;
     pills.innerHTML = active.map(p => `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">${p.name.split(' ')[0]}</span>`).join('');
   }
 }
@@ -1390,8 +1607,15 @@ function renderDashboardView() {
           <i data-lucide="sparkles" class="w-6 h-6"></i>
         </div>
         <div class="max-w-lg mx-auto space-y-1.5">
-          <h2 class="text-base sm:text-lg font-bold text-ink">SSIRO YT OS — Clean Workspace Ready</h2>
-          <p class="text-xs text-muted leading-relaxed">कोई पुराना डेमो डेटा नहीं है। जब आप अपना चैनल कनेक्ट करेंगे या अपना टाइटल, PDF/Word, या ट्रांसक्रिप्ट डालेंगे, तभी यहाँ असली विश्लेषण और फ़िक्स दिखेंगे।</p>
+          <h2 class="text-base sm:text-lg font-bold text-ink">SSIRO YT OS — Clean Workspace</h2>
+          <details class="text-xs text-muted">
+            <summary class="cursor-pointer font-semibold hover:text-ink">Quick Start Guide</summary>
+            <ul class="mt-2 text-left list-disc pl-5 space-y-1">
+              <li>Add free AI API keys and connect YouTube OAuth in <strong>AI Pool &amp; 24/7 Kit</strong>.</li>
+              <li>Create 3-variant thumbnails from a Title, PDF, or Word file in <strong>Thumbnail Lab</strong>.</li>
+              <li>Extract narrative Shorts and Debate Parts in <strong>Live Clipper</strong> (PC).</li>
+            </ul>
+          </details>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl mx-auto pt-2 text-left">
           <button data-quick-go="autopilot" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1">
@@ -1402,7 +1626,7 @@ function renderDashboardView() {
             <div class="text-xs font-bold text-ink">2. Build 3 Thumbnails (A/B/C)</div>
             <div class="text-[11px] text-muted">Enter Title or upload PDF/Word to research &amp; design thumbnails.</div>
           </button>
-          <button data-quick-go="clipper" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1">
+          <button data-quick-go="clipper" class="hidden md:block quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1">
             <div class="text-xs font-bold text-ink">3. Cut Shorts &amp; Debate Parts</div>
             <div class="text-[11px] text-muted">Paste transcript or load video to extract clips &amp; FFmpeg script.</div>
           </button>
@@ -1702,12 +1926,71 @@ function renderClipperView() {
       </select>
     `)}
 
+    <!-- INTEGRATED SSIRO STUDIO v4.5 5-STEP PIPELINE BAR -->
+    <div class="bento-card p-3.5 bg-gradient-to-r from-white to-stone-50">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
+        <span class="px-2.5 py-1 rounded-lg bg-ink text-white">1. Scout Gems</span>
+        <span class="text-muted">→</span>
+        <span class="px-2.5 py-1 rounded-lg bg-stone-100 text-ink">2. Debate / Shorts Plan</span>
+        <span class="text-muted">→</span>
+        <span class="px-2.5 py-1 rounded-lg bg-red-50 text-crimson border border-red-200">3. Cut + Studio Voice (-14 LUFS)</span>
+        <span class="text-muted">→</span>
+        <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700">4. Compress (&lt;42MB / 90MB)</span>
+        <span class="text-muted">→</span>
+        <span class="px-2.5 py-1 rounded-lg bg-stone-100 text-ink">5. Drive Reset</span>
+      </div>
+    </div>
+
+    <!-- PASTE ANY YOUTUBE VIDEO / LIVE LINK + BATCH STUDIO TIMESTAMPS -->
+    <div class="bento-card p-4 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="text-xs font-bold text-ink">Clip Any YouTube Video / Debate by Link (URL)</div>
+
+        </div>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input id="clipYoutubeUrlIn" type="url" value="${escapeHtml(cl.sourceUrl)}" placeholder="https://www.youtube.com/watch?v=... या Live Link पेस्ट करें..." class="flex-1 px-3.5 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+        <button id="loadClipUrlBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white shrink-0">Load YouTube Link</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-2 pt-1">
+        <div class="md:col-span-7">
+          <label class="text-[10px] font-bold uppercase text-muted block mb-1">SSIRO Studio Timestamps (START-END | Title)</label>
+          <textarea id="clipStudioTsIn" rows="2" placeholder="04:15-27:30 | Debate_Part1&#10;04:15-05:27 | Viral_Short1" class="w-full px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-[#F7F6F2] focus:outline-none focus:border-ink">${escapeHtml(cl.studioTimestamps)}</textarea>
+        </div>
+        <div class="md:col-span-5 flex flex-col justify-between gap-1.5">
+          <div class="grid grid-cols-2 gap-1.5">
+            <div>
+              <label class="text-[10px] font-bold uppercase text-muted block mb-1">Output</label>
+              <select id="clipStudioFmtSel" class="w-full px-2 py-1.5 rounded-xl border border-warmborder text-xs bg-white">
+                <option value="mp4" ${cl.clipFormat === 'mp4' ? 'selected' : ''}>MP4 (720p H.264)</option>
+                <option value="mp3" ${cl.clipFormat === 'mp3' ? 'selected' : ''}>MP3 (192k Fast)</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-[10px] font-bold uppercase text-muted block mb-1">Max Size</label>
+              <select id="clipCompressMbSel" class="w-full px-2 py-1.5 rounded-xl border border-warmborder text-xs bg-white">
+                <option value="42" ${cl.compressTargetMb == 42 ? 'selected' : ''}>&lt; 42 MB (Studio)</option>
+                <option value="88" ${cl.compressTargetMb == 88 ? 'selected' : ''}>&lt; 88 MB (Gemini)</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex items-center gap-1 text-[11px] font-bold text-emerald-700 cursor-pointer">
+              <input id="clipVoicePolishCb" type="checkbox" ${cl.voicePolish ? 'checked' : ''} class="rounded" /> Pro Studio Voice (Bass + Crisp)
+            </label>
+            <button id="parseStudioTsBtn" class="px-3 py-1 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Apply Timestamps</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 3-GATE PROTOCOL, MULTI-SKILL & SMART BLEEP CONTROL PANEL -->
     <div class="bento-card p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div class="text-xs font-bold text-ink">3-Gate Gemini Protocol + Multi-Skill &amp; Smart Bleep</div>
-          <div class="text-[11px] text-muted">पहले ऑडियो सैंपल + नया स्टाइल सुझाव मिलेगा; गाली/असंवैधानिक शब्द बिना कट किए स्मार्ट बीप से ढँके जाएँगे</div>
+
         </div>
         <div class="flex flex-wrap items-center gap-3">
           <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
@@ -1766,7 +2049,7 @@ function renderClipperView() {
               <span id="clipPreviewRangeLabel" class="text-emerald-400 font-mono">${cl.previewRange ? `${cl.previewRange.start} → ${cl.previewRange.end}` : 'Click Preview on any clip'}</span>
             </div>
           </div>
-        ` : `<div class="p-3 rounded-xl bg-[#F7F6F2] border border-dashed border-warmborder text-[11px] text-muted">अपनी वीडियो फ़ाइल को बिना अपलोड किए यहीं पर <strong>Load Video for Preview</strong> से खोलें और हर कटे हुए हिस्से को यहीं प्ले करके देखें।</div>`}
+        ` : ''}
 
         <div class="space-y-3">
           ${v.clips.map(c => {
@@ -1804,6 +2087,7 @@ function renderClipperView() {
 
                 <div class="flex flex-wrap gap-1.5 pt-0.5">
                   <button data-preview-clip="${c.id}" class="preview-clip-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emeraldpro text-white hover:bg-emerald-600">▶ Preview</button>
+                  <button data-browser-cut="${c.id}" class="browser-cut-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600">✂ Cut &amp; Download (No CMD)</button>
                   <button data-sb-clip="${c.id}" class="sb-clip-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder hover:bg-stone-100 text-ink">AI Build Storyboard</button>
                   <button data-handoff-clip="${c.id}" class="handoff-clip-btn px-3 py-1 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Copy 3-Gate Gemini Task</button>
                 </div>
@@ -1826,9 +2110,14 @@ function renderClipperView() {
             <input id="clipOutputDirIn" type="text" value="${escapeHtml(cl.outputDir)}" placeholder="e.g. D:\SSIRO_Clips" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-mono bg-[#F7F6F2] focus:outline-none focus:border-ink" />
           </div>
           <pre class="p-3 rounded-xl bg-zinc-900 text-emerald-300 text-[11px] font-mono overflow-x-auto whitespace-pre-wrap max-h-44 overflow-y-auto">${escapeHtml(ffmpegOneLiner)}</pre>
-          <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
-            <strong>Gemini (&lt;100 MB) 3-Gate Workflow:</strong> <code>ssiro_auto_clipper.py</code> अपने आप <code>_gemini_under90MB.mp4</code> बना देगा। उसे यहाँ अटैच कर <em>Copy 3-Gate Gemini Task</em> पेस्ट करें—पहले स्टूडियो ऑडियो सैंपल + स्मार्ट बीप + नया स्टाइल सुझाव मिलेगा, फिर आपकी "Done" पर फ़ाइनल वीडियो!
-          </div>
+          <details class="text-[11px] text-muted p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <summary class="cursor-pointer font-bold text-ink">Clipper &amp; Gemini 3-Gate Guide</summary>
+            <ul class="list-disc pl-4 mt-1.5 space-y-1">
+              <li>Load a local video for instant in-app preview or browser clip export.</li>
+              <li><code>ssiro_auto_clipper.py</code> auto-compresses clips over 88 MB to <code>_gemini_under90MB.mp4</code> with Studio Voice EQ.</li>
+              <li>Attach the cut clip in Gemini and paste <strong>Copy 3-Gate Gemini Task</strong>.</li>
+            </ul>
+          </details>
         </div>
         <div class="space-y-2">
           <button id="downloadAutoClipperBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center justify-center gap-2">
@@ -1846,22 +2135,46 @@ function renderClipperView() {
 }
 
 // ============================================================================
-// VIEW 5: AGENTIC 3-SLOT THUMBNAIL STUDIO (TITLE / PDF / WORD / AUDIT + DEBATE)
+// VIEW 5: AGENTIC 3-SLOT THUMBNAIL STUDIO (3-STEP FLOW, FONT LOCK, EDITABLE A/B/C, FREE PHOTOS)
 // ============================================================================
-function autoClassifyTopicClient(text, forceFormat = 'auto') {
+function extractWikiSearchKeywords(text) {
+  const map = {
+    'अशोक': 'Ashoka pillar inscription',
+    'शिलालेख': 'ancient stone inscription India',
+    'पाली': 'Pali manuscript palm leaf',
+    'संस्कृत': 'Sanskrit manuscript ancient',
+    'मंदिर': 'ancient Indian temple architecture',
+    'सिंधु': 'Indus Valley civilization Mohenjo',
+    'हड़प्पा': 'Harappa archaeological excavation',
+    'रोबोट': 'mechanical automaton gears',
+    'अंतरिक्ष': 'NASA space galaxy nebula',
+    'चाँद': 'moon surface crater NASA',
+    'ब्राह्मी': 'Brahmi script inscription',
+    'डिबेट': 'microphone studio debate',
+    'इतिहास': 'ancient Indian monument heritage',
+    'विज्ञान': 'science laboratory physics'
+  };
+  for (const [k, v] of Object.entries(map)) {
+    if ((text || '').includes(k)) return v;
+  }
+  const ascii = (text || '').replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(w => w.length > 2).slice(0, 4).join(' ');
+  return ascii || 'ancient history monument';
+}
+
+function autoClassifyTopicClient(text, forceFormat = 'auto', fontOverride = 'auto') {
   const t = (text || '').toLowerCase();
   const isDebate = forceFormat === 'debate' || /(debate|vs|versus|डिबेट|बहस|टकराव|कॉलर|मुकाबला|panel)/i.test(t);
-  let niche = 'General / Documentary', subNiche = 'Deep Explainer', font = 'Khand Bold', heritageLock = false, mood = 'High-Curiosity & Clear';
+  let niche = 'General / Documentary', subNiche = 'Deep Explainer', font = 'Khand', heritageLock = false, mood = 'High-Curiosity & Clear';
   let patterns = [
     'Direct Value Proof: Clean focal subject + bold 2-line benefit headline',
     'Before vs After Split: Sharp visual contrast showing transformation',
     'Minimalist Emotion: Expressive face + 3-word punchy hook'
   ];
 
-  if (/(pali|sanskrit|history|ashok|indus|harappa|temple|archaeolog|ancient|इतिहास|शिलालेख|प्राचीन|मंदिर|वेद|बुद्ध|सिंधु)/i.test(t)) {
+  if (/(pali|sanskrit|history|ashok|indus|harappa|temple|archaeolog|ancient|इतिहास|शिलालेख|प्राचीन|मंदिर|वेद|बुद्ध|सिंधु|ब्राह्मी)/i.test(t)) {
     niche = 'History & Archaeology';
     subNiche = 'Primary Evidence & Inscriptions';
-    font = isDebate ? 'Teko Bold' : 'Khand Bold';
+    font = isDebate ? 'Teko' : 'Khand';
     heritageLock = true;
     mood = 'Investigative & Museum-Safe';
     patterns = [
@@ -1872,7 +2185,7 @@ function autoClassifyTopicClient(text, forceFormat = 'auto') {
   } else if (/(religion|sanatan|dharma|gita|ramayan|mahabharat|myth|सनातन|धर्म|शास्त्र|ग्रंथ)/i.test(t)) {
     niche = 'Religion & Philosophy';
     subNiche = 'Scriptural Fact-Check';
-    font = 'Rozha One / Khand';
+    font = 'Rozha One';
     heritageLock = true;
     mood = 'Respectful & Authoritative';
     patterns = [
@@ -1883,7 +2196,7 @@ function autoClassifyTopicClient(text, forceFormat = 'auto') {
   } else if (/(tech|ai|phone|laptop|iphone|android|coding|app|software|gadget|टेक|मोबाइल|एआई)/i.test(t)) {
     niche = 'Tech & AI';
     subNiche = 'Review / Comparison / AI Workflow';
-    font = 'Poppins / Anton';
+    font = 'Poppins';
     mood = 'Crisp Studio & Spec-Driven';
     patterns = [
       'Clean Product Macro Shot + 1 Shocking Number/Price Tag',
@@ -1893,7 +2206,7 @@ function autoClassifyTopicClient(text, forceFormat = 'auto') {
   } else if (/(science|space|nasa|isro|physics|quantum|black hole|biology|विज्ञान|अंतरिक्ष|ब्लैक होल)/i.test(t)) {
     niche = 'Science & Space';
     subNiche = 'Visual Scale & Discovery';
-    font = 'Bebas Neue / Khand';
+    font = 'Bebas Neue';
     mood = 'Awe-Inspiring & Data-Backed';
     patterns = [
       'Extreme Scale Contrast (Earth vs Phenomenon) + Glowing Callout',
@@ -1903,7 +2216,7 @@ function autoClassifyTopicClient(text, forceFormat = 'auto') {
   } else if (/(finance|stock|money|tax|business|crypto|nifty|पैसा|शेयर|बिज़नेस)/i.test(t)) {
     niche = 'Finance & Business';
     subNiche = 'Wealth & Case Study';
-    font = 'Anton / Montserrat';
+    font = 'Anton';
     mood = 'Urgent & Outcome-Focused';
     patterns = [
       'Portfolio / Chart Spike (Green/Red) + Exact Rupee/Percent Figure',
@@ -1912,269 +2225,246 @@ function autoClassifyTopicClient(text, forceFormat = 'auto') {
     ];
   }
 
-  return {
-    niche,
-    subNiche,
-    format: isDebate ? 'debate' : 'standard',
-    mood,
-    font,
-    heritageLock,
-    patterns
-  };
+  if (fontOverride && fontOverride !== 'auto') font = fontOverride;
+  return { niche, subNiche, format: isDebate ? 'debate' : 'standard', mood, font, heritageLock, patterns };
 }
 
-function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
+function buildVariantPromptFromData(vr, topicTitle, factsText, cls, tl) {
   const sizeRule = tl.sizeRatio === '9:16'
     ? '9:16 vertical Shorts safe-zone (keep top 15% and bottom 25% clear of text)'
     : tl.sizeRatio === '1:1'
     ? '1:1 square centered composition'
     : '16:9 widescreen YouTube thumbnail (keep bottom-right corner empty for duration timestamp)';
-  const heritageStr = cls.heritageLock ? ' Strict Museum & Heritage Safety Lock (respectful educational aesthetic).' : '';
-  const cleanTitle = (topicTitle || 'YouTube Video').slice(0, 70);
+  const heritageStr = cls.heritageLock ? ' Strict Museum & Heritage Safety Lock (G-rated respectful educational aesthetic).' : '';
+  const cleanTitle = (topicTitle || 'YouTube Video').slice(0, 90);
+
+  let debateInstr = '';
+  if (cls.format === 'debate' && vr.id === 'B') {
+    if (tl.debatePhotoMode === 'both') {
+      debateInstr = ' Split-screen Debate layout: Host photo on Left (confident) vs Opponent photo on Right (surprised/questioning), electric divider line + "VS" badge in center.';
+    } else if (tl.debatePhotoMode === 'my_plus_ai') {
+      debateInstr = ` Split-screen Debate layout: Host photo on Left vs AI-generated Opponent on Right (${tl.opponentAiPrompt || 'serious scholar in dramatic rim light'}), sharp VS divider in center.`;
+    } else {
+      debateInstr = ' Symbolic Debate Face-Off: two opposing microphones/texts facing each other across a glowing crack line.';
+    }
+  }
+
+  const isOneLine = tl.lineMode === '1line' || !String(vr.hook2 || '').trim();
+  const headlineSpec = isOneLine
+    ? `STRICT 1-LINE ONLY Headline in ${cls.font} Bold: "${vr.hook1}" (Do NOT add any second line or extra subtitle!).`
+    : `Exact 2-line ${cls.font} Bold headline: Line 1 "${vr.hook1}" / Line 2 "${vr.hook2}" in high-contrast negative space.`;
+  const placementMap = tl.hostPhoto
+    ? (vr.id === 'B' ? ' Placement Map: Host Photo (Left Foreground) vs Opponent/Evidence (Right Foreground).' : ' Placement Map: Host Photo (Left/Right Foreground) + Evidence/Topic Photo (Opposite Side).')
+    : '';
+  return `${sizeRule}. Niche: ${cls.niche} (${cls.subNiche}). Visual style: ${vr.angle}.${debateInstr}${placementMap} Topic: "${cleanTitle}". Key context: ${(factsText || cleanTitle).slice(0, 180)}. ${headlineSpec}${heritageStr}`;
+}
+
+function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
+  const cleanTitle = (topicTitle || '').trim() || 'Your Topic';
   const words = cleanTitle.split(/\s+/).filter(Boolean);
   const h1 = words.slice(0, 3).join(' ') || 'असली सच';
   const h2 = words.slice(3, 6).join(' ') || 'पूरा प्रमाण देखें!';
 
-  let debateInstr = '';
-  if (cls.format === 'debate') {
-    if (tl.debatePhotoMode === 'both') {
-      debateInstr = ' Split-screen Debate layout: Uploaded Host photo on Left (confident, pointing to evidence) vs Uploaded Opponent photo on Right (surprised/questioning), electric divider line + "VS" badge in center.';
-    } else if (tl.debatePhotoMode === 'my_plus_ai') {
-      debateInstr = ` Split-screen Debate layout: Uploaded Host photo on Left vs AI-generated Opponent on Right (${tl.opponentAiPrompt}), sharp VS divider in center.`;
-    } else {
-      debateInstr = ' Symbolic Debate Face-Off: two opposing books/ideologies/microphones facing each other across a glowing crack line.';
-    }
-  }
-
-  return [
-    {
-      id: 'A',
-      label: `Variant A — ${cls.patterns[0].split(':')[0]}`,
-      hook1: h1,
-      hook2: h2,
-      angle: cls.patterns[0],
-      prompt: `${sizeRule}. Niche: ${cls.niche} (${cls.subNiche}). Visual style: ${cls.patterns[0]}. Topic context: "${cleanTitle}". Key facts: ${factsText.slice(0, 180)}. Typography: ${cls.font} 2-line headline "${h1} / ${h2}" in high-contrast negative space.${heritageStr}`
-    },
-    {
-      id: 'B',
-      label: cls.format === 'debate' ? 'Variant B — Debate Face-Off (VS)' : `Variant B — ${cls.patterns[1].split(':')[0]}`,
-      hook1: cls.format === 'debate' ? 'सीधी बहस (LIVE)' : 'दावा बनाम सच',
-      hook2: cls.format === 'debate' ? 'कौन सही, कौन गलत?' : h1,
-      angle: cls.patterns[1],
-      prompt: `${sizeRule}. Niche: ${cls.niche}. Visual style: ${cls.patterns[1]}.${debateInstr} Topic: "${cleanTitle}". Typography: ${cls.font} bold 2-line punchline.${heritageStr}`
-    },
-    {
-      id: 'C',
-      label: `Variant C — ${cls.patterns[2].split(':')[0]}`,
-      hook1: h1,
-      hook2: '3 सेकंड में समझें!',
-      angle: cls.patterns[2],
-      prompt: `${sizeRule}. Minimalist high-CTR layout: clean uncluttered background, strong focal subject/emotion, max 3-4 giant words in ${cls.font} ("${h1}"). Mood: ${cls.mood}. Topic: "${cleanTitle}".${heritageStr}`
-    }
+  const raw = [
+    { id: 'A', label: `Variant A — ${cls.patterns[0].split(':')[0]}`, hook1: h1, hook2: h2, angle: cls.patterns[0] },
+    { id: 'B', label: cls.format === 'debate' ? 'Variant B — Debate Face-Off (VS)' : `Variant B — ${cls.patterns[1].split(':')[0]}`, hook1: cls.format === 'debate' ? 'सीधी बहस (LIVE)' : 'दावा बनाम सच', hook2: cls.format === 'debate' ? 'कौन सही, कौन गलत?' : h1, angle: cls.patterns[1] },
+    { id: 'C', label: `Variant C — ${cls.patterns[2].split(':')[0]}`, hook1: h1, hook2: '3 सेकंड में समझें!', angle: cls.patterns[2] }
   ];
+  return raw.map(vr => ({ ...vr, prompt: buildVariantPromptFromData(vr, cleanTitle, factsText, cls, tl) }));
 }
 
 function renderThumbnailView() {
-  const v = getSelectedVideo() || { id: 'custom_thumb', title: state.thumbLab.manualTitle || state.thumbLab.docName || 'Untitled Topic', ctr: 0, views: 0, duration: '00:00', thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: 'NONE', thumbTextNew: 'NEW', transcript: '', description: '' };
+  const v = getSelectedVideo() || { id: 'custom_thumb', title: state.thumbLab.manualTitle || state.thumbLab.docName || '', ctr: 0, views: 0, duration: '00:00', thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: 'NONE', thumbTextNew: 'NEW', transcript: '', description: '' };
   const tl = state.thumbLab;
   const det = tl.detected;
   const activeTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || 'Your Video Title');
+  const fonts = [
+    { id: 'auto', label: 'Font: Auto (AI Niche)' },
+    { id: 'Khand', label: 'Khand Bold (Viral Hindi)' },
+    { id: 'Teko', label: 'Teko Bold (Debate/News)' },
+    { id: 'Rozha One', label: 'Rozha One (Royal/History)' },
+    { id: 'Poppins', label: 'Poppins ExtraBold (Tech)' },
+    { id: 'Anton', label: 'Anton Impact (Finance)' },
+    { id: 'Bebas Neue', label: 'Bebas Neue (Science)' },
+    { id: 'Montserrat', label: 'Montserrat (Clean)' }
+  ];
 
   return `
     ${moduleHeader('thumbnail', `
-      <div class="flex items-center gap-1.5">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <select id="thumbFontSel" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5">
+          ${fonts.map(f => `<option value="${f.id}" ${tl.selectedFont === f.id ? 'selected' : ''}>${f.label}</option>`).join('')}
+        </select>
         <select id="thumbSizeSel" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5">
           <option value="16:9" ${tl.sizeRatio === '16:9' ? 'selected' : ''}>16:9 YouTube</option>
           <option value="9:16" ${tl.sizeRatio === '9:16' ? 'selected' : ''}>9:16 Shorts</option>
           <option value="1:1" ${tl.sizeRatio === '1:1' ? 'selected' : ''}>1:1 Square</option>
         </select>
-        <select id="thumbFormatOverride" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5" title="Optional Override">
-          <option value="auto" ${tl.overrideFormat === 'auto' ? 'selected' : ''}>Auto-Detect Mode</option>
+        <select id="thumbLineModeSel" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5">
+          <option value="2line" ${tl.lineMode === '2line' ? 'selected' : ''}>2-Line Hook</option>
+          <option value="1line" ${tl.lineMode === '1line' ? 'selected' : ''}>1-Line Only (Strict)</option>
+        </select>
+        <select id="thumbFormatOverride" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5">
+          <option value="auto" ${tl.overrideFormat === 'auto' ? 'selected' : ''}>Format: Auto-Detect</option>
           <option value="standard" ${tl.overrideFormat === 'standard' ? 'selected' : ''}>Force Standard</option>
           <option value="debate" ${tl.overrideFormat === 'debate' ? 'selected' : ''}>Force Debate Skill</option>
         </select>
       </div>
     `)}
 
-    <!-- 3-IN-1 ZERO-FRICTION INPUT BENTO -->
+    <!-- STEP 1: TOPIC / PDF / CHANNEL INPUT -->
     <div class="bento-card p-4 sm:p-5 space-y-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap gap-1.5">
-          <button data-tl-mode="video" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'video' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">1. Channel Audit Video</button>
-          <button data-tl-mode="title" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'title' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">2. Title-Only (Auto Facts)</button>
-          <button data-tl-mode="doc" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'doc' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">3. Upload PDF / Word / Text</button>
+          <button data-tl-mode="title" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'title' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">1. Enter Title</button>
+          <button data-tl-mode="doc" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'doc' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">2. Upload PDF / Word / Text</button>
+          <button data-tl-mode="video" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'video' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">3. Channel Audit Video</button>
         </div>
         <button id="runAgentThumbPipelineBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5">
-          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Auto-Analyze &amp; Build A, B, C
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Step 1: Analyze, Find Photos &amp; Build A/B/C
         </button>
       </div>
 
       ${tl.inputMode === 'video' ? `
         <div class="flex flex-col sm:flex-row gap-2 items-center">
           <select id="thumbVideoPicker" class="w-full sm:flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs bg-[#F7F6F2] font-medium">
-            ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)} (CTR ${x.ctr}%)</option>`).join('')}
+            ${state.videos.length ? state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)} (CTR ${x.ctr}%)</option>`).join('') : '<option value="">No channel video synced yet — use Title or PDF mode</option>'}
           </select>
-          <span class="text-[11px] text-muted shrink-0">Transcript + Retention auto-loaded</span>
         </div>
       ` : tl.inputMode === 'title' ? `
-        <div class="space-y-2">
-          <input id="tlManualTitleInput" type="text" value="${escapeHtml(tl.manualTitle)}" placeholder="सिर्फ़ वीडियो का टाइटल लिखें (जैसे: 'ISRO Chandrayaan-4 Secret' या 'Pali vs Sanskrit Live Debate')..." class="w-full px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
-          <p class="text-[11px] text-muted">एजेंट खुद टाइटल पढ़कर विषय, निश, तथ्य और डिबेट/स्टैंडर्ड स्टाइल तय कर लेगा—कोई ड्रॉपडाउन चुनने की ज़रूरत नहीं।</p>
+        <div class="space-y-1.5">
+          <input id="tlManualTitleInput" type="text" value="${escapeHtml(tl.manualTitle)}" placeholder="यहाँ अपना वीडियो टाइटल लिखें (जैसे: 'अशोक के शिलालेख: पाली बनाम संस्कृत का सच' या 'iPhone 17 vs S26 Camera Test')..." class="w-full px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+          <details class="text-[11px] text-muted"><summary class="cursor-pointer font-semibold">How It Works</summary><ul class="list-disc pl-4 mt-1 space-y-0.5"><li>Enter a video title and click <strong>Analyze, Find Photos &amp; Build A/B/C</strong>.</li><li>The engine auto-detects niche, font, free-domain reference photos, and 3 distinct layouts.</li></ul></details>
         </div>
       ` : `
         <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
           <label class="md:col-span-5 cursor-pointer border-2 border-dashed border-warmborder hover:border-ink rounded-xl p-3.5 text-center bg-[#F7F6F2] transition">
             <div class="text-xs font-bold text-ink">📄 Drop or Select PDF / .docx / .txt</div>
-            <div class="text-[10px] text-muted mt-0.5">${tl.docName ? `Loaded: ${escapeHtml(tl.docName)} (${tl.docText.length} chars)` : '100% Free Browser Parsing (No Upload Limit)'}</div>
+            <div class="text-[10px] text-muted mt-0.5">${tl.docName ? `Loaded: ${escapeHtml(tl.docName)} (${tl.docText.length} chars)` : '100% Free Browser Parsing'}</div>
             <input id="tlDocUploadInput" type="file" accept=".pdf,.docx,.txt,.md" class="hidden" />
           </label>
-          <textarea id="tlDocTextPreview" rows="3" placeholder="यहाँ आपकी PDF/Word/Text फ़ाइल का सारांश दिखेगा (या सीधे स्क्रिप्ट/तथ्य पेस्ट करें)..." class="md:col-span-7 w-full p-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(tl.docText.slice(0, 1200))}</textarea>
+          <textarea id="tlDocTextPreview" rows="3" placeholder="PDF/Word का सारांश यहाँ दिखेगा (या सीधे स्क्रिप्ट पेस्ट करें)..." class="md:col-span-7 w-full p-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(tl.docText.slice(0, 1200))}</textarea>
         </div>
       `}
 
       ${det ? `
         <div class="pt-2 border-t border-warmborder flex flex-wrap items-center gap-1.5">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-muted mr-1">Agent Auto-Detected:</span>
-          <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-stone-100 text-ink">Niche: ${escapeHtml(det.niche)}</span>
+          <span class="text-[10px] font-bold uppercase tracking-wider text-muted mr-1">Auto-Detected:</span>
+          <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-stone-100 text-ink">${escapeHtml(det.niche)}</span>
           <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-stone-100 text-ink">${escapeHtml(det.subNiche)}</span>
-          <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${det.format === 'debate' ? 'bg-red-50 text-crimson border border-red-200' : 'bg-emerald-50 text-emerald-700'}">${det.format === 'debate' ? 'Debate Skill Active' : 'Standard Format'}</span>
+          <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${det.format === 'debate' ? 'bg-red-50 text-crimson border border-red-200' : 'bg-emerald-50 text-emerald-700'}">${det.format === 'debate' ? 'Debate Skill ON' : 'Standard Format'}</span>
           <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800">Font: ${escapeHtml(det.font)}</span>
-          ${det.heritageLock ? `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Heritage Safety Lock ON</span>` : ''}
+          ${det.heritageLock ? `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Heritage Lock ON</span>` : ''}
         </div>
       ` : ''}
     </div>
 
-    <!-- CONDITIONAL DEBATE SKILL PANEL (ONLY SHOWN WHEN DEBATE IS DETECTED OR FORCED) -->
-    ${(det && det.format === 'debate') ? `
-      <div class="bento-card p-4 border-red-200 bg-red-50/30 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-sm font-bold text-ink">Debate Thumbnail Skill (3 Smart Photo Modes)</h2>
-            <p class="text-[11px] text-muted">अपनी फोटो + डिबेटर फोटो डालें, या डिबेटर न होने पर AI को निर्देश दें कि किस तरह का डिबेटर बनाना है।</p>
-          </div>
-          <div class="flex gap-1.5">
-            <button data-debate-mode="both" class="debate-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ${tl.debatePhotoMode === 'both' ? 'bg-crimson text-white' : 'bg-white border border-warmborder'}">Both Photos</button>
-            <button data-debate-mode="my_plus_ai" class="debate-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ${tl.debatePhotoMode === 'my_plus_ai' ? 'bg-crimson text-white' : 'bg-white border border-warmborder'}">My Photo + AI Opponent</button>
-            <button data-debate-mode="symbolic" class="debate-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ${tl.debatePhotoMode === 'symbolic' ? 'bg-crimson text-white' : 'bg-white border border-warmborder'}">Symbolic VS</button>
-          </div>
-        </div>
-        ${tl.debatePhotoMode !== 'symbolic' ? `
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <label class="cursor-pointer p-3 rounded-xl bg-white border border-warmborder flex items-center gap-3">
-              ${tl.hostPhoto ? `<img src="${tl.hostPhoto}" class="w-12 h-12 rounded-lg object-cover shrink-0" />` : `<div class="w-12 h-12 rounded-lg bg-stone-100 flex items-center justify-center text-xs font-bold text-muted shrink-0">YOU</div>`}
-              <div class="min-w-0">
-                <div class="text-xs font-bold text-ink">Upload Host Photo (आपकी फोटो)</div>
-                <div class="text-[10px] text-muted truncate">${tl.hostPhoto ? 'Photo locked for Left side' : 'Click to attach PNG/JPG'}</div>
-              </div>
-              <input id="tlHostPhotoInput" type="file" accept="image/*" class="hidden" />
-            </label>
+    <!-- STEP 2: FREE-DOMAIN INTERNET PHOTOS + YOUR PHOTOS (DEBATE / HOST) -->
+    <div class="bento-card p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-xs font-bold text-ink">Step 2: Select Reference Photos (Internet Free-Domain + Your Photos)</h2>
 
-            ${tl.debatePhotoMode === 'both' ? `
-              <label class="cursor-pointer p-3 rounded-xl bg-white border border-warmborder flex items-center gap-3">
-                ${tl.opponentPhoto ? `<img src="${tl.opponentPhoto}" class="w-12 h-12 rounded-lg object-cover shrink-0" />` : `<div class="w-12 h-12 rounded-lg bg-stone-100 flex items-center justify-center text-xs font-bold text-muted shrink-0">VS</div>`}
-                <div class="min-w-0">
-                  <div class="text-xs font-bold text-ink">Upload Opponent Photo (डिबेटर फोटो)</div>
-                  <div class="text-[10px] text-muted truncate">${tl.opponentPhoto ? 'Opponent locked for Right side' : 'Click to attach PNG/JPG'}</div>
-                </div>
-                <input id="tlOpponentPhotoInput" type="file" accept="image/*" class="hidden" />
-              </label>
-            ` : `
-              <div class="p-3 rounded-xl bg-white border border-warmborder space-y-1">
-                <label class="text-[11px] font-bold text-ink block">AI Opponent Instruction (डिबेटर कैसा दिखे?)</label>
-                <input id="tlOpponentAiPromptInput" type="text" value="${escapeHtml(tl.opponentAiPrompt)}" class="w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-xs" />
-              </div>
-            `}
-          </div>
-        ` : ''}
+        </div>
+        <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
+          <input id="strictPhotoLockCb" type="checkbox" ${tl.strictPhotoLock ? 'checked' : ''} class="rounded" />
+          Strict Photo Lock
+        </label>
       </div>
-    ` : ''}
 
-    <!-- MAIN 2-COLUMN BENTO: 3-VARIANT PROMPT HUB (A, B, C) + 3-SLOT TEST & COMPARE ARENA -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery)}" placeholder="Search free internet photos (e.g. Ashoka Pillar, NASA Mars, Brain)..." class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+        <button id="wikiSearchBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Find Free Internet Photos</button>
+        <label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink text-center shrink-0">
+          ${tl.hostPhoto ? '✓ Host Photo Added' : '+ Upload My Photo'}
+          <input id="tlHostPhotoInput" type="file" accept="image/*" class="hidden" />
+        </label>
+      </div>
 
-      <!-- LEFT: FREE-DOMAIN PHOTO FINDER + 3 DISTINCT VARIANTS (A, B, C) WITH 2D VISUAL PREVIEW -->
-      <div class="lg:col-span-6 space-y-3">
-        <!-- FREE-DOMAIN WIKIMEDIA PHOTO FINDER -->
-        <div class="bento-card p-4 space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <div class="text-xs font-bold text-ink">Free-Domain Topic Photo Finder (Wikimedia Commons)</div>
-              <div class="text-[10px] text-muted">टॉपिक से जुड़े कॉपीराइट-फ़्री फोटो चुनें — Strict Lock से AI इन्हीं का उपयोग करेगा</div>
-            </div>
-            <label class="flex items-center gap-1 text-[10px] font-bold text-emerald-700 cursor-pointer shrink-0">
-              <input id="strictPhotoLockCb" type="checkbox" ${tl.strictPhotoLock ? 'checked' : ''} class="rounded" />
-              Strict Photo Lock
-            </label>
-          </div>
-          <div class="flex gap-1.5">
-            <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery)}" placeholder="Search free-domain photos (e.g. Ashoka Pillar, NASA Mars, Brain)..." class="flex-1 px-3 py-1.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
-            <button id="wikiSearchBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Find Free Photos</button>
-          </div>
-          ${tl.wikiImages.length ? `
-            <div class="grid grid-cols-4 gap-2 pt-1">
-              ${tl.wikiImages.map((img, i) => {
-                const isSel = tl.selectedWikiUrls.includes(img.url);
-                return `
-                  <button data-wiki-toggle="${i}" class="wiki-pick-btn relative rounded-xl overflow-hidden border-2 ${isSel ? 'border-emeraldpro ring-2 ring-emerald-200' : 'border-warmborder'} h-16 bg-stone-100 text-left">
-                    <img src="${escapeHtml(img.thumb)}" alt="${escapeHtml(img.title)}" class="w-full h-full object-cover" />
-                    <span class="absolute top-1 right-1 w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center ${isSel ? 'bg-emeraldpro text-white' : 'bg-black/60 text-white'}">${isSel ? '✓' : '+'}</span>
-                  </button>
-                `;
-              }).join('')}
-            </div>
-            <div class="flex items-center justify-between text-[10px] text-muted pt-1">
-              <span>${tl.selectedWikiUrls.length} free-domain photo(s) attached</span>
-              <button id="dlRefSheetBtn" class="font-bold text-crimson hover:underline">Download Combined Reference Sheet PNG</button>
-            </div>
-          ` : `<div class="text-[11px] text-muted bg-[#F7F6F2] px-3 py-2 rounded-xl">Click <strong>Find Free Photos</strong> to fetch real public-domain images for your topic (100% Free, No API Key).</div>`}
+      ${tl.wikiImages.length ? `
+        <div class="grid grid-cols-4 sm:grid-cols-8 gap-2 pt-1">
+          ${tl.wikiImages.map((img, i) => {
+            const isSel = tl.selectedWikiUrls.includes(img.url);
+            return `
+              <button data-wiki-toggle="${i}" class="wiki-pick-btn relative rounded-xl overflow-hidden border-2 ${isSel ? 'border-emeraldpro ring-2 ring-emerald-200' : 'border-warmborder'} h-16 bg-stone-100" title="${escapeHtml(img.title)}">
+                <img src="${escapeHtml(img.thumb)}" alt="${escapeHtml(img.title)}" class="w-full h-full object-cover" />
+                <span class="absolute top-1 right-1 w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center ${isSel ? 'bg-emeraldpro text-white' : 'bg-black/60 text-white'}">${isSel ? '✓' : '+'}</span>
+              </button>
+            `;
+          }).join('')}
         </div>
+        <div class="flex items-center justify-between text-[11px] text-muted">
+          <span>${tl.selectedWikiUrls.length} internet photo(s) selected</span>
+          <button id="dlRefSheetBtn" class="font-bold text-crimson hover:underline">Download Combined Reference Sheet PNG</button>
+        </div>
+      ` : ''}
 
-        ${det ? `
-          <div class="bento-card p-4 space-y-2">
-            <div class="text-xs font-bold text-ink">Research Summary &amp; Viral Patterns Found</div>
-            <p class="text-[11px] text-muted">${escapeHtml(det.summary)}</p>
-            <div class="space-y-1">
-              ${det.patterns.map((pt, i) => `<div class="text-[11px] px-2.5 py-1 rounded-lg bg-[#F7F6F2] text-ink"><strong>#${i+1}:</strong> ${escapeHtml(pt)}</div>`).join('')}
+      ${(det && det.format === 'debate') ? `
+        <div class="pt-3 border-t border-warmborder space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-bold text-crimson">Debate Opponent Setup:</span>
+            <div class="flex gap-1.5">
+              <button data-debate-mode="both" class="debate-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ${tl.debatePhotoMode === 'both' ? 'bg-crimson text-white' : 'bg-stone-100'}">Both Photos</button>
+              <button data-debate-mode="my_plus_ai" class="debate-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ${tl.debatePhotoMode === 'my_plus_ai' ? 'bg-crimson text-white' : 'bg-stone-100'}">My Photo + AI Opponent</button>
+              <button data-debate-mode="symbolic" class="debate-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ${tl.debatePhotoMode === 'symbolic' ? 'bg-crimson text-white' : 'bg-stone-100'}">Symbolic VS</button>
             </div>
           </div>
-        ` : `
-          <div class="bento-card p-5 text-center space-y-1.5">
-            <div class="text-xs font-bold text-ink">Ready for Your Topic</div>
-            <p class="text-[11px] text-muted">ऊपर अपना टाइटल लिखें या PDF/Word फ़ाइल डालकर <strong>Auto-Analyze &amp; Build A, B, C</strong> दबाएँ—तभी यहाँ 3 यूनीक थंबनेल और 2D ब्लूप्रिंट बनेंगे।</p>
-          </div>
-        `}
+          ${tl.debatePhotoMode === 'both' ? `
+            <label class="cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs font-semibold">
+              ${tl.opponentPhoto ? '✓ Opponent Photo Attached' : '+ Upload Opponent / Debater Photo'}
+              <input id="tlOpponentPhotoInput" type="file" accept="image/*" class="hidden" />
+            </label>
+          ` : tl.debatePhotoMode === 'my_plus_ai' ? `
+            <input id="tlOpponentAiPromptInput" type="text" value="${escapeHtml(tl.opponentAiPrompt)}" placeholder="AI को निर्देश दें कि डिबेटर कैसा दिखे (जैसे: चश्मे वाला विद्वान, हल्की छाया में)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          ` : ''}
+        </div>
+      ` : ''}
+    </div>
 
-        ${tl.variants.map(vr => `
+    <!-- STEP 3: A, B, C VARIANTS (EDITABLE LINE 1/2 + LIVE 2D BLUEPRINT) & 3-SLOT SIMULATOR -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-7 space-y-3">
+        ${tl.variants.length ? tl.variants.map(vr => `
           <div class="bento-card p-4 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-bold text-ink">${escapeHtml(vr.label)}</span>
               <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-stone-100 text-muted">${escapeHtml(vr.angle)}</span>
             </div>
-            <!-- LIVE 2D VISUAL CONCEPT MOCKUP CANVAS -->
             <div class="rounded-xl overflow-hidden border border-warmborder bg-zinc-900">
               <canvas id="var2dCanvas_${vr.id}" width="640" height="360" class="w-full h-auto block"></canvas>
             </div>
-            <div class="grid grid-cols-2 gap-2">
-              <div class="px-2.5 py-1.5 rounded-lg bg-[#F7F6F2] border border-warmborder text-[11px] font-bold text-ink">Line 1: ${escapeHtml(vr.hook1)}</div>
-              <div class="px-2.5 py-1.5 rounded-lg bg-[#F7F6F2] border border-warmborder text-[11px] font-bold text-crimson">Line 2: ${escapeHtml(vr.hook2)}</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label class="text-[10px] font-bold text-muted block mb-0.5">Editable Line 1</label>
+                <input data-edit-hook="${vr.id}:hook1" type="text" value="${escapeHtml(vr.hook1)}" class="edit-hook-in w-full px-2.5 py-1.5 rounded-lg bg-[#F7F6F2] border border-warmborder text-xs font-bold text-ink focus:outline-none focus:border-ink" />
+              </div>
+              <div>
+                <label class="text-[10px] font-bold text-muted block mb-0.5">Editable Line 2</label>
+                <input data-edit-hook="${vr.id}:hook2" type="text" value="${escapeHtml(vr.hook2)}" class="edit-hook-in w-full px-2.5 py-1.5 rounded-lg bg-[#F7F6F2] border border-warmborder text-xs font-bold text-crimson focus:outline-none focus:border-ink" />
+              </div>
             </div>
-            <p class="text-[11px] text-muted leading-relaxed bg-stone-50 p-2.5 rounded-xl border border-warmborder">${escapeHtml(vr.prompt)}</p>
+            <p id="varPromptText_${vr.id}" class="text-[11px] text-muted leading-relaxed bg-stone-50 p-2.5 rounded-xl border border-warmborder">${escapeHtml(vr.prompt)}</p>
             <div class="flex flex-wrap gap-1.5">
               <button data-copy-var="${vr.id}" class="copy-var-btn px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-ink text-white hover:bg-zinc-800">Copy Strict Prompt</button>
               <button data-bridge-var="gemini:${vr.id}" class="bridge-var-btn px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100">↗ My Gemini (+Ref)</button>
               <button data-bridge-var="chatgpt:${vr.id}" class="bridge-var-btn px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100">↗ My ChatGPT (+Ref)</button>
             </div>
           </div>
-        `).join('')}
+        `).join('') : `
+          <div class="bento-card p-6 text-center space-y-2">
+            <div class="text-sm font-bold text-ink">Step 3: A, B, C Thumbnail Concepts Will Appear Here</div>
+            <details class="text-xs text-muted"><summary class="cursor-pointer font-semibold">Step-by-Step Guide</summary><ul class="list-disc pl-4 mt-1.5 text-left space-y-1"><li>Enter Title or upload PDF/Word in Step 1.</li><li>Select reference photos in Step 2.</li><li>Edit Line 1 / Line 2 and export A, B, C prompts.</li></ul></details>
+          </div>
+        `}
       </div>
 
-      <!-- RIGHT: 3-SLOT YOUTUBE TEST & COMPARE ARENA (A, B, C ONLY) -->
-      <div class="lg:col-span-6 bento-card p-4 sm:p-5 flex flex-col justify-between gap-4">
+      <!-- RIGHT: 3-SLOT YOUTUBE TEST & COMPARE ARENA -->
+      <div class="lg:col-span-5 bento-card p-4 sm:p-5 flex flex-col justify-between gap-4">
         <div class="space-y-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-bold text-ink">3-Slot YouTube Test &amp; Compare Arena</h2>
-              <p class="text-[11px] text-muted">Upload A, B, C thumbnails to test mobile readability &amp; push winner.</p>
+              <h2 class="text-sm font-bold text-ink">3-Slot YouTube Test Arena</h2>
+              <p class="text-[11px] text-muted">Upload final A, B, C thumbnails to preview live.</p>
             </div>
             <div class="flex gap-1 bg-stone-100 p-1 rounded-xl">
               <button data-sim-view="mobile" class="sim-view-btn px-2 py-1 rounded-lg text-[10px] font-bold ${tl.simView === 'mobile' ? 'bg-white text-ink shadow-xs' : 'text-muted'}">Mobile</button>
@@ -2183,7 +2473,6 @@ function renderThumbnailView() {
             </div>
           </div>
 
-          <!-- 3 UPLOAD & SELECT SLOTS -->
           <div class="grid grid-cols-3 gap-2">
             ${['A', 'B', 'C'].map((ltr, idx) => `
               <div class="p-2 rounded-xl border ${tl.winnerSlot === idx ? 'border-emeraldpro bg-emerald-50/40' : 'border-warmborder bg-[#F7F6F2]'} space-y-1.5">
@@ -2201,30 +2490,22 @@ function renderThumbnailView() {
             `).join('')}
           </div>
 
-          <!-- LIVE YOUTUBE SIMULATOR PREVIEW -->
           <div class="rounded-2xl p-3.5 border border-warmborder ${tl.simView === 'dark' ? 'bg-zinc-950 text-white' : 'bg-white text-ink'} space-y-2.5">
             <div class="text-[10px] font-bold uppercase tracking-wider ${tl.simView === 'dark' ? 'text-zinc-400' : 'text-muted'}">
-              Live YouTube ${tl.simView === 'mobile' ? 'Mobile Feed' : tl.simView === 'dark' ? 'Dark Mode' : 'Suggested Sidebar'} Preview (Slot ${['A','B','C'][tl.winnerSlot]})
+              Live YouTube ${tl.simView === 'mobile' ? 'Mobile Feed' : tl.simView === 'dark' ? 'Dark Mode' : 'Suggested Sidebar'} (Slot ${['A','B','C'][tl.winnerSlot]})
             </div>
             <div class="${tl.simView === 'sidebar' ? 'flex gap-2.5 items-start' : 'space-y-2'}">
               <div class="${tl.simView === 'sidebar' ? 'w-40 shrink-0' : 'w-full'} relative">
                 ${tl.slots[tl.winnerSlot]
                   ? `<img src="${tl.slots[tl.winnerSlot]}" class="w-full aspect-video object-cover rounded-xl" />`
-                  : renderThumbnailArt(v, tl.winnerSlot > 0)}
-                <span class="absolute bottom-1.5 right-1.5 bg-black/80 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">${escapeHtml(v.duration)}</span>
+                  : `<div class="w-full aspect-video rounded-xl bg-stone-100 border border-dashed border-stone-300 flex items-center justify-center text-xs text-muted">Upload Slot ${['A','B','C'][tl.winnerSlot]} image to preview</div>`}
+                <span class="absolute bottom-1.5 right-1.5 bg-black/80 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">${escapeHtml(v.duration || '12:40')}</span>
               </div>
               <div class="min-w-0">
                 <div class="text-xs font-bold leading-snug line-clamp-2">${escapeHtml(activeTitle)}</div>
-                <div class="text-[10px] mt-1 ${tl.simView === 'dark' ? 'text-zinc-400' : 'text-muted'}">${escapeHtml(state.oauth.channelTitle || 'SSIRO Creator')} • ${v.views.toLocaleString()} views • 2 hours ago</div>
+                <div class="text-[10px] mt-1 ${tl.simView === 'dark' ? 'text-zinc-400' : 'text-muted'}">${escapeHtml(state.oauth.channelTitle || 'SSIRO Creator')} • ${(v.views || 0).toLocaleString()} views</div>
               </div>
             </div>
-          </div>
-
-          <!-- 3-WAY SCORE SUMMARY -->
-          <div class="grid grid-cols-3 gap-2 text-center">
-            <div class="p-2.5 rounded-xl bg-[#F7F6F2]"><div class="text-[10px] text-muted">Readability</div><div class="text-sm font-extrabold text-emeraldpro">91/100</div></div>
-            <div class="p-2.5 rounded-xl bg-[#F7F6F2]"><div class="text-[10px] text-muted">Safe-Zone</div><div class="text-sm font-extrabold text-emeraldpro">100%</div></div>
-            <div class="p-2.5 rounded-xl bg-[#F7F6F2]"><div class="text-[10px] text-muted">Watch Appeal</div><div class="text-sm font-extrabold text-ink">High</div></div>
           </div>
         </div>
 
@@ -2447,7 +2728,7 @@ function renderAutopilotView() {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-bold text-ink">Dynamic Master Manager — Free AI API Pool (${active.length} Active)</h2>
-          <p class="text-xs text-muted">Add 1 key or all 6+ free providers. Master Manager automatically splits work by skill &amp; auto-switches on rate limits.</p>
+
         </div>
         <span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700">₹0 Cost Architecture</span>
       </div>
@@ -2459,12 +2740,13 @@ function renderAutopilotView() {
               <div>
                 <div class="text-xs font-bold text-ink">${escapeHtml(p.name)}</div>
                 <div class="text-[10px] text-muted">${escapeHtml(p.skill)} • <span class="text-emerald-700 font-semibold">${escapeHtml(p.freeNote)}</span></div>
+                <div class="text-[10px] font-mono text-ink mt-0.5">Auto Model: <strong>${escapeHtml(p.model)}</strong></div>
               </div>
               <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${p.apiKey ? 'bg-emerald-50 text-emerald-700' : 'bg-white text-muted border border-warmborder'}">${p.apiKey ? 'Configured' : 'Empty'}</span>
             </div>
             <div class="flex gap-1.5">
               <input data-key-prov="${p.id}" type="password" value="${escapeHtml(p.apiKey)}" placeholder="Paste ${p.name} API Key..." class="prov-key-input flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-warmborder text-xs focus:outline-none focus:border-ink" />
-              <button data-test-prov="${p.id}" class="test-prov-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-ink text-white hover:bg-zinc-800">Save</button>
+              <button data-test-prov="${p.id}" class="test-prov-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-ink text-white hover:bg-zinc-800">Test &amp; Save</button>
             </div>
           </div>
         `).join('')}
@@ -2480,10 +2762,13 @@ function renderAutopilotView() {
           </h2>
           <button id="oauthGuideBtn" class="text-[11px] font-bold text-crimson hover:underline">कैसे सेट करें? (Guide)</button>
         </div>
-        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-muted space-y-1">
-          <div><strong>Step 1:</strong> Google Cloud में OAuth Client ID बनाएँ और Authorized Origin में डालें: <code class="text-ink font-bold">${escapeHtml(location.origin || 'https://kushwahaboys.github.io')}</code></div>
-          <div><strong>Step 2:</strong> नीचे Client ID डालकर <strong>Sign in with Google</strong> दबाएँ — टोकन और चैनल वीडियो अपने आप आ जाएँगे।</div>
-        </div>
+        <details class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-muted">
+          <summary class="cursor-pointer font-bold text-ink">OAuth Setup Instructions</summary>
+          <ul class="list-disc pl-4 mt-1.5 space-y-1">
+            <li>Authorized Origin: <code class="text-ink font-bold">${escapeHtml(location.origin || 'https://kushwahaboys.github.io')}</code></li>
+            <li>Paste your Google OAuth Client ID below and click <strong>Sign in with Google</strong>.</li>
+          </ul>
+        </details>
         <div class="space-y-2">
           <input id="oauthClientIdInput" type="text" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID (xxxx.apps.googleusercontent.com)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2509,6 +2794,15 @@ function renderAutopilotView() {
               </div>
             </div>
           </details>
+          <div class="pt-2 border-t border-warmborder flex flex-wrap gap-2">
+            <button id="copyMobileSyncBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">Copy PC ↔ Mobile Sync Link</button>
+            <button id="pasteMobileSyncBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Paste Sync Code</button>
+            <button id="exportVaultBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">Export Backup (.json)</button>
+            <label class="cursor-pointer px-3 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">
+              Import Vault Backup
+              <input id="importVaultIn" type="file" accept=".json" class="hidden" />
+            </label>
+          </div>
         </div>
       </div>
 
@@ -2516,7 +2810,14 @@ function renderAutopilotView() {
         <h2 class="text-sm font-bold text-ink flex items-center gap-2">
           <i data-lucide="github" class="w-4 h-4 text-ink"></i> 24/7 GitHub Actions Export Kit (₹0)
         </h2>
-        <p class="text-xs text-muted">Download these 3 files, upload to your Private GitHub Repo, add keys in <strong>GitHub Secrets</strong>, and your channel runs 24x7 automatically:</p>
+        <details class="text-[11px] text-muted">
+          <summary class="cursor-pointer font-semibold text-ink">24/7 Automation Instructions</summary>
+          <ul class="list-disc pl-4 mt-1 space-y-0.5">
+            <li>Place <code>ssiro-yt-24x7.yml</code> inside <code>.github/workflows/</code>.</li>
+            <li>Place <code>ssiro_yt_agent.py</code> in your repository root.</li>
+            <li>Store API &amp; OAuth credentials in <strong>GitHub Actions Secrets</strong>.</li>
+          </ul>
+        </details>
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="text-[11px] font-semibold text-muted">Scan Interval</label>
@@ -2740,6 +3041,176 @@ function bindViewEvents() {
   });
   const clipNote = document.getElementById('clipCustomNoteIn');
   if (clipNote) clipNote.addEventListener('input', e => { state.clipperLab.customEditNote = e.target.value; });
+  const tsIn = document.getElementById('clipStudioTsIn');
+  if (tsIn) tsIn.addEventListener('input', e => { state.clipperLab.studioTimestamps = e.target.value; });
+  const fmtSel = document.getElementById('clipStudioFmtSel');
+  if (fmtSel) fmtSel.addEventListener('change', e => { state.clipperLab.clipFormat = e.target.value; });
+  const mbSel = document.getElementById('clipCompressMbSel');
+  if (mbSel) mbSel.addEventListener('change', e => { state.clipperLab.compressTargetMb = Number(e.target.value); });
+  const vpCb = document.getElementById('clipVoicePolishCb');
+  if (vpCb) vpCb.addEventListener('change', e => { state.clipperLab.voicePolish = e.target.checked; });
+  const parseTsBtn = document.getElementById('parseStudioTsBtn');
+  if (parseTsBtn) parseTsBtn.addEventListener('click', () => {
+    const raw = (document.getElementById('clipStudioTsIn')?.value || '').trim();
+    if (!raw) { showToast('Paste START-END | Title lines first', 'error'); return; }
+    const parsed = raw.split(/\r?\n/).map((line, i) => {
+      const parts = line.split('|').map(x => x.trim());
+      const rng = (parts[0] || '').split('-').map(x => x.trim());
+      if (rng.length < 2) return null;
+      const bleepPart = parts.find(p => p.toLowerCase().startsWith('bleep:')) || '';
+      return {
+        id: `st_${i}_${Date.now()}`,
+        kind: (rng[1].includes(':') && (parts[1] || '').toLowerCase().includes('short')) ? 'short' : 'debate_part',
+        label: parts[1] || `Studio Clip ${i+1}`,
+        start: rng[0],
+        end: rng[1],
+        score: 94,
+        reason: bleepPart ? `SSIRO Studio Bleep: ${bleepPart}` : 'Parsed from SSIRO Studio Timestamps'
+      };
+    }).filter(Boolean);
+    if (!parsed.length) { showToast('Format: 04:15-27:30 | Title | bleep:12:10-12:14', 'error'); return; }
+    if (!state.videos.length) {
+      state.videos.push({ id: 'studio_batch', channelId: state.selectedChannel, title: state.clipperLab.localVideoName || 'SSIRO Studio Batch', optimizedTitle: '', description: '', optimizedDescription: '', tags: [], optimizedTags: [], hashtags: [], optimizedHashtags: [], views: 0, ctr: 0, predictedCtr: 0, avgRetention: 0, duration: 'Batch', type: 'Studio', healthScore: 80, status: 'healthy', issues: [], retentionCurve: [100,80,70,60], retentionLabels: ['0%','33%','66%','100%'], thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: 'BATCH', thumbTextNew: 'NEW', applied: false, transcript: state.clipperLab.customTranscript || '', clips: parsed });
+      state.selectedVideoId = 'studio_batch';
+    } else {
+      v.clips = parsed;
+    }
+    showToast(`Loaded ${parsed.length} Studio clips (Format: ${state.clipperLab.clipFormat.toUpperCase()}, <${state.clipperLab.compressTargetMb}MB)!`);
+    renderAll();
+  });
+
+  const syncLinkBtn = document.getElementById('copyMobileSyncBtn');
+  if (syncLinkBtn) syncLinkBtn.addEventListener('click', () => {
+    const payload = {
+      providers: state.providers.filter(p => p.apiKey).map(p => ({ id: p.id, apiKey: p.apiKey, model: p.model })),
+      oauth: { clientId: state.oauth.clientId },
+      theme: state.theme
+    };
+    const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+    const base = location.href.split('#')[0].split('?')[0];
+    const link = `${base}#ssiro_sync=${encoded}`;
+    copyText(link, 'Sync Link copied! Open it once on your Phone/PC to sync all keys instantly.');
+  });
+
+  const pasteSyncBtn = document.getElementById('pasteMobileSyncBtn');
+  if (pasteSyncBtn) pasteSyncBtn.addEventListener('click', () => {
+    openModal('Sync Keys from Other Device (PC ↔ Mobile)', `
+      <p class="text-xs text-muted">दूसरे डिवाइस से कॉपी किया हुआ <strong>Sync Link</strong> या <strong>Sync Code</strong> यहाँ पेस्ट करें—सारी API Keys और सेटिंग्स तुरंत सेव हो जाएँगी:</p>
+      <textarea id="syncCodePasteIn" rows="3" placeholder="Paste Sync Link or Code here..." class="w-full p-2.5 rounded-xl border border-warmborder text-xs font-mono"></textarea>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="applySyncCodeBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Sync &amp; Save Now</button>
+      </div>
+    `);
+    document.getElementById('applySyncCodeBtn').addEventListener('click', () => {
+      const raw = (document.getElementById('syncCodePasteIn')?.value || '').trim();
+      const b64 = raw.includes('#ssiro_sync=') ? raw.split('#ssiro_sync=')[1] : raw;
+      try {
+        const data = JSON.parse(decodeURIComponent(escape(atob(b64))));
+        (data.providers || []).forEach(dp => {
+          const m = state.providers.find(x => x.id === dp.id);
+          if (m && dp.apiKey) { m.apiKey = dp.apiKey; if (dp.model) m.model = dp.model; m.status = 'ok'; }
+        });
+        if (data.oauth?.clientId) state.oauth.clientId = data.oauth.clientId;
+        if (data.theme) state.theme = data.theme;
+        saveState();
+        closeModal();
+        showToast('All API Keys & Settings synced to this device!');
+        renderAll();
+      } catch (err) {
+        showToast('Invalid Sync Link/Code', 'error');
+      }
+    });
+  });
+
+  const expVault = document.getElementById('exportVaultBtn');
+  if (expVault) expVault.addEventListener('click', () => {
+    const backup = {
+      providers: state.providers.map(p => ({ id: p.id, apiKey: p.apiKey, model: p.model })),
+      oauth: { clientId: state.oauth.clientId },
+      customLogo: state.customLogo,
+      hostPhoto: state.thumbLab.hostPhoto
+    };
+    downloadFile('ssiro_yt_os_vault_backup.json', JSON.stringify(backup, null, 2), 'application/json');
+  });
+  const impVault = document.getElementById('importVaultIn');
+  if (impVault) impVault.addEventListener('change', async e => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (Array.isArray(data.providers)) {
+        data.providers.forEach(dp => {
+          const m = state.providers.find(x => x.id === dp.id);
+          if (m && dp.apiKey) { m.apiKey = dp.apiKey; m.status = 'ready'; }
+        });
+      }
+      if (data.oauth?.clientId) state.oauth.clientId = data.oauth.clientId;
+      if (data.customLogo) state.customLogo = data.customLogo;
+      if (data.hostPhoto) state.thumbLab.hostPhoto = data.hostPhoto;
+      saveState();
+      showToast('Vault Backup Restored (Keys + Creator Photo + Logo)!');
+      renderAll();
+    } catch (err) {
+      showToast('Invalid Vault JSON file', 'error');
+    }
+  });
+
+  const clipUrlIn = document.getElementById('clipYoutubeUrlIn');
+  if (clipUrlIn) clipUrlIn.addEventListener('input', e => { state.clipperLab.sourceUrl = e.target.value; });
+  const loadUrlBtn = document.getElementById('loadClipUrlBtn');
+  if (loadUrlBtn) loadUrlBtn.addEventListener('click', async () => {
+    const rawUrl = (document.getElementById('clipYoutubeUrlIn')?.value || '').trim();
+    if (!rawUrl) { showToast('Paste a valid YouTube link first!', 'error'); return; }
+    state.clipperLab.sourceUrl = rawUrl;
+    loadUrlBtn.textContent = 'Loading...';
+    let vidTitle = 'YouTube Video';
+    try {
+      const oRes = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(rawUrl)}&format=json`);
+      if (oRes.ok) {
+        const oData = await oRes.json();
+        vidTitle = oData.title || vidTitle;
+      }
+    } catch (e) { /* fallback cleanly */ }
+    const m = rawUrl.match(/(?:v=|youtu\.be\/|live\/|shorts\/)([A-Za-z0-9_-]{11})/);
+    const vidId = m ? m[1] : `url_${Date.now()}`;
+    const newVid = {
+      id: vidId,
+      channelId: state.selectedChannel,
+      title: vidTitle,
+      optimizedTitle: vidTitle,
+      description: `Loaded from ${rawUrl}`,
+      optimizedDescription: '',
+      tags: [],
+      optimizedTags: [],
+      hashtags: [],
+      optimizedHashtags: ['#SSIRO'],
+      views: 0,
+      ctr: 0,
+      predictedCtr: 0,
+      avgRetention: 0,
+      duration: 'URL',
+      type: 'YouTube Link',
+      healthScore: 70,
+      status: 'healthy',
+      issues: ['Loaded via YouTube URL'],
+      retentionCurve: [100, 80, 70, 65, 60, 55, 50],
+      retentionLabels: ['0%','15%','30%','45%','60%','80%','100%'],
+      thumbBg: 'from-zinc-900 to-stone-800',
+      thumbTextOld: vidTitle.slice(0, 26),
+      thumbTextNew: 'URL Clipping',
+      applied: false,
+      transcript: state.clipperLab.customTranscript || 'Paste this video\'s transcript here & click AI Re-Scan Transcript, OR run ssiro_auto_clipper.py --url on your PC!',
+      clips: []
+    };
+    const ex = state.videos.findIndex(x => x.id === vidId);
+    if (ex >= 0) state.videos[ex] = newVid;
+    else state.videos.unshift(newVid);
+    state.selectedVideoId = vidId;
+    addLog('Live Clipper', `Loaded YouTube URL: ${vidTitle.slice(0, 40)}`, 'emerald');
+    showToast(`Loaded "${vidTitle.slice(0, 35)}" — paste transcript or download URL Clipper!`);
+    renderAll();
+  });
+
   const clipOutDir = document.getElementById('clipOutputDirIn');
   if (clipOutDir) clipOutDir.addEventListener('input', e => { state.clipperLab.outputDir = e.target.value; });
 
@@ -2786,6 +3257,53 @@ function bindViewEvents() {
 
   const dlClean = document.getElementById('downloadCleanupBatBtn');
   if (dlClean) dlClean.addEventListener('click', () => downloadFile('ssiro_cleanup.bat', generateCleanupBat(state.clipperLab.outputDir), 'text/plain'));
+
+  document.querySelectorAll('.browser-cut-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cid = btn.getAttribute('data-browser-cut');
+      const clip = v.clips.find(x => x.id === cid);
+      const player = document.getElementById('clipPreviewPlayer');
+      if (!clip) return;
+      if (!player) { showToast('पहले ऊपर "Load Video for Preview" से अपनी वीडियो फ़ाइल चुनें!', 'info'); return; }
+      const streamFn = player.captureStream || player.mozCaptureStream;
+      if (!streamFn || typeof MediaRecorder === 'undefined') {
+        showToast('Your browser does not support direct stream cutting — use Start_SSIRO_Clipper.bat from the ZIP.', 'error');
+        return;
+      }
+      const sSec = parseSec(clip.start), eSec = parseSec(clip.end);
+      if (eSec <= sSec) { showToast('Invalid clip timestamps', 'error'); return; }
+      btn.textContent = 'Recording Clip...';
+      btn.disabled = true;
+      player.currentTime = sSec;
+      const stream = streamFn.call(player);
+      const chunks = [];
+      const rec = new MediaRecorder(stream);
+      rec.ondataavailable = ev => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+      rec.onstop = () => {
+        const blob = new Blob(chunks, { type: rec.mimeType || 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `ssiro_${clip.kind}_${clip.start.replace(/:/g,'-')}.webm`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        btn.textContent = '✂ Cut & Download (No CMD)';
+        btn.disabled = false;
+        showToast(`Clip downloaded directly from browser (${clip.start} → ${clip.end})!`);
+      };
+      rec.start();
+      player.play();
+      player.ontimeupdate = () => {
+        if (player.currentTime >= eSec) {
+          player.pause();
+          player.ontimeupdate = null;
+          if (rec.state === 'recording') rec.stop();
+        }
+      };
+    });
+  });
 
   const clrMem = document.getElementById('clearPreviewMemBtn');
   if (clrMem) clrMem.addEventListener('click', () => {
@@ -2841,6 +3359,32 @@ function bindViewEvents() {
   });
   const tlPick = document.getElementById('thumbVideoPicker');
   if (tlPick) tlPick.addEventListener('change', e => { state.selectedVideoId = e.target.value; renderAll(); });
+  const tlLineSel = document.getElementById('thumbLineModeSel');
+  if (tlLineSel) tlLineSel.addEventListener('change', e => {
+    state.thumbLab.lineMode = e.target.value;
+    if (state.thumbLab.detected) {
+      const topicTitle = state.thumbLab.inputMode === 'video' ? v.title : (state.thumbLab.manualTitle || state.thumbLab.docName || 'Your Topic');
+      const sourceFacts = state.thumbLab.inputMode === 'video' ? v.transcript : (state.thumbLab.docText || state.thumbLab.manualTitle || '');
+      state.thumbLab.variants.forEach(vr => {
+        if (state.thumbLab.lineMode === '1line') vr.hook2 = '';
+        vr.prompt = buildVariantPromptFromData(vr, topicTitle, sourceFacts, state.thumbLab.detected, state.thumbLab);
+      });
+    }
+    renderAll();
+  });
+  const tlFont = document.getElementById('thumbFontSel');
+  if (tlFont) tlFont.addEventListener('change', e => {
+    state.thumbLab.selectedFont = e.target.value;
+    if (state.thumbLab.detected) {
+      const topicTitle = state.thumbLab.inputMode === 'video' ? v.title : (state.thumbLab.manualTitle || state.thumbLab.docName || 'Your Topic');
+      const sourceFacts = state.thumbLab.inputMode === 'video' ? v.transcript : (state.thumbLab.docText || state.thumbLab.manualTitle || '');
+      state.thumbLab.detected = autoClassifyTopicClient(`${topicTitle} ${sourceFacts.slice(0, 500)}`, state.thumbLab.overrideFormat, state.thumbLab.selectedFont);
+      state.thumbLab.variants.forEach(vr => {
+        vr.prompt = buildVariantPromptFromData(vr, topicTitle, sourceFacts, state.thumbLab.detected, state.thumbLab);
+      });
+    }
+    renderAll();
+  });
   const tlSize = document.getElementById('thumbSizeSel');
   if (tlSize) tlSize.addEventListener('change', e => { state.thumbLab.sizeRatio = e.target.value; renderAll(); });
   const tlFmt = document.getElementById('thumbFormatOverride');
@@ -2900,7 +3444,7 @@ function bindViewEvents() {
     const f = e.target.files?.[0];
     if (!f) return;
     const r = new FileReader();
-    r.onload = ev => { state.thumbLab.hostPhoto = ev.target.result; showToast('Host photo locked!'); renderAll(); };
+    r.onload = ev => { state.thumbLab.hostPhoto = ev.target.result; saveState(); showToast('Creator Photo permanently saved in Vault!'); renderAll(); };
     r.readAsDataURL(f);
   });
   const oppUp = document.getElementById('tlOpponentPhotoInput');
@@ -2918,10 +3462,19 @@ function bindViewEvents() {
   const runTlBtn = document.getElementById('runAgentThumbPipelineBtn');
   if (runTlBtn) runTlBtn.addEventListener('click', async () => {
     const tl = state.thumbLab;
-    const topicTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || v.title);
-    const sourceFacts = tl.inputMode === 'video' ? v.transcript : (tl.docText || tl.manualTitle || v.description);
-    runTlBtn.textContent = 'Analyzing...';
-    const cls = autoClassifyTopicClient(`${topicTitle} ${sourceFacts.slice(0, 500)}`, tl.overrideFormat);
+    const topicTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || '').trim();
+    const sourceFacts = tl.inputMode === 'video' ? v.transcript : (tl.docText || tl.manualTitle || '').trim();
+    if (!topicTitle && !sourceFacts) {
+      showToast('पहले अपना वीडियो टाइटल लिखें या PDF/Word फ़ाइल डालें!', 'error');
+      return;
+    }
+    runTlBtn.textContent = 'Analyzing & Finding Photos...';
+    const cls = autoClassifyTopicClient(`${topicTitle} ${sourceFacts.slice(0, 500)}`, tl.overrideFormat, tl.selectedFont);
+    tl.wikiQuery = extractWikiSearchKeywords(`${topicTitle} ${sourceFacts.slice(0, 300)}`);
+    try {
+      const imgs = await fetchWikimediaFreeImages(tl.wikiQuery);
+      if (imgs.length) tl.wikiImages = imgs;
+    } catch (e) { /* keep working if offline */ }
     const aiRes = await runMasterAI({
       taskType: 'reasoning',
       systemPrompt: 'Analyze the topic/document. Return 2 crisp lines in Hindi summarizing the core conflict/hook and 3 distinct YouTube Test & Compare thumbnail visual angles.',
@@ -2930,9 +3483,25 @@ function bindViewEvents() {
     });
     tl.detected = { ...cls, summary: aiRes.text.slice(0, 260) };
     tl.variants = buildDynamicThreeVariants(topicTitle, sourceFacts, cls, tl);
-    addLog('Thumbnail Lab', `Auto-detected [${cls.niche} • ${cls.format.toUpperCase()}] & built A/B/C via ${aiRes.providerUsed}`, 'emerald');
-    showToast(`A, B, C Variants built (${cls.niche})!`);
+    addLog('Thumbnail Lab', `Auto-detected [${cls.niche} • ${cls.font}] & built A/B/C`, 'emerald');
+    showToast(`Built A, B, C (${cls.niche}) + found ${tl.wikiImages.length} free photos!`);
     renderAll();
+  });
+
+  // Live Editable Line 1 / Line 2 -> live-update 2D Canvas & Prompt
+  document.querySelectorAll('.edit-hook-in').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const [vid, field] = inp.getAttribute('data-edit-hook').split(':');
+      const vr = state.thumbLab.variants.find(x => x.id === vid);
+      if (!vr) return;
+      vr[field] = inp.value;
+      const topicTitle = state.thumbLab.inputMode === 'video' ? v.title : (state.thumbLab.manualTitle || state.thumbLab.docName || '');
+      const sourceFacts = state.thumbLab.inputMode === 'video' ? v.transcript : (state.thumbLab.docText || state.thumbLab.manualTitle || '');
+      vr.prompt = buildVariantPromptFromData(vr, topicTitle, sourceFacts, state.thumbLab.detected || autoClassifyTopicClient(topicTitle), state.thumbLab);
+      const pEl = document.getElementById(`varPromptText_${vid}`);
+      if (pEl) pEl.textContent = vr.prompt;
+      drawVariant2DCanvas(vr, state.thumbLab);
+    });
   });
 
   // Render 2D Blueprint Canvases for Variants A, B, C
@@ -3134,15 +3703,22 @@ function bindViewEvents() {
     const txt = (customText || inp?.value || '').trim();
     if (!txt) return;
     const pref = document.getElementById('chatProviderSelect')?.value || 'auto';
+    const recentHistory = state.chatMessages.slice(-8);
     state.chatMessages.push({ role: 'user', text: txt });
     if (inp) inp.value = '';
     renderAll();
+    const chatBtn = document.getElementById('sendChatBtn');
+    if (chatBtn) { chatBtn.textContent = '...'; chatBtn.disabled = true; }
+    const channelSummary = state.videos.length
+      ? `Synced Channel: ${state.oauth.channelTitle || 'Connected'} (${state.videos.length} videos). Active Video: "${v.title}" (Views: ${v.views}, CTR: ${v.ctr}%, Retention: ${v.avgRetention}%).`
+      : 'No YouTube channel synced yet (user can still ask general YouTube strategy, scripts, SEO, or chat naturally).';
     const res = await runMasterAI({
       taskType: 'general',
       preferredProvider: pref,
-      systemPrompt: `You are SSIRO YT OS Master Manager for a Hindi YouTube creator. Active video context: ${v.title} (CTR ${v.ctr}%, Retention ${v.avgRetention}%). Answer concisely in Hindi.`,
+      history: recentHistory,
+      systemPrompt: `You are SSIRO Master Manager, a warm, intelligent, conversational Hindi/Hinglish YouTube AI assistant inside SSIRO YT OS (just like ChatGPT and Gemini). Reply naturally to greetings, general questions, or channel audits. Context: ${channelSummary}`,
       userPrompt: txt,
-      demoFallbackFn: () => `आपके वीडियो "${v.title}" के डेटा के आधार पर:\n1. नया टाइटल: ${v.optimizedTitle}\n2. सबसे पहले 00:00–02:15 का धीमा इंट्रो हटाएँ।\n3. AI Pool में अपनी फ़्री Gemini या Groq API Key डालते ही मैं लाइव रियल-टाइम जवाब देने लगूँगा।`
+      demoFallbackFn: () => `नमस्ते! मैं SSIRO Master Manager हूँ। अभी कोई लाइव AI API Key सेव नहीं है—ऊपर या "AI Pool & 24/7 Kit" टैब में अपनी फ़्री Gemini या Groq API Key डालकर "Test & Save" दबाएँ, फिर मैं ठीक ChatGPT और Gemini की तरह हर सवाल और चैनल ऑडिट का लाइव जवाब दूँगा!`
     });
     state.chatMessages.push({ role: 'assistant', provider: res.providerUsed, text: res.text });
     renderAll();
@@ -3159,19 +3735,35 @@ function bindViewEvents() {
   const cBC = document.getElementById('chatBridgeChatGPTBtn');
   if (cBC) cBC.addEventListener('click', () => launchPaidBridge('chatgpt', v, 'Custom Channel Strategy Chat'));
 
-  // Autopilot & AI Pool events
+  // Autopilot & AI Pool events (Live Test + Save)
   document.querySelectorAll('.test-prov-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const id = btn.getAttribute('data-test-prov');
       const inp = document.querySelector(`[data-key-prov="${id}"]`);
       const p = state.providers.find(x => x.id === id);
-      if (p && inp) {
-        p.apiKey = inp.value.trim();
-        p.status = p.apiKey ? 'ready' : 'idle';
+      if (!p || !inp) return;
+      p.apiKey = inp.value.trim();
+      if (!p.apiKey) {
+        p.status = 'idle';
         saveState();
-        showToast(p.apiKey ? `${p.name} key saved locally!` : `${p.name} key cleared`);
+        showToast(`${p.name} key cleared`);
         renderAll();
+        return;
       }
+      btn.textContent = 'Testing...';
+      btn.disabled = true;
+      try {
+        await autoDiscoverBestFreeModel(p);
+        await callSingleProvider(p, 'Reply with OK.', 'Say OK');
+        p.status = 'ok';
+        saveState();
+        showToast(`${p.name} Auto-Picked [${p.model}] & Connected!`);
+      } catch (err) {
+        p.status = 'warn';
+        saveState();
+        showToast(`${p.name} Key Error: ${err.message.slice(0, 70)}`, 'error');
+      }
+      renderAll();
     });
   });
 
@@ -3316,8 +3908,15 @@ function bindViewEvents() {
           ]
         };
       });
+      const chId = chItem.id;
+      const chTitle = chItem.snippet?.title || 'My Channel';
+      const existingIdx = state.savedChannels.findIndex(x => x.id === chId);
+      const chEntry = { id: chId, title: chTitle, videos: state.videos, accessToken: token };
+      if (existingIdx >= 0) state.savedChannels[existingIdx] = chEntry;
+      else state.savedChannels.push(chEntry);
+      state.selectedChannel = chId;
       state.selectedVideoId = state.videos[0].id;
-      state.oauth.channelTitle = chItem.snippet?.title || 'My Channel';
+      state.oauth.channelTitle = chTitle;
       saveState();
       addLog('YouTube OAuth', `Synced ${state.videos.length} real videos from ${state.oauth.channelTitle}`, 'emerald');
       showToast(`Synced ${state.videos.length} live videos from ${state.oauth.channelTitle}!`);
@@ -3368,11 +3967,20 @@ document.getElementById('autopilotToggle').addEventListener('click', () => {
 });
 
 document.getElementById('channelSelector').addEventListener('change', e => {
-  if (e.target.value === 'oauth') {
+  const val = e.target.value;
+  if (val === 'oauth') {
     state.activeTab = 'autopilot';
-    showToast('Connect your channel via Google OAuth below', 'info');
+    showToast('Sign in with Google to add another channel (or Manager Brand Account)', 'info');
   } else {
-    state.selectedChannel = e.target.value;
+    state.selectedChannel = val;
+    const ch = state.savedChannels.find(x => x.id === val);
+    if (ch) {
+      state.videos = ch.videos;
+      state.selectedVideoId = ch.videos[0]?.id || null;
+      if (ch.accessToken) state.oauth.accessToken = ch.accessToken;
+      state.oauth.channelTitle = ch.title;
+      showToast(`Switched to channel: ${ch.title}`);
+    }
   }
   renderAll();
 });
@@ -3383,6 +3991,23 @@ document.getElementById('runAuditBtn').addEventListener('click', () => {
 });
 
 document.getElementById('openAiPoolBtn').addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
+document.getElementById('openAiPoolBtnMobile')?.addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
+document.getElementById('fullscreenBtn')?.addEventListener('click', () => {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+});
+document.getElementById('openHelpBtnMobile')?.addEventListener('click', () => { document.getElementById('openHelpBtn').click(); });
+document.querySelectorAll('.theme-toggle-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    saveState();
+    renderAll();
+    showToast(`${state.theme === 'dark' ? 'Dark Mode' : 'Light Mode'} activated!`);
+  });
+});
 document.getElementById('sidebarConfigAiBtn').addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
 document.getElementById('quickBridgeGemini').addEventListener('click', () => launchPaidBridge('gemini'));
 document.getElementById('quickBridgeChatGPT').addEventListener('click', () => launchPaidBridge('chatgpt'));
@@ -3414,6 +4039,20 @@ document.getElementById('openHelpBtn').addEventListener('click', () => {
 
 // INIT
 loadState();
+try {
+  if (location.hash && location.hash.startsWith('#ssiro_sync=')) {
+    const b64 = location.hash.slice('#ssiro_sync='.length);
+    const data = JSON.parse(decodeURIComponent(escape(atob(b64))));
+    (data.providers || []).forEach(dp => {
+      const m = state.providers.find(x => x.id === dp.id);
+      if (m && dp.apiKey) { m.apiKey = dp.apiKey; if (dp.model) m.model = dp.model; m.status = 'ok'; }
+    });
+    if (data.oauth?.clientId) state.oauth.clientId = data.oauth.clientId;
+    if (data.theme) state.theme = data.theme;
+    saveState();
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+} catch (e) { /* ignore invalid hash */ }
 renderAll();
 let deferredPwaPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
@@ -3435,6 +4074,7 @@ document.getElementById('installPwaBtn').addEventListener('click', async () => {
     </div>
   `);
 });
+window.addEventListener('resize', () => { renderSidebarNav(); if (window.lucide) lucide.createIcons(); });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
