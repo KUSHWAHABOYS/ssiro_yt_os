@@ -1,0 +1,10 @@
+{
+  "name": "SSIRO YT OS — 24/7 AI Studio",
+  "short_name": "SSIRO YT OS",
+  "description": "24/7 Multi-Agent YouTube Optimization, 3-Slot Thumbnail Lab & Smart Live Clipper",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F7F6F2",
+  "theme_color": "#E63946",
+  "icons": []
+}
