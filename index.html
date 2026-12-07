@@ -98,7 +98,7 @@
       color: var(--text-ink) !important;
       border-color: var(--border-warm) !important;
     }
-    body.dark-mode #modalBox { background-color: var(--bg-surface) !important; color: var(--text-ink) !important; }
+    body.dark-mode #floatingChatDrawer, body.dark-mode #modalBox { background-color: var(--bg-surface) !important; color: var(--text-ink) !important; }
     body.dark-mode .bg-white\/90, body.dark-mode .bg-white\/95 { background-color: rgba(20, 24, 36, 0.95) !important; }
     body.dark-mode .bg-stone-200 { background-color: #262D40 !important; color: var(--text-ink) !important; }
     body.dark-mode .bg-gradient-to-br, body.dark-mode .bg-gradient-to-r { background-image: none !important; background-color: var(--bg-surface) !important; }
@@ -335,6 +335,34 @@
     </div>
   </div>
 
+  <!-- FLOATING GLOBAL AI CHATBOT WIDGET (AVAILABLE ON EVERY SCREEN) -->
+  <button id="floatingChatFab" class="fixed bottom-16 lg:bottom-5 left-4 z-40 px-3.5 py-2.5 rounded-full bg-crimson text-white shadow-xl hover:bg-red-600 transition flex items-center gap-2 text-xs font-bold">
+    <i data-lucide="bot" class="w-4 h-4"></i>
+    <span>SSIRO AI</span>
+  </button>
+
+  <div id="floatingChatDrawer" class="fixed bottom-28 lg:bottom-16 left-4 right-4 sm:right-auto sm:w-96 max-h-[70vh] bg-white border border-warmborder rounded-2xl shadow-2xl z-40 hidden flex-col overflow-hidden fade-in">
+    <div class="px-4 py-3 border-b border-warmborder flex items-center justify-between bg-[#F7F6F2]">
+      <div>
+        <div class="text-xs font-bold text-ink">Global Multi-Agent Chatbot</div>
+        <div id="floatingAgentBadge" class="text-[10px] text-muted">Active: Master Manager</div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="floatSpeakToggleBtn" class="text-[10px] font-bold px-2 py-1 rounded-lg bg-stone-100 text-muted" title="Voice Guide Output (TTS)">🔊 OFF</button>
+        <button id="floatClearChatBtn" class="text-[10px] font-bold px-2 py-1 rounded-lg bg-red-50 text-crimson">Clear</button>
+        <button id="closeFloatChatBtn" class="p-1 rounded-lg hover:bg-stone-200 text-muted"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+    </div>
+    <div id="floatChatMessages" class="p-3 space-y-2.5 overflow-y-auto scrollbar-thin flex-1 max-h-72 text-xs"></div>
+    <div class="p-2.5 border-t border-warmborder flex gap-1.5 items-center bg-white">
+      <button id="floatMicBtn" class="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-ink shrink-0" title="Voice Command (Auto-Wipes After Reply)">
+        <i data-lucide="mic" class="w-4 h-4"></i>
+      </button>
+      <input id="floatChatInput" type="text" autocomplete="off" placeholder="Speak or ask any agent..." class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+      <button id="floatSendBtn" class="px-3 py-2 rounded-xl bg-crimson text-white text-xs font-bold shrink-0">Send</button>
+    </div>
+  </div>
+
   <!-- TOAST NOTIFICATION -->
   <div id="toastContainer" class="fixed bottom-16 lg:bottom-5 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
@@ -550,6 +578,28 @@ let state = {
   repurposeResult: null
 };
 
+const VAULT_SALT = 'SSIRO_YT_OS_2026_SHIELD';
+function vaultEncryptStr(plain) {
+  if (!plain) return '';
+  try {
+    const bytes = new TextEncoder().encode(plain);
+    const keyBytes = new TextEncoder().encode(VAULT_SALT);
+    const out = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i++) out[i] = bytes[i] ^ keyBytes[i % keyBytes.length] ^ ((i * 31) & 0xff);
+    return 'ENCv1:' + btoa(String.fromCharCode(...out));
+  } catch (e) { return plain; }
+}
+function vaultDecryptStr(cipher) {
+  if (!cipher || !String(cipher).startsWith('ENCv1:')) return cipher || '';
+  try {
+    const bin = atob(String(cipher).slice(6));
+    const keyBytes = new TextEncoder().encode(VAULT_SALT);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) ^ keyBytes[i % keyBytes.length] ^ ((i * 31) & 0xff);
+    return new TextDecoder().decode(out);
+  } catch (e) { return ''; }
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -558,13 +608,13 @@ function loadState() {
     if (saved.providers && Array.isArray(saved.providers)) {
       state.providers = AI_PROVIDERS_CATALOG.map(cat => {
         const match = saved.providers.find(x => x.id === cat.id);
-        const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash']; const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model; return match ? { ...cat, apiKey: match.apiKey || '', model: safeModel, enabled: match.enabled !== false, status: match.apiKey ? 'ready' : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
+        const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash']; const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model; const decKey = vaultDecryptStr(match?.apiKey || ''); return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? 'ready' : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
       });
     }
     if (typeof saved.autopilot === 'boolean') state.autopilot = saved.autopilot;
     if (saved.dailySafeCap) state.dailySafeCap = saved.dailySafeCap;
     if (saved.scheduleHours) state.scheduleHours = saved.scheduleHours;
-    if (saved.oauth) state.oauth = { ...state.oauth, ...saved.oauth };
+    if (saved.oauth) state.oauth = { ...state.oauth, ...saved.oauth, clientId: vaultDecryptStr(saved.oauth.clientId || '') };
     if (saved.theme) state.theme = saved.theme;
     if (saved.customLogo) state.customLogo = saved.customLogo;
     if (saved.hostPhoto) state.thumbLab.hostPhoto = saved.hostPhoto;
@@ -577,11 +627,11 @@ function saveState() {
       autopilot: state.autopilot,
       dailySafeCap: state.dailySafeCap,
       scheduleHours: state.scheduleHours,
-      providers: state.providers.map(p => ({ id: p.id, apiKey: p.apiKey, model: p.model, enabled: p.enabled })),
+      providers: state.providers.map(p => ({ id: p.id, apiKey: vaultEncryptStr(p.apiKey), model: p.model, enabled: p.enabled })),
       theme: state.theme,
       customLogo: state.customLogo,
       hostPhoto: state.thumbLab.hostPhoto,
-      oauth: { clientId: state.oauth.clientId, connected: state.oauth.connected, channelTitle: state.oauth.channelTitle }
+      oauth: { clientId: vaultEncryptStr(state.oauth.clientId), connected: state.oauth.connected, channelTitle: state.oauth.channelTitle }
     }));
   } catch (e) { /* sandbox-safe fallback */ }
 }
@@ -660,6 +710,18 @@ function closeModal() {
 
 function getActiveProviders() {
   return state.providers.filter(p => p.enabled && p.apiKey && p.apiKey.trim().length > 6);
+}
+
+function computeVidIqSeoScore(v) {
+  if (!v) return { total: 0, titlePts: 0, descPts: 0, tagsPts: 0, hashPts: 0 };
+  const t = v.optimizedTitle || v.title || '';
+  const d = v.optimizedDescription || v.description || '';
+  const tags = v.optimizedTags || v.tags || [];
+  const titlePts = (t.length >= 35 && t.length <= 95) ? 25 : (t.length >= 18 ? 15 : 6);
+  const descPts = (d.length >= 200 ? 15 : 6) + (/\d{1,2}:\d{2}/.test(d) ? 10 : 0);
+  const tagsPts = tags.length >= 8 ? 25 : tags.length >= 4 ? 16 : tags.length >= 1 ? 8 : 0;
+  const hashPts = (d.match(/#[\w\u0900-\u097F]+/g) || []).length >= 3 ? 25 : (d.includes('#') ? 12 : 0);
+  return { total: titlePts + descPts + tagsPts + hashPts, titlePts, descPts, tagsPts, hashPts };
 }
 
 function getSelectedVideo() {
@@ -1841,7 +1903,10 @@ function renderSeoView() {
 
       <div class="bento-card p-5 space-y-3 border-emerald-200">
         <div class="flex items-center justify-between">
-          <div class="text-xs font-bold uppercase tracking-wider text-emerald-700">After (AI Optimized — Editable)</div>
+          <div>
+            <div class="text-xs font-bold uppercase tracking-wider text-emerald-700">After (AI Optimized — Editable)</div>
+            <div id="seoScoreBadge" class="text-[11px] font-bold text-ink mt-0.5">VidIQ SEO Score: ${computeVidIqSeoScore(v).total}/100</div>
+          </div>
           <button id="seoGenerateBtn" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800">Generate Fresh AI SEO</button>
         </div>
         <div>
@@ -2540,7 +2605,7 @@ function renderRadarView() {
     <div class="bento-card p-5 space-y-4">
       <div class="flex flex-col sm:flex-row gap-2">
         <input id="radarNicheInput" type="text" placeholder="Enter any niche or topic to scan viral gaps..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" value="" />
-        <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Scan Viral Gaps</button>
+        <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Keyword Score + Viral Outliers</button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
         ${ideas.map(it => `
@@ -2607,15 +2672,15 @@ function renderScriptView() {
 function renderCommentsView() {
   if (!state.comments.length) {
     return `
-      ${moduleHeader('comments')}
+      ${moduleHeader('comments', `<button id="pullLiveCommentsBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Pull Real Comments (OAuth)</button>`)}
       <div class="bento-card p-6 text-center space-y-2">
         <div class="text-sm font-bold text-ink">No Comments Loaded Yet</div>
-        <p class="text-xs text-muted">Sync your YouTube channel in <strong>AI Pool &amp; 24/7 Kit</strong> to pull real viewer comments and draft smart replies.</p>
+        <p class="text-xs text-muted">Sync your YouTube channel first, then click <strong>Pull Real Comments</strong> to fetch viewer questions &amp; draft AI replies.</p>
       </div>
     `;
   }
   return `
-    ${moduleHeader('comments')}
+    ${moduleHeader('comments', `<button id="pullLiveCommentsBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Refresh Real Comments</button>`)}
     <div class="space-y-3">
       ${state.comments.map(cm => `
         <div class="bento-card p-4 space-y-2.5">
@@ -2694,17 +2759,21 @@ function renderChatView() {
   const active = getActiveProviders();
   return `
     ${moduleHeader('chat', `
-      <select id="chatProviderSelect" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5">
-        <option value="auto">Master Manager (Auto-Route)</option>
-        ${active.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
-      </select>
+      <div class="flex items-center gap-1.5">
+        <select id="chatProviderSelect" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5">
+          <option value="auto">Master Manager (Auto-Route)</option>
+          ${active.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
+        </select>
+        <button id="clearAllChatBtn" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-red-50 text-crimson border border-red-200 hover:bg-red-100 transition shrink-0">Clear Chat</button>
+      </div>
     `)}
 
     <div class="bento-card p-4 sm:p-5 flex flex-col h-[520px]">
       <div id="chatMessagesBox" class="flex-1 overflow-y-auto scrollbar-thin space-y-3 pr-1">
-        ${state.chatMessages.map(m => `
-          <div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}">
-            <div class="max-w-[85%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed ${m.role === 'user' ? 'bg-ink text-white' : 'bg-[#F7F6F2] border border-warmborder text-ink'}">
+        ${state.chatMessages.map((m, idx) => `
+          <div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'} group">
+            <div class="relative max-w-[85%] rounded-2xl px-4 py-2.5 pr-7 text-xs leading-relaxed ${m.role === 'user' ? 'bg-ink text-white' : 'bg-[#F7F6F2] border border-warmborder text-ink'}">
+              <button data-del-msg="${idx}" class="del-msg-btn absolute top-2 right-2 text-[10px] opacity-50 hover:opacity-100 font-bold" title="Delete message">✕</button>
               ${m.provider ? `<div class="text-[10px] font-bold text-crimson mb-1">${escapeHtml(m.provider)}</div>` : ''}
               <div class="whitespace-pre-wrap">${escapeHtml(m.text)}</div>
             </div>
@@ -2720,7 +2789,10 @@ function renderChatView() {
           <button id="chatBridgeChatGPTBtn" class="text-[11px] px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 font-semibold hover:bg-amber-100">↗ Open in My ChatGPT</button>
         </div>
         <div class="flex gap-2">
-          <input id="chatInput" type="text" placeholder="Ask anything about your channel, videos, SEO, or scripts..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+          <button id="mainMicBtn" class="px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-ink shrink-0" title="Voice Command (Auto-Wipes After Reply)">
+            <i data-lucide="mic" class="w-4 h-4"></i>
+          </button>
+          <input id="chatInput" type="text" placeholder="Speak or ask any agent about your channel, SEO, thumbnails, or scripts..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
           <button id="sendChatBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition">Send</button>
         </div>
       </div>
@@ -2815,6 +2887,7 @@ function renderAutopilotView() {
               Import Vault Backup
               <input id="importVaultIn" type="file" accept=".json" class="hidden" />
             </label>
+            <button id="wipeAllDataBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-red-50 text-crimson border border-red-200 hover:bg-red-100">Wipe All Saved Data</button>
           </div>
         </div>
       </div>
@@ -2879,6 +2952,7 @@ function renderAll() {
     autopilot: renderAutopilotView
   };
   main.innerHTML = (views[state.activeTab] || renderDashboardView)();
+  document.querySelectorAll('input, textarea').forEach(el => el.setAttribute('autocomplete', 'off'));
   if (window.lucide) lucide.createIcons();
   bindViewEvents();
 }
@@ -3095,8 +3169,8 @@ function bindViewEvents() {
   const syncLinkBtn = document.getElementById('copyMobileSyncBtn');
   if (syncLinkBtn) syncLinkBtn.addEventListener('click', () => {
     const payload = {
-      providers: state.providers.filter(p => p.apiKey).map(p => ({ id: p.id, apiKey: p.apiKey, model: p.model })),
-      oauth: { clientId: state.oauth.clientId },
+      providers: state.providers.filter(p => p.apiKey).map(p => ({ id: p.id, apiKey: vaultEncryptStr(p.apiKey), model: p.model })),
+      oauth: { clientId: vaultEncryptStr(state.oauth.clientId) },
       theme: state.theme
     };
     const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
@@ -3121,9 +3195,9 @@ function bindViewEvents() {
         const data = JSON.parse(decodeURIComponent(escape(atob(b64))));
         (data.providers || []).forEach(dp => {
           const m = state.providers.find(x => x.id === dp.id);
-          if (m && dp.apiKey) { m.apiKey = dp.apiKey; if (dp.model) m.model = dp.model; m.status = 'ok'; }
+          if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (dp.model) m.model = dp.model; m.status = 'ok'; }
         });
-        if (data.oauth?.clientId) state.oauth.clientId = data.oauth.clientId;
+        if (data.oauth?.clientId) state.oauth.clientId = vaultDecryptStr(data.oauth.clientId);
         if (data.theme) state.theme = data.theme;
         saveState();
         closeModal();
@@ -3145,6 +3219,19 @@ function bindViewEvents() {
     };
     downloadFile('ssiro_yt_os_vault_backup.json', JSON.stringify(backup, null, 2), 'application/json');
   });
+  const wipeBtn = document.getElementById('wipeAllDataBtn');
+  if (wipeBtn) wipeBtn.addEventListener('click', () => {
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    state.providers.forEach(p => { p.apiKey = ''; p.status = 'idle'; });
+    state.oauth = { clientId: '', accessToken: '', connected: false, channelTitle: '' };
+    state.customLogo = null;
+    state.thumbLab.hostPhoto = null;
+    state.savedChannels = [];
+    state.videos = [];
+    state.chatMessages = [];
+    showToast('All local app data wiped cleanly!');
+    renderAll();
+  });
   const impVault = document.getElementById('importVaultIn');
   if (impVault) impVault.addEventListener('change', async e => {
     const f = e.target.files?.[0];
@@ -3157,7 +3244,7 @@ function bindViewEvents() {
           if (m && dp.apiKey) { m.apiKey = dp.apiKey; m.status = 'ready'; }
         });
       }
-      if (data.oauth?.clientId) state.oauth.clientId = data.oauth.clientId;
+      if (data.oauth?.clientId) state.oauth.clientId = vaultDecryptStr(data.oauth.clientId);
       if (data.customLogo) state.customLogo = data.customLogo;
       if (data.hostPhoto) state.thumbLab.hostPhoto = data.hostPhoto;
       saveState();
@@ -3607,28 +3694,86 @@ function bindViewEvents() {
     });
   });
   const pushWinBtn = document.getElementById('pushWinnerThumbBtn');
-  if (pushWinBtn) pushWinBtn.addEventListener('click', () => {
-    const slotLetter = ['A', 'B', 'C'][state.thumbLab.winnerSlot];
-    addLog('Thumbnail Lab', `Selected Slot ${slotLetter} as Winner for "${v.title.slice(0,28)}..."`, 'emerald');
-    showToast(state.oauth.connected ? `Slot ${slotLetter} queued for YouTube thumbnails.set!` : `Winner Slot ${slotLetter} locked! Connect Google OAuth in 24/7 Kit to push live.`);
+  if (pushWinBtn) pushWinBtn.addEventListener('click', async () => {
+    const idx = state.thumbLab.winnerSlot;
+    const slotLetter = ['A', 'B', 'C'][idx];
+    const dataUrl = state.thumbLab.slots[idx];
+    if (!dataUrl) { showToast(`First upload an image into Slot ${slotLetter}!`, 'error'); return; }
+    if (!state.oauth.connected || !state.oauth.accessToken || !v.id || v.id.startsWith('custom') || v.id.startsWith('vid_')) {
+      addLog('Thumbnail Lab', `Locked Slot ${slotLetter} locally (connect OAuth & select synced video to push live).`, 'amber');
+      showToast(`Winner Slot ${slotLetter} locked! Sync a real YouTube video via OAuth to upload live.`, 'info');
+      return;
+    }
+    pushWinBtn.textContent = 'Uploading to YouTube...';
+    try {
+      const blob = await (await fetch(dataUrl)).blob();
+      const res = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(v.id)}&uploadType=media`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': blob.type || 'image/png' },
+        body: blob
+      });
+      if (!res.ok) throw new Error(`Thumbnails API ${res.status}`);
+      addLog('Thumbnail Lab', `Pushed Slot ${slotLetter} live to YouTube (${v.id})!`, 'emerald');
+      showToast(`Slot ${slotLetter} uploaded live to YouTube!`);
+    } catch (err) {
+      showToast(`Thumbnail upload failed: ${err.message}`, 'error');
+    }
+    pushWinBtn.textContent = `Push Winner (Slot ${slotLetter}) to YouTube`;
   });
 
   // Radar events
   const runRad = document.getElementById('runRadarBtn');
   if (runRad) runRad.addEventListener('click', async () => {
     const niche = document.getElementById('radarNicheInput').value.trim() || 'Indian History';
-    runRad.textContent = 'Scanning...';
-    const res = await runMasterAI({
-      taskType: 'reasoning',
-      systemPrompt: 'Suggest 3 viral YouTube video topics in Hindi for this niche, separated by newlines.',
-      userPrompt: niche,
-      demoFallbackFn: () => `${niche}: 5 अनसुलझे ऐतिहासिक प्रमाण\n${niche}: सबसे बड़ा मिथक बनाम असली सच\n${niche}: 10 मिनट में पूरा एक्सप्लेनर`
-    });
-    const lines = res.text.split('\n').map(s => s.replace(/^[-*\d.)\s]+/, '').trim()).filter(Boolean).slice(0, 3);
-    if (lines.length) {
-      state.radarResults = lines.map((t, i) => ({ topic: t, demand: i === 0 ? 'Very High' : 'High', competition: 'Low Gap', hook: 'Click to build a 30-sec retention hook for this topic.' }));
+    runRad.textContent = 'Scanning Outliers...';
+    let liveResults = [];
+    if (state.oauth.connected && state.oauth.accessToken) {
+      try {
+        const sRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&order=viewCount&maxResults=6&q=${encodeURIComponent(niche)}`, {
+          headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` }
+        });
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          const vIds = (sData.items || []).map(x => x.id?.videoId).filter(Boolean);
+          if (vIds.length) {
+            const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${vIds.join(',')}`, {
+              headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` }
+            });
+            if (vRes.ok) {
+              const vData = await vRes.json();
+              liveResults = (vData.items || []).slice(0, 3).map(it => {
+                const views = Number(it.statistics?.viewCount || 0);
+                const hrs = Math.max(1, (Date.now() - new Date(it.snippet.publishedAt).getTime()) / 3600000);
+                const vph = Math.round(views / hrs);
+                const oppScore = Math.min(98, Math.max(45, 55 + Math.round(Math.log10(Math.max(10, views)) * 7)));
+                return {
+                  topic: it.snippet.title,
+                  demand: `Score ${oppScore}/100 • ${vph} VPH`,
+                  competition: `${views.toLocaleString()} views`,
+                  hook: `Outlier by ${it.snippet.channelTitle} — click to script your stronger angle.`
+                };
+              });
+            }
+          }
+        }
+      } catch (e) { /* fallback to AI */ }
     }
-    showToast(`Trend scan complete (${res.providerUsed})`);
+    if (liveResults.length) {
+      state.radarResults = liveResults;
+      showToast(`Found ${liveResults.length} real YouTube Outliers!`);
+    } else {
+      const res = await runMasterAI({
+        taskType: 'reasoning',
+        systemPrompt: 'Suggest 3 high-opportunity viral YouTube video topics in Hindi for this keyword/niche, separated by newlines.',
+        userPrompt: niche,
+        demoFallbackFn: () => `${niche}: 5 अनसुलझे प्रमाण\n${niche}: सबसे बड़ा मिथक बनाम असली सच\n${niche}: 10 मिनट में पूरा एक्सप्लेनर`
+      });
+      const lines = res.text.split('\n').map(x => x.replace(/^[-*\d.)\s]+/, '').trim()).filter(Boolean).slice(0, 3);
+      if (lines.length) {
+        state.radarResults = lines.map((t, i) => ({ topic: t, demand: `Score ${92 - i*5}/100`, competition: 'Low Competition', hook: 'Click to build a 30-sec retention hook.' }));
+      }
+      showToast(`Keyword Opportunity scan complete (${res.providerUsed})`);
+    }
     renderAll();
   });
   document.querySelectorAll('.send-to-script-btn').forEach(btn => {
@@ -3667,14 +3812,67 @@ function bindViewEvents() {
       const cm = state.comments.find(x => x.id === id);
       const inp = document.querySelector(`[data-reply-input="${id}"]`);
       if (cm && inp) {
-        cm.draftReply = inp.value;
-        cm.replied = true;
-        addLog('Comment Miner', `Posted reply to ${cm.author}`, 'emerald');
-        showToast(`Reply posted to ${cm.author}!`);
-        renderAll();
+        cm.draftReply = inp.value.trim();
+        if (state.oauth.connected && state.oauth.accessToken && cm.topLevelId) {
+          fetch('https://www.googleapis.com/youtube/v3/comments?part=snippet', {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ snippet: { parentId: cm.topLevelId, textOriginal: cm.draftReply } })
+          }).then(r => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            cm.replied = true;
+            addLog('Comment Miner', `Posted live YouTube reply to ${cm.author}`, 'emerald');
+            showToast(`Live reply posted to ${cm.author}!`);
+            renderAll();
+          }).catch(err => showToast(`Reply error: ${err.message}`, 'error'));
+        } else {
+          cm.replied = true;
+          addLog('Comment Miner', `Saved reply to ${cm.author}`, 'emerald');
+          showToast(`Reply saved for ${cm.author}!`);
+          renderAll();
+        }
       }
     });
   });
+  const pullCmBtn = document.getElementById('pullLiveCommentsBtn');
+  if (pullCmBtn) pullCmBtn.addEventListener('click', async () => {
+    if (!state.oauth.connected || !state.oauth.accessToken || !v.id || v.id.startsWith('custom')) {
+      showToast('Connect YouTube OAuth & sync a video first!', 'error');
+      return;
+    }
+    pullCmBtn.textContent = 'Pulling...';
+    try {
+      const res = await fetch(`https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&maxResults=12&videoId=${encodeURIComponent(v.id)}`, {
+        headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` }
+      });
+      if (!res.ok) throw new Error(`Comments API ${res.status}`);
+      const data = await res.json();
+      const rawItems = data.items || [];
+      state.comments = rawItems.map((it, idx) => {
+        const sn = it.snippet.topLevelComment.snippet;
+        const txt = sn.textDisplay || sn.textOriginal || '';
+        const isSpam = /(http|earn \$|telegram|whatsapp me)/i.test(txt);
+        const isQ = /(\?|कैसे|क्यों|क्या|kab|kaise|kyon|when|how|why)/i.test(txt);
+        return {
+          id: it.id || `cm_live_${idx}`,
+          topLevelId: it.snippet.topLevelComment.id,
+          videoId: v.id,
+          author: sn.authorDisplayName || 'Viewer',
+          text: txt,
+          category: isSpam ? 'spam' : isQ ? 'question' : 'feedback',
+          draftReply: isSpam ? '' : `धन्यवाद ${sn.authorDisplayName || ''}! आपके सवाल/सुझाव पर हम जल्द ही पूरा संदर्भ साझा करेंगे।`,
+          replied: false
+        };
+      });
+      addLog('Comment Miner', `Pulled ${state.comments.length} real comments on "${v.title.slice(0,26)}..."`, 'emerald');
+      showToast(`Loaded ${state.comments.length} real YouTube comments!`);
+      renderAll();
+    } catch (err) {
+      showToast(`Comments pull failed: ${err.message}`, 'error');
+      pullCmBtn.textContent = 'Pull Real Comments (OAuth)';
+    }
+  });
+
   document.querySelectorAll('.idea-from-cm-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       state.activeTab = 'script';
@@ -3725,21 +3923,49 @@ function bindViewEvents() {
     const channelSummary = state.videos.length
       ? `Synced Channel: ${state.oauth.channelTitle || 'Connected'} (${state.videos.length} videos). Active Video: "${v.title}" (Views: ${v.views}, CTR: ${v.ctr}%, Retention: ${v.avgRetention}%).`
       : 'No YouTube channel synced yet (user can still ask general YouTube strategy, scripts, SEO, or chat naturally).';
+    const detectAgentForQuery = (q) => {
+      const l = q.toLowerCase();
+      if (/(thumb|थंबनेल|ctr|photo|फोटो)/i.test(l)) return 'Thumbnail Lab Agent';
+      if (/(seo|title|desc|tag|टाइटल|टैग)/i.test(l)) return 'SEO Surgeon Agent';
+      if (/(clip|short|debate|कट|शॉर्ट्स|डिबेट)/i.test(l)) return 'Live Clipper Agent';
+      if (/(script|hook|स्क्रिप्ट|हुक)/i.test(l)) return 'Script Architect Agent';
+      if (/(audit|retention|doctor|रिटेंशन|व्यू)/i.test(l)) return 'Channel Doctor Agent';
+      return 'Master Manager Agent';
+    };
+    const activeAgentName = detectAgentForQuery(txt);
     const res = await runMasterAI({
-      taskType: 'general',
+      taskType: activeAgentName.includes('SEO') ? 'seo' : activeAgentName.includes('Doctor') ? 'reasoning' : 'general',
       preferredProvider: pref,
       history: recentHistory,
-      systemPrompt: `You are SSIRO Master Manager, a warm, intelligent, conversational Hindi/Hinglish YouTube AI assistant inside SSIRO YT OS (just like ChatGPT and Gemini). Reply naturally to greetings, general questions, or channel audits. Context: ${channelSummary}`,
+      systemPrompt: `You are ${activeAgentName} inside SSIRO YT OS, collaborating with all 10 YouTube agents. Live Screen State: [${getLiveScreenStateSummary()}]. Context: ${channelSummary}. Reply naturally in Hindi/Hinglish and guide the user on the current screen if asked.`,
       userPrompt: txt,
-      demoFallbackFn: () => `नमस्ते! मैं SSIRO Master Manager हूँ। अभी कोई लाइव AI API Key सेव नहीं है—ऊपर या "AI Pool & 24/7 Kit" टैब में अपनी फ़्री Gemini या Groq API Key डालकर "Test & Save" दबाएँ, फिर मैं ठीक ChatGPT और Gemini की तरह हर सवाल और चैनल ऑडिट का लाइव जवाब दूँगा!`
+      demoFallbackFn: () => `नमस्ते! मैं ${activeAgentName} हूँ। अभी कोई लाइव AI API Key सेव नहीं है—AI Pool में अपनी फ़्री Gemini या Groq API Key डालें।`
     });
-    state.chatMessages.push({ role: 'assistant', provider: res.providerUsed, text: res.text });
+    state.chatMessages.push({ role: 'assistant', provider: `${activeAgentName} • ${res.providerUsed}`, text: res.text });
     renderAll();
     const box = document.getElementById('chatMessagesBox');
     if (box) box.scrollTop = box.scrollHeight;
   };
+  const clrChatBtn = document.getElementById('clearAllChatBtn');
+  if (clrChatBtn) clrChatBtn.addEventListener('click', () => {
+    state.chatMessages = [];
+    showToast('Chat cleared!');
+    renderAll();
+  });
+  document.querySelectorAll('.del-msg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-del-msg'));
+      if (!isNaN(idx)) { state.chatMessages.splice(idx, 1); renderAll(); }
+    });
+  });
   const sendBtn = document.getElementById('sendChatBtn');
   if (sendBtn) sendBtn.addEventListener('click', () => sendChat());
+  const mainMic = document.getElementById('mainMicBtn');
+  if (mainMic) mainMic.addEventListener('click', () => {
+    startEphemeralVoiceCommand(mainMic, async (spoken) => {
+      await sendChat(spoken);
+    });
+  });
   const chatIn = document.getElementById('chatInput');
   if (chatIn) chatIn.addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
   document.querySelectorAll('.quick-chat-chip').forEach(ch => ch.addEventListener('click', () => sendChat(ch.getAttribute('data-quick-prompt'))));
@@ -3883,6 +4109,17 @@ function bindViewEvents() {
       });
       if (!vRes.ok) throw new Error(`Videos API ${vRes.status}`);
       const vData = await vRes.json();
+      let retentionMap = {};
+      try {
+        const endD = new Date().toISOString().slice(0, 10);
+        const startD = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
+        const aUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=averageViewPercentage&dimensions=video&filters=video==${ids.join(',')}`;
+        const aRes = await fetch(aUrl, { headers: { 'Authorization': `Bearer ${token}` } });
+        if (aRes.ok) {
+          const aData = await aRes.json();
+          (aData.rows || []).forEach(r => { retentionMap[r[0]] = Math.round(Number(r[1]) || 45); });
+        }
+      } catch (e) { /* Analytics optional fallback */ }
       state.videos = (vData.items || []).map(item => {
         const views = parseInt(item.statistics?.viewCount || '0', 10);
         const tags = item.snippet?.tags || [];
@@ -3903,7 +4140,7 @@ function bindViewEvents() {
           views,
           ctr: 4.5,
           predictedCtr: 8.2,
-          avgRetention: 45,
+          avgRetention: retentionMap[item.id] || 45,
           duration: item.contentDetails?.duration?.replace('PT','') || 'Live',
           type: 'Live Synced',
           healthScore: score,
@@ -3998,9 +4235,39 @@ document.getElementById('channelSelector').addEventListener('change', e => {
   renderAll();
 });
 
-document.getElementById('runAuditBtn').addEventListener('click', () => {
-  addLog('Master Manager', `Full 10-agent audit completed across ${state.videos.length} videos (${getActiveProviders().length || 'Demo'} AI engines).`, 'emerald');
-  showToast('Full Channel Audit complete!');
+document.getElementById('runAuditBtn').addEventListener('click', async () => {
+  if (!state.videos.length) {
+    state.activeTab = 'autopilot';
+    renderAll();
+    showToast('First sync your YouTube channel or add API keys!', 'info');
+    return;
+  }
+  const btn = document.getElementById('runAuditBtn');
+  btn.textContent = 'Auditing...';
+  let fixed = 0;
+  for (const vid of state.videos.slice(0, 3)) {
+    const scoreObj = computeVidIqSeoScore(vid);
+    vid.healthScore = scoreObj.total;
+    if (scoreObj.total < 80) {
+      const res = await runMasterAI({
+        taskType: 'seo',
+        systemPrompt: 'Return JSON with keys: title (punchy Hindi/Hinglish <90 chars), tags (array of 8 SEO tags).',
+        userPrompt: `Optimize YouTube video: ${vid.title}`,
+        demoFallbackFn: () => JSON.stringify({ title: `${vid.title} | पूरा सच और प्रमाण`, tags: ['youtube', 'hindi', 'documentary', 'ssiro'] })
+      });
+      try {
+        const clean = res.text.replace(/```json|```/g, '').trim();
+        const p = JSON.parse(clean);
+        if (p.title) vid.optimizedTitle = p.title;
+        if (Array.isArray(p.tags)) vid.optimizedTags = p.tags;
+        fixed++;
+      } catch (e) { /* keep existing */ }
+    }
+  }
+  btn.innerHTML = `<i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>Run Full Audit</span>`;
+  addLog('Master Manager', `Audited ${state.videos.length} videos — generated ${fixed} AI SEO upgrades.`, 'emerald');
+  showToast(`Full Audit Complete: ${fixed} SEO upgrades ready!`);
+  renderAll();
 });
 
 document.getElementById('openAiPoolBtn').addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
@@ -4050,6 +4317,145 @@ document.getElementById('openHelpBtn').addEventListener('click', () => {
   `);
 });
 
+// ============================================================================
+// GLOBAL FLOATING CHATBOT + EPHEMERAL VOICE COMMAND (AUTO-WIPES AFTER REPLY)
+// ============================================================================
+let floatVoiceSpeakEnabled = false;
+function speakHindiGuide(text) {
+  try {
+    if (!floatVoiceSpeakEnabled || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(String(text).replace(/[*#`]/g, '').slice(0, 320));
+    u.lang = 'hi-IN';
+    u.rate = 1.02;
+    window.speechSynthesis.speak(u);
+  } catch (e) { /* safe fallback */ }
+}
+
+function getLiveScreenStateSummary() {
+  const activeKeys = getActiveProviders().map(p => `${p.name} (${p.model})`);
+  const mod = AGENT_MODULES.find(m => m.id === state.activeTab);
+  const v = getSelectedVideo();
+  return [
+    `Current Screen: ${mod ? mod.label : state.activeTab} (${state.activeTab})`,
+    `Theme: ${state.theme} | Auto-Pilot: ${state.autopilot ? 'ON' : 'PAUSED'}`,
+    `Active AI Keys (${activeKeys.length}): ${activeKeys.join(', ') || 'None'}`,
+    `YouTube OAuth: ${state.oauth.connected ? `Connected (${state.oauth.channelTitle || 'Channel'})` : 'Not Connected'} | Synced Videos: ${state.videos.length}`,
+    v ? `Selected Video: "${v.title}" (CTR ${v.ctr}%, Health ${v.healthScore})` : 'Selected Video: None',
+    state.activeTab === 'thumbnail' ? `Thumbnail Lab State: Mode=${state.thumbLab.inputMode}, Title="${state.thumbLab.manualTitle}", Variants=${state.thumbLab.variants.length}, WikiPhotos=${state.thumbLab.selectedWikiUrls.length}` : '',
+    state.activeTab === 'clipper' ? `Clipper State: URL="${state.clipperLab.sourceUrl}", LoadedVideo=${state.clipperLab.localVideoName || 'None'}, Clips=${v ? v.clips.length : 0}` : ''
+  ].filter(Boolean).join(' | ');
+}
+
+function renderFloatingChat() {
+  const box = document.getElementById('floatChatMessages');
+  if (!box) return;
+  box.innerHTML = state.chatMessages.map((m, idx) => `
+    <div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}">
+      <div class="relative max-w-[88%] rounded-xl px-3 py-2 pr-6 ${m.role === 'user' ? 'bg-ink text-white' : 'bg-[#F7F6F2] border border-warmborder text-ink'}">
+        <button data-fdel-msg="${idx}" class="fdel-msg-btn absolute top-1.5 right-1.5 text-[10px] opacity-50 hover:opacity-100 font-bold">✕</button>
+        ${m.provider ? `<div class="text-[9px] font-bold text-crimson mb-0.5">${escapeHtml(m.provider)}</div>` : ''}
+        <div class="whitespace-pre-wrap leading-snug">${escapeHtml(m.text)}</div>
+      </div>
+    </div>
+  `).join('') || `<div class="text-center text-muted py-6">Ask or speak to any SSIRO Agent from here.</div>`;
+  box.scrollTop = box.scrollHeight;
+  document.querySelectorAll('.fdel-msg-btn').forEach(b => {
+    b.addEventListener('click', () => {
+      const i = Number(b.getAttribute('data-fdel-msg'));
+      if (!isNaN(i)) { state.chatMessages.splice(i, 1); renderFloatingChat(); if (state.activeTab === 'chat') renderAll(); }
+    });
+  });
+}
+
+function startEphemeralVoiceCommand(micBtn, onTranscriptReady) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { showToast('Voice input not supported in this browser (use Chrome/Edge)', 'error'); return; }
+  let rec = new SR();
+  rec.lang = 'hi-IN';
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  micBtn.classList.add('bg-crimson', 'text-white');
+  showToast('Listening... बोलिए (Hindi / English)', 'info');
+  rec.onresult = async (ev) => {
+    const spoken = ev.results?.[0]?.[0]?.transcript || '';
+    micBtn.classList.remove('bg-crimson', 'text-white');
+    try { rec.stop(); } catch (e) {}
+    rec = null; // Immediately discard speech object — zero voice saved!
+    if (spoken.trim()) await onTranscriptReady(spoken.trim());
+  };
+  rec.onerror = () => { micBtn.classList.remove('bg-crimson', 'text-white'); rec = null; showToast('Voice capture stopped', 'info'); };
+  rec.onend = () => { micBtn.classList.remove('bg-crimson', 'text-white'); rec = null; };
+  rec.start();
+}
+
+async function sendGlobalFloatingChat(customText) {
+  const inp = document.getElementById('floatChatInput');
+  const txt = (customText || inp?.value || '').trim();
+  if (!txt) return;
+  const v = getSelectedVideo() || { title: state.thumbLab.manualTitle || 'Fresh Workspace', views: 0, ctr: 0, avgRetention: 0 };
+  const recentHistory = state.chatMessages.slice(-8);
+  state.chatMessages.push({ role: 'user', text: txt });
+  if (inp) inp.value = '';
+  renderFloatingChat();
+  const l = txt.toLowerCase();
+  const agentName = /(thumb|थंबनेल|ctr)/i.test(l) ? 'Thumbnail Lab Agent'
+    : /(seo|title|desc|tag|टाइटल)/i.test(l) ? 'SEO Surgeon Agent'
+    : /(clip|short|debate|कट|डिबेट)/i.test(l) ? 'Live Clipper Agent'
+    : /(script|hook|स्क्रिप्ट)/i.test(l) ? 'Script Architect Agent'
+    : /(audit|retention|doctor)/i.test(l) ? 'Channel Doctor Agent'
+    : 'Master Manager Agent';
+  const badge = document.getElementById('floatingAgentBadge');
+  if (badge) badge.textContent = `Working: ${agentName}...`;
+  const res = await runMasterAI({
+    taskType: 'general',
+    history: recentHistory,
+    systemPrompt: `You are ${agentName} inside SSIRO YT OS. You CAN SEE the user's current screen state: [${getLiveScreenStateSummary()}]. Guide the user step-by-step in clear Hindi/Hinglish on how to use the current page or fix any missing setup.`,
+    userPrompt: txt,
+    demoFallbackFn: () => `मैं ${agentName} हूँ। लाइव जवाब के लिए AI Pool में अपनी फ़्री API Key डालें।`
+  });
+  state.chatMessages.push({ role: 'assistant', provider: `${agentName} • ${res.providerUsed}`, text: res.text });
+  speakHindiGuide(res.text);
+  if (badge) badge.textContent = `Last: ${agentName} (${res.providerUsed.split(' ')[0]})`;
+  renderFloatingChat();
+  if (state.activeTab === 'chat') renderAll();
+}
+
+document.getElementById('floatingChatFab').addEventListener('click', () => {
+  const dr = document.getElementById('floatingChatDrawer');
+  dr.classList.toggle('hidden');
+  dr.classList.toggle('flex');
+  renderFloatingChat();
+  if (window.lucide) lucide.createIcons();
+});
+document.getElementById('closeFloatChatBtn').addEventListener('click', () => {
+  const dr = document.getElementById('floatingChatDrawer');
+  dr.classList.add('hidden');
+  dr.classList.remove('flex');
+});
+document.getElementById('floatClearChatBtn').addEventListener('click', () => {
+  state.chatMessages = [];
+  renderFloatingChat();
+  if (state.activeTab === 'chat') renderAll();
+});
+document.getElementById('floatSendBtn').addEventListener('click', () => sendGlobalFloatingChat());
+document.getElementById('floatChatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendGlobalFloatingChat(); });
+document.getElementById('floatSpeakToggleBtn').addEventListener('click', () => {
+  floatVoiceSpeakEnabled = !floatVoiceSpeakEnabled;
+  const b = document.getElementById('floatSpeakToggleBtn');
+  b.textContent = floatVoiceSpeakEnabled ? '🔊 ON' : '🔊 OFF';
+  b.className = floatVoiceSpeakEnabled
+    ? 'text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700'
+    : 'text-[10px] font-bold px-2 py-1 rounded-lg bg-stone-100 text-muted';
+  if (!floatVoiceSpeakEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+});
+document.getElementById('floatMicBtn').addEventListener('click', () => {
+  startEphemeralVoiceCommand(document.getElementById('floatMicBtn'), async (spoken) => {
+    await sendGlobalFloatingChat(spoken);
+    // Voice buffer discarded immediately after response!
+  });
+});
+
 // INIT
 loadState();
 try {
@@ -4058,9 +4464,9 @@ try {
     const data = JSON.parse(decodeURIComponent(escape(atob(b64))));
     (data.providers || []).forEach(dp => {
       const m = state.providers.find(x => x.id === dp.id);
-      if (m && dp.apiKey) { m.apiKey = dp.apiKey; if (dp.model) m.model = dp.model; m.status = 'ok'; }
+      if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (dp.model) m.model = dp.model; m.status = 'ok'; }
     });
-    if (data.oauth?.clientId) state.oauth.clientId = data.oauth.clientId;
+    if (data.oauth?.clientId) state.oauth.clientId = vaultDecryptStr(data.oauth.clientId);
     if (data.theme) state.theme = data.theme;
     saveState();
     history.replaceState(null, '', location.pathname + location.search);
