@@ -1923,6 +1923,390 @@ function renderThumbnailArt(video, useNew = false, compact = false) {
   `;
 }
 
+function showOAuthSetupGuideModal() {
+  openModal('Google OAuth Client ID बनाने का 3-मिनट आसान गाइड', `
+    <ol class="list-decimal pl-4 space-y-2 text-xs leading-relaxed">
+      <li><strong>console.cloud.google.com</strong> पर जाकर अपने Gmail से लॉगिन करें और नया प्रोजेक्ट (जैसे <em>SSIRO-YT-OS</em>) बनाएँ।</li>
+      <li><strong>APIs &amp; Services → Library</strong> में जाकर <strong>YouTube Data API v3</strong> और <strong>YouTube Analytics API</strong> को <strong>Enable</strong> करें।</li>
+      <li><strong>OAuth consent screen</strong> में External चुनकर अपना Gmail Test User में जोड़ें (या Publish करें)।</li>
+      <li><strong>Credentials → Create Credentials → OAuth Client ID → Web application</strong> चुनें।</li>
+      <li><strong>Authorized JavaScript origins</strong> में ठीक यह URL डालें: <code class="bg-stone-100 px-1.5 py-0.5 rounded font-bold">${escapeHtml(location.origin || 'https://kushwahaboys.github.io')}</code></li>
+      <li>जो <strong>Client ID</strong> मिले, उसे यहाँ पेस्ट करें और <strong>Google Auth</strong> दबाएँ—बस, आपका चैनल जुड़ जाएगा!</li>
+    </ol>
+  `);
+}
+
+function mapYtApiItemToVideo(item, chId, shortsSet, liveSet, retentionMap = {}) {
+  const views = parseInt(item.statistics?.viewCount || '0', 10);
+  const likes = parseInt(item.statistics?.likeCount || '0', 10);
+  const commentCount = parseInt(item.statistics?.commentCount || '0', 10);
+  const tags = item.snippet?.tags || [];
+  const desc = item.snippet?.description || '';
+  const dur = parseIsoDuration(item.contentDetails?.duration || '');
+  const vidType = classifyYouTubeVideoType(item, shortsSet, liveSet);
+  const score = Math.min(95, Math.max(32, (tags.length >= 5 ? 40 : 20) + (desc.length > 200 ? 30 : 12) + (views > 1000 ? 20 : 10)));
+  return {
+    id: item.id,
+    channelId: chId,
+    categoryId: item.snippet?.categoryId || '27',
+    defaultLanguage: item.snippet?.defaultLanguage || '',
+    defaultAudioLanguage: item.snippet?.defaultAudioLanguage || '',
+    thumbUrl: item.snippet?.thumbnails?.maxres?.url || item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
+    isLive: vidType === 'Live',
+    title: item.snippet?.title || 'Untitled',
+    optimizedTitle: item.snippet?.title || 'Untitled',
+    description: desc,
+    optimizedDescription: desc,
+    tags,
+    optimizedTags: [...tags],
+    hashtags: [],
+    optimizedHashtags: ['#SSIRO', '#YouTube'],
+    views,
+    likes,
+    commentCount,
+    ctr: 4.5,
+    ctrEstimated: true,
+    predictedCtr: 8.2,
+    avgRetention: retentionMap[item.id] || 45,
+    publishedAt: item.snippet?.publishedAt || '',
+    duration: dur.formatted,
+    type: vidType,
+    healthScore: score,
+    status: score >= 70 ? 'healthy' : 'critical',
+    issues: score >= 70 ? ['Healthy Metadata'] : ['Needs SEO Optimization', tags.length < 5 ? 'Low Tags' : 'Review Hook'],
+    retentionCurve: [100, 78, 66, 60, 56, 52, 48, 45, 42, 40, 38, 35, 32, 29, 25],
+    retentionLabels: ['0%','7%','14%','21%','28%','35%','42%','50%','57%','64%','71%','78%','85%','92%','100%'],
+    thumbBg: 'from-zinc-900 via-stone-800 to-neutral-900',
+    thumbTextOld: (item.snippet?.title || '').slice(0, 28),
+    thumbTextNew: 'Click AI Re-Optimize',
+    applied: false,
+    transcript: 'Paste video transcript here for AI timestamp clipping...',
+    clips: []
+  };
+}
+
+async function syncChannelByHandle(handleRaw, apiKey) {
+  if (!handleRaw || !apiKey) { showToast('Enter both @ChannelHandle and YouTube API Key!', 'error'); return false; }
+  state.oauth.quickHandle = handleRaw;
+  state.oauth.ytApiKey = apiKey;
+  saveState();
+  try {
+    const cleanH = handleRaw.replace(/^https?:\/\/(www\.)?youtube\.com\//, '').split('/')[0];
+    const param = cleanH.startsWith('UC') ? `id=${encodeURIComponent(cleanH)}` : `forHandle=${encodeURIComponent(cleanH.startsWith('@') ? cleanH : '@' + cleanH)}`;
+    const chRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails,statistics&${param}&key=${encodeURIComponent(apiKey)}`);
+    if (!chRes.ok) throw new Error(`Channels API ${chRes.status}`);
+    const chData = await chRes.json();
+    const chItem = chData.items?.[0];
+    if (!chItem) throw new Error('Channel not found — check @Handle');
+    const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
+    const chSuffix = chItem.id.startsWith('UC') ? chItem.id.slice(2) : '';
+    const [shortsSet, liveSet] = await Promise.all([
+      fetchPlaylistIdSet(chSuffix ? `UUSH${chSuffix}` : '', {}, apiKey),
+      fetchPlaylistIdSet(chSuffix ? `UULV${chSuffix}` : '', {}, apiKey)
+    ]);
+    let allIds = [], pageTok = '';
+    for (let pg = 0; pg < 3; pg++) {
+      const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}&key=${encodeURIComponent(apiKey)}`);
+      if (!plRes.ok) throw new Error(`Playlist API ${plRes.status}`);
+      const plData = await plRes.json();
+      allIds.push(...(plData.items || []).map(x => x.snippet?.resourceId?.videoId).filter(Boolean));
+      if (!plData.nextPageToken) break;
+      pageTok = plData.nextPageToken;
+    }
+    let allItems = [];
+    for (let i = 0; i < allIds.length; i += 50) {
+      const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${allIds.slice(i, i + 50).join(',')}&key=${encodeURIComponent(apiKey)}`);
+      if (vRes.ok) { const vd = await vRes.json(); allItems.push(...(vd.items || [])); }
+    }
+    const vids = allItems.map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet));
+    state.videos = vids;
+    const ex = state.savedChannels.findIndex(x => x.id === chItem.id);
+    const prev = ex >= 0 ? state.savedChannels[ex] : null;
+    const entry = {
+      id: chItem.id,
+      title: chItem.snippet.title,
+      email: prev?.email || '',
+      avatar: chItem.snippet?.thumbnails?.default?.url || '',
+      subs: chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '',
+      videos: vids,
+      accessToken: prev?.accessToken || state.oauth.accessToken || ''
+    };
+    if (ex >= 0) state.savedChannels[ex] = entry; else state.savedChannels.push(entry);
+    state.selectedChannel = chItem.id;
+    state.selectedVideoId = vids[0]?.id || null;
+    state.oauth.channelTitle = chItem.snippet.title;
+    saveState();
+    addLog('Easy Sync', `Synced ${vids.length} videos from ${chItem.snippet.title}`, 'emerald');
+    showToast(`Synced ${vids.length} videos from ${chItem.snippet.title}!`);
+    closeModal();
+    state.activeTab = 'dashboard';
+    renderAll();
+    return true;
+  } catch (err) {
+    showToast(`Easy Sync failed: ${err.message}`, 'error');
+    return false;
+  }
+}
+
+async function syncChannelWithToken(rawToken) {
+  const token = (rawToken || state.oauth.accessToken || '').trim();
+  if (!token) { showToast('Paste your Google OAuth Access Token first', 'error'); return false; }
+  state.oauth.accessToken = token;
+  state.oauth.connected = true;
+  try {
+    let userEmail = '';
+    try {
+      const uRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { 'Authorization': `Bearer ${token}` } });
+      if (uRes.ok) { const uData = await uRes.json(); userEmail = uData.email || ''; }
+    } catch (e) { /* optional */ }
+    const chRes = await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails,statistics&mine=true', {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (chRes.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
+    if (!chRes.ok) throw new Error(`Channels API ${chRes.status}`);
+    const chData = await chRes.json();
+    const chItem = chData.items?.[0];
+    if (!chItem) throw new Error('No YouTube channel found on this account');
+    const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
+    const chSuffix = chItem.id.startsWith('UC') ? chItem.id.slice(2) : '';
+    const authHdr = { 'Authorization': `Bearer ${token}` };
+    const [shortsSet, liveSet] = await Promise.all([
+      fetchPlaylistIdSet(chSuffix ? `UUSH${chSuffix}` : '', authHdr),
+      fetchPlaylistIdSet(chSuffix ? `UULV${chSuffix}` : '', authHdr)
+    ]);
+    let allIds = [], pageTok = '';
+    for (let pg = 0; pg < 3; pg++) {
+      const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}`, {
+        headers: authHdr
+      });
+      if (!plRes.ok) throw new Error(`Playlist API ${plRes.status}`);
+      const plData = await plRes.json();
+      allIds.push(...(plData.items || []).map(x => x.snippet?.resourceId?.videoId).filter(Boolean));
+      if (!plData.nextPageToken) break;
+      pageTok = plData.nextPageToken;
+    }
+    if (!allIds.length) throw new Error('No uploaded videos found');
+    let allItems = [];
+    for (let i = 0; i < allIds.length; i += 50) {
+      const chunk = allIds.slice(i, i + 50);
+      const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${chunk.join(',')}`, {
+        headers: authHdr
+      });
+      if (vRes.ok) {
+        const vd = await vRes.json();
+        allItems.push(...(vd.items || []));
+      }
+    }
+    const ids = allIds.slice(0, 50);
+    let retentionMap = {};
+    try {
+      const endD = new Date().toISOString().slice(0, 10);
+      const startD = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
+      const aUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=averageViewPercentage&dimensions=video&filters=video==${ids.join(',')}`;
+      const aRes = await fetch(aUrl, { headers: authHdr });
+      if (aRes.ok) {
+        const aData = await aRes.json();
+        (aData.rows || []).forEach(r => { retentionMap[r[0]] = Math.round(Number(r[1]) || 45); });
+      }
+    } catch (e) { /* Analytics optional fallback */ }
+    state.videos = allItems.map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, retentionMap));
+    const chId = chItem.id;
+    const chTitle = chItem.snippet?.title || 'My Channel';
+    const existingIdx = state.savedChannels.findIndex(x => x.id === chId);
+    const chAvatar = chItem.snippet?.thumbnails?.default?.url || '';
+    const chSubs = chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '';
+    const chEntry = { id: chId, title: chTitle, email: userEmail, avatar: chAvatar, subs: chSubs, videos: state.videos, accessToken: token };
+    if (existingIdx >= 0) state.savedChannels[existingIdx] = chEntry;
+    else state.savedChannels.push(chEntry);
+    state.selectedChannel = chId;
+    state.selectedVideoId = state.videos[0].id;
+    state.oauth.channelTitle = chTitle;
+    saveState();
+    addLog('YouTube OAuth', `Synced ${state.videos.length} real videos from ${state.oauth.channelTitle}`, 'emerald');
+    showToast(`Synced ${state.videos.length} live videos from ${state.oauth.channelTitle}!`);
+    closeModal();
+    state.activeTab = 'dashboard';
+    renderAll();
+    return true;
+  } catch (err) {
+    state.oauth.connected = false;
+    showToast(`Sync failed: ${err.message}`, 'error');
+    return false;
+  }
+}
+
+function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, clientIdOverride = '' } = {}) {
+  const cid = (clientIdOverride || state.oauth.clientId || '').trim();
+  if (!cid) {
+    showToast('पहले Google OAuth Client ID डालें — यहीं Dashboard में जोड़ सकते हैं', 'info');
+    openChannelConnectModal();
+    return false;
+  }
+  state.oauth.clientId = cid;
+  saveState();
+  if (!window.google?.accounts?.oauth2) {
+    showToast('Google Sign-In library loading — कृपया 2 सेकंड बाद फिर दबाएँ', 'info');
+    return false;
+  }
+  const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+  const clientConfig = {
+    client_id: cid,
+    scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email',
+    prompt: fastReconnect ? '' : 'select_account consent',
+    callback: async (resp) => {
+      if (resp && resp.access_token) {
+        state.oauth.accessToken = resp.access_token;
+        state.oauth.connected = true;
+        const activeCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+        if (activeCh) activeCh.accessToken = resp.access_token;
+        const tokIn = document.getElementById('oauthTokenInput');
+        if (tokIn) tokIn.value = resp.access_token;
+        const mTokIn = document.getElementById('modalOauthTokenIn');
+        if (mTokIn) mTokIn.value = resp.access_token;
+        saveState();
+        if (autoSync || state.videos.length === 0) {
+          showToast('Google Auth सफल! चैनल की लाइव वीडियोज़ सिंक हो रही हैं...');
+          await syncChannelWithToken(resp.access_token);
+        } else {
+          closeModal();
+          renderAll();
+          addLog('YouTube OAuth', `1-Click Reconnected (${activeCh?.title || state.oauth.channelTitle || 'Channel'}) — Quota Saved`, 'emerald');
+          showToast('✅ OAuth Live Reconnect हो गया! (बिना एक्स्ट्रा API कोटा खर्च किए)');
+        }
+      } else {
+        showToast('Google Sign-In रद्द या विफल हुआ', 'error');
+      }
+    }
+  };
+  if (fastReconnect && curCh?.email) clientConfig.hint = curCh.email;
+  const client = google.accounts.oauth2.initTokenClient(clientConfig);
+  client.requestAccessToken();
+  return true;
+}
+
+function openChannelConnectModal() {
+  const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+  const isLive = Boolean(state.oauth.connected && state.oauth.accessToken);
+  openModal('YouTube Channel Connect & 1-Click Reconnect', `
+    <div class="space-y-4">
+      <div class="p-3 rounded-xl border ${isLive ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'} flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs">
+          <div class="font-bold ${isLive ? 'text-emerald-800' : 'text-amber-900'}">
+            ${isLive ? '● OAuth Live (Read/Write Active)' : (state.savedChannels.length ? '● OAuth Token Expired (Read-Only Cache)' : '● Channel Not Connected Yet')}
+          </div>
+          <div class="text-[11px] opacity-80 mt-0.5">${curCh ? `${escapeHtml(curCh.title)}${curCh.email ? ` • ${escapeHtml(curCh.email)}` : ''}` : 'Google OAuth से चैनल जोड़ें या 1-क्लिक में रीकनेक्ट करें।'}</div>
+        </div>
+        <div class="flex items-center gap-2">
+          ${(!isLive && state.oauth.clientId && state.savedChannels.length) ? `<button id="modalFastReconnectBtn" class="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition">⚡ Reconnect Now</button>` : ''}
+          <button id="modalOauthGuideBtn" class="text-[11px] font-bold text-crimson hover:underline">Setup Guide</button>
+        </div>
+      </div>
+
+      ${state.savedChannels.length ? `
+        <div class="space-y-1.5">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-muted">Connected Channels</div>
+          ${state.savedChannels.map(ch => `
+            <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+              <div class="flex items-center gap-2.5 min-w-0">
+                ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" class="w-7 h-7 rounded-full object-cover shrink-0" />` : `<div class="w-7 h-7 rounded-full bg-crimson text-white text-xs font-bold flex items-center justify-center shrink-0">${escapeHtml(ch.title[0] || 'Y')}</div>`}
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-ink truncate">${escapeHtml(ch.title)}</div>
+                  <div class="text-[10px] text-emerald-700 font-semibold">● Connected ${ch.subs ? `• ${ch.subs} subs` : ''}${ch.email ? ` • ${escapeHtml(ch.email)}` : ''}</div>
+                </div>
+              </div>
+              <button data-modal-switch-ch="${escapeHtml(ch.id)}" class="modal-switch-ch-btn px-2.5 py-1 rounded-lg text-[10px] font-bold ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">${ch.id === state.selectedChannel ? 'Active' : 'Open'}</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      <div class="space-y-2 p-3 rounded-xl bg-[#F7F6F2] border border-warmborder">
+        <label class="text-[11px] font-bold text-ink block">Google OAuth Client ID</label>
+        <input id="modalOauthClientIdIn" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button id="modalGoogleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth (Connect / Add)</button>
+          <button id="modalSaveOauthBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save ID</button>
+        </div>
+      </div>
+
+      <details class="text-[11px] text-muted">
+        <summary class="cursor-pointer font-semibold text-ink">Sync by @Handle + API Key या Manual Token</summary>
+        <div class="mt-2.5 space-y-2.5">
+          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
+            <div class="text-[11px] font-bold text-ink">Sync by @Handle + YouTube API Key (Read-Only)</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <input id="modalQuickHandleIn" type="text" value="${escapeHtml(state.oauth.quickHandle || '')}" placeholder="@YourChannel" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
+              <input id="modalQuickApiKeyIn" type="password" value="${escapeHtml(state.oauth.ytApiKey || '')}" placeholder="YouTube API Key" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
+            </div>
+            <button id="modalQuickSyncHandleBtn" class="w-full py-1.5 rounded-lg text-[11px] font-bold bg-emeraldpro text-white">Sync Channel Videos</button>
+          </div>
+          <div class="flex gap-2">
+            <input id="modalOauthTokenIn" type="password" value="${escapeHtml(state.oauth.accessToken)}" placeholder="Manual OAuth Access Token..." class="flex-1 px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
+            <button id="modalSyncLiveYtBtn" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-stone-200 text-ink">Sync</button>
+          </div>
+        </div>
+      </details>
+
+      <div class="p-2.5 rounded-xl bg-stone-50 border border-warmborder text-[11px] text-muted leading-relaxed">
+        🔒 <strong>सुरक्षा नोट:</strong> सुरक्षा के कारण Google का OAuth टोकन केवल 1 घंटे तक RAM में रहता है (रिफ्रेश/नए GitHub अपडेट पर लॉगआउट होता है)। बार-बार Reconnect करने से आपके YouTube चैनल पर कोई स्ट्राइक, शैडोबैन या रीच का नुकसान नहीं होता।
+      </div>
+
+      <div class="flex justify-end pt-1">
+        <button id="modalGoAutopilotBtn" class="text-[11px] font-bold text-muted hover:text-ink underline">AI Pool Keys &amp; 24/7 GitHub Kit खोलें →</button>
+      </div>
+    </div>
+  `);
+
+  document.getElementById('modalOauthGuideBtn')?.addEventListener('click', showOAuthSetupGuideModal);
+  document.getElementById('modalFastReconnectBtn')?.addEventListener('click', () => triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: false }));
+  document.getElementById('modalGoogleSignInBtn')?.addEventListener('click', () => {
+    const cid = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
+    triggerGoogleOAuthConnect({ fastReconnect: false, autoSync: true, clientIdOverride: cid });
+  });
+  document.getElementById('modalSaveOauthBtn')?.addEventListener('click', () => {
+    state.oauth.clientId = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
+    const mTok = (document.getElementById('modalOauthTokenIn')?.value || '').trim();
+    if (mTok) { state.oauth.accessToken = mTok; state.oauth.connected = true; }
+    saveState();
+    showToast('Google OAuth Client ID सेव हो गया!');
+    renderAll();
+    openChannelConnectModal();
+  });
+  const mQBtn = document.getElementById('modalQuickSyncHandleBtn');
+  if (mQBtn) mQBtn.addEventListener('click', () => withButtonLoading(mQBtn, 'Syncing...', async () => {
+    await syncChannelByHandle(
+      (document.getElementById('modalQuickHandleIn')?.value || '').trim(),
+      (document.getElementById('modalQuickApiKeyIn')?.value || '').trim()
+    );
+  }));
+  const mSyncBtn = document.getElementById('modalSyncLiveYtBtn');
+  if (mSyncBtn) mSyncBtn.addEventListener('click', () => withButtonLoading(mSyncBtn, 'Syncing...', async () => {
+    await syncChannelWithToken((document.getElementById('modalOauthTokenIn')?.value || '').trim());
+  }));
+  document.querySelectorAll('.modal-switch-ch-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cid = btn.getAttribute('data-modal-switch-ch');
+      const ch = state.savedChannels.find(x => x.id === cid);
+      if (ch) {
+        state.selectedChannel = ch.id;
+        state.videos = ch.videos || [];
+        state.selectedVideoId = state.videos[0]?.id || null;
+        if (ch.accessToken) { state.oauth.accessToken = ch.accessToken; state.oauth.connected = true; }
+        state.oauth.channelTitle = ch.title;
+        saveState();
+        closeModal();
+        renderAll();
+        showToast(`Switched to channel: ${ch.title}`);
+      }
+    });
+  });
+  document.getElementById('modalGoAutopilotBtn')?.addEventListener('click', () => {
+    closeModal();
+    state.activeTab = 'autopilot';
+    renderAll();
+  });
+}
+
 function openVideoStatusModal(video) {
   if (!video) return;
   const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
@@ -2180,16 +2564,24 @@ function renderDashboardView() {
             </ul>
           </details>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl mx-auto pt-2 text-left">
-          <button data-quick-go="autopilot" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1">
-            <div class="text-xs font-bold text-ink">1. Connect Keys &amp; YouTube</div>
-            <div class="text-[11px] text-muted">Add free AI Keys &amp; Google OAuth to sync your real channel.</div>
+        <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <button id="dashOpenConnectModalBtn" class="px-5 py-2.5 rounded-xl bg-crimson text-white font-bold text-xs shadow-sm hover:bg-red-600 transition flex items-center gap-1.5">
+            <i data-lucide="shield-check" class="w-4 h-4"></i> Connect YouTube Right Here
           </button>
-          <button data-quick-go="thumbnail" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1">
+          <button data-quick-go="autopilot" class="quick-go-btn px-4 py-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-ink font-bold text-xs hover:border-ink transition">
+            AI Pool &amp; 24/7 Keys
+          </button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl mx-auto pt-2 text-left">
+          <button id="dashCardConnectBtn" class="p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1 text-left">
+            <div class="text-xs font-bold text-ink">1. Connect YouTube Channel</div>
+            <div class="text-[11px] text-muted">1-click Google OAuth or @Handle sync right inside Dashboard.</div>
+          </button>
+          <button data-quick-go="thumbnail" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1 text-left">
             <div class="text-xs font-bold text-ink">2. Build 3 Thumbnails (A/B/C)</div>
             <div class="text-[11px] text-muted">Enter Title or upload PDF/Word to research &amp; design thumbnails.</div>
           </button>
-          <button data-quick-go="clipper" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1">
+          <button data-quick-go="clipper" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1 text-left">
             <div class="text-xs font-bold text-ink">3. Cut Shorts &amp; Debate Parts</div>
             <div class="text-[11px] text-muted">Paste transcript or load video to extract clips &amp; FFmpeg script.</div>
           </button>
@@ -2226,7 +2618,8 @@ function renderDashboardView() {
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="text-sm font-bold text-ink truncate">${escapeHtml((state.savedChannels.find(x => x.id === state.selectedChannel)?.title) || state.oauth.channelTitle || 'Connected Channel')}</span>
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${(state.oauth.connected && state.oauth.accessToken) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800'}">${(state.oauth.connected && state.oauth.accessToken) ? '● OAuth Live' : (state.savedChannels.length ? '● Reconnect OAuth (Read-Only)' : '● Synced')}</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${(state.oauth.connected && state.oauth.accessToken) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${(state.oauth.connected && state.oauth.accessToken) ? '● OAuth Live' : (state.savedChannels.length ? '● Reconnect OAuth (Read-Only)' : '● Synced')}</span>
+            ${!(state.oauth.connected && state.oauth.accessToken) ? `<button id="dashQuickReconnectBtn" title="बिना पेज बदले 1-क्लिक में OAuth Live रीकनेक्ट करें" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-crimson text-white hover:bg-red-600 transition shadow-sm">⚡ Reconnect</button>` : ''}
           </div>
           <div class="text-[11px] text-muted mt-0.5">
             ${(() => {
@@ -2241,7 +2634,8 @@ function renderDashboardView() {
         ${state.savedChannels.map(ch => `
           <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill px-2.5 py-1 rounded-xl text-[11px] font-bold transition ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">${escapeHtml(ch.title)}</button>
         `).join('')}
-        <button data-quick-go="autopilot" class="quick-go-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">+ Add Channel</button>
+        <button id="dashQuickSyncBtn" title="चैनल की ताज़ा वीडियोज़ और स्टैट्स रिफ्रेश करें" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-stone-100 text-ink hover:bg-stone-200 transition">↻ Sync</button>
+        <button id="dashOpenConnectModalBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">+ Connect / Manage YT</button>
       </div>
     </div>
 
@@ -3737,6 +4131,30 @@ function bindViewEvents() {
 
   const dashGoClip = document.getElementById('dashGoClipperBtn');
   if (dashGoClip) dashGoClip.addEventListener('click', () => { state.activeTab = 'clipper'; renderAll(); });
+
+  const dashConnectBtn = document.getElementById('dashOpenConnectModalBtn');
+  if (dashConnectBtn) dashConnectBtn.addEventListener('click', openChannelConnectModal);
+
+  const dashCardConnect = document.getElementById('dashCardConnectBtn');
+  if (dashCardConnect) dashCardConnect.addEventListener('click', openChannelConnectModal);
+
+  const dashQuickReconnect = document.getElementById('dashQuickReconnectBtn');
+  if (dashQuickReconnect) dashQuickReconnect.addEventListener('click', () => {
+    triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: false });
+  });
+
+  const dashQuickSync = document.getElementById('dashQuickSyncBtn');
+  if (dashQuickSync) dashQuickSync.addEventListener('click', () => withButtonLoading(dashQuickSync, 'Syncing...', async () => {
+    if (state.oauth.connected && state.oauth.accessToken) {
+      await syncChannelWithToken(state.oauth.accessToken);
+    } else if (state.oauth.quickHandle && state.oauth.ytApiKey) {
+      await syncChannelByHandle(state.oauth.quickHandle, state.oauth.ytApiKey);
+    } else if (state.oauth.clientId) {
+      triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: true });
+    } else {
+      openChannelConnectModal();
+    }
+  }));
 
   const dashThumbInspect = document.getElementById('dashThumbInspectBtn');
   if (dashThumbInspect) dashThumbInspect.addEventListener('click', () => openVideoStatusModal(v));
@@ -5305,125 +5723,20 @@ function bindViewEvents() {
   });
 
   const ogBtn = document.getElementById('oauthGuideBtn');
-  if (ogBtn) ogBtn.addEventListener('click', () => {
-    openModal('Google OAuth Client ID बनाने का 3-मिनट आसान गाइड', `
-      <ol class="list-decimal pl-4 space-y-2 text-xs leading-relaxed">
-        <li><strong>console.cloud.google.com</strong> पर जाकर अपने Gmail से लॉगिन करें और नया प्रोजेक्ट (जैसे <em>SSIRO-YT-OS</em>) बनाएँ।</li>
-        <li><strong>APIs &amp; Services → Library</strong> में जाकर <strong>YouTube Data API v3</strong> और <strong>YouTube Analytics API</strong> को <strong>Enable</strong> करें।</li>
-        <li><strong>OAuth consent screen</strong> में External चुनकर अपना Gmail Test User में जोड़ें (या Publish करें)।</li>
-        <li><strong>Credentials → Create Credentials → OAuth Client ID → Web application</strong> चुनें।</li>
-        <li><strong>Authorized JavaScript origins</strong> में ठीक यह URL डालें: <code class="bg-stone-100 px-1.5 py-0.5 rounded font-bold">${escapeHtml(location.origin || 'https://kushwahaboys.github.io')}</code></li>
-        <li>जो <strong>Client ID</strong> मिले, उसे यहाँ पेस्ट करें और <strong>Sign in with Google</strong> दबाएँ—बस, आपका चैनल जुड़ जाएगा!</li>
-      </ol>
-    `);
-  });
+  if (ogBtn) ogBtn.addEventListener('click', showOAuthSetupGuideModal);
 
   const qSyncBtn = document.getElementById('quickSyncHandleBtn');
   if (qSyncBtn) qSyncBtn.addEventListener('click', () => withButtonLoading(qSyncBtn, 'Syncing...', async () => {
-    const handleRaw = (document.getElementById('quickYtHandleIn')?.value || '').trim();
-    const apiKey = (document.getElementById('quickYtApiKeyIn')?.value || '').trim();
-    if (!handleRaw || !apiKey) { showToast('Enter both @ChannelHandle and YouTube API Key!', 'error'); return; }
-    state.oauth.quickHandle = handleRaw;
-    state.oauth.ytApiKey = apiKey;
-    saveState();
-    try {
-      const cleanH = handleRaw.replace(/^https?:\/\/(www\.)?youtube\.com\//, '').split('/')[0];
-      const param = cleanH.startsWith('UC') ? `id=${encodeURIComponent(cleanH)}` : `forHandle=${encodeURIComponent(cleanH.startsWith('@') ? cleanH : '@' + cleanH)}`;
-      const chRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails,statistics&${param}&key=${encodeURIComponent(apiKey)}`);
-      if (!chRes.ok) throw new Error(`Channels API ${chRes.status}`);
-      const chData = await chRes.json();
-      const chItem = chData.items?.[0];
-      if (!chItem) throw new Error('Channel not found — check @Handle');
-      const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
-      const chSuffix = chItem.id.startsWith('UC') ? chItem.id.slice(2) : '';
-      const [shortsSet, liveSet] = await Promise.all([
-        fetchPlaylistIdSet(chSuffix ? `UUSH${chSuffix}` : '', {}, apiKey),
-        fetchPlaylistIdSet(chSuffix ? `UULV${chSuffix}` : '', {}, apiKey)
-      ]);
-      let allIds = [], pageTok = '';
-      for (let pg = 0; pg < 3; pg++) {
-        const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}&key=${encodeURIComponent(apiKey)}`);
-        if (!plRes.ok) throw new Error(`Playlist API ${plRes.status}`);
-        const plData = await plRes.json();
-        allIds.push(...(plData.items || []).map(x => x.snippet?.resourceId?.videoId).filter(Boolean));
-        if (!plData.nextPageToken) break;
-        pageTok = plData.nextPageToken;
-      }
-      let allItems = [];
-      for (let i = 0; i < allIds.length; i += 50) {
-        const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${allIds.slice(i, i + 50).join(',')}&key=${encodeURIComponent(apiKey)}`);
-        if (vRes.ok) { const vd = await vRes.json(); allItems.push(...(vd.items || [])); }
-      }
-      const vids = allItems.map(item => {
-        const views = parseInt(item.statistics?.viewCount || '0', 10);
-        const likes = parseInt(item.statistics?.likeCount || '0', 10);
-        const commentCount = parseInt(item.statistics?.commentCount || '0', 10);
-        const tags = item.snippet?.tags || [];
-        const desc = item.snippet?.description || '';
-        const dur = parseIsoDuration(item.contentDetails?.duration || '');
-        const vidType = classifyYouTubeVideoType(item, shortsSet, liveSet);
-        const score = Math.min(95, Math.max(32, (tags.length >= 5 ? 40 : 20) + (desc.length > 200 ? 30 : 12) + (views > 1000 ? 20 : 10)));
-        return {
-          id: item.id, channelId: chItem.id, categoryId: item.snippet?.categoryId || '27',
-          defaultLanguage: item.snippet?.defaultLanguage || '', defaultAudioLanguage: item.snippet?.defaultAudioLanguage || '',
-          thumbUrl: item.snippet?.thumbnails?.maxres?.url || item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
-          isLive: vidType === 'Live',
-          title: item.snippet?.title || 'Untitled', optimizedTitle: item.snippet?.title || 'Untitled',
-          description: desc, optimizedDescription: desc, tags, optimizedTags: [...tags],
-          hashtags: [], optimizedHashtags: ['#SSIRO'], views, likes, commentCount, ctr: 4.5, ctrEstimated: true, predictedCtr: 8.2, avgRetention: 45,
-          publishedAt: item.snippet?.publishedAt || '', duration: dur.formatted,
-          type: vidType,
-          healthScore: score, status: score >= 70 ? 'healthy' : 'critical', issues: score >= 70 ? ['Healthy Metadata'] : ['Needs SEO Optimization'],
-          retentionCurve: [100,78,66,60,54,48,42,36,30], retentionLabels: ['0%','12%','25%','37%','50%','62%','75%','87%','100%'],
-          thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: (item.snippet?.title || '').slice(0, 26), thumbTextNew: 'Click AI Re-Optimize',
-          applied: false, transcript: 'Paste transcript here for clipping...', clips: []
-        };
-      });
-      state.videos = vids;
-      const ex = state.savedChannels.findIndex(x => x.id === chItem.id);
-      const entry = { id: chItem.id, title: chItem.snippet.title, avatar: chItem.snippet?.thumbnails?.default?.url || '', subs: chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '', videos: vids, accessToken: '' };
-      if (ex >= 0) state.savedChannels[ex] = entry; else state.savedChannels.push(entry);
-      state.selectedChannel = chItem.id;
-      state.selectedVideoId = vids[0]?.id || null;
-      state.oauth.channelTitle = chItem.snippet.title;
-      saveState();
-      addLog('Easy Sync', `Synced ${vids.length} videos from ${chItem.snippet.title}`, 'emerald');
-      showToast(`Synced ${vids.length} videos from ${chItem.snippet.title}!`);
-      state.activeTab = 'dashboard';
-      renderAll();
-    } catch (err) {
-      showToast(`Easy Sync failed: ${err.message}`, 'error');
-    }
+    await syncChannelByHandle(
+      (document.getElementById('quickYtHandleIn')?.value || '').trim(),
+      (document.getElementById('quickYtApiKeyIn')?.value || '').trim()
+    );
   }));
 
   const gsiBtn = document.getElementById('googleSignInBtn');
   if (gsiBtn) gsiBtn.addEventListener('click', () => {
     const cid = (document.getElementById('oauthClientIdInput')?.value || state.oauth.clientId || '').trim();
-    if (!cid) { showToast('पहले ऊपर Google OAuth Client ID पेस्ट करें (Guide देखें)', 'error'); return; }
-    state.oauth.clientId = cid;
-    saveState();
-    if (!window.google?.accounts?.oauth2) {
-      showToast('Google Sign-In library loading — कृपया 2 सेकंड बाद फिर दबाएँ', 'info');
-      return;
-    }
-    const client = google.accounts.oauth2.initTokenClient({
-      client_id: cid,
-      scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email',
-      prompt: 'select_account consent',
-      callback: (resp) => {
-        if (resp && resp.access_token) {
-          state.oauth.accessToken = resp.access_token;
-          state.oauth.connected = true;
-          const tokIn = document.getElementById('oauthTokenInput');
-          if (tokIn) tokIn.value = resp.access_token;
-          showToast('Google Sign-In सफल! अब आपके चैनल की वीडियोज़ लोड हो रही हैं...');
-          document.getElementById('syncLiveYtBtn')?.click();
-        } else {
-          showToast('Google Sign-In रद्द या विफल हुआ', 'error');
-        }
-      }
-    });
-    client.requestAccessToken();
+    triggerGoogleOAuthConnect({ fastReconnect: false, autoSync: true, clientIdOverride: cid });
   });
 
   const logoIn = document.getElementById('customLogoUploadIn');
@@ -5448,134 +5761,7 @@ function bindViewEvents() {
 
   const syncYt = document.getElementById('syncLiveYtBtn');
   if (syncYt) syncYt.addEventListener('click', () => withButtonLoading(syncYt, 'Syncing...', async () => {
-    const token = (document.getElementById('oauthTokenInput')?.value || state.oauth.accessToken || '').trim();
-    if (!token) { showToast('Paste your Google OAuth Access Token first', 'error'); return; }
-    state.oauth.accessToken = token;
-    state.oauth.connected = true;
-    try {
-      let userEmail = '';
-      try {
-        const uRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { 'Authorization': `Bearer ${token}` } });
-        if (uRes.ok) { const uData = await uRes.json(); userEmail = uData.email || ''; }
-      } catch (e) { /* optional */ }
-      const chRes = await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails,statistics&mine=true', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (chRes.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
-      if (!chRes.ok) throw new Error(`Channels API ${chRes.status}`);
-      const chData = await chRes.json();
-      const chItem = chData.items?.[0];
-      if (!chItem) throw new Error('No YouTube channel found on this account');
-      const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
-      const chSuffix = chItem.id.startsWith('UC') ? chItem.id.slice(2) : '';
-      const authHdr = { 'Authorization': `Bearer ${token}` };
-      const [shortsSet, liveSet] = await Promise.all([
-        fetchPlaylistIdSet(chSuffix ? `UUSH${chSuffix}` : '', authHdr),
-        fetchPlaylistIdSet(chSuffix ? `UULV${chSuffix}` : '', authHdr)
-      ]);
-      let allIds = [], pageTok = '';
-      for (let pg = 0; pg < 3; pg++) {
-        const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}`, {
-          headers: authHdr
-        });
-        if (!plRes.ok) throw new Error(`Playlist API ${plRes.status}`);
-        const plData = await plRes.json();
-        allIds.push(...(plData.items || []).map(x => x.snippet?.resourceId?.videoId).filter(Boolean));
-        if (!plData.nextPageToken) break;
-        pageTok = plData.nextPageToken;
-      }
-      if (!allIds.length) throw new Error('No uploaded videos found');
-      let allItems = [];
-      for (let i = 0; i < allIds.length; i += 50) {
-        const chunk = allIds.slice(i, i + 50);
-        const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${chunk.join(',')}`, {
-          headers: authHdr
-        });
-        if (vRes.ok) {
-          const vd = await vRes.json();
-          allItems.push(...(vd.items || []));
-        }
-      }
-      const ids = allIds.slice(0, 50);
-      let retentionMap = {};
-      try {
-        const endD = new Date().toISOString().slice(0, 10);
-        const startD = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
-        const aUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=averageViewPercentage&dimensions=video&filters=video==${ids.join(',')}`;
-        const aRes = await fetch(aUrl, { headers: authHdr });
-        if (aRes.ok) {
-          const aData = await aRes.json();
-          (aData.rows || []).forEach(r => { retentionMap[r[0]] = Math.round(Number(r[1]) || 45); });
-        }
-      } catch (e) { /* Analytics optional fallback */ }
-      state.videos = allItems.map(item => {
-        const views = parseInt(item.statistics?.viewCount || '0', 10);
-        const likes = parseInt(item.statistics?.likeCount || '0', 10);
-        const commentCount = parseInt(item.statistics?.commentCount || '0', 10);
-        const tags = item.snippet?.tags || [];
-        const desc = item.snippet?.description || '';
-        const dur = parseIsoDuration(item.contentDetails?.duration || '');
-        const vidType = classifyYouTubeVideoType(item, shortsSet, liveSet);
-        const score = Math.min(95, Math.max(32, (tags.length >= 5 ? 40 : 20) + (desc.length > 200 ? 30 : 12) + (views > 1000 ? 20 : 10)));
-        return {
-          id: item.id,
-          channelId: chItem.id,
-          categoryId: item.snippet?.categoryId || '27',
-          defaultLanguage: item.snippet?.defaultLanguage || '',
-          defaultAudioLanguage: item.snippet?.defaultAudioLanguage || '',
-          thumbUrl: item.snippet?.thumbnails?.maxres?.url || item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
-          isLive: vidType === 'Live',
-          title: item.snippet?.title || 'Untitled',
-          optimizedTitle: item.snippet?.title || 'Untitled',
-          description: desc,
-          optimizedDescription: desc,
-          tags,
-          optimizedTags: [...tags],
-          hashtags: [],
-          optimizedHashtags: ['#SSIRO', '#YouTube'],
-          views,
-          likes,
-          commentCount,
-          ctr: 4.5,
-          ctrEstimated: true,
-          predictedCtr: 8.2,
-          avgRetention: retentionMap[item.id] || 45,
-          publishedAt: item.snippet?.publishedAt || '',
-          duration: dur.formatted,
-          type: vidType,
-          healthScore: score,
-          status: score >= 70 ? 'healthy' : 'critical',
-          issues: score >= 70 ? ['Healthy Metadata'] : ['Needs SEO Optimization', tags.length < 5 ? 'Low Tags' : 'Review Hook'],
-          retentionCurve: [100, 78, 66, 60, 56, 52, 48, 45, 42, 40, 38, 35, 32, 29, 25],
-          retentionLabels: ['0%','7%','14%','21%','28%','35%','42%','50%','57%','64%','71%','78%','85%','92%','100%'],
-          thumbBg: 'from-zinc-900 via-stone-800 to-neutral-900',
-          thumbTextOld: (item.snippet?.title || '').slice(0, 28),
-          thumbTextNew: 'Click AI Re-Optimize',
-          applied: false,
-          transcript: 'Paste video transcript here for AI timestamp clipping...',
-          clips: []
-        };
-      });
-      const chId = chItem.id;
-      const chTitle = chItem.snippet?.title || 'My Channel';
-      const existingIdx = state.savedChannels.findIndex(x => x.id === chId);
-      const chAvatar = chItem.snippet?.thumbnails?.default?.url || '';
-      const chSubs = chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '';
-      const chEntry = { id: chId, title: chTitle, email: userEmail, avatar: chAvatar, subs: chSubs, videos: state.videos, accessToken: token };
-      if (existingIdx >= 0) state.savedChannels[existingIdx] = chEntry;
-      else state.savedChannels.push(chEntry);
-      state.selectedChannel = chId;
-      state.selectedVideoId = state.videos[0].id;
-      state.oauth.channelTitle = chTitle;
-      saveState();
-      addLog('YouTube OAuth', `Synced ${state.videos.length} real videos from ${state.oauth.channelTitle}`, 'emerald');
-      showToast(`Synced ${state.videos.length} live videos from ${state.oauth.channelTitle}!`);
-      state.activeTab = 'dashboard';
-      renderAll();
-    } catch (err) {
-      state.oauth.connected = false;
-      showToast(`Sync failed: ${err.message}`, 'error');
-    }
+    await syncChannelWithToken((document.getElementById('oauthTokenInput')?.value || '').trim());
   }));
 
   const schSel = document.getElementById('scheduleHoursSelect');
@@ -5619,8 +5805,9 @@ document.getElementById('autopilotToggle').addEventListener('click', () => {
 document.getElementById('channelSelector').addEventListener('change', e => {
   const val = e.target.value;
   if (val === 'oauth') {
-    state.activeTab = 'autopilot';
-    showToast('Sign in with Google to add another channel (or Manager Brand Account)', 'info');
+    renderHeaderAndPoolStatus();
+    openChannelConnectModal();
+    return;
   } else {
     state.selectedChannel = val;
     const ch = state.savedChannels.find(x => x.id === val);
