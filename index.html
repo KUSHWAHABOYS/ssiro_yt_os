@@ -112,11 +112,15 @@
       </div>
 
       <div class="flex items-center gap-2">
-        <select id="channelSelector" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 text-ink focus:outline-none focus:border-ink max-w-[155px] sm:max-w-[210px] truncate">
-          <option value="ch1">Decoding Indology (Demo)</option>
-          <option value="ch2">Sanatan Samiksha (Demo)</option>
-          <option value="ch3">Connect My Channel (OAuth)</option>
+        <select id="channelSelector" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 text-ink focus:outline-none focus:border-ink max-w-[140px] sm:max-w-[190px] truncate">
+          <option value="live">My Channel (Fresh)</option>
+          <option value="oauth">Connect YouTube OAuth</option>
         </select>
+
+        <button id="installPwaBtn" class="inline-flex items-center gap-1.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-xl hover:bg-emerald-100 transition" title="Install as Mobile / PC App">
+          <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Install App</span>
+        </button>
 
         <button id="runAuditBtn" class="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold bg-ink text-white px-3 py-1.5 rounded-xl hover:bg-zinc-800 transition">
           <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
@@ -409,54 +413,37 @@ const AI_PROVIDERS_CATALOG = [
 
 let state = {
   activeTab: 'dashboard',
-  selectedChannel: 'ch1',
-  selectedVideoId: 'vid_01',
+  selectedChannel: 'live',
+  selectedVideoId: null,
   autopilot: true,
   dailySafeCap: 4,
   scheduleHours: 6,
-  videos: JSON.parse(JSON.stringify(DEFAULT_VIDEOS)),
-  comments: JSON.parse(JSON.stringify(DEFAULT_COMMENTS)),
-  logs: JSON.parse(JSON.stringify(DEFAULT_LOGS)),
+  videos: [],
+  comments: [],
+  logs: [],
   providers: AI_PROVIDERS_CATALOG.map(p => ({ ...p, apiKey: '', enabled: true, status: 'idle' })),
   oauth: { clientId: '', accessToken: '', connected: false, channelTitle: '' },
   chatMessages: [
-    { role: 'assistant', provider: 'Master Manager', text: 'नमस्ते! मैं SSIRO YT OS (SSIRO YT Solution) का Master Manager हूँ। आपके चैनल का पूरा डेटा, ट्रांसक्रिप्ट और Analytics यहाँ लोड हैं। आप मुझसे किसी भी वीडियो का SEO, स्क्रिप्ट, थंबनेल आइडिया या लाइव स्ट्रीम कटिंग प्लान पूछ सकते हैं—या ऊपर से अपना मनपसंद AI चुन सकते हैं।' }
+    { role: 'assistant', provider: 'SSIRO Master Manager', text: 'नमस्ते! SSIRO YT OS का नया फ़्रेश वर्कस्पेस तैयार है। शुरू करने के लिए अपना YouTube OAuth जोड़ें, Studio CSV अपलोड करें, या Thumbnail Lab / Live Clipper में अपना टाइटल, PDF या ट्रांसक्रिप्ट डालें।' }
   ],
   customThumbPreview: null,
   thumbLab: {
-    inputMode: 'video', // 'video' | 'title' | 'doc'
+    inputMode: 'title', // 'video' | 'title' | 'doc'
     manualTitle: '',
     docName: '',
     docText: '',
     sizeRatio: '16:9',
-    overrideFormat: 'auto', // 'auto' | 'standard' | 'debate'
-    debatePhotoMode: 'my_plus_ai', // 'both' | 'my_plus_ai' | 'symbolic'
+    overrideFormat: 'auto',
+    debatePhotoMode: 'my_plus_ai',
     hostPhoto: null,
     opponentPhoto: null,
-    opponentAiPrompt: 'गंभीर विद्वान डिबेटर, हल्की छाया में (cinematic silhouette), तर्क करते हुए भाव',
-    detected: {
-      niche: 'History & Archaeology',
-      subNiche: 'Ancient Inscriptions & Proof',
-      format: 'standard',
-      mood: 'Investigative & Authoritative',
-      font: 'Khand Bold',
-      heritageLock: true,
-      summary: 'सम्राट अशोक के शिलालेखों और पाली बनाम संस्कृत के पुरातात्विक प्रमाणों पर आधारित विश्लेषण।',
-      patterns: [
-        'Pattern 1: Original Stone Inscription + Red Zoom Circle + 2-Line Mystery Hook',
-        'Pattern 2: Timeline / Script Split Comparison (Brahmi vs Devanagari)',
-        'Pattern 3: High-Contrast Creator Reaction + 3-Word Bold Proof Headline'
-      ]
-    },
-    variants: [
-      { id: 'A', label: 'Variant A — Core Evidence & Proof', hook1: '2,500 साल पुराना', hook2: 'असली शिलालेख सच!', angle: 'Direct Archaeological Proof', prompt: '16:9 YouTube documentary thumbnail, Khand Bold 2-line Hindi text "2,500 साल पुराना / असली शिलालेख सच!" on left negative space, glowing Ashokan stone inscription with red highlight circle on right, warm museum lighting, bottom-right corner clear for timestamp, Museum & Heritage Safety Lock.' },
-      { id: 'B', label: 'Variant B — Contrast / Comparison', hook1: 'पाली या संस्कृत?', hook2: 'सबूत किसके साथ?', angle: 'Head-to-Head Proof Split', prompt: '16:9 split-screen comparison thumbnail, left ancient palm-leaf Pali manuscript in warm amber, right carved Sanskrit stone pillar in cool slate, bold Khand Bold Hindi headline "पाली या संस्कृत? / सबूत किसके साथ?" centered top-safe, crisp contrast.' },
-      { id: 'C', label: 'Variant C — Bold Face & 3-Word Punch', hook1: 'किताबों ने', hook2: 'ये छिपाया!', angle: 'Emotion + Minimalist Hook', prompt: '16:9 high-CTR minimalist thumbnail, expressive Indian documentary host on left with subtle dramatic rim light, dark clean slate background on right with giant yellow-white Khand Bold Hindi text "किताबों ने / ये छिपाया!", zero clutter.' }
-    ],
-    slots: [null, null, null], // 3 uploaded test thumbnails (A, B, C)
+    opponentAiPrompt: '',
+    detected: null,
+    variants: [],
+    slots: [null, null, null],
     winnerSlot: 0,
-    simView: 'mobile', // 'mobile' | 'dark' | 'sidebar'
-    wikiQuery: 'Ashoka pillar inscription Brahmi',
+    simView: 'mobile',
+    wikiQuery: '',
     wikiImages: [],
     selectedWikiUrls: [],
     strictPhotoLock: true
@@ -464,17 +451,18 @@ let state = {
   clipperLab: {
     platform: 'yt_shorts',
     autoRecommendStyle: true,
-    selectedSkills: ['sanatan-samiksha-debate-shorts'],
+    selectedSkills: [],
     smartBleep: true,
-    customEditNote: 'हर वीडियो में पिछली वीडियो से अलग नयापन (fresh visual variety) रखें।',
+    customEditNote: '',
     outputDir: 'D:\\SSIRO_Clips',
     localVideoUrl: null,
     localVideoName: '',
     previewRange: null,
+    customTranscript: '',
     storyboards: {}
   },
-  radarResults: null,
-  scriptResult: null,
+  radarResults: [],
+  scriptResult: '',
   repurposeResult: null
 };
 
@@ -585,6 +573,7 @@ function getActiveProviders() {
 }
 
 function getSelectedVideo() {
+  if (!state.videos || state.videos.length === 0) return null;
   return state.videos.find(v => v.id === state.selectedVideoId) || state.videos[0];
 }
 
@@ -1324,6 +1313,10 @@ function renderHeaderAndPoolStatus() {
 function renderLiveLog() {
   const feed = document.getElementById('liveLogFeed');
   if (!feed) return;
+  if (!state.logs.length) {
+    feed.innerHTML = `<div class="text-xs text-muted py-6 text-center">No activity yet. Actions you run will appear here in real time.</div>`;
+    return;
+  }
   const dotColors = { emerald: 'bg-emeraldpro', crimson: 'bg-crimson', amber: 'bg-amberpro', ink: 'bg-ink' };
   feed.innerHTML = state.logs.map(l => `
     <div class="flex gap-2.5 items-start">
@@ -1366,7 +1359,46 @@ function moduleHeader(modId, extraRightHtml = '') {
 // VIEW 1: COMMAND HOME (DAYLIGHT BENTO DASHBOARD)
 // ============================================================================
 function renderDashboardView() {
-  const v = getSelectedVideo();
+  const v = getSelectedVideo() || { id: 'custom', title: state.thumbLab.manualTitle || state.thumbLab.docName || 'Custom Topic', ctr: 0, avgRetention: 0, views: 0, duration: '00:00', issues: [], transcript: state.clipperLab.customTranscript || '', description: '', clips: [] };
+  document.querySelectorAll('.quick-go-btn').forEach(btn => {
+    btn.addEventListener('click', () => { state.activeTab = btn.getAttribute('data-quick-go'); renderAll(); });
+  });
+  if (!v) {
+    return `
+      ${moduleHeader('dashboard')}
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Channel Avg CTR</div><div class="mt-1 text-2xl font-extrabold text-ink">—</div></div>
+        <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Avg Retention</div><div class="mt-1 text-2xl font-extrabold text-ink">—</div></div>
+        <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Monitored Videos</div><div class="mt-1 text-2xl font-extrabold text-ink">0</div></div>
+        <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Auto-Fixes Ready</div><div class="mt-1 text-2xl font-extrabold text-emeraldpro">0</div></div>
+      </div>
+
+      <div class="bento-card p-6 sm:p-8 text-center space-y-4">
+        <div class="w-12 h-12 rounded-2xl bg-red-50 text-crimson mx-auto flex items-center justify-center">
+          <i data-lucide="sparkles" class="w-6 h-6"></i>
+        </div>
+        <div class="max-w-lg mx-auto space-y-1.5">
+          <h2 class="text-base sm:text-lg font-bold text-ink">SSIRO YT OS — Clean Workspace Ready</h2>
+          <p class="text-xs text-muted leading-relaxed">कोई पुराना डेमो डेटा नहीं है। जब आप अपना चैनल कनेक्ट करेंगे या अपना टाइटल, PDF/Word, या ट्रांसक्रिप्ट डालेंगे, तभी यहाँ असली विश्लेषण और फ़िक्स दिखेंगे।</p>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl mx-auto pt-2 text-left">
+          <button data-quick-go="autopilot" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1">
+            <div class="text-xs font-bold text-ink">1. Connect Keys &amp; YouTube</div>
+            <div class="text-[11px] text-muted">Add free AI Keys &amp; Google OAuth to sync your real channel.</div>
+          </button>
+          <button data-quick-go="thumbnail" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1">
+            <div class="text-xs font-bold text-ink">2. Build 3 Thumbnails (A/B/C)</div>
+            <div class="text-[11px] text-muted">Enter Title or upload PDF/Word to research &amp; design thumbnails.</div>
+          </button>
+          <button data-quick-go="clipper" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1">
+            <div class="text-xs font-bold text-ink">3. Cut Shorts &amp; Debate Parts</div>
+            <div class="text-[11px] text-muted">Paste transcript or load video to extract clips &amp; FFmpeg script.</div>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
   const avgCtr = (state.videos.reduce((s, x) => s + x.ctr, 0) / state.videos.length).toFixed(1);
   const avgRet = Math.round(state.videos.reduce((s, x) => s + x.avgRetention, 0) / state.videos.length);
   const pendingFixes = state.videos.filter(x => !x.applied && x.status !== 'healthy').length;
@@ -1378,42 +1410,34 @@ function renderDashboardView() {
       </select>
     `)}
 
-    <!-- KPI BENTO ROW -->
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
       <div class="bento-card p-4">
         <div class="text-[11px] font-medium text-muted">Channel Avg CTR</div>
         <div class="mt-1 flex items-baseline gap-2">
           <span class="text-2xl font-extrabold text-ink">${avgCtr}%</span>
-          <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">+2.1%</span>
         </div>
       </div>
       <div class="bento-card p-4">
         <div class="text-[11px] font-medium text-muted">Avg Retention</div>
         <div class="mt-1 flex items-baseline gap-2">
           <span class="text-2xl font-extrabold text-ink">${avgRet}%</span>
-          <span class="text-[11px] font-medium text-muted">Watch Curve</span>
         </div>
       </div>
       <div class="bento-card p-4">
         <div class="text-[11px] font-medium text-muted">Monitored Videos</div>
         <div class="mt-1 flex items-baseline gap-2">
           <span class="text-2xl font-extrabold text-ink">${state.videos.length}</span>
-          <span class="text-[11px] font-semibold text-muted">24/7 Sync</span>
         </div>
       </div>
       <div class="bento-card p-4">
         <div class="text-[11px] font-medium text-muted">Auto-Fixes Ready</div>
         <div class="mt-1 flex items-baseline gap-2">
           <span class="text-2xl font-extrabold ${pendingFixes > 0 ? 'text-crimson' : 'text-emeraldpro'}">${pendingFixes}</span>
-          <span class="text-[11px] font-semibold ${pendingFixes > 0 ? 'text-crimson bg-red-50' : 'text-emerald-700 bg-emerald-50'} px-1.5 py-0.5 rounded-md">${pendingFixes > 0 ? 'Action Needed' : 'All Healthy'}</span>
         </div>
       </div>
     </div>
 
-    <!-- MAIN 2-COLUMN BENTO GRID -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-
-      <!-- LEFT BENTO: VIDEO DIAGNOSIS & AUTO-FIX -->
       <div class="lg:col-span-6 bento-card p-4 sm:p-5 flex flex-col justify-between gap-4">
         <div class="space-y-3.5">
           <div class="flex items-center justify-between">
@@ -1422,79 +1446,35 @@ function renderDashboardView() {
             </h2>
             <span class="text-xs font-bold px-2 py-0.5 rounded-lg ${v.healthScore >= 75 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-crimson'}">Health ${v.healthScore}/100</span>
           </div>
-
           <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
             <div class="sm:col-span-5">${renderThumbnailArt(v, v.applied)}</div>
             <div class="sm:col-span-7 flex flex-wrap gap-1.5 content-start">
               ${v.issues.map(iss => `<span class="text-[11px] font-semibold px-2.5 py-1 rounded-lg ${v.applied ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${escapeHtml(iss)}</span>`).join('')}
             </div>
           </div>
-
-          <!-- BEFORE / AFTER DIFF -->
           <div class="rounded-xl bg-[#F7F6F2] border border-warmborder p-3 space-y-2.5">
-            <div>
-              <div class="text-[10px] font-bold uppercase tracking-wider text-muted">Current Title</div>
-              <div class="text-xs text-muted line-through mt-0.5">${escapeHtml(v.title)}</div>
-            </div>
-            <div class="pt-2 border-t border-warmborder">
-              <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">AI Optimized Title (Projected CTR ${v.predictedCtr}%)</div>
-              <div class="text-xs font-bold text-ink mt-0.5">${escapeHtml(v.optimizedTitle)}</div>
-            </div>
-            <div class="pt-2 border-t border-warmborder flex flex-wrap gap-1">
-              ${v.optimizedHashtags.map(h => `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-warmborder text-ink">${escapeHtml(h)}</span>`).join('')}
-            </div>
+            <div><div class="text-[10px] font-bold uppercase tracking-wider text-muted">Current Title</div><div class="text-xs text-muted line-through mt-0.5">${escapeHtml(v.title)}</div></div>
+            <div class="pt-2 border-t border-warmborder"><div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">AI Optimized Title</div><div class="text-xs font-bold text-ink mt-0.5">${escapeHtml(v.optimizedTitle)}</div></div>
           </div>
         </div>
-
         <div class="flex flex-wrap gap-2">
-          <button id="dashApplyFixBtn" class="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold ${v.applied ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition flex items-center justify-center gap-1.5">
-            <i data-lucide="${v.applied ? 'check-circle-2' : 'zap'}" class="w-4 h-4"></i>
-            <span>${v.applied ? 'Applied to YouTube' : 'Approve & Apply Fix'}</span>
-          </button>
+          <button id="dashApplyFixBtn" class="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold ${v.applied ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">${v.applied ? 'Applied to YouTube' : 'Approve & Apply Fix'}</button>
           <button id="dashRegenSeoBtn" class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink transition">AI Re-Optimize</button>
           <button id="dashPasteBtn" class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-white border border-warmborder hover:bg-stone-50 text-ink transition">Paste Paid AI</button>
         </div>
       </div>
 
-      <!-- RIGHT BENTO: LIVE STREAM CUT + THUMBNAIL A/B LAB -->
       <div class="lg:col-span-6 flex flex-col gap-4">
         <div class="bento-card p-4 sm:p-5 space-y-3">
           <div class="flex items-center justify-between gap-2">
-            <div>
-              <h2 class="text-sm font-bold text-ink">Live Stream Cut &amp; Viral Shorts</h2>
-              <p class="text-[11px] text-muted">Audience Retention Curve — Green = Keep/Short, Red = Cut</p>
-            </div>
+            <div><h2 class="text-sm font-bold text-ink">Live Stream Cut &amp; Viral Shorts</h2><p class="text-[11px] text-muted">Audience Retention Curve</p></div>
             <button id="dashGoClipperBtn" class="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800 transition shrink-0">FFmpeg Clips</button>
           </div>
-          <div class="relative h-44 w-full">
-            <canvas id="dashRetentionCanvas"></canvas>
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            ${v.clips.slice(0, 2).map(c => `
-              <div class="p-2.5 rounded-xl border ${c.kind === 'cut' ? 'bg-red-50/60 border-red-200' : 'bg-emerald-50/60 border-emerald-200'} flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="text-[11px] font-bold text-ink truncate">${escapeHtml(c.label)}</div>
-                  <div class="text-[10px] text-muted">${c.start} → ${c.end}</div>
-                </div>
-                <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-md ${c.kind === 'cut' ? 'bg-crimson text-white' : 'bg-emeraldpro text-white'}">${c.kind === 'cut' ? 'CUT' : c.score + '%'}</span>
-              </div>
-            `).join('')}
-          </div>
+          <div class="relative h-44 w-full"><canvas id="dashRetentionCanvas"></canvas></div>
         </div>
-
-        <div class="bento-card p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div class="w-full sm:w-1/2 space-y-1.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-ink">Thumbnail A/B Lab</span>
-              <span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">+${(v.predictedCtr - v.ctr).toFixed(1)}% CTR</span>
-            </div>
-            <p class="text-[11px] text-muted">Vision AI compares your current thumbnail against high-curiosity Hindi packaging.</p>
-            <button id="dashOpenThumbLab" class="mt-1 text-xs font-semibold text-crimson hover:underline">Open Full Thumbnail Lab →</button>
-          </div>
-          <div class="w-full sm:w-1/2 grid grid-cols-2 gap-2">
-            ${renderThumbnailArt(v, false, true)}
-            ${renderThumbnailArt(v, true, true)}
-          </div>
+        <div class="bento-card p-4 flex items-center justify-between gap-3">
+          <div><div class="text-xs font-bold text-ink">Thumbnail Studio (A/B/C)</div><p class="text-[11px] text-muted">Build &amp; test 3 variations for this video.</p></div>
+          <button id="dashOpenThumbLab" class="px-3 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 shrink-0">Open Thumbnail Lab</button>
         </div>
       </div>
     </div>
@@ -1506,6 +1486,20 @@ function renderDashboardView() {
 // ============================================================================
 function renderDoctorView() {
   const v = getSelectedVideo();
+  if (!v) {
+    return `
+      ${moduleHeader('doctor', `
+        <label class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold bg-white border border-warmborder px-3 py-1.5 rounded-xl hover:bg-stone-50">
+          <i data-lucide="upload" class="w-3.5 h-3.5"></i> Import Studio CSV
+          <input id="csvImportInput" type="file" accept=".csv" class="hidden" />
+        </label>
+      `)}
+      <div class="bento-card p-6 text-center space-y-2">
+        <div class="text-sm font-bold text-ink">No Channel Videos Synced Yet</div>
+        <p class="text-xs text-muted">Go to <strong>AI Pool &amp; 24/7 Kit</strong> to connect your YouTube OAuth, or upload a YouTube Studio CSV above.</p>
+      </div>
+    `;
+  }
   return `
     ${moduleHeader('doctor', `
       <label class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold bg-white border border-warmborder px-3 py-1.5 rounded-xl hover:bg-stone-50">
@@ -1561,6 +1555,15 @@ function renderDoctorView() {
 // ============================================================================
 function renderSeoView() {
   const v = getSelectedVideo();
+  if (!v) {
+    return `
+      ${moduleHeader('seo')}
+      <div class="bento-card p-6 text-center space-y-2">
+        <div class="text-sm font-bold text-ink">No Video Loaded for SEO Surgeon</div>
+        <p class="text-xs text-muted">Sync your YouTube channel in <strong>AI Pool &amp; 24/7 Kit</strong> to inspect and optimize your video titles, descriptions, and tags.</p>
+      </div>
+    `;
+  }
   return `
     ${moduleHeader('seo', `
       <select id="seoVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 max-w-[240px] truncate">
@@ -1662,7 +1665,7 @@ ${video.transcript.slice(0, 1200)}`;
 }
 
 function renderClipperView() {
-  const v = getSelectedVideo();
+  const v = getSelectedVideo() || { id: 'custom_clip', title: state.clipperLab.localVideoName || 'Custom Transcript / Video', transcript: state.clipperLab.customTranscript || '', clips: [] };
   const cl = state.clipperLab;
   const keepClips = v.clips.filter(c => c.kind !== 'cut');
   const ffmpegOneLiner = keepClips.map((c, i) =>
@@ -1960,10 +1963,10 @@ function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
 }
 
 function renderThumbnailView() {
-  const v = getSelectedVideo();
+  const v = getSelectedVideo() || { id: 'custom_thumb', title: state.thumbLab.manualTitle || state.thumbLab.docName || 'Untitled Topic', ctr: 0, views: 0, duration: '00:00', thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: 'NONE', thumbTextNew: 'NEW', transcript: '', description: '' };
   const tl = state.thumbLab;
   const det = tl.detected;
-  const activeTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || 'Untitled Topic');
+  const activeTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || 'Your Video Title');
 
   return `
     ${moduleHeader('thumbnail', `
@@ -2017,19 +2020,20 @@ function renderThumbnailView() {
         </div>
       `}
 
-      <!-- AUTO-CLASSIFIED INTELLIGENCE STRIP -->
-      <div class="pt-2 border-t border-warmborder flex flex-wrap items-center gap-1.5">
-        <span class="text-[10px] font-bold uppercase tracking-wider text-muted mr-1">Agent Auto-Detected:</span>
-        <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-stone-100 text-ink">Niche: ${escapeHtml(det.niche)}</span>
-        <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-stone-100 text-ink">${escapeHtml(det.subNiche)}</span>
-        <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${det.format === 'debate' ? 'bg-red-50 text-crimson border border-red-200' : 'bg-emerald-50 text-emerald-700'}">${det.format === 'debate' ? 'Debate Skill Active' : 'Standard Format'}</span>
-        <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800">Font: ${escapeHtml(det.font)}</span>
-        ${det.heritageLock ? `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Heritage Safety Lock ON</span>` : ''}
-      </div>
+      ${det ? `
+        <div class="pt-2 border-t border-warmborder flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-muted mr-1">Agent Auto-Detected:</span>
+          <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-stone-100 text-ink">Niche: ${escapeHtml(det.niche)}</span>
+          <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-stone-100 text-ink">${escapeHtml(det.subNiche)}</span>
+          <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${det.format === 'debate' ? 'bg-red-50 text-crimson border border-red-200' : 'bg-emerald-50 text-emerald-700'}">${det.format === 'debate' ? 'Debate Skill Active' : 'Standard Format'}</span>
+          <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800">Font: ${escapeHtml(det.font)}</span>
+          ${det.heritageLock ? `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Heritage Safety Lock ON</span>` : ''}
+        </div>
+      ` : ''}
     </div>
 
     <!-- CONDITIONAL DEBATE SKILL PANEL (ONLY SHOWN WHEN DEBATE IS DETECTED OR FORCED) -->
-    ${det.format === 'debate' ? `
+    ${(det && det.format === 'debate') ? `
       <div class="bento-card p-4 border-red-200 bg-red-50/30 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -2113,13 +2117,20 @@ function renderThumbnailView() {
           ` : `<div class="text-[11px] text-muted bg-[#F7F6F2] px-3 py-2 rounded-xl">Click <strong>Find Free Photos</strong> to fetch real public-domain images for your topic (100% Free, No API Key).</div>`}
         </div>
 
-        <div class="bento-card p-4 space-y-2">
-          <div class="text-xs font-bold text-ink">Research Summary &amp; Viral Patterns Found</div>
-          <p class="text-[11px] text-muted">${escapeHtml(det.summary)}</p>
-          <div class="space-y-1">
-            ${det.patterns.map((pt, i) => `<div class="text-[11px] px-2.5 py-1 rounded-lg bg-[#F7F6F2] text-ink"><strong>#${i+1}:</strong> ${escapeHtml(pt)}</div>`).join('')}
+        ${det ? `
+          <div class="bento-card p-4 space-y-2">
+            <div class="text-xs font-bold text-ink">Research Summary &amp; Viral Patterns Found</div>
+            <p class="text-[11px] text-muted">${escapeHtml(det.summary)}</p>
+            <div class="space-y-1">
+              ${det.patterns.map((pt, i) => `<div class="text-[11px] px-2.5 py-1 rounded-lg bg-[#F7F6F2] text-ink"><strong>#${i+1}:</strong> ${escapeHtml(pt)}</div>`).join('')}
+            </div>
           </div>
-        </div>
+        ` : `
+          <div class="bento-card p-5 text-center space-y-1.5">
+            <div class="text-xs font-bold text-ink">Ready for Your Topic</div>
+            <p class="text-[11px] text-muted">ऊपर अपना टाइटल लिखें या PDF/Word फ़ाइल डालकर <strong>Auto-Analyze &amp; Build A, B, C</strong> दबाएँ—तभी यहाँ 3 यूनीक थंबनेल और 2D ब्लूप्रिंट बनेंगे।</p>
+          </div>
+        `}
 
         ${tl.variants.map(vr => `
           <div class="bento-card p-4 space-y-2.5">
@@ -2217,16 +2228,12 @@ function renderThumbnailView() {
 // VIEW 6: TREND & COMPETITOR RADAR
 // ============================================================================
 function renderRadarView() {
-  const ideas = state.radarResults || [
-    { topic: 'अशोक के शिलालेखों की भाषा: पाली, प्राकृत या संस्कृत? (Primary Evidence)', demand: 'Very High', competition: 'Low Gap', hook: '90% लोग इस एक पत्थर के लेख को गलत पढ़ते हैं...' },
-    { topic: 'राजा भोज के 11वीं सदी के मैकेनिकल यंत्र बनाम ग्रीक ऑटोमेटा', demand: 'High', competition: 'Medium', hook: 'क्या प्राचीन भारत में सच में प्रोग्रामेबल मशीनें थीं?' },
-    { topic: 'ब्राह्मी से देवनागरी तक: भारतीय लिपियों के विकास का असली टाइमलाइन', demand: 'High', competition: 'Low Gap', hook: 'आज आप जो हिंदी लिखते हैं, वह 2300 साल पहले कैसी दिखती थी?' }
-  ];
+  const ideas = state.radarResults || [];
   return `
     ${moduleHeader('radar')}
     <div class="bento-card p-5 space-y-4">
       <div class="flex flex-col sm:flex-row gap-2">
-        <input id="radarNicheInput" type="text" placeholder="Enter niche or competitor topic (e.g. Indian Archaeology, Ancient Science, Debate)..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" value="Ancient Indian History & Archaeology" />
+        <input id="radarNicheInput" type="text" placeholder="Enter any niche or topic to scan viral gaps..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" value="" />
         <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Scan Viral Gaps</button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -2252,31 +2259,26 @@ function renderRadarView() {
 // VIEW 7: SCRIPT & HOOK ARCHITECT
 // ============================================================================
 function renderScriptView() {
-  const output = state.scriptResult || `🎬 00:00–00:30 VIRAL HOOK (Pattern Interrupt)\n"अगर मैं आपसे कहूँ कि जिस भाषा को हम सबसे पुराना मानते हैं, उसका सबसे पहला पत्थर पर लिखा प्रमाण किसी और लिपि और भाषा में मिलता है—तो क्या आप यकीन करेंगे?"\n\n📌 00:30–02:30 CONTEXT & EVIDENCE\n- सम्राट अशोक के 260 BCE के गिरनार और सारनाथ शिलालेख दिखाएँ।\n- [B-ROLL CUE]: हाई-रेज़ोल्यूशन ब्राह्मी शिलालेख पर लाल बॉक्स हाइलाइट।\n\n🔥 02:30–05:00 CORE REVEAL + RETENTION LOOP\n- तुलनात्मक चार्ट: वैदिक संस्कृत बनाम पाली व्याकरण।`;
+  const output = state.scriptResult || 'Enter your video topic on the left and click Generate High-Retention Script.';
   return `
     ${moduleHeader('script')}
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
       <div class="lg:col-span-5 bento-card p-5 space-y-3">
         <div>
           <label class="text-xs font-bold block mb-1">Video Topic / Title</label>
-          <input id="scriptTopicInput" type="text" value="Pali vs Sanskrit Archaeological Proof" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+          <input id="scriptTopicInput" type="text" placeholder="Enter your video topic..." value="" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
         </div>
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="text-xs font-bold block mb-1">Format</label>
             <select id="scriptFormatSelect" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white">
-              <option>Documentary (8-12 min)</option>
-              <option>Explainer (Dhruv Style)</option>
-              <option>YouTube Short (60 sec)</option>
-              <option>Live Stream Outline</option>
+              <option>Documentary (8-12 min)</option><option>Explainer (Dhruv Style)</option><option>YouTube Short (60 sec)</option><option>Live Stream Outline</option>
             </select>
           </div>
           <div>
             <label class="text-xs font-bold block mb-1">Language</label>
             <select id="scriptLangSelect" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white">
-              <option>Hindi (Devanagari)</option>
-              <option>Hinglish</option>
-              <option>English</option>
+              <option>Hindi (Devanagari)</option><option>Hinglish</option><option>English</option>
             </select>
           </div>
         </div>
@@ -2297,6 +2299,15 @@ function renderScriptView() {
 // VIEW 8: COMMENT MINER & AUTO-REPLY STUDIO
 // ============================================================================
 function renderCommentsView() {
+  if (!state.comments.length) {
+    return `
+      ${moduleHeader('comments')}
+      <div class="bento-card p-6 text-center space-y-2">
+        <div class="text-sm font-bold text-ink">No Comments Loaded Yet</div>
+        <p class="text-xs text-muted">Sync your YouTube channel in <strong>AI Pool &amp; 24/7 Kit</strong> to pull real viewer comments and draft smart replies.</p>
+      </div>
+    `;
+  }
   return `
     ${moduleHeader('comments')}
     <div class="space-y-3">
@@ -2328,6 +2339,15 @@ function renderCommentsView() {
 // ============================================================================
 function renderRepurposeView() {
   const v = getSelectedVideo();
+  if (!v) {
+    return `
+      ${moduleHeader('repurpose')}
+      <div class="bento-card p-6 text-center space-y-2">
+        <div class="text-sm font-bold text-ink">No Video Loaded to Repurpose</div>
+        <p class="text-xs text-muted">Sync your YouTube video first to generate Community Polls, Telegram Broadcasts, and X Threads.</p>
+      </div>
+    `;
+  }
   const rep = state.repurposeResult || {
     communityPoll: `📊 कम्युनिटी पोल:\nक्या आप मानते हैं कि सम्राट अशोक के शिलालेखों की भाषा पाली के सबसे करीब थी?\n1️⃣ हाँ, पुरातात्विक प्रमाण यही कहते हैं\n2️⃣ नहीं, संस्कृत ज़्यादा प्राचीन है\n3️⃣ दोनों पर पूरा वीडियो देखें (लिंक कमेंट में 👇)`,
     telegramPost: `🔥 नया एक्सक्लूसिव वीडियो लाइव!\n\n📌 ${v.optimizedTitle}\n\nइस वीडियो में हमने बिना किसी अफ़वाह के सीधे शिलालेखों और मूल स्रोतों से सच दिखाया है।\n▶️ अभी देखें: https://youtube.com/watch?v=${v.id}`,
@@ -2528,7 +2548,7 @@ function bindViewEvents() {
   // Dashboard events
   const dashPicker = document.getElementById('dashVideoPicker');
   if (dashPicker) dashPicker.addEventListener('change', e => { state.selectedVideoId = e.target.value; renderAll(); });
-  if (document.getElementById('dashRetentionCanvas')) renderRetentionChart('dashRetentionCanvas', v);
+  if (document.getElementById('dashRetentionCanvas') && v.retentionCurve) renderRetentionChart('dashRetentionCanvas', v);
 
   const dashApply = document.getElementById('dashApplyFixBtn');
   if (dashApply) dashApply.addEventListener('click', () => applyFixToYouTube(v.id));
@@ -2752,6 +2772,7 @@ function bindViewEvents() {
   const scanTr = document.getElementById('analyzeTranscriptBtn');
   if (scanTr) scanTr.addEventListener('click', async () => {
     v.transcript = document.getElementById('clipperTranscriptInput').value;
+    state.clipperLab.customTranscript = v.transcript;
     scanTr.textContent = 'Scanning...';
     const res = await runMasterAI({
       taskType: 'transcript',
@@ -3243,13 +3264,11 @@ document.getElementById('autopilotToggle').addEventListener('click', () => {
 });
 
 document.getElementById('channelSelector').addEventListener('change', e => {
-  if (e.target.value === 'ch3') {
+  if (e.target.value === 'oauth') {
     state.activeTab = 'autopilot';
     showToast('Connect your channel via Google OAuth below', 'info');
   } else {
     state.selectedChannel = e.target.value;
-    const first = state.videos.find(x => x.channelId === state.selectedChannel) || state.videos[0];
-    state.selectedVideoId = first.id;
   }
   renderAll();
 });
@@ -3292,6 +3311,26 @@ document.getElementById('openHelpBtn').addEventListener('click', () => {
 // INIT
 loadState();
 renderAll();
+let deferredPwaPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredPwaPrompt = e;
+});
+document.getElementById('installPwaBtn').addEventListener('click', async () => {
+  if (deferredPwaPrompt) {
+    deferredPwaPrompt.prompt();
+    await deferredPwaPrompt.userChoice;
+    deferredPwaPrompt = null;
+    return;
+  }
+  openModal('Install SSIRO YT OS (Mobile & PC App / PWA)', `
+    <div class="space-y-3 text-xs leading-relaxed">
+      <p><strong>Android / Mobile Chrome:</strong> ऊपर दाएँ <strong>⋮ (3 Dots)</strong> मेन्यू दबाएँ → <strong>Add to Home screen / Install app</strong> चुनें।</p>
+      <p><strong>PC (Chrome / Edge):</strong> ब्राउज़र के एड्रेस बार (URL बॉक्स) के दाईं तरफ़ बने <strong>Install (⊕ / Monitor)</strong> आइकन पर क्लिक करें।</p>
+      <p class="text-muted">इंस्टॉल होने के बाद यह बिना एड्रेस बार के बिल्कुल एक स्वतंत्र ऐप की तरह खुलेगा।</p>
+    </div>
+  `);
+});
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
