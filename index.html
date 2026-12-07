@@ -2211,6 +2211,21 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
   return true;
 }
 
+function switchToSavedChannel(cid, { closeDialog = false, showSwitchToast = false } = {}) {
+  const ch = state.savedChannels.find(x => x.id === cid);
+  if (!ch) return false;
+  state.selectedChannel = ch.id;
+  state.videos = normalizeCachedVideos(ch.videos || [], ch.typeVerified || 0);
+  state.selectedVideoId = state.videos[0]?.id || null;
+  state.oauth.accessToken = ch.accessToken || '';
+  state.oauth.connected = Boolean(ch.accessToken);
+  state.oauth.channelTitle = ch.title;
+  saveState();
+  if (closeDialog) closeModal();
+  if (showSwitchToast) showToast(`Switched to channel: ${ch.title}`);
+  return true;
+}
+
 function openChannelConnectModal() {
   const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
   const isLive = Boolean(state.oauth.connected && state.oauth.accessToken);
@@ -2248,11 +2263,14 @@ function openChannelConnectModal() {
       ` : ''}
 
       <div class="space-y-2 p-3 rounded-xl bg-[#F7F6F2] border border-warmborder">
-        <label class="text-[11px] font-bold text-ink block">Google OAuth Client ID</label>
+        <label class="text-[11px] font-bold text-ink block">Google OAuth Client ID (सब चैनलों के लिए एक ही ID काफी है)</label>
         <input id="modalOauthClientIdIn" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <button id="modalGoogleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth (Connect / Add)</button>
+          <button id="modalGoogleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth (Connect / Add Channel)</button>
           <button id="modalSaveOauthBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save ID</button>
+        </div>
+        <div class="text-[11px] text-muted leading-relaxed pt-1">
+          💡 <strong>1 ही Gmail से दूसरा (Brand/Manager) चैनल जोड़ने के लिए:</strong> दोबारा नई Auth Key नहीं बनानी है—बस <strong>Google Auth</strong> दबाएँ, अपनी <strong>वही Gmail</strong> चुनें और अगली स्क्रीन पर <strong>"Choose a YouTube channel"</strong> में अपना दूसरा चैनल सिलेक्ट कर लें।
         </div>
       </div>
 
@@ -2313,18 +2331,7 @@ function openChannelConnectModal() {
   document.querySelectorAll('.modal-switch-ch-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const cid = btn.getAttribute('data-modal-switch-ch');
-      const ch = state.savedChannels.find(x => x.id === cid);
-      if (ch) {
-        state.selectedChannel = ch.id;
-        state.videos = ch.videos || [];
-        state.selectedVideoId = state.videos[0]?.id || null;
-        if (ch.accessToken) { state.oauth.accessToken = ch.accessToken; state.oauth.connected = true; }
-        state.oauth.channelTitle = ch.title;
-        saveState();
-        closeModal();
-        renderAll();
-        showToast(`Switched to channel: ${ch.title}`);
-      }
+      if (switchToSavedChannel(cid, { closeDialog: true, showSwitchToast: true })) renderAll();
     });
   });
   document.getElementById('modalGoAutopilotBtn')?.addEventListener('click', () => {
@@ -2627,7 +2634,7 @@ function renderDashboardView() {
 
   return `
     ${moduleHeader('dashboard', `
-      <select id="dashVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 max-w-[220px] truncate">
+      <select id="dashVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 w-full sm:w-auto sm:max-w-[260px] truncate">
         ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
       </select>
     `)}
@@ -2665,6 +2672,53 @@ function renderDashboardView() {
         <button id="dashOpenConnectModalBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">+ Connect / Manage YT</button>
       </div>
     </div>
+
+    ${state.savedChannels.length >= 2 ? `
+      <div class="bento-card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-xs sm:text-sm font-bold text-ink">All Connected Channels Status (${state.savedChannels.length})</h2>
+            <p class="text-[11px] text-muted">एक साथ सभी चैनलों का हेल्थ स्कोर और लाइव स्टेटस देखें — क्लिक करके स्विच करें।</p>
+          </div>
+          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-muted">Multi-Channel Hub</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 ${state.savedChannels.length >= 3 ? 'xl:grid-cols-3' : ''} gap-3">
+          ${state.savedChannels.map(ch => {
+            const normVids = normalizeCachedVideos(ch.videos || [], ch.typeVerified || 0);
+            const chVideos = normVids.filter(x => x.type === 'Video' || x.type === 'Long Video').length;
+            const chShorts = normVids.filter(x => x.type === 'Short').length;
+            const chLive = normVids.filter(x => x.type === 'Live' || x.type === 'Live Stream').length;
+            const avgHp = normVids.length ? Math.round(normVids.reduce((acc, x) => acc + (x.healthScore || 0), 0) / normVids.length) : 0;
+            const isSel = ch.id === state.selectedChannel;
+            const isLiveAuth = Boolean(ch.accessToken);
+            return `
+              <div class="p-3 rounded-2xl border ${isSel ? 'border-crimson bg-red-50/30 ring-1 ring-crimson/30' : 'border-warmborder bg-[#F7F6F2]'} flex flex-col justify-between gap-2.5 min-w-0">
+                <div class="flex items-start justify-between gap-2 min-w-0">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    ${ch.avatar
+                      ? `<img src="${escapeHtml(ch.avatar)}" alt="${escapeHtml(ch.title)}" class="w-9 h-9 rounded-full object-cover shrink-0 border border-warmborder" />`
+                      : `<div class="w-9 h-9 rounded-full bg-crimson text-white text-xs font-extrabold flex items-center justify-center shrink-0">${escapeHtml((ch.title || 'Y')[0])}</div>`}
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-ink truncate">${escapeHtml(ch.title)}</div>
+                      <div class="text-[10px] text-muted truncate">${ch.subs ? `${escapeHtml(ch.subs)} subs • ` : ''}${ch.email ? escapeHtml(ch.email) : 'Channel Cached'}</div>
+                    </div>
+                  </div>
+                  <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full ${isLiveAuth ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${isLiveAuth ? '● OAuth' : '● Read-Only'}</span>
+                </div>
+                <div class="flex items-center justify-between text-[11px] pt-1 border-t border-warmborder">
+                  <span class="text-muted truncate">${chVideos} Videos • ${chShorts} Shorts${chLive ? ` • ${chLive} Live` : ''}</span>
+                  <span class="font-bold shrink-0 ${avgHp >= 70 ? 'text-emerald-700' : 'text-crimson'}">Health ${avgHp}/100</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-bold transition ${isSel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink hover:border-ink'}">${isSel ? '✓ Active View' : 'Open Dashboard'}</button>
+                  ${!isLiveAuth ? `<button class="ch-connect-oauth-btn py-1.5 px-2.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">⚡ Connect OAuth</button>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    ` : ''}
 
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
       <div class="bento-card p-4">
@@ -4155,16 +4209,12 @@ function bindViewEvents() {
   document.querySelectorAll('.switch-ch-pill').forEach(btn => {
     btn.addEventListener('click', () => {
       const cid = btn.getAttribute('data-switch-ch');
-      const ch = state.savedChannels.find(x => x.id === cid);
-      if (ch) {
-        state.selectedChannel = ch.id;
-        state.videos = normalizeCachedVideos(ch.videos || [], ch.typeVerified || 0);
-        state.selectedVideoId = state.videos[0]?.id || null;
-        if (ch.accessToken) state.oauth.accessToken = ch.accessToken;
-        state.oauth.channelTitle = ch.title;
-        saveState();
-        renderAll();
-      }
+      if (switchToSavedChannel(cid, { showSwitchToast: true })) renderAll();
+    });
+  });
+  document.querySelectorAll('.ch-connect-oauth-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      triggerGoogleOAuthConnect({ fastReconnect: false, autoSync: true });
     });
   });
   document.querySelectorAll('.quick-go-btn').forEach(btn => {
@@ -5897,16 +5947,7 @@ document.getElementById('channelSelector').addEventListener('change', e => {
     openChannelConnectModal();
     return;
   } else {
-    state.selectedChannel = val;
-    const ch = state.savedChannels.find(x => x.id === val);
-    if (ch) {
-      state.videos = normalizeCachedVideos(ch.videos || [], ch.typeVerified || 0);
-      state.selectedVideoId = state.videos[0]?.id || null;
-      if (ch.accessToken) state.oauth.accessToken = ch.accessToken;
-      state.oauth.channelTitle = ch.title;
-      saveState();
-      showToast(`Switched to channel: ${ch.title}`);
-    }
+    switchToSavedChannel(val, { showSwitchToast: true });
   }
   renderAll();
 });
