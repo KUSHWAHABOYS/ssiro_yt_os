@@ -1204,49 +1204,57 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
   const d = String(desc || '').trim();
   const tagList = (Array.isArray(tags) ? tags : String(tags || '').split(',')).map(x => String(x).trim()).filter(Boolean);
 
-  // Title Audit (0-100)
+  // Genuine, strict VidIQ-style Title Score (0-100)
+  const stopW = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'in', 'of', 'to', 'ka', 'ki', 'ke', 'hai', 'aur', 'mein']);
   const tWords = t.split(/\s+/).filter(w => w.length >= 2);
+  const firstHalfLow = t.slice(0, 38).toLowerCase();
+  const descLow = d.toLowerCase();
+  const frontKwHits = tWords.filter(w => !stopW.has(w.toLowerCase()) && firstHalfLow.includes(w.toLowerCase()) && descLow.includes(w.toLowerCase())).length;
   const hasHook = /(\?|!|\||:|सच|क्यों|कैसे|प्रमाण|रहस्य|proof|truth|secret|history|vs|202\d)/i.test(t);
-  const goodLen = t.length >= 38 && t.length <= 82;
-  const decentLen = t.length >= 24 && t.length <= 95;
+  const sweetLen = t.length >= 45 && t.length <= 74;
+  const okLen = t.length >= 30 && t.length <= 92;
   const upperLetters = (t.match(/[A-Z]/g) || []).length;
-  const capsOk = upperLetters <= Math.max(8, t.length * 0.45);
-  let titleScore = 10;
-  if (goodLen) titleScore += 35;
-  else if (decentLen) titleScore += 20;
-  if (hasHook) titleScore += 25;
-  if (tWords.length >= 4) titleScore += 20;
-  else if (tWords.length >= 2) titleScore += 10;
-  if (capsOk && t.length > 0) titleScore += 10;
-  titleScore = Math.min(100, titleScore);
+  const capsOk = upperLetters <= Math.max(8, t.length * 0.42);
+  let titleScore = 0;
+  titleScore += sweetLen ? 25 : (okLen ? 15 : 5);
+  titleScore += hasHook ? 20 : 4;
+  titleScore += (tWords.length >= 5 && tWords.length <= 12) ? 20 : (tWords.length >= 3 ? 10 : 4);
+  titleScore += frontKwHits >= 2 ? 20 : (frontKwHits === 1 ? 12 : 4);
+  titleScore += (capsOk && t.length > 0) ? 15 : 4;
+  titleScore = Math.min(98, Math.max(8, titleScore));
 
   const titleIssues = [];
-  if (!goodLen) titleIssues.push(t.length < 38 ? 'लंबाई छोटी है (40–75 अक्षर रखें)' : '90 अक्षर से लंबा है');
-  if (!hasHook) titleIssues.push('Curiosity / Proof हुक (? / | / सच / क्यों) जोड़ें');
-  if (tWords.length < 4) titleIssues.push('मुख्य कीवर्ड कम हैं');
-  const titleVerdict = titleScore >= 82 ? '🟢 Strong / Perfect' : titleScore >= 58 ? '🟡 Average' : '🔴 Weak';
+  if (!sweetLen) titleIssues.push(t.length < 45 ? 'छोटा (45–74 अक्षर बेहतर)' : 'लंबा (74 से कम रखें)');
+  if (!hasHook) titleIssues.push('हुक/नंबर जोड़ें');
+  if (frontKwHits < 1 && d.length > 30) titleIssues.push('मुख्य कीवर्ड आगे रखें');
+  const titleVerdict = titleScore >= 80 ? '🟢 Strong' : titleScore >= 56 ? '🟡 Average' : '🔴 Weak';
 
-  // Description Audit (0-100)
-  const firstTwoLines = d.split(/\r?\n/).slice(0, 2).join(' ').trim();
-  const hasGoodHook = firstTwoLines.length >= 75;
-  const hasBody = d.length >= 200;
-  const hasChapters = /\b\d{1,2}:\d{2}\b/.test(d);
+  // Genuine Description Score (0-100)
+  const firstLine = d.split(/\r?\n/).slice(0, 2).join(' ').toLowerCase();
+  const kwMatchesInDesc = tWords.filter(w => w.length >= 3 && !stopW.has(w.toLowerCase()) && firstLine.includes(w.toLowerCase())).length;
+  const chapMatches = (d.match(/\b\d{1,2}:\d{2}\b/g) || []).length;
   const hashCount = (d.match(/#[\w\u0900-\u097F]+/g) || []).length;
-  const hasHashes = hashCount >= 3;
-  let descScore = (hasGoodHook ? 25 : (d.length >= 40 ? 10 : 0)) + (hasBody ? 25 : (d.length >= 90 ? 12 : 0)) + (hasChapters ? 25 : 0) + (hasHashes ? 25 : (hashCount >= 1 ? 12 : 0));
+  const hasCtaOrLink = /(https?:\/\/|subscribe|follow|join|watch|प्रमाण|लिंक)/i.test(d);
+  const descScore = Math.min(100,
+    (kwMatchesInDesc >= 2 && firstLine.length >= 70 ? 25 : firstLine.length >= 45 ? 12 : 0)
+    + (d.length >= 320 ? 25 : d.length >= 160 ? 15 : d.length >= 60 ? 7 : 0)
+    + (chapMatches >= 3 ? 25 : chapMatches >= 1 ? 12 : 0)
+    + (hashCount >= 3 && hashCount <= 6 ? 15 : hashCount >= 1 ? 8 : 0)
+    + (hasCtaOrLink ? 10 : 0)
+  );
   const descMissing = [];
-  if (!hasGoodHook) descMissing.push('शुरुआती 2 लाइन कीवर्ड हुक');
-  if (!hasBody) descMissing.push('विस्तृत सारांश (200+ अक्षर)');
-  if (!hasChapters) descMissing.push('Chapters (00:00)');
-  if (!hasHashes) descMissing.push('3+ #Hashtags');
-  const descPassed = descScore >= 80 && descMissing.length === 0;
-  const descVerdict = descPassed ? '🟢 Passed' : descScore >= 50 ? '🟡 Refine Gaps' : '🔴 Weak';
+  if (!(kwMatchesInDesc >= 1 && firstLine.length >= 60)) descMissing.push('Hook');
+  if (d.length < 200) descMissing.push('200+ Chars');
+  if (chapMatches < 2) descMissing.push('Chapters');
+  if (hashCount < 3) descMissing.push('#Tags');
+  const descPassed = descScore >= 78 && descMissing.length === 0;
+  const descVerdict = descPassed ? '🟢 Passed' : descScore >= 52 ? '🟡 Average' : '🔴 Weak';
 
   // Tags & Character Ratio
   const tagChars = tagList.join(', ').length;
   const rankedTags = rankSeoTags(tagList, t, d);
   const avgTagScore = rankedTags.length ? Math.round(rankedTags.reduce((s, x) => s + x.score, 0) / rankedTags.length) : 0;
-  const tagsScore = Math.min(100, Math.round((Math.min(tagList.length, 10) / 10) * 50 + (avgTagScore * 0.5)));
+  const tagsScore = Math.min(100, Math.round((Math.min(tagList.length, 10) / 10) * 45 + (avgTagScore * 0.55)));
 
   return {
     titleScore, titleVerdict, titleIssues,
@@ -1259,35 +1267,55 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
 function rankSeoTags(tags = [], title = '', desc = '') {
   const stop = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'in', 'of', 'to', 'ka', 'ki', 'ke', 'hai', 'aur', 'mein']);
   const topicWords = new Set(
-    `${title} ${String(desc || '').slice(0, 260)}`
+    `${title} ${String(desc || '').slice(0, 320)}`
       .toLowerCase()
       .replace(/[^\w\u0900-\u097f\s]/g, ' ')
       .split(/\s+/)
       .filter(w => w.length >= 3 && !stop.has(w))
   );
+  const seen = new Set();
   const scored = tags.map((rawTag, origIdx) => {
     const tag = String(rawTag || '').trim();
     const tLow = tag.toLowerCase();
+    const isDup = seen.has(tLow);
+    seen.add(tLow);
     const words = tLow.split(/\s+/).filter(Boolean);
-    let score = 20;
-    // Long-tail 2-4 words search phrase scores best
-    if (words.length >= 2 && words.length <= 4) score += 32;
-    else if (words.length === 1) score += 14;
-    else score += 22;
-    // Keyword relevance match with Title / Desc
+    let score = 10;
+    // Long-tail 2-4 words search phrase scores best; 1 generic word stays low/weak
+    if (words.length >= 2 && words.length <= 4) score += 28;
+    else if (words.length >= 5) score += 18;
+    else score += 6;
+    // Direct keyword overlap with video Title / Desc
     let hits = 0;
     words.forEach(w => { if (topicWords.has(w)) hits++; });
-    if (hits >= 2) score += 32;
-    else if (hits === 1) score += 20;
-    // Tag length sweet spot (8-28 chars)
-    if (tag.length >= 8 && tag.length <= 28) score += 16;
-    else if (tag.length >= 4) score += 8;
-    score = Math.max(25, Math.min(98, score));
-    const tier = score >= 80 ? 'High' : score >= 62 ? 'Good' : 'Broad';
+    if (hits >= 2) score += 40;
+    else if (hits === 1) score += 22;
+    // Clean specificity length (9-28 chars)
+    if (tag.length >= 9 && tag.length <= 28) score += 18;
+    else if (tag.length >= 5) score += 8;
+    if (isDup || tag.length < 3) score -= 22;
+    score = Math.max(12, Math.min(96, score));
+    const tier = score >= 75 ? 'High' : score >= 50 ? 'Good' : 'Weak';
     return { tag, score, tier, origIdx };
   });
   scored.sort((a, b) => b.score - a.score);
   return scored.map((item, idx) => ({ ...item, rank: idx + 1 }));
+}
+
+function renderRankedTagPill(rt, editable = false) {
+  const cls = rt.score >= 75
+    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+    : rt.score >= 50
+      ? 'bg-amber-50 border-amber-200 text-amber-900'
+      : 'bg-red-50 border-red-200 text-crimson';
+  return `
+    <span class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-lg border ${cls}">
+      <strong class="text-[9px]">#${rt.rank}</strong>
+      <span class="font-medium">${escapeHtml(rt.tag)}</span>
+      <span class="text-[9px] font-extrabold px-1 rounded bg-white/80">${rt.score}</span>
+      ${editable ? `<button type="button" data-drop-seo-tag="${escapeHtml(rt.tag)}" class="drop-seo-tag-btn text-[10px] opacity-65 hover:opacity-100 font-bold ml-0.5">✕</button>` : ''}
+    </span>
+  `;
 }
 
 function estimateRealisticVideoRevenue(video, nicheKey = 'indology_edu', currency = 'INR') {
@@ -1308,7 +1336,7 @@ function estimateRealisticVideoRevenue(video, nicheKey = 'indology_edu', currenc
   const rpmHigh = baseHigh * perfMult;
   const minRev = (views / 1000) * rpmLow;
   const maxRev = (views / 1000) * rpmHigh;
-  const bucketLabel = isShort ? 'Short (Shorts Feed RPM)' : isLong ? '8m+ Video (Mid-Roll Ads)' : 'Standard Video (<8m)';
+  const bucketLabel = isShort ? 'Short' : isLong ? 'Video 8m+' : 'Video <8m';
   return { minRev, maxRev, midRev: (minRev + maxRev) / 2, rpmLow, rpmHigh, isShort, bucketLabel, perfMult };
 }
 
@@ -3188,10 +3216,10 @@ function renderDashboardView() {
             `;
           })()}
         </div>
-        <div class="flex flex-wrap gap-2">
-          <button id="dashApplyFixBtn" class="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold ${v.applied ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">${v.applied ? 'Applied to YouTube' : 'Approve & Apply Fix'}</button>
-          <button id="dashRegenSeoBtn" class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink transition">Re-Scan</button>
-          <button id="dashPasteBtn" class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-white border border-warmborder hover:bg-stone-50 text-ink transition">Paste AI</button>
+        <div class="flex flex-wrap gap-1.5">
+          <button id="dashApplyFixBtn" class="py-1.5 px-3 rounded-xl text-[11px] font-bold ${v.applied ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">${v.applied ? 'Applied ✓' : 'Apply to YT'}</button>
+          <button id="dashRegenSeoBtn" class="py-1.5 px-3 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink transition">Re-Scan</button>
+          <button id="dashPasteBtn" class="py-1.5 px-3 rounded-xl text-[11px] font-semibold bg-white border border-warmborder hover:bg-stone-50 text-ink transition">Paste AI</button>
         </div>
       </div>
 
@@ -3364,183 +3392,168 @@ function renderSeoView() {
       </select>
     `)}
 
-    <!-- SEO SCORE & RATIO DASHBOARD (MOBILE + PC FRIENDLY) -->
-    <div class="bento-card p-3.5 sm:p-4 space-y-3">
+    <!-- SEO SCORE & RATIO STRIP -->
+    <div class="bento-card p-3 sm:p-4 space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="text-xs font-bold text-ink">VidIQ-Style Live SEO Ratio (Before vs After)</div>
-        <div class="flex items-center gap-2">
-          <span class="text-[11px] font-semibold text-muted">Before: <strong>${beforeAudit.overall}/100</strong></span>
-          <span id="seoScoreBadge" class="text-xs font-extrabold px-2.5 py-0.5 rounded-full ${afterAudit.overall >= 80 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">After: ${afterAudit.overall}/100</span>
+        <span class="text-xs font-bold text-ink">SEO Audit Score</span>
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] font-semibold text-muted">Before: ${beforeAudit.overall}/100</span>
+          <span id="seoScoreBadge" class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${afterAudit.overall >= 80 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">After: ${afterAudit.overall}/100</span>
         </div>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-          <div class="text-[10px] text-muted">Title Rank Score</div>
-          <div id="seoRatioTitle" class="text-xs sm:text-sm font-extrabold text-ink mt-0.5">${afterAudit.titleScore}/100 <span class="text-[10px] font-semibold">(${afterAudit.titleVerdict.split(' ')[0]})</span></div>
+        <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="text-[10px] text-muted">Title Rank</div>
+          <div id="seoRatioTitle" class="text-xs font-extrabold text-ink mt-0.5">${afterAudit.titleScore}/100 <span class="text-[10px]">${afterAudit.titleVerdict.split(' ')[0]}</span></div>
         </div>
-        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-          <div class="text-[10px] text-muted">Description SEO</div>
-          <div id="seoRatioDesc" class="text-xs sm:text-sm font-extrabold text-ink mt-0.5">${afterAudit.descScore}/100 <span class="text-[10px] font-semibold">${afterAudit.descPassed ? '✓ Pass' : 'Refine'}</span></div>
+        <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="text-[10px] text-muted">Desc Status</div>
+          <div id="seoRatioDesc" class="text-xs font-extrabold text-ink mt-0.5">${afterAudit.descScore}/100 <span class="text-[10px]">${afterAudit.descPassed ? '✓' : 'Refine'}</span></div>
         </div>
-        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-          <div class="text-[10px] text-muted">Tags Strength</div>
-          <div id="seoRatioTags" class="text-xs sm:text-sm font-extrabold text-ink mt-0.5">${afterAudit.tagsScore}/100 (${afterAudit.tagCount})</div>
+        <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="text-[10px] text-muted">Tags Score</div>
+          <div id="seoRatioTags" class="text-xs font-extrabold text-ink mt-0.5">${afterAudit.tagsScore}/100 (${afterAudit.tagCount})</div>
         </div>
-        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-          <div class="text-[10px] text-muted">Char Ratio (Tags)</div>
-          <div id="seoRatioChars" class="text-xs sm:text-sm font-extrabold ${afterAudit.tagChars > 500 ? 'text-crimson' : 'text-emerald-700'} mt-0.5">${afterAudit.tagChars} / 500</div>
+        <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="text-[10px] text-muted">Tag Chars</div>
+          <div id="seoRatioChars" class="text-xs font-extrabold ${afterAudit.tagChars > 500 ? 'text-crimson' : 'text-emerald-700'} mt-0.5">${afterAudit.tagChars}/500</div>
         </div>
       </div>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <!-- BEFORE CARD -->
-      <div class="bento-card p-4 sm:p-5 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-bold uppercase tracking-wider text-muted">Before (Current on YouTube)</span>
-          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${beforeAudit.descPassed ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}">Desc: ${beforeAudit.descPassed ? '✓ Already Passed' : beforeAudit.descVerdict}</span>
+      <div class="bento-card p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-muted">Before</span>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${beforeAudit.descPassed ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}">Desc ${beforeAudit.descScore}/100</span>
         </div>
         <div>
           <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-muted">Current Title (${(v.title || '').length} chars)</label>
-            <span class="text-[10px] font-bold ${beforeAudit.titleScore >= 80 ? 'text-emerald-700' : 'text-amber-700'}">${beforeAudit.titleScore}/100 ${beforeAudit.titleVerdict}</span>
+            <label class="text-[11px] font-semibold text-muted">Title (${(v.title || '').length})</label>
+            <span class="text-[10px] font-bold ${beforeAudit.titleScore >= 80 ? 'text-emerald-700' : beforeAudit.titleScore >= 56 ? 'text-amber-700' : 'text-crimson'}">${beforeAudit.titleScore}/100 • ${beforeAudit.titleVerdict}</span>
           </div>
-          <div class="mt-1 p-3 rounded-xl bg-stone-50 border border-warmborder text-xs text-ink">${escapeHtml(v.title)}</div>
-          ${beforeAudit.titleIssues.length ? `<div class="mt-1 text-[10px] text-amber-800">⚠️ कमी: ${escapeHtml(beforeAudit.titleIssues.join(' • '))}</div>` : `<div class="mt-1 text-[10px] text-emerald-700 font-semibold">✓ टाइटल पहले से मज़बूत है</div>`}
+          <div class="mt-1 p-2.5 rounded-xl bg-stone-50 border border-warmborder text-xs text-ink">${escapeHtml(v.title)}</div>
+          ${beforeAudit.titleIssues.length ? `<div class="mt-1 text-[10px] text-amber-800">Fix: ${escapeHtml(beforeAudit.titleIssues.join(' • '))}</div>` : ''}
         </div>
         <div>
           <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-muted">Current Description (${(v.description || '').length} chars)</label>
-            <span class="text-[10px] font-bold ${beforeAudit.descPassed ? 'text-emerald-700' : 'text-crimson'}">${beforeAudit.descScore}/100</span>
+            <label class="text-[11px] font-semibold text-muted">Description (${(v.description || '').length})</label>
+            <span class="text-[10px] font-bold ${beforeAudit.descPassed ? 'text-emerald-700' : 'text-crimson'}">${beforeAudit.descPassed ? 'Passed ✓' : `Missing: ${beforeAudit.descMissing.join(', ')}`}</span>
           </div>
-          <div class="mt-1 p-3 rounded-xl bg-stone-50 border border-warmborder text-xs text-muted whitespace-pre-line max-h-44 overflow-y-auto scrollbar-thin">${escapeHtml(v.description || '— खाली —')}</div>
-          ${beforeAudit.descPassed
-            ? `<div class="mt-1 text-[10px] text-emerald-700 font-semibold">✅ डिस्क्रिप्शन SEO पास है (Hook, 200+ chars, Chapters व Hashtags सब सही हैं)</div>`
-            : `<div class="mt-1 text-[10px] text-crimson">⚠️ केवल ये कमियाँ मिलीं: ${escapeHtml(beforeAudit.descMissing.join(' • '))}</div>`}
+          <div class="mt-1 p-2.5 rounded-xl bg-stone-50 border border-warmborder text-xs text-muted whitespace-pre-line max-h-40 overflow-y-auto scrollbar-thin">${escapeHtml(v.description || '—')}</div>
         </div>
         <div>
           <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-muted">Current Tags (${beforeAudit.tagCount} • ${beforeAudit.tagChars}/500 chars)</label>
-            <span class="text-[10px] font-bold text-muted">${beforeAudit.tagsScore}/100</span>
+            <label class="text-[11px] font-semibold text-muted">Current Tags (${beforeAudit.tagCount})</label>
+            <span class="text-[10px] font-bold text-muted">${beforeAudit.tagChars}/500</span>
           </div>
-          <div class="mt-1.5 flex flex-wrap gap-1.5 max-h-40 overflow-y-auto scrollbar-thin p-2 rounded-xl bg-stone-50 border border-warmborder">
-            ${beforeAudit.rankedTags.length ? beforeAudit.rankedTags.map(rt => `
-              <span class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-lg bg-white border border-warmborder text-ink">
-                <span class="text-[9px] font-extrabold text-muted">#${rt.rank}</span>
-                <span>${escapeHtml(rt.tag)}</span>
-                <span class="text-[9px] font-bold ${rt.score >= 80 ? 'text-emerald-700' : rt.score >= 62 ? 'text-amber-700' : 'text-muted'}">${rt.score}</span>
-              </span>
-            `).join('') : '<span class="text-[11px] text-muted">कोई टैग नहीं लगा है</span>'}
+          <div class="mt-1 flex flex-wrap gap-1.5 max-h-36 overflow-y-auto scrollbar-thin p-2 rounded-xl bg-stone-50 border border-warmborder">
+            ${beforeAudit.rankedTags.length ? beforeAudit.rankedTags.map(rt => renderRankedTagPill(rt, false)).join('') : '<span class="text-[11px] text-muted">No tags</span>'}
           </div>
         </div>
       </div>
 
       <!-- AFTER EDITOR CARD -->
-      <div class="bento-card p-4 sm:p-5 space-y-3 border-emerald-200">
+      <div class="bento-card p-4 space-y-3 border-emerald-200">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div class="text-xs font-bold uppercase tracking-wider text-emerald-700">After (Smart SEO Surgeon)</div>
-            <div class="text-[10px] text-muted">सही हिस्सा सुरक्षित रहता है — केवल कमियाँ सुधरती हैं</div>
-          </div>
+          <span class="text-xs font-bold uppercase tracking-wider text-emerald-700">After (Editable)</span>
           <div class="flex flex-wrap gap-1.5">
-            <button id="seoSurgicalBtn" title="अच्छा डिस्क्रिप्शन पास रखें, केवल कमियाँ रिफाइन करें" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-emeraldpro text-white hover:bg-emerald-600 transition shrink-0">✨ Fix Weak Only</button>
-            <button id="seoGenerateBtn" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800 shrink-0">Full AI SEO</button>
+            <button id="seoSurgicalBtn" class="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-emeraldpro text-white hover:bg-emerald-600 transition shrink-0">✨ Fix Weak</button>
+            <button id="seoGenerateBtn" class="text-[11px] font-semibold px-2.5 py-1 rounded-xl bg-ink text-white hover:bg-zinc-800 shrink-0">Full AI SEO</button>
           </div>
         </div>
 
         <div>
           <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-ink">Optimized Title</label>
-            <span id="seoTitleRankBadge" class="text-[10px] font-bold ${afterAudit.titleScore >= 82 ? 'text-emerald-700' : afterAudit.titleScore >= 58 ? 'text-amber-700' : 'text-crimson'}">${afterAudit.titleVerdict} • ${afterAudit.titleScore}/100 (${(v.optimizedTitle || '').length}/95)</span>
+            <label class="text-[11px] font-semibold text-ink">Title</label>
+            <span id="seoTitleRankBadge" class="text-[10px] font-bold ${afterAudit.titleScore >= 80 ? 'text-emerald-700' : afterAudit.titleScore >= 56 ? 'text-amber-700' : 'text-crimson'}">${afterAudit.titleVerdict} ${afterAudit.titleScore}/100</span>
           </div>
           <input id="seoTitleInput" type="text" value="${escapeHtml(v.optimizedTitle)}" class="mt-1 w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs font-semibold focus:outline-none focus:border-ink" />
         </div>
 
         <div>
           <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-ink">Optimized Description + Chapters + #Tags</label>
-            <span id="seoDescAuditBadge" class="text-[10px] font-bold ${afterAudit.descPassed ? 'text-emerald-700' : 'text-amber-700'}">${afterAudit.descPassed ? '🟢 Passed (' + afterAudit.descScore + '/100)' : afterAudit.descVerdict + ' (' + afterAudit.descScore + '/100)'}</span>
+            <label class="text-[11px] font-semibold text-ink">Description</label>
+            <span id="seoDescAuditBadge" class="text-[10px] font-bold ${afterAudit.descPassed ? 'text-emerald-700' : 'text-amber-700'}">${afterAudit.descPassed ? `Passed ✓ (${afterAudit.descScore})` : `${afterAudit.descScore}/100 • Add: ${afterAudit.descMissing.join(', ')}`}</span>
           </div>
-          <textarea id="seoDescInput" rows="6" class="mt-1 w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(v.optimizedDescription)}</textarea>
+          <textarea id="seoDescInput" rows="5" class="mt-1 w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(v.optimizedDescription)}</textarea>
         </div>
 
         <div>
           <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-ink">Optimized Tags (बड़ा मल्टीलाइन बॉक्स + लाइव रैंक)</label>
-            <span id="seoTagStatsBadge" class="text-[10px] font-bold ${afterAudit.tagChars > 500 ? 'text-crimson' : 'text-muted'}">${afterAudit.tagCount} Tags • ${afterAudit.tagChars}/500 chars</span>
+            <label class="text-[11px] font-semibold text-ink">Tags</label>
+            <span id="seoTagStatsBadge" class="text-[10px] font-bold ${afterAudit.tagChars > 500 ? 'text-crimson' : 'text-muted'}">${afterAudit.tagCount} Tags • ${afterAudit.tagChars}/500</span>
           </div>
-          <textarea id="seoTagsInput" rows="4" placeholder="comma से अलग टैग्स लिखें या AI से बनाएँ..." class="mt-1 w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml((v.optimizedTags || []).join(', '))}</textarea>
-          <div class="mt-2 space-y-1">
-            <div class="flex items-center justify-between text-[10px] text-muted">
-              <span>Live VidIQ-Style Tag Strength Rank (Relevance 1–100)</span>
-              <span>हटाने के लिए ✕ दबाएँ</span>
+          <textarea id="seoTagsInput" rows="4" placeholder="comma से अलग टैग्स लिखें..." class="mt-1 w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml((v.optimizedTags || []).join(', '))}</textarea>
+          <div class="mt-1.5 space-y-1">
+            <div class="text-[10px] text-muted flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+              <span class="text-emerald-700 font-semibold">🟢 High (75+)</span>
+              <span class="text-amber-800 font-semibold">🟡 Mid (50–74)</span>
+              <span class="text-crimson font-semibold">🔴 Weak (&lt;50) — बदलें/हटाएँ</span>
             </div>
-            <div id="seoRankedTagsGrid" class="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder max-h-48 overflow-y-auto scrollbar-thin">
-              ${afterAudit.rankedTags.length ? afterAudit.rankedTags.map(rt => `
-                <span class="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-xl border ${rt.score >= 80 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : rt.score >= 62 ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-white border-warmborder text-ink'}">
-                  <strong class="text-[10px]">#${rt.rank}</strong>
-                  <span class="font-medium">${escapeHtml(rt.tag)}</span>
-                  <span class="text-[10px] font-extrabold px-1.5 py-0.2 rounded bg-white/80">${rt.score}</span>
-                  <button type="button" data-drop-seo-tag="${escapeHtml(rt.tag)}" class="drop-seo-tag-btn text-[10px] opacity-60 hover:opacity-100 hover:text-crimson font-bold ml-0.5">✕</button>
-                </span>
-              `).join('') : '<span class="text-[11px] text-muted">टैग लिखते ही यहाँ हर टैग की रैंकिंग दिखेगी।</span>'}
+            <div id="seoRankedTagsGrid" class="flex flex-wrap gap-1.5 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder max-h-48 overflow-y-auto scrollbar-thin">
+              ${afterAudit.rankedTags.length ? afterAudit.rankedTags.map(rt => renderRankedTagPill(rt, true)).join('') : '<span class="text-[11px] text-muted">No tags</span>'}
             </div>
           </div>
         </div>
 
-        <div class="flex flex-wrap gap-2 pt-2">
-          <button id="seoPushBtn" class="w-full sm:w-auto sm:flex-1 py-2.5 px-4 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition">Approve &amp; Push to YouTube</button>
-          <button id="seoBridgeGemini" class="flex-1 sm:flex-none py-2.5 px-3 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200">My Gemini</button>
-          <button id="seoBridgeChatGPT" class="flex-1 sm:flex-none py-2.5 px-3 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200">My ChatGPT</button>
+        <div class="flex flex-wrap items-center gap-1.5 pt-1">
+          <button id="seoPushBtn" class="px-3.5 py-1.5 rounded-xl text-[11px] font-bold bg-crimson hover:bg-red-600 text-white transition">Push to YT</button>
+          <button id="seoBridgeGemini" class="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink">Gemini</button>
+          <button id="seoBridgeChatGPT" class="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink">ChatGPT</button>
         </div>
       </div>
     </div>
 
     <!-- PERFORMANCE-BASED GRAPHICAL REVENUE ESTIMATOR + A/B TITLE LAB -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div class="bento-card p-4 sm:p-5 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="bento-card p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
           <div>
-            <h2 class="text-sm font-bold text-ink">Performance-Adjusted Revenue Graph</h2>
-            <p class="text-[11px] text-muted">Shorts, &lt;8m Video, 8m+ Mid-Roll और Retention देखकर यथार्थवादी रेंज।</p>
+            <h2 class="text-sm font-bold text-ink">Revenue Estimate</h2>
+            <p class="text-[10px] text-muted">Formula: Views/1k × Niche RPM × Retention</p>
           </div>
-          <select id="revenueCurrencySel" class="text-xs font-semibold bg-white border border-warmborder rounded-xl px-2.5 py-1.5">
-            <option value="INR" ${isInr ? 'selected' : ''}>₹ INR (India)</option>
-            <option value="USD" ${!isInr ? 'selected' : ''}>$ USD (Global)</option>
+          <select id="revenueCurrencySel" class="text-xs font-semibold bg-white border border-warmborder rounded-xl px-2.5 py-1">
+            <option value="INR" ${isInr ? 'selected' : ''}>₹ INR</option>
+            <option value="USD" ${!isInr ? 'selected' : ''}>$ USD</option>
           </select>
         </div>
-        <select id="revenueNicheSel" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white">
-          ${Object.entries(REVENUE_RPM_PRESETS).map(([k, val]) => `<option value="${k}" ${state.revenueNiche === k ? 'selected' : ''}>${escapeHtml(val.label)} (Video: ${sym}${isInr ? val.longInr[0] + '–' + val.longInr[1] : val.longUsd[0] + '–' + val.longUsd[1]}/1k • Shorts: ${sym}${isInr ? val.shortInr[0] + '–' + val.shortInr[1] : val.shortUsd[0] + '–' + val.shortUsd[1]})</option>`).join('')}
+        <select id="revenueNicheSel" class="w-full px-3 py-1.5 rounded-xl border border-warmborder text-xs bg-white">
+          ${Object.entries(REVENUE_RPM_PRESETS).map(([k, val]) => `<option value="${k}" ${state.revenueNiche === k ? 'selected' : ''}>${escapeHtml(val.label)} (${sym}${isInr ? val.longInr[0] + '–' + val.longInr[1] : val.longUsd[0] + '–' + val.longUsd[1]}/1k)</option>`).join('')}
         </select>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
-          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
             <div class="text-[10px] text-muted">${escapeHtml(vidEst.bucketLabel)}</div>
-            <div class="text-xs sm:text-sm font-extrabold text-ink mt-0.5">${sym}${vidEst.rpmLow.toFixed(isInr ? 1 : 2)}–${sym}${vidEst.rpmHigh.toFixed(isInr ? 1 : 2)} <span class="text-[10px] font-normal">/1k</span></div>
+            <div class="text-xs font-extrabold text-ink mt-0.5">${sym}${vidEst.rpmLow.toFixed(isInr ? 1 : 2)}–${vidEst.rpmHigh.toFixed(isInr ? 1 : 2)}</div>
           </div>
-          <div class="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-200">
-            <div class="text-[10px] text-emerald-800 font-semibold">This Video Est. (${(v.views || 0).toLocaleString()} v)</div>
-            <div class="text-sm font-extrabold text-emerald-700 mt-0.5">${sym}${vidEst.minRev.toFixed(dec)} – ${sym}${vidEst.maxRev.toFixed(dec)}</div>
+          <div class="p-2 rounded-xl bg-emerald-50/60 border border-emerald-200">
+            <div class="text-[10px] text-emerald-800 font-semibold">This Video</div>
+            <div class="text-xs sm:text-sm font-extrabold text-emerald-700 mt-0.5">${sym}${vidEst.minRev.toFixed(dec)}–${vidEst.maxRev.toFixed(dec)}</div>
           </div>
-          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-            <div class="text-[10px] text-muted">Channel ${state.videos.length} Vids Est.</div>
-            <div class="text-sm font-extrabold text-ink mt-0.5">${sym}${Math.round(chEstTotals.min).toLocaleString()} – ${sym}${Math.round(chEstTotals.max).toLocaleString()}</div>
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <div class="text-[10px] text-muted">${state.videos.length} Vids</div>
+            <div class="text-xs font-extrabold text-ink mt-0.5">${sym}${Math.round(chEstTotals.min).toLocaleString()}–${Math.round(chEstTotals.max).toLocaleString()}</div>
           </div>
         </div>
 
-        <div class="relative h-44 w-full pt-1">
+        <div class="relative h-40 w-full">
           <canvas id="seoRevenueChartCanvas"></canvas>
         </div>
-        <div class="text-[10px] text-muted leading-snug">📊 लाल बार = चुना हुआ वीडियो • हरा = Long Video • नारंगी = Short (सटीक कमाई केवल YouTube Studio Earn में दिखती है)।</div>
+        <div class="flex flex-wrap items-center justify-between gap-1 text-[10px] text-muted">
+          <span>🔴 Current • 🟢 Video • 🟡 Short</span>
+          <span>Shorts व Long Video RPM अलग</span>
+        </div>
       </div>
 
-      <div class="bento-card p-4 sm:p-5 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="bento-card p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
           <div>
-            <h2 class="text-sm font-bold text-ink">A/B Title Lab (3 Hooks)</h2>
-            <p class="text-[11px] text-muted">3 अलग CTR स्टाइल टाइटल बनाकर रैंक स्कोर तुलना करें और 1-क्लिक में चुनें।</p>
+            <h2 class="text-sm font-bold text-ink">A/B Title Lab</h2>
+            <p class="text-[10px] text-muted">3 CTR विकल्प व स्कोर</p>
           </div>
-          <button id="genAbTitlesBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Generate 3 A/B Titles</button>
+          <button id="genAbTitlesBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">3 Titles</button>
         </div>
         ${(state.abTitles && state.abTitles.length) ? `
           <div class="space-y-2">
@@ -3551,7 +3564,7 @@ function renderSeoView() {
                 <div class="min-w-0">
                   <div class="flex items-center gap-1.5">
                     <span class="text-[10px] font-bold text-crimson uppercase">${escapeHtml(t.angle || `Option ${i + 1}`)}</span>
-                    <span class="text-[10px] font-bold px-1.5 py-0.2 rounded bg-white border border-warmborder text-emerald-700">${tAud.titleScore}/100</span>
+                    <span class="text-[10px] font-bold px-1.5 rounded bg-white border border-warmborder ${tAud.titleScore >= 80 ? 'text-emerald-700' : 'text-amber-700'}">${tAud.titleScore}/100</span>
                   </div>
                   <div class="text-xs font-semibold text-ink break-words mt-0.5">${escapeHtml(t.title)}</div>
                 </div>
@@ -3559,37 +3572,37 @@ function renderSeoView() {
               </div>
             `;}).join('')}
           </div>
-        ` : `<div class="p-3.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted"><strong>Generate 3 A/B Titles</strong> दबाएँ — Curiosity, Proof और Question स्टाइल के 3 विकल्प अपने टाइटल स्कोर के साथ मिलेंगे।</div>`}
+        ` : `<div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted"><strong>3 Titles</strong> दबाएँ — स्कोर के साथ विकल्प दिखेंगे।</div>`}
       </div>
     </div>
 
     <!-- AUTO CHAPTERS & PINNED COMMENT GENERATOR -->
-    <div class="bento-card p-4 sm:p-5 space-y-3.5">
-      <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="bento-card p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-bold text-ink">Auto Chapters &amp; Pinned Comment Studio</h2>
-          <p class="text-[11px] text-muted">वीडियो के टाइमस्टैम्प Chapters और दर्शक बढ़ाने वाला Pinned Comment 1-क्लिक में तैयार कर पोस्ट करें।</p>
+          <h2 class="text-sm font-bold text-ink">Chapters &amp; Pinned Comment</h2>
+          <p class="text-[10px] text-muted">टाइमस्टैम्प व पिन कमेंट</p>
         </div>
-        <button id="genChapterPinBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">Generate Chapters &amp; Pinned Comment</button>
+        <button id="genChapterPinBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">Chapters + Pin</button>
       </div>
       ${cp ? `
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-          <div class="p-3.5 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-bold text-ink">⏱️ Suggested Video Chapters</span>
-              <button id="insertChaptersBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">+ Insert to Desc</button>
+              <span class="text-xs font-bold text-ink">⏱️ Chapters</span>
+              <button id="insertChaptersBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">+ Add to Desc</button>
             </div>
-            <pre class="text-xs text-ink whitespace-pre-wrap font-sans bg-white p-2.5 rounded-xl border border-warmborder max-h-40 overflow-y-auto">${escapeHtml(cp.chapters)}</pre>
+            <pre class="text-xs text-ink whitespace-pre-wrap font-sans bg-white p-2.5 rounded-xl border border-warmborder max-h-36 overflow-y-auto">${escapeHtml(cp.chapters)}</pre>
           </div>
-          <div class="p-3.5 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
+          <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs font-bold text-ink">📌 High-Engagement Pinned Comment</span>
+              <span class="text-xs font-bold text-ink">📌 Pinned Comment</span>
               <div class="flex items-center gap-1.5">
                 <button id="copyPinBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder hover:border-ink">Copy</button>
-                <button id="postPinYtBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600">Post to YouTube</button>
+                <button id="postPinYtBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600">Post YT</button>
               </div>
             </div>
-            <textarea id="pinCommentDraftIn" rows="4" class="w-full p-2.5 rounded-xl border border-warmborder text-xs bg-white">${escapeHtml(cp.pinnedComment)}</textarea>
+            <textarea id="pinCommentDraftIn" rows="3" class="w-full p-2 rounded-xl border border-warmborder text-xs bg-white">${escapeHtml(cp.pinnedComment)}</textarea>
           </div>
         </div>
       ` : ''}
@@ -5119,31 +5132,24 @@ function bindViewEvents() {
     const badge = document.getElementById('seoScoreBadge');
     if (badge) badge.textContent = `After: ${aud.overall}/100`;
     const rt = document.getElementById('seoRatioTitle');
-    if (rt) rt.innerHTML = `${aud.titleScore}/100 <span class="text-[10px] font-semibold">(${aud.titleVerdict.split(' ')[0]})</span>`;
+    if (rt) rt.innerHTML = `${aud.titleScore}/100 <span class="text-[10px]">${aud.titleVerdict.split(' ')[0]}</span>`;
     const rd = document.getElementById('seoRatioDesc');
-    if (rd) rd.innerHTML = `${aud.descScore}/100 <span class="text-[10px] font-semibold">${aud.descPassed ? '✓ Pass' : 'Refine'}</span>`;
+    if (rd) rd.innerHTML = `${aud.descScore}/100 <span class="text-[10px]">${aud.descPassed ? '✓' : 'Refine'}</span>`;
     const rtg = document.getElementById('seoRatioTags');
     if (rtg) rtg.textContent = `${aud.tagsScore}/100 (${aud.tagCount})`;
     const rch = document.getElementById('seoRatioChars');
-    if (rch) rch.textContent = `${aud.tagChars} / 500`;
+    if (rch) rch.textContent = `${aud.tagChars}/500`;
 
     const tb = document.getElementById('seoTitleRankBadge');
-    if (tb) tb.textContent = `${aud.titleVerdict} • ${aud.titleScore}/100 (${tVal.length}/95)`;
+    if (tb) tb.textContent = `${aud.titleVerdict} ${aud.titleScore}/100`;
     const db = document.getElementById('seoDescAuditBadge');
-    if (db) db.textContent = aud.descPassed ? `🟢 Passed (${aud.descScore}/100)` : `${aud.descVerdict} (${aud.descScore}/100)`;
+    if (db) db.textContent = aud.descPassed ? `Passed ✓ (${aud.descScore})` : `${aud.descScore}/100 • Add: ${aud.descMissing.join(', ')}`;
     const sb = document.getElementById('seoTagStatsBadge');
-    if (sb) sb.textContent = `${aud.tagCount} Tags • ${aud.tagChars}/500 chars`;
+    if (sb) sb.textContent = `${aud.tagCount} Tags • ${aud.tagChars}/500`;
 
     const grid = document.getElementById('seoRankedTagsGrid');
     if (grid) {
-      grid.innerHTML = aud.rankedTags.length ? aud.rankedTags.map(rtItem => `
-        <span class="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-xl border ${rtItem.score >= 80 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : rtItem.score >= 62 ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-white border-warmborder text-ink'}">
-          <strong class="text-[10px]">#${rtItem.rank}</strong>
-          <span class="font-medium">${escapeHtml(rtItem.tag)}</span>
-          <span class="text-[10px] font-extrabold px-1.5 py-0.2 rounded bg-white/80">${rtItem.score}</span>
-          <button type="button" data-drop-seo-tag="${escapeHtml(rtItem.tag)}" class="drop-seo-tag-btn text-[10px] opacity-60 hover:opacity-100 hover:text-crimson font-bold ml-0.5">✕</button>
-        </span>
-      `).join('') : '<span class="text-[11px] text-muted">टैग लिखते ही यहाँ हर टैग की रैंकिंग दिखेगी।</span>';
+      grid.innerHTML = aud.rankedTags.length ? aud.rankedTags.map(rtItem => renderRankedTagPill(rtItem, true)).join('') : '<span class="text-[11px] text-muted">No tags</span>';
       bindDropTagButtons();
     }
   };
