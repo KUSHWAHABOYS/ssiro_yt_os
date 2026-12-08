@@ -8295,7 +8295,7 @@ function renderDashboardView() {
             <div class="flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-emeraldpro pulse-dot"></span>
               <h2 class="text-xs sm:text-sm font-bold text-ink">Recent Videos</h2>
-              <span class="text-[10px] text-muted hidden sm:inline">Auto-sliding (${showIdx + 1}/${sortedRecent.length})</span>
+              <span class="text-[10px] text-muted hidden sm:inline">${showIdx + 1}/${sortedRecent.length}</span>
             </div>
             <div class="flex items-center gap-1">
               <button type="button" id="dashShowcasePrev" class="w-8 h-8 rounded-lg bg-[#F7F6F2] border border-warmborder hover:border-ink text-sm font-bold">‹</button>
@@ -12261,20 +12261,7 @@ function bindViewEvents() {
   });
 
   if (window.__dashTickerInterval) { clearInterval(window.__dashTickerInterval); window.__dashTickerInterval = null; }
-  if (state.activeTab === 'dashboard' && state.videos.length > 1) {
-    window.__dashTickerInterval = setInterval(() => {
-      if (state.activeTab !== 'dashboard') return;
-      if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-      if (!document.getElementById('modalBackdrop')?.classList.contains('hidden')) return;
-      const mvEl = document.getElementById('dashMovingVideos');
-      const fqEl = document.getElementById('dashFixQueueSection');
-      if ((mvEl && mvEl.matches(':hover')) || (fqEl && fqEl.matches(':hover'))) return;
-      state.dashShowcaseIdx = ((state.dashShowcaseIdx || 0) + 1) % Math.max(1, state.videos.length);
-      const qLen = getAutoFixQueueVideos(state.videos).length;
-      if (qLen > 1) state.dashFixTickerIdx = ((state.dashFixTickerIdx || 0) + 1) % qLen;
-      renderAll();
-    }, 4500);
-  }
+  // No auto-slide: the dashboard only changes when the user taps ‹ ›, so pickers and lists stay open while reading.
 
   // Impact & Fixed Tab events (Filter, Export CSV, Archive, Delete Individual & Clear All)
   document.querySelectorAll('.impact-filter-pill').forEach(btn => {
