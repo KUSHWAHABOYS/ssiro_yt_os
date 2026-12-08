@@ -755,7 +755,10 @@ let state = {
     lastReplyAt: 0,
     running: false,
     voiceListen: false,
-    autoBanOnRepeat: true,
+    autoBanOnRepeat: false,
+    mode: 'suggest',
+    pending: [],
+    quotaDay: '',
     cooldownSec: 12,
     quotaUsed: 0,
     channelKnowledge: '',
@@ -2260,23 +2263,21 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
   const hasLinks = /(https?:\/\/|instagram\.com|twitter\.com|x\.com|facebook\.com|t\.me|whatsapp|youtube\.com\/@|अन्य चैनल|other channel|connect|follow)/i.test(d);
   const hasDisclaimer = /(disclaimer|fair use|section 107|copyright|educational purpose|अस्वीकरण)/i.test(d);
   const descScore = Math.min(100,
-    (kwMatchesInDesc >= 1 && firstLine.length >= 60 ? 20 : firstLine.length >= 35 ? 10 : 0)
-    + (d.length >= 600 ? 20 : d.length >= 350 ? 14 : d.length >= 150 ? 7 : 0)
-    + (chapMatches >= 3 ? 20 : chapMatches >= 1 ? 10 : 0)
-    + (hasSources ? 15 : 0)
-    + (hasLinks ? 10 : 0)
-    + (hasDisclaimer ? 10 : 0)
-    + (hashCount >= 3 && hashCount <= 6 ? 5 : hashCount >= 1 ? 3 : 0)
+    (kwMatchesInDesc >= 1 && firstLine.length >= 60 ? 25 : firstLine.length >= 35 ? 12 : 0)
+    + (d.length >= 600 ? 25 : d.length >= 350 ? 18 : d.length >= 150 ? 8 : 0)
+    + (hasLinks ? 15 : 0)
+    + (hasDisclaimer ? 15 : 0)
+    + (hashCount >= 3 && hashCount <= 6 ? 10 : hashCount >= 1 ? 5 : 0)
+    + (chapMatches >= 3 ? 5 : 0) // bonus only — chapters need real timestamps
+    + (hasSources ? 5 : 0)
   );
   const descMissing = [];
   if (!(kwMatchesInDesc >= 1 && firstLine.length >= 60)) descMissing.push('Hook');
   if (d.length < 400) descMissing.push('Detail');
-  if (chapMatches < 2) descMissing.push('Chapters');
-  if (!hasSources) descMissing.push('Sources');
   if (!hasLinks) descMissing.push('Links');
   if (!hasDisclaimer) descMissing.push('Disclaimer');
   if (hashCount < 3) descMissing.push('#Tags');
-  const descPassed = descScore >= 82 && descMissing.length === 0;
+  const descPassed = descScore >= 80 && descMissing.length === 0;
   const descVerdict = descPassed ? '🟢 Passed' : descScore >= 52 ? '🟡 Average' : '🔴 Weak';
 
   // Tags & Character Ratio
@@ -2351,6 +2352,18 @@ function mergeChannelKitIntoDescription(aiDesc, origDesc = '') {
   return out.trim();
 }
 
+function realTranscript(v) {
+  const t = String(v?.transcript || '').trim();
+  if (t.length < 150 || /^Paste video transcript/i.test(t)) return '';
+  return t;
+}
+function existingChapterLines(text) {
+  return String(text || '').split('\n').map(l => l.trim()).filter(l => /^\(?\d{1,2}:\d{2}(:\d{2})?\)?\s+\S/.test(l));
+}
+function topChannelTitles(excludeId, n = 6) {
+  return (state.videos || []).filter(x => x.id !== excludeId && x.title)
+    .sort((a, b) => (Number(b.views) || 0) - (Number(a.views) || 0)).slice(0, n).map(x => `- ${x.title}`).join('\n');
+}
 function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false) {
   const curAud = auditSeoMetadata(curTitle, curDesc, curTags);
   const kit = extractChannelDescriptionKit();
@@ -2359,38 +2372,65 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false)
     kit.socialLinks ? `Social Links:\n${kit.socialLinks}` : '',
     `Disclaimer:\n${kit.disclaimer}`
   ].filter(Boolean).join('\n\n');
-
+  const tr = realTranscript(v);
+  const timedTr = /\b\d{1,2}:\d{2}\b/.test(tr.slice(0, 600));
+  const oldChapters = existingChapterLines(curDesc || v.description);
+  const chapterRule = oldChapters.length >= 3
+    ? 'Chapters: keep the existing chapter timestamps exactly as given below (you may only polish their wording).'
+    : timedTr
+      ? 'Chapters: build 5-10 chapters ONLY from the timestamps present in the transcript, first one 00:00, at least 10 s apart.'
+      : 'Chapters: NONE (no real timestamps available). Do not write any timestamp.';
   const descRule = curAud.descPassed
-    ? 'Keep the current description structure intact (already complete), only polish clarity if needed.'
-    : (surgicalOnly
-      ? `Upgrade the description while preserving existing valid parts and adding ALL missing sections (${curAud.descMissing.join(', ')}).`
-      : 'Write a COMPLETE, rich, Claude-style professional YouTube description (300–550 words — NO artificial short length cap).');
+    ? 'The current description is already complete: keep its structure and links, only tighten wording.'
+    : surgicalOnly
+      ? `Keep every valid part of the current description and add only what is missing (${curAud.descMissing.join(', ')}).`
+      : 'Write a complete description of 250-450 words.';
 
-  const systemPrompt = `You are an elite Hindi/Hinglish YouTube Editorial Strategist (Claude-level clarity, depth, and rhythm).
-Return STRICT JSON ONLY with keys:
-- "title": high-CTR natural Hindi/Hinglish title (45-80 chars, max 1 contextual emoji only if genuinely punchy, ZERO ** markdown)
-- "description": a complete, well-paced, human-written YouTube description with clean blank-line spacing (ZERO ** markdown, ZERO robotic clichés like "आज हम जिस सच को" or "प्रमाणित विश्लेषण") following this exact systematic structure:
-  1. Opening Hook (2-3 crisp, curiosity-driven human sentences above the fold)
-  2. Video Overview (1-2 rich, readable paragraphs explaining the core context & insights)
-  3. Timestamps / Chapters (00:00 format based on video/transcript)
-  4. Sources & References (audit and list actual books, inscriptions, texts, or citations discussed in the transcript/original description; never invent fake URLs)
-  5. Other Channels & Social Links (preserve all existing links + include the Channel Kit below)
-  6. Viewer Question (1 natural CTA) + 3-5 relevant #hashtags
-  7. Disclaimer (include the Channel Kit Disclaimer cleanly at the bottom)
-- "tags": array of 10-14 real-user YouTube search phrases (total <= 450 chars)
-- "comment": 1 engaging Hindi/Hinglish pinned comment question for viewers`;
+  const systemPrompt = `You are a senior YouTube SEO editor for a Hindi channel on ancient Indian history, archaeology and inscriptions (evidence-first, respectful, no hype).
+Return STRICT JSON only: {"title": string, "description": string, "tags": string[], "hashtags": string[], "comment": string}
 
-  const userPrompt = `Channel: ${state.channel?.title || 'YouTube Channel'}
-Video Title: ${v.title}
-Current Edited Title: ${curTitle} (Score: ${curAud.titleScore}/100)
-Description Rule: ${descRule}
-Current Description:
+TITLE
+- 45-70 characters, Hindi (Devanagari) with English/Hinglish search words where people actually type them.
+- The main search keyword appears in the first 40 characters.
+- Specific and honest: promise only what the video covers. No clickbait words (सनसनीखेज, चौंकाने वाला, होश उड़ जाएंगे), no ALL CAPS, no "**", at most one emoji and usually none.
+- Match the voice of the channel's best titles listed by the user.
+
+DESCRIPTION (plain text, blank line between sections, no markdown)
+1. First 2 lines (about 150 characters): the main keyword + what the viewer will learn. This is what shows in search.
+2. 1-2 short paragraphs: the question the video answers, the evidence it examines, why it matters.
+3. ${chapterRule}
+4. स्रोत / Sources: list only books, inscriptions, texts or scholars actually named in the transcript or current description. If none are named, omit this section. Never invent titles, authors, page numbers or URLs.
+5. Channel links and Other Channels from the Channel Kit, unchanged.
+6. One natural viewer question.
+7. The hashtags (same as "hashtags" key) on one line.
+8. Disclaimer from the Channel Kit at the very end.
+${descRule}
+
+TAGS
+- 12-15 tags, total under 450 characters, no "#".
+- Tag 1 is the exact main keyword. Then close variants, then broader topic phrases.
+- Mix Hindi (Devanagari), Hinglish (Roman Hindi) and English search phrases of 2-5 words.
+- No single generic words like "history", "india", "video", no channel-unrelated trending terms, no duplicates.
+
+HASHTAGS: exactly 3, specific to this topic (CamelCase or Hindi), first one the main keyword.
+COMMENT: one warm Hindi question inviting viewers to share evidence or opinion (max 200 characters).
+FACT LOCK: use only facts present in the title, description or transcript. Do not add dates, numbers or claims of your own.`;
+
+  const userPrompt = `Channel: ${state.channel?.title || state.oauth?.channelTitle || 'YouTube Channel'}
+Channel's best-performing titles (style reference):
+${topChannelTitles(v.id) || '-'}
+
+Video title: ${v.title}
+Current edited title: ${curTitle} (score ${curAud.titleScore}/100)
+Duration: ${v.duration || '-'}
+Current description:
 ${String(curDesc || '').slice(0, 3500)}
-Current Tags: ${curTags.join(', ')}
-Transcript / Video Context:
-${String(v.transcript || '').slice(0, 2000)}
+${oldChapters.length >= 3 ? `\nExisting chapters:\n${oldChapters.join('\n')}\n` : ''}
+Current tags: ${curTags.join(', ') || '-'}
 
-Channel Base Kit (ALWAYS preserve & include):
+Transcript: ${tr ? `\n${tr.slice(0, 6000)}` : 'not available'}
+
+Channel Kit (always include unchanged):
 ${kitSummary}`;
 
   return { curAud, systemPrompt, userPrompt };
@@ -2559,6 +2599,18 @@ async function autoDiscoverBestFreeModel(prov) {
 }
 
 const PROVIDER_HEALTH = {}; // id -> { coolUntil, ewma, discovered }
+// Free-tier pacing: keep a small gap between calls to the same provider so bursts never hit 429
+const PROVIDER_MIN_GAP = { gemini: 4200, groq: 2100, github: 4000, openrouter: 3200, nvidia: 1600 };
+const __provNextAt = {};
+async function paceProvider(p) {
+  const gap = PROVIDER_MIN_GAP[p.id] || 1200;
+  const now = Date.now();
+  const at = Math.max(now, __provNextAt[p.id] || 0);
+  __provNextAt[p.id] = at + gap;
+  if (at > now) await new Promise(r => setTimeout(r, at - now));
+}
+// True only when a real AI model answered (not demo text or an error report)
+function aiOk(res) { return Boolean(res && String(res.text || '').trim() && !/^(Demo|API Error|Local)/.test(res.providerUsed || '')); }
 const VISION_CAPABLE_PROVIDERS = new Set(['gemini', 'openrouter', 'openai', 'github']);
 function providerIsCooling(p) { return (PROVIDER_HEALTH[p.id]?.coolUntil || 0) > Date.now(); }
 function markProviderResult(p, ok, ms = 0, status = 0) {
@@ -2676,13 +2728,14 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
   // Healthy providers first (priority order kept), cooling-down ones (rate-limited / failing) last
   chain = [...chain.filter(p => !providerIsCooling(p)), ...chain.filter(p => providerIsCooling(p))];
   const perCallMs = timeoutMs || (needsVision ? 45000 : 30000);
-  const hedgeMs = needsVision ? 9000 : 6000; // slow provider? start the next one in parallel
+  const hedgeMs = needsVision ? 25000 : 18000; // only a really stuck provider starts a parallel backup (saves free quota)
   const outer = new AbortController();
   const errors = [];
   const opts = { json, maxTokens, timeoutMs: perCallMs, signal: outer.signal };
 
   const attempt = async (prov) => {
     try {
+      await paceProvider(prov);
       return await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts);
     } catch (err) {
       const h = PROVIDER_HEALTH[prov.id] || (PROVIDER_HEALTH[prov.id] = { coolUntil: 0, ewma: 0, discovered: false });
@@ -2700,10 +2753,11 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
     }
   };
 
-  return new Promise((resolve) => {
+  const runOnce = () => new Promise((resolve) => {
     let next = 0, running = 0, done = false, hedgeTimer = null;
     const fail = () => {
       done = true;
+      if (!runMasterAI._retrying && errors.length && errors.every(e => /429|quota|rate|timeout|abort|network|fetch|5\d\d/i.test(e))) { resolve(null); return; }
       showToast('AI call failed — check key or CORS in AI Pool', 'error');
       resolve({
         text: `⚠️ आपकी डाली हुई API Key से जवाब नहीं मिल पाया (कारण नीचे देखें):\n• ${errors.join('\n• ')}\n\nसुझाव: 24/7 Kit → AI Pool में key जाँचें, या 1 मिनट बाद फिर कोशिश करें (free tier rate-limit)।`,
@@ -2719,6 +2773,7 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
       clearTimeout(hedgeTimer);
       hedgeTimer = setTimeout(launch, hedgeMs);
       attempt(prov).then((content) => {
+        if (!String(content || '').trim()) throw Object.assign(new Error('empty reply'), { status: 0 });
         running--;
         if (done) return;
         done = true;
@@ -2741,6 +2796,16 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
     };
     launch();
   });
+  let out = await runOnce();
+  if (out) return out;
+  // Every provider was busy (free-tier limit / network). Wait once and try again instead of failing.
+  showToast('AI थोड़ा व्यस्त है — 20 सेकंड में दोबारा कोशिश…', 'info');
+  await new Promise(r => setTimeout(r, 20000));
+  chain.forEach(p => { if (PROVIDER_HEALTH[p.id]) PROVIDER_HEALTH[p.id].coolUntil = 0; });
+  errors.length = 0;
+  runMasterAI._retrying = true;
+  try { out = await runOnce(); } finally { runMasterAI._retrying = false; }
+  return out;
 }
 
 // ============================================================================
@@ -2764,12 +2829,12 @@ ${video.transcript}
 WRITING RULES (100% HUMANIZED, ZERO AI VIBES):
 • Write natural, crisp conversational Hindi/Hinglish like an experienced documentary creator speaking directly to thoughtful viewers.
 • NEVER use robotic AI clichés ("आज हम जानेंगे", "प्रमाणित विश्लेषण", "गहन विश्लेषण", "99% लोग", "मुख्य बिंदु", excessive emojis, or markdown ** asterisks).
-• Keep descriptions cleanly spaced (Claude editorial style): a compelling 2-line human story/context opener, clean Timestamps (00:00), brief References if relevant, a genuine 1-line viewer question, and 3-4 organic #hashtags.
+• Keep descriptions cleanly spaced (Claude editorial style): a compelling 2-line human story/context opener, Timestamps (00:00) only if the transcript has real timestamps, References only if named in the transcript, a genuine 1-line viewer question, and 3-4 organic #hashtags.
 • Tags must sound like real searches viewers type on YouTube India.
 
 Please return cleanly:
 1. 3 Natural High-CTR Hindi/Hinglish Titles
-2. Clean, Humanized SEO Description (with 00:00 Chapters & Hashtags)
+2. Clean, Humanized SEO Description (Chapters only from real timestamps, 3 Hashtags)
 3. 10 Real-Search YouTube Tags (comma-separated)
 4. Exact Timestamps to CUT (slow parts) vs EXTRACT as Shorts.`;
 }
@@ -3053,11 +3118,11 @@ function renderAppHealthCard() {
   const yt = cleanBytes(state.savedChannels) + cleanBytes(state.videos);
   const work = parts.reduce((n, p) => n + p[1], 0);
   return `
-    <div class="bento-card p-4 flex flex-wrap items-center gap-2">
-      <h2 class="text-sm font-bold text-ink mr-auto" title="Drafts ${fmtBytes(work)} · YouTube data ${fmtBytes(yt)}">✨ App Health <span class="text-[11px] font-semibold text-muted">${fmtBytes(work)}</span></h2>
-      <label class="flex items-center gap-1.5 text-[11px] font-bold text-ink cursor-pointer"><input type="checkbox" id="autoCleanCb" ${state.autoClean !== false ? 'checked' : ''} class="rounded"> Auto</label>
-      <button type="button" id="runAutoCleanNowBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🧹 Clean</button>
-      <button type="button" data-clean-scope="fresh" class="clean-open-btn px-3 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600">✨ Fresh Start</button>
+    <div class="bento-card p-3 sm:p-4 flex flex-nowrap items-center gap-1.5 sm:gap-2">
+      <h2 class="text-sm font-bold text-ink mr-auto whitespace-nowrap truncate min-w-0" title="Drafts ${fmtBytes(work)} · YouTube data ${fmtBytes(yt)}">✨ App Health <span class="text-[11px] font-semibold text-muted">${fmtBytes(work)}</span></h2>
+      <label class="shrink-0 flex items-center gap-1 text-[11px] font-bold text-ink cursor-pointer"><input type="checkbox" id="autoCleanCb" ${state.autoClean !== false ? 'checked' : ''} class="rounded"> Auto</label>
+      <button type="button" id="runAutoCleanNowBtn" class="shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🧹 Clean</button>
+      <button type="button" data-clean-scope="fresh" class="clean-open-btn shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600">✨ Fresh</button>
     </div>`;
 }
 
@@ -6018,13 +6083,9 @@ STRICT HUMAN-BRAIN RULES:
 Already sent recently (DO NOT repeat these openings/phrases): ${JSON.stringify(recentSent)}
 Return STRICT JSON array ONLY: [{"id":"...","category":"question|criticism|praise|feedback|spam","shouldReply":true,"reply":"..."}]`,
       userPrompt: `Creator Identity: ${brainHint}\nEngaging Comments:\n${JSON.stringify(payload)}`,
-      demoFallbackFn: () => JSON.stringify(targetList.slice(0, 12).map(c => ({
-        id: c.id,
-        category: c.category || classifyCommentIntent(c.text, c.likeCount || 0),
-        shouldReply: true,
-        reply: smartLocalCommentFallback(c, c.videoTitle)
-      })))
+      demoFallbackFn: () => ''
     });
+    if (!aiOk(res)) { showToast('AI उपलब्ध नहीं — जवाब खुद लिखें या थोड़ी देर बाद दोबारा', 'info'); return commentsBatch; }
     const m = res.text.match(/\[[\s\S]*\]/);
     const arr = JSON.parse(m ? m[0] : res.text);
     if (Array.isArray(arr)) {
@@ -6041,15 +6102,11 @@ Return STRICT JSON array ONLY: [{"id":"...","category":"question|criticism|prais
         if (match && match.reply) {
           c.draftReply = String(match.reply).replace(/\*{2,}/g, '').trim();
           if (match.category) c.category = String(match.category).toLowerCase();
-        } else if (!c.draftReply) {
-          c.draftReply = smartLocalCommentFallback(c, c.videoTitle);
         }
       });
     }
   } catch (e) {
-    targetList.forEach(c => {
-      c.draftReply = smartLocalCommentFallback(c, c.videoTitle);
-    });
+    showToast('AI जवाब पढ़ा नहीं जा सका — दोबारा कोशिश करें', 'info');
   }
   return commentsBatch;
 }
@@ -6579,6 +6636,7 @@ ${schemaByTarget}`,
     demoFallbackFn: () => JSON.stringify(buildDailyRepurposeFallback(v, mode, tone, focusNote))
   });
 
+  const provLbl = aiOk(res) ? res.providerUsed : '📝 Template';
   state.repurposeLoading = false;
   state.repurposeCardLoading = '';
   const prevRep = normalizeRepurposeResult(state.repurposeResult, v, mode, tone, focusNote);
@@ -6592,16 +6650,16 @@ ${schemaByTarget}`,
       videoId: v.id,
       mode,
       tone,
-      providerUsed: res.providerUsed
+      providerUsed: provLbl
     }, v, mode, tone, focusNote);
   } catch (e) {
     const fb = buildDailyRepurposeFallback(v, mode, tone, focusNote);
     const patched = targetCard === 'broadcast'
       ? { ...prevRep, broadcastPost: String(res.text || fb.broadcastPost).replace(/\*{2,}/g, '').slice(0, 900) }
       : targetCard === 'all'
-      ? { ...fb, providerUsed: res.providerUsed }
-      : { ...prevRep, providerUsed: res.providerUsed };
-    state.repurposeResult = normalizeRepurposeResult({ ...patched, dateKey: todayKey, videoId: v.id, mode, tone, providerUsed: res.providerUsed }, v, mode, tone, focusNote);
+      ? { ...fb, providerUsed: provLbl }
+      : { ...prevRep, providerUsed: provLbl };
+    state.repurposeResult = normalizeRepurposeResult({ ...patched, dateKey: todayKey, videoId: v.id, mode, tone, providerUsed: provLbl }, v, mode, tone, focusNote);
   }
   saveState();
   return state.repurposeResult;
@@ -8863,7 +8921,7 @@ function renderSeoView() {
               <span class="text-xs font-bold text-ink">📌 Pinned Comment</span>
               <div class="flex items-center gap-1.5">
                 <button id="copyPinBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder hover:border-ink">Copy</button>
-                <button id="postPinYtBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600">Post YT</button>
+                <button id="postPinYtBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600" title="Comment post होगा — pin YouTube Studio में करें">💬 Post</button>
               </div>
             </div>
             <textarea id="pinCommentDraftIn" rows="3" class="w-full p-2 rounded-xl border border-warmborder text-xs bg-white">${escapeHtml(cp.pinnedComment)}</textarea>
@@ -9716,7 +9774,7 @@ async function analyzePendingRefs({ silent = false, ids = null } = {}) {
 }
 // Rank references for the current topic (local, instant — no quota)
 function rankRefsForTopic(title, facts = '', tl = state.thumbLab) {
-  const words = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2);
+  const words = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2);
   const tw = new Set(words(`${title} ${String(facts).slice(0, 400)}`));
   const intent = getEffectiveThumbIntent(title, facts, tl);
   const fmtWords = { debate: ['face', 'debate', 'vs', 'claim'], documentary: ['proof', 'evidence', 'artifact', 'documentary'], mystery_rev: ['mystery', 'reveal', 'dark'], explainer: ['map', 'explainer', 'comparison'], news: ['news', 'event'], podcast: ['podcast', 'studio'] }[tl.formatId] || [];
@@ -10544,6 +10602,34 @@ function renderThumbnailView() {
 // TREND READER + COMPETITOR WATCH + VIDEO X-RAY  (data layer)
 // ============================================================================
 const MY_NICHE_DEFAULT = 'प्राचीन भारतीय इतिहास, पुरातत्व, शिलालेख';
+function tsToSec(t) { const p = String(t || '').trim().split(':').map(Number); if (p.some(isNaN) || !p.length) return NaN; return p.reduce((a, x) => a * 60 + x, 0); }
+function secToTs(n) { n = Math.max(0, Math.round(n)); const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s2 = n % 60; return `${h ? h + ':' + String(m).padStart(2, '0') : m}:${String(s2).padStart(2, '0')}`; }
+// Own-video captions with timestamps (captions.list 50u + download 200u), cached per session
+async function fetchOwnTimedTranscript(v) {
+  window.__capCache = window.__capCache || {};
+  if (window.__capCache[v.id]) return window.__capCache[v.id];
+  if (!state.oauth.accessToken) throw new Error('YouTube login चाहिए');
+  const list = await ytApiGet('captions', { part: 'snippet', videoId: v.id });
+  const tracks = list.items || [];
+  if (!tracks.length) throw new Error('इस वीडियो पर कोई caption नहीं');
+  const pick = tracks.find(t => t.snippet?.language?.startsWith('hi') && t.snippet?.trackKind !== 'asr') || tracks.find(t => t.snippet?.language?.startsWith('hi')) || tracks[0];
+  const r = await fetchWithTimeout(`https://www.googleapis.com/youtube/v3/captions/${pick.id}?tfmt=srt`, { headers: { Authorization: `Bearer ${state.oauth.accessToken}` } }, 30000);
+  if (!r.ok) throw new Error(r.status === 403 ? 'Caption download की अनुमति नहीं (सिर्फ़ अपने वीडियो)' : `Caption ${r.status}`);
+  const srt = await r.text();
+  const lines = []; let bucket = null;
+  for (const blk of srt.split(/\r?\n\r?\n/)) {
+    const m = blk.match(/(\d{2}):(\d{2}):(\d{2})[,.]\d+\s*-->/);
+    if (!m) continue;
+    const sec = (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]);
+    const txt = blk.split(/\r?\n/).slice(2).join(' ').replace(/<[^>]+>/g, '').trim();
+    if (!txt) continue;
+    if (!bucket || sec - bucket.sec >= 20) { bucket = { sec, txt }; lines.push(bucket); } else bucket.txt += ' ' + txt;
+  }
+  const out = lines.map(l => `[${secToTs(l.sec)}] ${l.txt}`).join('\n');
+  if (out.length < 100) throw new Error('Caption खाली है');
+  window.__capCache[v.id] = out;
+  return out;
+}
 function hasYtAccess() { return Boolean(state.oauth.accessToken || state.oauth.ytApiKey); }
 async function ytApiGet(path, params = {}) {
   const qs = new URLSearchParams(params);
@@ -10809,7 +10895,7 @@ Ending / CTA idea: ${g.ctaIdea || ''}`);
 - Tone: confident, fair, respectful to every community and faith; present opposing views honestly before answering them.`);
   parts.push(`=== FACT RULES ===
 - Use only facts from my notes or well-established scholarship. Never invent quotes, dates, numbers, inscriptions or book names.
-- After each factual sentence add the source in brackets: [स्रोत: book/author/page, inscription, report].
+- After each factual sentence add the source in brackets: [स्रोत: book/author/page, inscription, report]. If the source is not from my notes, write it as [स्रोत: ... — जाँचें] so I verify it before recording.
 - If you are not sure, write [VERIFY: what to check] instead of guessing.`);
   parts.push(`=== DELIVER IN 4 PARTS ===
 PART A — RECORDING SCRIPT (धारा-प्रवाह): the continuous narration exactly as I will speak it, in paragraphs, no scene labels. Mark natural pauses with "…". About ${words} words.
@@ -10975,17 +11061,171 @@ function renderCommentsView() {
 // ============================================================================
 // VIEW 8B: SSIRO SMART — LIVE STREAM AI MODERATOR, FACT-CHECKER & VOICE LINKER
 // ============================================================================
+// ============ SSIRO SMART — LIVE CHAT ASSISTANT (safe by default) ============
+const LIVE_STOP = new Set(['है','हैं','का','की','के','को','में','से','पर','और','यह','वह','भी','तो','ही','था','थे','क्या','कौन','कब','कहाँ','क्यों','कैसे','आप','हम','मैं','इस','उस','एक','लिए','नहीं','बात','वीडियो','video','link','लिंक','the','and','for','you','what','why','how','sir','bhai','please','plz','दो','दीजिए','दे','बताओ','बताइए','चाहिए']);
+const LIVE_ABUSE = /(चूतिया|चुतिया|मादरचोद|बहनचोद|भोसड|गांडू|गाँडू|हरामी|रंडी|कमीने|madarchod|behenchod|bhenchod|chutiya|bhosd|gandu|harami|randi|\bmc\b|\bbc\b|fuck|bitch)/i;
+const LIVE_PROMO = /(https?:\/\/(?!(www\.)?(youtube\.com|youtu\.be))|bit\.ly|t\.me\/|wa\.me|whatsapp\s*(me|करो|number)|telegram\s*(join|link)|earn\s*\$|free\s*money|paisa\s*kamao|crypto|investment\s*plan|सब्सक्राइब\s*करो\s*मेरा|sub\s*4\s*sub)/i;
+const LIVE_QUESTION = /(\?|क्या|कौन|कब|कहाँ|कहां|क्यों|कैसे|किस|कितने|कितना|बताइए|बताओ|बताएं|प्रमाण|proof|source|स्रोत|लिंक|link|वीडियो दो|video do|kya|kaun|kab|kyon|kyu|kaise|why|what|when|where|which|how)/i;
 function findBestChannelVideoForTopic(queryText) {
-  const qWords = (queryText || '').toLowerCase().split(/\s+/).filter(w => w.length > 2);
+  const qWords = [...new Set(String(queryText || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2 && !LIVE_STOP.has(w)))];
   if (!state.videos.length || !qWords.length) return null;
   let best = null, bestScore = 0;
   for (const vid of state.videos) {
-    const hay = `${vid.title} ${vid.description || ''} ${(vid.tags || []).join(' ')}`.toLowerCase();
+    const title = String(vid.title || '').toLowerCase();
+    const rest = `${vid.description || ''} ${(vid.tags || []).join(' ')}`.toLowerCase();
     let sc = 0;
-    for (const w of qWords) if (hay.includes(w)) sc++;
+    for (const w of qWords) sc += title.includes(w) ? 2 : rest.includes(w) ? 1 : 0;
     if (sc > bestScore) { bestScore = sc; best = vid; }
   }
-  return bestScore > 0 ? best : null;
+  // needs a real match: at least two title words, or most of the query
+  return bestScore >= Math.max(3, Math.ceil(qWords.length * 0.8)) ? best : null;
+}
+function smToken() { return state.ssiroSmart.botToken || state.oauth.accessToken; }
+function smQuotaAdd(u) {
+  const sm = state.ssiroSmart; const day = new Date().toISOString().slice(0, 10);
+  if (sm.quotaDay !== day) { sm.quotaDay = day; sm.quotaUsed = 0; }
+  sm.quotaUsed += u;
+}
+async function smPostChat(text) {
+  const sm = state.ssiroSmart; const tok = smToken();
+  if (!tok || !sm.liveChatId) { showToast('पहले Live detect करें', 'info'); return false; }
+  const r = await fetch('https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet', {
+    method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'textMessageEvent', textMessageDetails: { messageText: String(text).slice(0, 195) } } })
+  }).catch(() => null);
+  smQuotaAdd(50);
+  sm.lastReplyAt = Date.now();
+  return Boolean(r && r.ok);
+}
+async function smTimeout(channelId, seconds = 300) {
+  const sm = state.ssiroSmart; const tok = smToken();
+  if (!tok || !sm.liveChatId || !channelId) return false;
+  const r = await fetch('https://www.googleapis.com/youtube/v3/liveChat/bans?part=snippet', {
+    method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'temporary', banDurationSeconds: seconds, bannedUserDetails: { channelId } } })
+  }).catch(() => null);
+  smQuotaAdd(200);
+  return Boolean(r && r.ok);
+}
+function smRerender() { if (state.activeTab === 'ssiro_smart') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); } }
+// Decide what to do with one viewer message. Nothing is posted here unless Auto mode is on.
+async function smProcessMessage(author, text, channelId = null, { test = false } = {}) {
+  const sm = state.ssiroSmart;
+  const msg = String(text || '').trim();
+  if (msg.length < 4) return;
+  const queue = (item) => {
+    sm.pending = [{ id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, at: Date.now(), viewer: author, channelId, comment: msg, ...item }, ...(sm.pending || [])].slice(0, 40);
+  };
+  const log = (kind, reply) => { sm.modLogs = [{ viewer: author, comment: msg, reply, kind }, ...(sm.modLogs || [])].slice(0, 60); };
+  const auto = sm.mode === 'auto' && !test;
+
+  // 1) Abuse / promo spam → warn; repeat → timeout (only with your approval unless Auto-Timeout is ticked)
+  if (LIVE_ABUSE.test(msg) || LIVE_PROMO.test(msg)) {
+    sm.strikes[author] = (sm.strikes[author] || 0) + 1;
+    const strike = sm.strikes[author];
+    if (strike >= 2 && channelId) {
+      if (auto && sm.autoBanOnRepeat) { const ok = await smTimeout(channelId); log('ban', ok ? '⏱ 5 min timeout' : 'timeout failed'); }
+      else queue({ kind: 'ban', reply: `⏱ 5 मिनट timeout (${strike} बार)` });
+    } else {
+      const warn = `@${author} कृपया चैट में अभद्र भाषा या प्रचार लिंक न डालें 🙏`;
+      if (auto) { await smPostChat(warn); log('warn', warn); } else queue({ kind: 'warn', reply: warn });
+    }
+    return;
+  }
+  // 2) Only real questions / link requests get an answer (saves quota, no chat flooding)
+  if (!LIVE_QUESTION.test(msg)) return;
+  const vid = findBestChannelVideoForTopic(msg);
+  const wantsLink = /(लिंक|link|वीडियो|video|देखें|dekh)/i.test(msg);
+  if (vid && wantsLink) { // answered locally — no AI call
+    const reply = `@${author} इस विषय पर हमारा वीडियो: "${String(vid.title).slice(0, 70)}" 👉 https://youtu.be/${vid.id}`;
+    if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('link', reply); } else queue({ kind: 'link', reply });
+    return;
+  }
+  const res = await runMasterAI({
+    taskType: 'general', maxTokens: 160,
+    systemPrompt: `You help the host of the Hindi YouTube live stream "${state.oauth.channelTitle || 'channel'}" (ancient Indian history, archaeology, inscriptions; evidence first, respectful to all).
+Write ONE short reply (max 170 characters) in the viewer's language, starting with @${author}.
+Rules: answer only if you are sure from the facts below or well-established scholarship; otherwise say the host will answer this point in the live. Never invent dates, quotes or sources. No hashtags, no emojis except one at most.
+Host facts: ${String(sm.channelKnowledge || '').slice(0, 900) || '-'}
+${vid ? `Relevant channel video: "${vid.title}" https://youtu.be/${vid.id}` : ''}`,
+    userPrompt: msg,
+    demoFallbackFn: () => ''
+  });
+  if (!aiOk(res)) return; // no AI available → stay silent instead of posting a canned line
+  const reply = String(res.text).replace(/\s+/g, ' ').trim().slice(0, 190);
+  if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('reply', reply); } else queue({ kind: 'reply', reply });
+}
+async function smPollOnce() {
+  const sm = state.ssiroSmart; const tok = smToken();
+  if (!tok || !sm.liveChatId) { showToast('पहले Live detect करें', 'info'); return 0; }
+  if ((sm.quotaUsed || 0) > 8500) { smStop(); showToast('आज का YouTube quota लगभग खत्म — Live assistant रोका गया', 'error'); return 0; }
+  const url = `https://www.googleapis.com/youtube/v3/liveChat/messages?liveChatId=${encodeURIComponent(sm.liveChatId)}&part=snippet,authorDetails&maxResults=200${sm.nextPageToken ? `&pageToken=${encodeURIComponent(sm.nextPageToken)}` : ''}`;
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${tok}` } });
+  smQuotaAdd(5);
+  if (r.status === 401) { smStop(); throw new Error('Login expired — reconnect'); }
+  if (r.status === 403) { smStop(); throw new Error('Live chat बंद है या quota खत्म'); }
+  if (!r.ok) throw new Error(`LiveChat ${r.status}`);
+  const data = await r.json();
+  sm.nextPageToken = data.nextPageToken || sm.nextPageToken;
+  sm.pollMs = Math.max(10000, Number(data.pollingIntervalMillis) || 10000);
+  const items = data.items || [];
+  if (sm.skipBacklog) { // first poll after start: ignore old messages
+    sm.skipBacklog = false;
+    sm.seenMsgIds = items.map(i => i.id).slice(-300);
+    return 0;
+  }
+  let handled = 0;
+  for (const item of items) {
+    if (sm.seenMsgIds.includes(item.id)) continue;
+    sm.seenMsgIds.push(item.id); if (sm.seenMsgIds.length > 300) sm.seenMsgIds.shift();
+    const a = item.authorDetails || {};
+    if (a.isChatOwner || a.isChatModerator) continue;
+    await smProcessMessage(a.displayName || 'Viewer', item.snippet?.displayMessage || '', a.channelId || null);
+    handled++;
+  }
+  if (handled) smRerender();
+  return handled;
+}
+function smLoop() {
+  const sm = state.ssiroSmart;
+  if (!sm.running) return;
+  smPollOnce().catch(e => showToast(`Live: ${e.message}`, 'error')).finally(() => {
+    if (sm.running) window.__ssiroSmartPollTimer = setTimeout(smLoop, sm.pollMs || 12000);
+  });
+}
+function smStop() {
+  state.ssiroSmart.running = false;
+  stopSsiroSmartLoops();
+  smRerender();
+}
+function smStart() {
+  const sm = state.ssiroSmart;
+  if (!sm.liveChatId || !smToken()) { showToast('पहले "Auto-Detect My Live" दबाएँ', 'info'); return; }
+  stopSsiroSmartLoops();
+  sm.running = true; sm.skipBacklog = true; sm.nextPageToken = ''; sm.voiceLinks = {};
+  smLoop();
+  if (sm.voiceListen) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR) {
+      const rec = new SR();
+      rec.lang = 'hi-IN'; rec.continuous = true; rec.interimResults = false;
+      rec.onresult = (ev) => {
+        if (!sm.running) return;
+        const spoken = ev.results?.[ev.results.length - 1]?.[0]?.transcript || '';
+        const match = findBestChannelVideoForTopic(spoken);
+        if (!match || (Date.now() - (sm.voiceLinks[match.id] || 0)) < 15 * 60000) return; // same video at most every 15 min
+        sm.voiceLinks[match.id] = Date.now();
+        const reply = `📌 संदर्भ वीडियो: "${String(match.title).slice(0, 80)}" 👉 https://youtu.be/${match.id}`;
+        sm.pending = [{ id: `v${Date.now()}`, at: Date.now(), viewer: '🎙 आपकी आवाज़', comment: spoken, kind: 'link', reply }, ...(sm.pending || [])].slice(0, 40);
+        smRerender();
+      };
+      rec.onend = () => { if (sm.running && sm.voiceListen) { try { rec.start(); } catch (e) {} } };
+      window.__ssiroSmartRec = rec;
+      try { rec.start(); } catch (e) {}
+    }
+  }
+  showToast(sm.mode === 'auto' ? 'Live assistant चालू (Auto)' : 'Live assistant चालू — जवाब आपकी मंज़ूरी से जाएँगे');
+  smRerender();
 }
 
 function renderSsiroSmartView() {
@@ -10994,7 +11234,7 @@ function renderSsiroSmartView() {
     ${moduleHeader('ssiro_smart', `
       <div class="flex items-center gap-2">
         <span class="text-[11px] font-bold px-2.5 py-1 rounded-full ${sm.running ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-stone-100 text-muted'}">${sm.running ? '● LIVE ACTIVE' : 'STANDBY'}</span>
-        <span class="text-[11px] font-mono font-bold text-muted">Quota: ${sm.quotaUsed}u</span>
+        <span class="text-[11px] font-mono font-bold ${(sm.quotaUsed || 0) > 7000 ? 'text-crimson' : 'text-muted'}" title="YouTube daily quota">${sm.quotaUsed || 0}/10000</span>
       </div>
     `)}
 
@@ -11005,14 +11245,6 @@ function renderSsiroSmartView() {
           <h2 class="text-sm font-bold text-ink">1. Separate Moderator Bot Setup</h2>
           <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">Main Channel Safe</span>
         </div>
-        <details class="text-[11px] text-muted p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-          <summary class="cursor-pointer font-bold text-ink">How Moderator Mode Works</summary>
-          <ul class="list-disc pl-4 mt-1.5 space-y-1">
-            <li>Connect a separate Moderator Gmail/Channel (named <strong>SSIRO Smart</strong>) and make it a Moderator on your main channel.</li>
-            <li>All live chat replies, fact-checks, warnings &amp; bans run under that Moderator ID—keeping your main channel safe.</li>
-            <li>Quota Guard skips generic "Hi/Hello" spam to protect your free daily API quota.</li>
-          </ul>
-        </details>
         <div class="space-y-2">
           <div>
             <label class="text-[10px] font-bold uppercase text-muted block mb-1">Bot Display Name</label>
@@ -11032,11 +11264,15 @@ function renderSsiroSmartView() {
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
             <label class="flex items-center gap-1.5 text-[11px] font-bold text-ink cursor-pointer">
-              <input id="smAutoBanCb" type="checkbox" ${sm.autoBanOnRepeat ? 'checked' : ''} class="rounded" /> 2-Strike Auto Timeout/Ban
+              <input id="smAutoBanCb" type="checkbox" ${sm.autoBanOnRepeat ? 'checked' : ''} class="rounded" /> Auto 5-min timeout (Auto mode)
             </label>
             <label class="flex items-center gap-1.5 text-[11px] font-bold text-crimson cursor-pointer">
               <input id="smVoiceListenCb" type="checkbox" ${sm.voiceListen ? 'checked' : ''} class="rounded" /> Listen My Live Voice
             </label>
+          </div>
+          <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] font-bold">
+            <button type="button" data-sm-mode="suggest" class="sm-mode-btn py-1.5 rounded-lg ${sm.mode !== 'auto' ? 'bg-ink text-white' : 'text-muted'}">✋ मंज़ूरी से</button>
+            <button type="button" data-sm-mode="auto" class="sm-mode-btn py-1.5 rounded-lg ${sm.mode === 'auto' ? 'bg-crimson text-white' : 'text-muted'}">⚡ Auto</button>
           </div>
           <button id="smToggleRunBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold ${sm.running ? 'bg-zinc-800 text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">
             ${sm.running ? '⏹ Stop SSIRO Smart Moderator' : '▶ Activate SSIRO Smart Live Bot'}
@@ -11058,6 +11294,19 @@ function renderSsiroSmartView() {
             <button id="smTestReplyBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600 shrink-0">Test Bot</button>
           </div>
 
+          ${(sm.pending || []).length ? `
+          <div class="space-y-2">
+            <div class="flex items-center justify-between"><span class="text-[11px] font-bold text-ink">✋ मंज़ूरी बाकी (${sm.pending.length})</span><button type="button" id="smClearPendingBtn" class="text-[10px] font-bold text-muted">सब हटाएँ</button></div>
+            ${sm.pending.slice(0, 15).map(pd => `
+              <div class="p-2.5 rounded-xl border ${pd.kind === 'ban' || pd.kind === 'warn' ? 'border-red-200 bg-red-50/50' : 'border-warmborder bg-white'} text-xs space-y-1.5">
+                <div class="text-muted"><b class="text-ink">${escapeHtml(pd.viewer)}</b>: ${escapeHtml(pd.comment)}</div>
+                ${pd.kind === 'ban' ? '' : `<textarea data-sm-edit="${pd.id}" rows="2" class="w-full p-2 rounded-lg border border-warmborder text-xs">${escapeHtml(pd.reply)}</textarea>`}
+                <div class="flex gap-1.5 justify-end">
+                  <button type="button" data-sm-skip="${pd.id}" class="sm-skip-btn px-2.5 py-1 rounded-lg bg-stone-100 text-[11px] font-bold text-ink">✕</button>
+                  <button type="button" data-sm-ok="${pd.id}" class="sm-ok-btn px-3 py-1 rounded-lg ${pd.kind === 'ban' ? 'bg-crimson' : 'bg-emeraldpro'} text-white text-[11px] font-bold">${pd.kind === 'ban' ? escapeHtml(pd.reply) : '✓ भेजें'}</button>
+                </div>
+              </div>`).join('')}
+          </div>` : ''}
           <div id="smLogFeed" class="space-y-2 max-h-80 overflow-y-auto scrollbar-thin pr-1">
             ${sm.modLogs.length ? sm.modLogs.map(lg => `
               <div class="p-3 rounded-xl border ${lg.kind === 'ban' ? 'bg-red-50/60 border-red-200' : lg.kind === 'link' ? 'bg-emerald-50/60 border-emerald-200' : 'bg-[#F7F6F2] border-warmborder'} text-xs space-y-1">
@@ -11068,7 +11317,7 @@ function renderSsiroSmartView() {
                 <div class="text-muted">${escapeHtml(lg.comment)}</div>
                 <div class="font-semibold text-ink pt-1 border-t border-warmborder">🤖 ${escapeHtml(sm.botName)}: ${escapeHtml(lg.reply)}</div>
               </div>
-            `).join('') : `<div class="text-xs text-muted text-center py-10">No live moderation events yet. Activate the bot or test a viewer comment above.</div>`}
+            `).join('') : `<div class="text-xs text-muted text-center py-10">अभी कुछ नहीं</div>`}
           </div>
         </div>
       </div>
@@ -11578,7 +11827,7 @@ function renderAll() {
 
 function stopSsiroSmartLoops() {
   if (window.__ssiroSmartPollTimer) {
-    clearInterval(window.__ssiroSmartPollTimer);
+    clearInterval(window.__ssiroSmartPollTimer); clearTimeout(window.__ssiroSmartPollTimer);
     window.__ssiroSmartPollTimer = null;
   }
   if (window.__ssiroSmartRec) {
@@ -11630,14 +11879,17 @@ function bindViewEvents() {
   const dashRegen = document.getElementById('dashRegenSeoBtn');
   if (dashRegen) dashRegen.addEventListener('click', () => withButtonLoading(dashRegen, 'Running...', async () => {
     const res = await runMasterAI({
-      taskType: 'seo',
-      systemPrompt: 'You are a Hindi YouTube CTR expert. Return one punchy high-CTR title only (45-85 chars). Add max 1 crisp contextual symbol ONLY when investigative/shocking (e.g. 🔍, ⚠️, 📜, ⚡). NEVER use laughing/smiley emojis or markdown quotes/asterisks.',
-      userPrompt: `Improve this title for max CTR: ${v.title}`,
-      demoFallbackFn: () => `🔍 ${v.optimizedTitle} [Verified]`
+      taskType: 'seo', maxTokens: 120,
+      systemPrompt: `Return ONE YouTube title only (no quotes, no explanation) in Hindi (Devanagari, English/Hinglish search words where natural) for a history/archaeology channel: 45-70 characters, main search keyword within the first 40 characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.`,
+      userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nCurrent title: ${v.title}\nDescription: ${String(v.description || '').slice(0, 500)}`,
+      demoFallbackFn: () => ''
     });
-    v.optimizedTitle = res.text.replace(/^["']|["']$/g, '').slice(0, 98);
+    if (!aiOk(res)) { showToast('AI उपलब्ध नहीं', 'error'); return; }
+    const t = res.text.split('\n').map(x => x.trim()).filter(Boolean)[0].replace(/^["'“”]+|["'“”]+$/g, '').replace(/\*+/g, '').slice(0, 98);
+    if (t.length < 20) { showToast('AI का जवाब अधूरा — दोबारा दबाएँ', 'error'); return; }
+    v.optimizedTitle = t;
     saveState();
-    showToast(`Re-optimized via ${res.providerUsed}`);
+    showToast(`नया title तैयार (${res.providerUsed})`);
     renderAll();
   }));
 
@@ -12225,25 +12477,10 @@ function bindViewEvents() {
       taskType: 'seo',
       systemPrompt,
       userPrompt,
-      demoFallbackFn: () => {
-        const kit = extractChannelDescriptionKit();
-        let nextDesc = curDesc;
-        if (!curAud.descPassed) {
-          const intro = nextDesc.length < 180
-            ? `${v.title}\n\nइस वीडियो में हमने इस विषय के ऐतिहासिक साक्ष्यों, प्रमुख ग्रंथों और मूल संदर्भों को सरल व व्यवस्थित ढंग से समझाया है।`
-            : nextDesc;
-          const addChap = !/\b\d{1,2}:\d{2}\b/.test(intro) ? `\n\nTimestamps:\n00:00 परिचय और मुख्य प्रश्न\n02:30 ऐतिहासिक साक्ष्य व तुलना\n06:00 मुख्य निष्कर्ष` : '';
-          const addSrc = !/(source|sources|reference|स्रोत|संदर्भ|ग्रंथ)/i.test(intro) ? `\n\nSources & References:\n• वीडियो में चर्चित प्राथमिक ऐतिहासिक ग्रंथ व अभिलेख संदर्भ` : '';
-          const addHash = (intro.match(/#[\w\u0900-\u097F]+/g) || []).length < 3 ? `\n\n#History #India #Documentary` : '';
-          nextDesc = mergeChannelKitIntoDescription(`${intro}${addChap}${addSrc}${addHash}`, v.description || curDesc);
-        }
-        return JSON.stringify({
-          title: (curAud.titleScore >= 82 && surgicalOnly) ? curTitle : `${v.title.slice(0, 62)} — मूल तथ्य और पूरा संदर्भ`,
-          description: nextDesc,
-          tags: curTags.length >= 10 ? curTags : [...new Set([...curTags, v.title.split(/\s+/).slice(0, 3).join(' '), 'indian history hindi', 'historical facts', 'documentary hindi', 'ancient india history'])]
-        });
-      }
+      maxTokens: 2200,
+      demoFallbackFn: () => ''
     });
+    if (!aiOk(res)) { showToast('AI उपलब्ध नहीं — AI Pool में key जोड़ें या थोड़ी देर बाद', 'error'); return; }
     try {
       const parsed = extractJsonFromAI(res.text);
       if (parsed.title && !(surgicalOnly && curAud.titleScore >= 85)) {
@@ -12260,8 +12497,12 @@ function bindViewEvents() {
       } else if (curAud.descPassed) {
         showToast(`✅ Description पहले से Complete (${curAud.descScore}/100) — सुरक्षित रखा गया!`);
       }
+      if (Array.isArray(parsed.hashtags) && parsed.hashtags.length) {
+        v.optimizedHashtags = parsed.hashtags.map(h => `#${String(h).replace(/^#+/, '').replace(/\s+/g, '')}`).filter(h => h.length > 2).slice(0, 3);
+      }
+      if (parsed.comment && !state.chapterPinResult?.pinnedComment) state.chapterPinResult = { ...(state.chapterPinResult || {}), pinnedComment: String(parsed.comment).trim() };
       if (Array.isArray(parsed.tags) && parsed.tags.length) {
-        v.optimizedTags = trimTagsForYouTube(parsed.tags.map(x => String(x).trim()).filter(Boolean), 480, 15);
+        v.optimizedTags = trimTagsForYouTube(parsed.tags.map(x => String(x).replace(/^#/, '').trim()).filter(Boolean), 450, 15);
         document.getElementById('seoTagsInput').value = v.optimizedTags.join(', ');
         state.seoToggles.afterTags = true;
       }
@@ -12269,11 +12510,7 @@ function bindViewEvents() {
       renderAll();
       if (!curAud.descPassed) showToast(`${surgicalOnly ? '✨ Weak parts refined' : 'Full SEO refreshed'} via ${res.providerUsed}`);
     } catch (e) {
-      const cleanT = res.text.replace(/^["']|["']$/g, '').slice(0, 98);
-      if (cleanT) document.getElementById('seoTitleInput').value = cleanT;
-      refreshLiveSeoScore();
-      autoGrowSeoBoxes();
-      showToast(`Updated title via ${res.providerUsed}`, 'info');
+      showToast('AI का जवाब अधूरा आया — दोबारा दबाएँ', 'error');
     }
   };
 
@@ -12295,21 +12532,18 @@ function bindViewEvents() {
   if (genAbBtn) genAbBtn.addEventListener('click', () => withButtonLoading(genAbBtn, 'Generating...', async () => {
     const res = await runMasterAI({
       taskType: 'seo',
-      systemPrompt: 'Write 3 natural, humanized high-CTR YouTube titles in Hindi/Hinglish (Claude-style calm authenticity — ZERO clickbait AI clichés). Optional max 1 symbol only if genuinely punchy. Return STRICT JSON array: [{"angle":"Curiosity","title":"..."},{"angle":"Evidence","title":"..."},{"angle":"Question","title":"..."}]. Each title <= 88 chars.',
-      userPrompt: `Original Title: ${v.title}\nDescription: ${(v.description || '').slice(0, 400)}`,
-      demoFallbackFn: () => JSON.stringify([
-        { angle: 'Curiosity', title: `${v.title.slice(0, 52)} — वो पहलू जिस पर कम बात हुई` },
-        { angle: 'Evidence', title: `📜 ${v.title.slice(0, 50)} | मूल स्रोत और संदर्भ` },
-        { angle: 'Question', title: `🔍 ${v.title.slice(0, 56)}? (साक्ष्यों की पड़ताल)` }
-      ])
+      json: true, maxTokens: 500,
+      systemPrompt: `Write 3 YouTube title options in Hindi (Devanagari, with English/Hinglish search words where natural) for a history/archaeology channel. Each 45-70 characters, main search keyword within the first 40 characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.
+Return STRICT JSON array: [{"angle":"Curiosity","title":"..."},{"angle":"Evidence","title":"..."},{"angle":"Question","title":"..."}]`,
+      userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nOriginal title: ${v.title}\nDescription: ${(v.description || '').slice(0, 600)}`,
+      demoFallbackFn: () => ''
     });
+    if (!aiOk(res)) { showToast('AI उपलब्ध नहीं', 'error'); return; }
     try {
       const m = res.text.match(/\[[\s\S]*\]/);
       const arr = JSON.parse(m ? m[0] : res.text);
       if (Array.isArray(arr) && arr.length) state.abTitles = arr.slice(0, 3);
-    } catch (e) {
-      state.abTitles = [{ angle: 'AI Option', title: res.text.slice(0, 90) }];
-    }
+    } catch (e) { showToast('AI का जवाब अधूरा — दोबारा दबाएँ', 'error'); return; }
     showToast(`3 A/B Title hooks ready via ${res.providerUsed}`);
     renderAll();
   }));
@@ -12329,25 +12563,33 @@ function bindViewEvents() {
 
   const genCpBtn = document.getElementById('genChapterPinBtn');
   if (genCpBtn) genCpBtn.addEventListener('click', () => withButtonLoading(genCpBtn, 'Generating...', async () => {
+    let timed = '';
+    const tr = realTranscript(v);
+    if (/\[?\d{1,2}:\d{2}\]?/.test(tr.slice(0, 400))) timed = tr;
+    else { try { timed = await fetchOwnTimedTranscript(v); } catch (e) { showToast(`Chapters के लिए timestamp वाला transcript चाहिए — ${e.message}`, 'info'); } }
+    const durSec = parseIsoDurSec(v.duration) || tsToSec(v.duration) || 0;
     const res = await runMasterAI({
-      taskType: 'seo',
-      systemPrompt: 'Return STRICT JSON ONLY with keys: chapters (natural crisp Hindi/Hinglish 00:00 timestamps, zero markdown asterisks), pinnedComment (1 warm conversational Hindi/Hinglish question + timestamp nudge, zero cliché phrases).',
-      userPrompt: `Title: ${v.title}\nDuration: ${v.duration}\nTranscript: ${String(v.transcript || v.description || '').slice(0, 1800)}`,
-      demoFallbackFn: () => JSON.stringify({
-        chapters: `00:00 परिचय और संदर्भ\n02:30 ऐतिहासिक साक्ष्य व तुलना\n06:15 मुख्य बात\n10:00 अंतिम विचार`,
-        pinnedComment: `📌 इस विषय पर आपके क्या विचार हैं? नीचे ज़रूर लिखें।\n⏱️ मुख्य ऐतिहासिक साक्ष्य सीधे 02:30 पर देखें।`
-      })
+      taskType: 'seo', json: true, maxTokens: 900,
+      systemPrompt: `Return STRICT JSON only: {"chapters": string, "pinnedComment": string}.
+chapters: ${timed ? `5-10 lines "MM:SS शीर्षक", first line 00:00, times taken ONLY from the transcript timestamps, ascending, at least 10 seconds apart${durSec ? `, all before ${secToTs(durSec)}` : ''}. Titles 2-6 words in Hindi, specific to what is said there.` : 'empty string (no timestamps available).'}
+pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to share evidence or opinion on this exact topic. No clichés, no markdown.`,
+      userPrompt: `Title: ${v.title}\n${timed ? `Transcript:\n${timed.slice(0, 14000)}` : `Description: ${String(v.description || '').slice(0, 800)}`}`,
+      demoFallbackFn: () => ''
     });
-    try {
-      const parsed = extractJsonFromAI(res.text);
-      state.chapterPinResult = {
-        chapters: String(parsed.chapters || '').trim(),
-        pinnedComment: String(parsed.pinnedComment || '').trim()
-      };
-    } catch (e) {
-      state.chapterPinResult = { chapters: '00:00 Intro\n03:00 Main Evidence\n08:00 Conclusion', pinnedComment: res.text.slice(0, 300) };
+    if (!aiOk(res)) { showToast('AI उपलब्ध नहीं', 'error'); return; }
+    let parsed;
+    try { parsed = extractJsonFromAI(res.text); } catch (e) { showToast('AI का जवाब अधूरा — दोबारा दबाएँ', 'error'); return; }
+    // validate chapters: ascending, ≥10 s apart, starts 00:00, within duration
+    let last = -10; const ok = [];
+    for (const line of String(parsed.chapters || '').split('\n')) {
+      const m = line.trim().match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s+(.+)$/);
+      if (!m) continue;
+      const sec = ok.length ? tsToSec(m[1]) : 0;
+      if (isNaN(sec) || sec - last < 10 || (durSec && sec >= durSec)) continue;
+      ok.push(`${secToTs(sec)} ${m[2].replace(/\*+/g, '').trim()}`); last = sec;
     }
-    showToast(`Chapters & Pinned Comment ready via ${res.providerUsed}`);
+    state.chapterPinResult = { chapters: ok.length >= 3 ? ok.join('\n') : '', pinnedComment: String(parsed.pinnedComment || '').trim() };
+    showToast(ok.length >= 3 ? `Chapters (${ok.length}) + Pin comment तैयार` : 'Pin comment तैयार (chapters के लिए timestamps नहीं मिले)');
     renderAll();
   }));
   document.getElementById('insertChaptersBtn')?.addEventListener('click', () => {
@@ -12575,13 +12817,16 @@ function bindViewEvents() {
       const cid = btn.getAttribute('data-sb-clip');
       const clip = v.clips.find(x => x.id === cid);
       if (!clip) return;
-      btn.textContent = 'Building...';
+      const oldLbl = btn.textContent; btn.textContent = 'Building...';
+      const cs = tsToSec(clip.start), ce = tsToSec(clip.end);
+      const part = String(v.transcript || '').split('\n').filter(l => { const m = l.match(/(\d{1,2}:\d{2}(?::\d{2})?)/); if (!m) return false; const t = tsToSec(m[1]); return t >= cs - 5 && t <= ce + 5; }).join('\n');
       const res = await runMasterAI({
         taskType: 'reasoning',
         systemPrompt: 'Create a clean second-by-second video editing storyboard in Hindi/Hinglish specifying timestamps, font (Khand/Poppins), graphics/B-roll, SFX, and bleep spots if needed. Keep lines short and clean, ZERO markdown asterisks (*** or ###).',
-        userPrompt: `Clip: ${clip.label} (${clip.start}-${clip.end})\nTranscript: ${v.transcript.slice(0, 1500)}`,
-        demoFallbackFn: () => `[00:00-00:04] Hook Text (Khand Bold, Yellow/White) + Fast Zoom + Whoosh SFX\n[00:04-00:22] Primary Evidence / PPT Card Overlay + Red Highlight Circle\n[00:22-00:45] Split Debate Frame + Poppins Bold Hinglish Captions + Smart 1000Hz Bleep on sensitive words (no jump cut)`
+        userPrompt: `Clip: ${clip.label} (${clip.start}-${clip.end})\nTranscript of this clip:\n${(part || String(v.transcript || '')).slice(0, 6000)}`,
+        demoFallbackFn: () => ''
       });
+      if (!aiOk(res)) { btn.textContent = oldLbl; showToast('AI उपलब्ध नहीं', 'error'); return; }
       state.clipperLab.storyboards[cid] = `[AI Storyboard via ${res.providerUsed}]\n${res.text}`;
       showToast('Second-by-second storyboard ready!');
       renderAll();
@@ -12984,30 +13229,49 @@ function bindViewEvents() {
   if (scanTr) scanTr.addEventListener('click', () => withButtonLoading(scanTr, 'Scanning...', async () => {
     v.transcript = document.getElementById('clipperTranscriptInput').value;
     state.clipperLab.customTranscript = v.transcript;
-    const res = await runMasterAI({
-      taskType: 'transcript',
-      systemPrompt: '2-Stage Boundary Mindset: Return JSON array with keys kind ("master_debate" | "debate_part" | "short" | "cut"), label, start, end, score (0-100), reason. Stage 1: Extract the FULL continuous debate (start where caller/topic begins -> end where it concludes). Stage 2: If >30m, split that exact debate continuously into 20-30m debate_parts at natural Q&A turns with zero gaps. Shorts: any natural duration (30s to 3m max) with complete Hook->Proof->Punchline.',
-      userPrompt: v.transcript.slice(0, 4500),
-      demoFallbackFn: () => JSON.stringify([
-        { id: 'dyn_1', kind: 'short', label: 'Viral Short (<=3m): Core Proof Hook', start: '02:20', end: '04:15', score: 95, reason: 'Complete narrative arc extracted from transcript' },
-        { id: 'dyn_2', kind: 'debate_part', label: 'Debate Part 1 (15m): Main Discussion', start: '04:20', end: '19:20', score: 89, reason: 'Unbroken 15-minute debate segment' },
-        { id: 'dyn_3', kind: 'cut', label: 'Cut Dead Air / Intro', start: '00:00', end: '02:15', score: 18, reason: 'Slow warm-up drop-off' }
-      ])
-    });
-    try {
-      const parsed = extractJsonFromAI(res.text);
-      if (Array.isArray(parsed) && parsed.length) {
-        v.clips = parsed.map((c, idx) => ({ id: c.id || `dyn_${idx}`, kind: c.kind || 'short', label: c.label || 'Clip', start: c.start || '00:00', end: c.end || '01:00', score: Number(c.score) || 85, reason: c.reason || '' }));
-        saveState();
-        showToast(`Updated ${v.clips.length} clips & FFmpeg script via ${res.providerUsed}!`);
-        addLog('Live Clipper', `Re-scanned transcript & updated ${v.clips.length} clips`, 'crimson');
-        renderAll();
-      } else {
-        showToast('AI returned empty clip list — try adding timestamps to transcript.', 'error');
-      }
-    } catch (e) {
-      showToast(`AI response was not valid JSON (${res.providerUsed}). Try again.`, 'error');
+    const tr = String(v.transcript || '').trim();
+    if (!/\d{1,2}:\d{2}/.test(tr.slice(0, 800))) { showToast('Timestamp वाला transcript चाहिए (जैसे [12:30] ...) — PC Engine से असली subtitles लें', 'error'); return; }
+    const durSec = parseIsoDurSec(v.duration) || tsToSec(v.duration) || 0;
+    const big = getActiveProviders().some(p => /gemini/i.test(p.id || p.name || ''));
+    const size = big ? 60000 : 12000;
+    const chunks = [];
+    for (let i = 0; i < tr.length; ) { // cut at line breaks
+      let end = Math.min(tr.length, i + size);
+      if (end < tr.length) { const nl = tr.lastIndexOf('\n', end); if (nl > i + size * 0.6) end = nl; }
+      chunks.push(tr.slice(i, end)); i = end;
     }
+    if (chunks.length > 8) { showToast('Transcript बहुत लंबा — पहले 8 हिस्से scan होंगे', 'info'); chunks.length = 8; }
+    const sys = `You find clips in a Hindi debate/documentary transcript. Times in the transcript are the only source of truth.
+Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hindi title","start":"MM:SS or H:MM:SS","end":"MM:SS or H:MM:SS","score":0-100,"reason":"one line"}]
+- short: 30-180 s, one complete idea (hook → evidence → punchline), start and end at sentence boundaries. Up to 5 best per part.
+- debate_part: a continuous discussion block 10-30 min (only if this part contains one).
+- cut: dead air, technical issues, repeated greetings (only clear cases).
+- Use ONLY times that appear in the transcript. Do not invent content. If nothing fits, return [].`;
+    const found = [];
+    for (let i = 0; i < chunks.length; i++) {
+      if (chunks.length > 1) scanTr.textContent = `Scanning ${i + 1}/${chunks.length}`;
+      const res = await runMasterAI({ taskType: 'transcript', json: true, maxTokens: 1500, systemPrompt: sys, userPrompt: chunks[i], demoFallbackFn: () => '' });
+      if (!aiOk(res)) { if (!found.length) { showToast('AI उपलब्ध नहीं', 'error'); return; } break; }
+      try { const arr = extractJsonFromAI(res.text); if (Array.isArray(arr)) found.push(...arr); } catch (e) {}
+    }
+    // validate + dedupe
+    const clips = [];
+    for (const c of found) {
+      const st = tsToSec(c.start), en = tsToSec(c.end);
+      if (isNaN(st) || isNaN(en) || en <= st || (durSec && en > durSec + 5)) continue;
+      const len = en - st; const kind = ['short', 'debate_part', 'cut'].includes(c.kind) ? c.kind : 'short';
+      if (kind === 'short' && (len < 20 || len > 180)) continue;
+      if (kind === 'debate_part' && len < 300) continue;
+      if (clips.some(x => x.kind === kind && Math.min(en, x._en) - Math.max(st, x._st) > 0.5 * Math.min(len, x._en - x._st))) continue;
+      clips.push({ _st: st, _en: en, kind, label: String(c.label || 'Clip').slice(0, 80), start: secToTs(st), end: secToTs(en), score: Math.max(0, Math.min(100, Number(c.score) || 60)), reason: String(c.reason || '').slice(0, 200) });
+    }
+    if (!clips.length) { showToast('कोई सही clip नहीं मिली (समय की जाँच में सब गलत निकले)', 'info'); return; }
+    clips.sort((a, b) => a._st - b._st);
+    v.clips = clips.map(({ _st, _en, ...c }, idx) => ({ id: `dyn_${idx}`, ...c, bleeps: [] }));
+    saveState();
+    showToast(`${v.clips.length} clips मिलीं`);
+    addLog('Live Clipper', `Transcript scan: ${v.clips.length} clips`, 'crimson');
+    renderAll();
   }));
 
   // Agentic 6-System / 6-Concept Thumbnail Lab events
@@ -14252,7 +14516,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
 
   const smDetectBtn = document.getElementById('smDetectLiveBtn');
   if (smDetectBtn) smDetectBtn.addEventListener('click', () => withButtonLoading(smDetectBtn, 'Checking...', async () => {
-    const tok = state.ssiroSmart.botToken || state.oauth.accessToken;
+    const tok = state.oauth.accessToken || state.ssiroSmart.botToken;
     if (!tok) { showToast('Connect OAuth first!', 'error'); return; }
     try {
       let b = null;
@@ -14286,158 +14550,29 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
     } catch (e) { showToast(`Detect error: ${e.message}`, 'error'); }
   }));
 
-  const processLiveMessage = async (author, text, authorChannelId = null) => {
-    const sm = state.ssiroSmart;
-    const tok = sm.botToken || state.oauth.accessToken;
-    const cleanTxt = String(text || '').trim();
-    // Quota Guard: skip generic short greetings/noise so free daily quota isn't wasted
-    if (/^(hi+|hello+|hey+|ok+|nice+|good|namaste|ram ram|radhe radhe|jai shree ram|👍|❤️|🔥|\.+)$/i.test(cleanTxt) || cleanTxt.length < 4) {
-      return;
-    }
-    const isSpam = /(http|bit\.ly|earn \$|free money|telegram|whatsapp me|चूतिया|गाली|बकवास)/i.test(cleanTxt);
-    if (isSpam) {
-      sm.strikes[author] = (sm.strikes[author] || 0) + 1;
-      const strike = sm.strikes[author];
-      const reply = strike >= 2 && sm.autoBanOnRepeat
-        ? `@${author} बार-बार स्पैम/गलत भाषा के कारण 5 मिनट के लिए Timeout किया गया।`
-        : `@${author} कृपया लाइव चैट में स्पैम या अभद्र भाषा का उपयोग न करें (Warning 1/2)।`;
-      if (tok && sm.liveChatId) {
-        await fetch('https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet', {
-          method: 'POST', headers: { 'Authorization': `Bearer ${tok}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'textMessageEvent', textMessageDetails: { messageText: reply.slice(0, 195) } } })
-        }).catch(() => {});
-        if (strike >= 2 && sm.autoBanOnRepeat && authorChannelId) {
-          await fetch('https://www.googleapis.com/youtube/v3/liveChat/bans?part=snippet', {
-            method: 'POST', headers: { 'Authorization': `Bearer ${tok}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'temporary', banDurationSeconds: 300, bannedUserDetails: { channelId: authorChannelId } } })
-          }).catch(() => {});
-        }
-        sm.quotaUsed += 50;
-      }
-      sm.modLogs.unshift({ viewer: author, comment: cleanTxt, reply, kind: strike >= 2 ? 'ban' : 'warn' });
-      return;
-    }
-
-    // Cooldown check to prevent flooding live chat
-    const nowMs = Date.now();
-    if (nowMs - (sm.lastReplyAt || 0) < (sm.cooldownSec || 12) * 1000 && tok && sm.liveChatId) {
-      return;
-    }
-
-    const matchedVid = findBestChannelVideoForTopic(cleanTxt);
-    const vidNote = matchedVid ? `Recommended Video: "${matchedVid.title}" (https://youtu.be/${matchedVid.id})` : 'No exact video match in synced list.';
-    const res = await runMasterAI({
-      taskType: 'general',
-      systemPrompt: `You are ${sm.botName}, an intelligent Hindi YouTube Live Moderator. Channel Facts: ${sm.channelKnowledge.slice(0, 800)}. ${vidNote}. Reply in 1-2 crisp, polite sentences (<180 chars) tagging @${author}. If they make a factual error, gently correct using Channel Facts and include the video link if available.`,
-      userPrompt: `${author} says in live chat: ${cleanTxt}`,
-      demoFallbackFn: () => matchedVid
-        ? `@${author} इस विषय पर हमारा प्रमाणित वीडियो देखें: "${matchedVid.title}" 👉 https://youtu.be/${matchedVid.id}`
-        : `@${author} आपका प्रश्न नोट कर लिया गया है—लाइव चर्चा में प्रमाणों सहित उत्तर दिया जा रहा है!`
-    });
-    const finalReply = res.text.slice(0, 195);
-    if (tok && sm.liveChatId) {
-      await fetch('https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet', {
-        method: 'POST', headers: { 'Authorization': `Bearer ${tok}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'textMessageEvent', textMessageDetails: { messageText: finalReply } } })
-      }).catch(() => {});
-      sm.quotaUsed += 50;
-    }
-    sm.lastReplyAt = Date.now();
-    sm.modLogs.unshift({ viewer: author, comment: cleanTxt, reply: finalReply, kind: matchedVid ? 'link' : 'reply' });
-  };
-
-  const pollLiveChatOnce = async () => {
-    const sm = state.ssiroSmart;
-    const tok = sm.botToken || state.oauth.accessToken;
-    if (!tok || !sm.liveChatId) {
-      showToast('Connect Bot OAuth & Auto-Detect Active Live first!', 'error');
-      return;
-    }
-    try {
-      const url = `https://www.googleapis.com/youtube/v3/liveChat/messages?liveChatId=${encodeURIComponent(sm.liveChatId)}&part=snippet,authorDetails&maxResults=25${sm.nextPageToken ? `&pageToken=${encodeURIComponent(sm.nextPageToken)}` : ''}`;
-      const res = await fetch(url, { headers: { 'Authorization': `Bearer ${tok}` } });
-      if (res.status === 401) {
-        sm.running = false;
-        stopSsiroSmartLoops();
-        throw new Error('Bot OAuth token expired (401) — reconnect OAuth');
-      }
-      if (!res.ok) throw new Error(`LiveChat API ${res.status}`);
-      const data = await res.json();
-      sm.nextPageToken = data.nextPageToken || sm.nextPageToken;
-      sm.quotaUsed += 5;
-      let handled = 0;
-      for (const item of (data.items || [])) {
-        if (sm.seenMsgIds.includes(item.id)) continue;
-        sm.seenMsgIds.push(item.id);
-        if (sm.seenMsgIds.length > 200) sm.seenMsgIds.shift();
-        if (item.authorDetails?.isChatOwner || item.authorDetails?.isChatModerator) continue;
-        const msgTxt = item.snippet?.displayMessage || '';
-        const author = item.authorDetails?.displayName || 'Viewer';
-        const chId = item.authorDetails?.channelId || null;
-        await processLiveMessage(author, msgTxt, chId);
-        handled++;
-      }
-      if (handled > 0 || state.activeTab === 'ssiro_smart') renderAll();
-    } catch (err) {
-      showToast(`Live Chat Poll error: ${err.message}`, 'error');
-    }
-  };
-
-  const smPollBtn = document.getElementById('smPollNowBtn');
-  if (smPollBtn) smPollBtn.addEventListener('click', () => withButtonLoading(smPollBtn, 'Polling...', pollLiveChatOnce));
-
+  document.getElementById('smPollNowBtn')?.addEventListener('click', (e) => withButtonLoading(e.currentTarget, '...', () => smPollOnce().catch(err => showToast(err.message, 'error'))));
   const smTestBtn = document.getElementById('smTestReplyBtn');
   if (smTestBtn) smTestBtn.addEventListener('click', () => withButtonLoading(smTestBtn, '...', async () => {
     const txt = (document.getElementById('smTestCommentIn')?.value || '').trim();
     if (!txt) return;
-    await processLiveMessage('ViewerTest', txt);
-    const inp = document.getElementById('smTestCommentIn');
-    if (inp) inp.value = '';
-    renderAll();
+    await smProcessMessage('ViewerTest', txt, null, { test: true });
+    smRerender();
   }));
+  document.querySelectorAll('.sm-mode-btn').forEach(b => b.addEventListener('click', () => { state.ssiroSmart.mode = b.getAttribute('data-sm-mode'); saveState(); smRerender(); }));
+  document.getElementById('smClearPendingBtn')?.addEventListener('click', () => { state.ssiroSmart.pending = []; smRerender(); });
+  document.querySelectorAll('.sm-skip-btn').forEach(b => b.addEventListener('click', () => { const id = b.getAttribute('data-sm-skip'); state.ssiroSmart.pending = (state.ssiroSmart.pending || []).filter(x => x.id !== id); smRerender(); }));
+  document.querySelectorAll('.sm-ok-btn').forEach(b => b.addEventListener('click', () => withButtonLoading(b, '...', async () => {
+    const sm = state.ssiroSmart; const id = b.getAttribute('data-sm-ok');
+    const pd = (sm.pending || []).find(x => x.id === id); if (!pd) return;
+    const text = (document.querySelector(`[data-sm-edit="${id}"]`)?.value || pd.reply).trim();
+    const ok = pd.kind === 'ban' ? await smTimeout(pd.channelId) : await smPostChat(text);
+    if (!ok) { showToast('नहीं गया — live चालू है?', 'error'); return; }
+    sm.pending = sm.pending.filter(x => x.id !== id);
+    sm.modLogs = [{ viewer: pd.viewer, comment: pd.comment, reply: pd.kind === 'ban' ? '⏱ timeout' : text, kind: pd.kind }, ...(sm.modLogs || [])].slice(0, 60);
+    smRerender();
+  })));
 
-  const smToggleBtn = document.getElementById('smToggleRunBtn');
-  if (smToggleBtn) smToggleBtn.addEventListener('click', () => {
-    state.ssiroSmart.running = !state.ssiroSmart.running;
-    stopSsiroSmartLoops();
-    if (state.ssiroSmart.running) {
-      if (state.ssiroSmart.liveChatId && (state.ssiroSmart.botToken || state.oauth.accessToken)) {
-        pollLiveChatOnce();
-        window.__ssiroSmartPollTimer = setInterval(() => {
-          if (state.ssiroSmart.running) pollLiveChatOnce();
-        }, Math.max(8000, (state.ssiroSmart.cooldownSec || 12) * 1000));
-      }
-      if (state.ssiroSmart.voiceListen) {
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (SR) {
-          const rec = new SR();
-          rec.lang = 'hi-IN'; rec.continuous = true; rec.interimResults = false;
-          rec.onresult = async (ev) => {
-            if (!state.ssiroSmart.running) { try { rec.stop(); } catch (e) {} return; }
-            const spoken = ev.results?.[ev.results.length - 1]?.[0]?.transcript || '';
-            const match = findBestChannelVideoForTopic(spoken);
-            if (match) {
-              const linkMsg = `📌 संदर्भ वीडियो: "${match.title}" 👉 https://youtu.be/${match.id}`;
-              const tok = state.ssiroSmart.botToken || state.oauth.accessToken;
-              if (tok && state.ssiroSmart.liveChatId) {
-                await fetch('https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet', {
-                  method: 'POST', headers: { 'Authorization': `Bearer ${tok}`, 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ snippet: { liveChatId: state.ssiroSmart.liveChatId, type: 'textMessageEvent', textMessageDetails: { messageText: linkMsg.slice(0, 195) } } })
-                }).catch(() => {});
-                state.ssiroSmart.quotaUsed += 50;
-              }
-              state.ssiroSmart.modLogs.unshift({ viewer: 'Host Voice Match', comment: spoken, reply: linkMsg, kind: 'link' });
-              if (state.activeTab === 'ssiro_smart') renderAll();
-            }
-          };
-          window.__ssiroSmartRec = rec;
-          try { rec.start(); } catch (e) {}
-        }
-      }
-    }
-    showToast(state.ssiroSmart.running ? `${state.ssiroSmart.botName} Live Moderator Activated!` : 'SSIRO Smart Paused');
-    renderAll();
-  });
+  document.getElementById('smToggleRunBtn')?.addEventListener('click', () => { if (state.ssiroSmart.running) { smStop(); showToast('Live assistant रुका'); } else smStart(); });
 
   // Repurpose / Shorts & Social events (Daily Freshness + Tone + Posted Checklist + Per-Card Regen)
   if (state.activeTab === 'repurpose' && v) {
@@ -14706,9 +14841,25 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
     renderAll();
     const chatBtn = document.getElementById('sendChatBtn');
     if (chatBtn) { chatBtn.textContent = '...'; chatBtn.disabled = true; }
-    const channelSummary = state.videos.length
-      ? `Synced Channel: ${state.oauth.channelTitle || 'Connected'} (${state.videos.length} videos). Active Video: "${v.title}" (Views: ${v.views}, CTR: ${v.ctr}%, Retention: ${v.avgRetention}%).`
-      : 'No YouTube channel synced yet (user can still ask general YouTube strategy, scripts, SEO, or chat naturally).';
+    // Local commands — instant, no AI quota
+    const vids = state.videos || [];
+    const weak = vids.map(x => ({ x, sc: computeVideoPerformanceScore(x) })).sort((a, b) => a.sc - b.sc);
+    const localReply = (t) => { state.chatMessages.push({ role: 'assistant', provider: 'SSIRO • Local', text: t }); renderAll(); if (chatBtn) { chatBtn.textContent = 'Send'; chatBtn.disabled = false; } };
+    if (vids.length && /(कमज़ोर|कमजोर|weak|खराब|low)\s*(वीडियो|video)/i.test(txt)) {
+      return localReply('सबसे कमज़ोर 5 वीडियो:\n' + weak.slice(0, 5).map((w, i) => `${i + 1}. ${w.x.title} — ${Number(w.x.views || 0).toLocaleString('en-IN')} views, score ${Math.round(w.sc)}`).join('\n') + '\n\n"SEO खोलो <नाम>" लिखें।');
+    }
+    const openM = txt.match(/^(seo|thumbnail|थंबनेल|clip|क्लिप)\s*(खोलो|open)\s+(.+)$/i);
+    if (vids.length && openM) {
+      const hit = findBestChannelVideoForTopic(openM[3]) || vids.find(x => String(x.title).toLowerCase().includes(openM[3].toLowerCase()));
+      if (!hit) return localReply('वीडियो नहीं मिला — title के 2-3 शब्द लिखें।');
+      state.selectedVideoId = hit.id;
+      state.activeTab = /seo/i.test(openM[1]) ? 'seo' : /clip|क्लिप/i.test(openM[1]) ? 'clipper' : 'thumbnail';
+      saveState(); if (chatBtn) { chatBtn.textContent = 'Send'; chatBtn.disabled = false; } renderAll(); return;
+    }
+    const avg = (k) => vids.length ? Math.round(vids.reduce((a, x) => a + (Number(x[k]) || 0), 0) / vids.length) : 0;
+    const channelSummary = vids.length
+      ? `Channel: ${state.oauth.channelTitle || 'Connected'} — ${vids.length} videos, avg views ${avg('views')}. Best: ${[...vids].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 3).map(x => `"${x.title}" (${x.views})`).join('; ')}. Weakest: ${weak.slice(0, 3).map(w => `"${w.x.title}" (${w.x.views} views)`).join('; ')}. Open video: "${v.title}" (views ${v.views}, CTR ${v.ctr}%${v.ctrEstimated ? ' est.' : ''}, retention ${v.avgRetention}%).`
+      : 'No channel synced yet.';
     const detectAgentForQuery = (q) => {
       const l = q.toLowerCase();
       if (/(thumb|थंबनेल|ctr|photo|फोटो)/i.test(l)) return 'Thumbnail Lab Agent';
@@ -14723,7 +14874,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
       taskType: activeAgentName.includes('SEO') ? 'seo' : activeAgentName.includes('Doctor') ? 'reasoning' : 'general',
       preferredProvider: pref,
       history: recentHistory,
-      systemPrompt: `You are ${activeAgentName} inside SSIRO YT OS, collaborating with all 10 YouTube agents. Live Screen State: [${getLiveScreenStateSummary()}]. Context: ${channelSummary}. Reply clearly and concisely in modern professional Hindi/Hinglish without raw markdown clutter (### or ***). Guide the user on the current screen if asked.`,
+      systemPrompt: `You are ${activeAgentName} inside SSIRO YT OS, Live Screen State: [${getLiveScreenStateSummary()}]. Context: ${channelSummary}. Reply clearly and concisely in modern professional Hindi/Hinglish without raw markdown clutter (### or ***). Guide the user on the current screen if asked.`,
       userPrompt: txt,
       demoFallbackFn: () => `नमस्ते! मैं ${activeAgentName} हूँ। अभी कोई लाइव AI API Key सेव नहीं है—AI Pool में अपनी फ़्री Gemini या Groq API Key डालें।`
     });
@@ -14906,30 +15057,29 @@ document.getElementById('runAuditBtn').addEventListener('click', () => {
   }
   const btn = document.getElementById('runAuditBtn');
   withButtonLoading(btn, 'Auditing...', async () => {
-    let fixed = 0;
+    let fixed = 0, aiDown = false;
     const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
     for (const vid of state.videos.slice(0, 10)) {
       const scoreObj = computeVidIqSeoScore(vid);
       vid.healthScore = scoreObj.total;
       const win = evaluateVideoActionWindow(vid, avgV);
-      if (win.shouldEdit && fixed < 4) {
-        const res = await runMasterAI({
-          taskType: 'seo',
-          systemPrompt: 'Return STRICT JSON with keys: title (punchy Hindi/Hinglish <88 chars; max 1 crisp contextual symbol only when high-impact such as 🔍, ⚠️, 📜, ⚡ — no smiley emojis), tags (array of 8 SEO tags).',
-          userPrompt: `Optimize YouTube video: ${vid.title}`,
-          demoFallbackFn: () => JSON.stringify({ title: `🔍 ${vid.title} | पूरा सच और प्रमाण`, tags: ['youtube', 'hindi', 'documentary', 'ssiro'] })
-        });
+      if (win.shouldEdit && fixed < 3 && !aiDown) {
+        const { systemPrompt, userPrompt } = buildProSeoPrompts(vid, vid.title, vid.description || '', vid.tags || [], true);
+        const res = await runMasterAI({ taskType: 'seo', json: true, maxTokens: 2200, systemPrompt, userPrompt, demoFallbackFn: () => '' });
+        if (!aiOk(res)) { aiDown = true; continue; }
         try {
           const p = extractJsonFromAI(res.text);
-          if (p.title) vid.optimizedTitle = String(p.title).slice(0, 98);
-          if (Array.isArray(p.tags)) vid.optimizedTags = p.tags.map(t => String(t).trim()).filter(Boolean).slice(0, 15);
+          if (p.title) vid.optimizedTitle = String(p.title).replace(/\*+/g, '').trim().slice(0, 98);
+          if (p.description && !auditSeoMetadata(vid.title, vid.description || '', vid.tags || []).descPassed) vid.optimizedDescription = mergeChannelKitIntoDescription(String(p.description), vid.description || '');
+          if (Array.isArray(p.tags)) vid.optimizedTags = trimTagsForYouTube(p.tags.map(t => String(t).replace(/^#/, '').trim()).filter(Boolean), 450, 15);
+          if (Array.isArray(p.hashtags)) vid.optimizedHashtags = p.hashtags.map(h => `#${String(h).replace(/^#+/, '').replace(/\s+/g, '')}`).slice(0, 3);
           fixed++;
         } catch (e) { /* keep existing */ }
       }
     }
     saveState();
     addLog('Master Manager', `Audited ${state.videos.length} videos — generated ${fixed} AI SEO upgrades.`, 'emerald');
-    showToast(`Full Audit Complete: ${fixed} SEO upgrades ready!`);
+    showToast(aiDown && !fixed ? 'Audit हुआ — AI उपलब्ध नहीं, SEO सुझाव नहीं बने' : `Audit पूरा: ${fixed} वीडियो के SEO सुझाव तैयार`, aiDown && !fixed ? 'info' : 'success');
     renderAll();
   });
 });
