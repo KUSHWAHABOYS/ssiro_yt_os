@@ -1,6 +1,6 @@
-const CACHE_NAME = 'ssiro-yt-os-v40';
+const CACHE_NAME = 'ssiro-yt-os-v41';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
-  './vendor/tailwind.min.css', './vendor/chart.umd.min.js', './vendor/lucide.min.js', './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/mammoth.browser.min.js', './fonts/Khand-Bold.ttf', './fonts/Teko-Bold.ttf', './fonts/mukta-devanagari-400-normal.woff2', './fonts/mukta-devanagari-500-normal.woff2', './fonts/mukta-devanagari-600-normal.woff2', './fonts/mukta-latin-400-normal.woff2', './fonts/mukta-latin-500-normal.woff2', './fonts/mukta-latin-600-normal.woff2'];
+  './vendor/tailwind.min.css', './vendor/chart.umd.min.js', './vendor/lucide.min.js', './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/mammoth.browser.min.js', './fonts/Khand-Bold.ttf', './fonts/Teko-Bold.ttf', './fonts/poppins-devanagari-400-normal.woff2', './fonts/poppins-devanagari-500-normal.woff2', './fonts/poppins-devanagari-600-normal.woff2', './fonts/poppins-latin-400-normal.woff2', './fonts/poppins-latin-500-normal.woff2', './fonts/poppins-latin-600-normal.woff2'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
