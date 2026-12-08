@@ -2465,7 +2465,7 @@ function collectThumbSendPack(vr, buildPrompt) {
   const tl = state.thumbLab;
   const fullP = buildPrompt(vr);
   const fontFam = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
-  const aiText = (tl.textMode || 'overlay') === 'ai';
+  const aiText = (tl.textMode || 'ai') === 'ai';
   const hp = getThumbHostPick(tl);
   const wiki = (tl.selectedWikiUrls || []).slice(0, 3).map(u => tl.wikiDataUrlCache?.[u]).filter(Boolean);
   const items = [
@@ -4409,7 +4409,7 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const sc = (vr.shortCode || vr.id || 'A').toUpperCase();
   const nichePal = THUMB_NICHE_PALETTES.find(([re]) => re.test(`${cls?.niche || ''} ${cls?.subNiche || ''}`));
   const palettes = nichePal ? [nichePal[1], ...(THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary).slice(0, 1)] : (THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary);
-  const overlayText = (tl.textMode || 'overlay') === 'overlay';
+  const overlayText = (tl.textMode || 'ai') === 'overlay';
   const isVertical = Number(pxH) > Number(pxW);
   const hostPick = getThumbHostPick(tl, intent.id);
   const hasHost = Boolean(hostPick.photo || hostPick.chart);
@@ -9287,8 +9287,8 @@ function renderThumbnailView() {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <label class="text-[11px] font-bold text-ink flex items-center gap-1.5">हेडलाइन टेक्स्ट:
               <select id="thumbTextModeSel" class="px-2 py-1 rounded-lg border border-warmborder bg-white text-[11px]">
-                <option value="overlay" ${(tl.textMode || 'overlay') === 'overlay' ? 'selected' : ''}>✅ Real Font (ऐप लगाएगा — 100% सही)</option>
-                <option value="ai" ${tl.textMode === 'ai' ? 'selected' : ''}>AI ख़ुद लिखे (गलती संभव)</option>
+                <option value="overlay" ${(tl.textMode || 'ai') === 'overlay' ? 'selected' : ''}>🔤 Real Font (ऐप लगाएगा — 100% सही)</option>
+                <option value="ai" ${(tl.textMode || 'ai') === 'ai' ? 'selected' : ''}>✅ AI लिखे + Typography इमेज साथ जाए</option>
               </select>
             </label>
             <button type="button" id="compareArenaVisionBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-ink hover:bg-zinc-800 text-white shadow-xs">
@@ -12385,7 +12385,7 @@ function bindViewEvents() {
     const fontPng = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line');
     const wikiDataUrls = await Promise.all((tl.selectedWikiUrls || []).slice(0, 3).map(u => urlToCompressedDataUrl(u, 900)));
     const hp = getThumbHostPick(tl);
-    return [hp.photo, hp.chart, (tl.textMode || 'overlay') === 'overlay' ? null : fontPng, tl.opponentPhoto, ...wikiDataUrls].filter(s => s && String(s).startsWith('data:image/')).slice(0, 6);
+    return [hp.photo, hp.chart, (tl.textMode || 'ai') === 'overlay' ? null : fontPng, tl.opponentPhoto, ...wikiDataUrls].filter(s => s && String(s).startsWith('data:image/')).slice(0, 6);
   };
 
   // Direct In-App AI Image Generation (Nano Banana 2.1 / 3.1 / 2.5 + OpenRouter fallback)
@@ -12593,7 +12593,7 @@ function bindViewEvents() {
       // Use pre-cached DataURLs so images are ready SYNCHRONOUSLY before opening ChatGPT/Gemini
       const wikiCached = (tl.selectedWikiUrls || []).slice(0, 3).map(u => tl.wikiDataUrlCache?.[u]).filter(Boolean);
       const hpNow = getThumbHostPick(tl);
-      const imgs = [hpNow.photo, hpNow.chart, (tl.textMode || 'overlay') === 'overlay' ? null : fontPngNow, tl.opponentPhoto, ...wikiCached].filter(s => s && String(s).startsWith('data:image/'));
+      const imgs = [hpNow.photo, hpNow.chart, (tl.textMode || 'ai') === 'overlay' ? null : fontPngNow, tl.opponentPhoto, ...wikiCached].filter(s => s && String(s).startsWith('data:image/'));
 
       const targetUrl = target === 'gemini'
         ? 'https://gemini.google.com/app'
@@ -12601,6 +12601,18 @@ function bindViewEvents() {
 
       const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.matchMedia?.('(pointer: coarse)').matches && window.innerWidth < 900);
       if (isMobile && document.documentElement.dataset.ssiroBridge !== '1') {
+        const pack = collectThumbSendPack(vr, buildStrictPrompt);
+        let files = [];
+        try { files = pack.items.map(([d, n]) => dataUrlToFile(d, n)); } catch (e) {}
+        try { navigator.clipboard?.writeText(pack.fullP).catch(() => {}); } catch (e) {}
+        const shareData = files.length ? { files, text: pack.fullP, title: 'SSIRO Thumbnail' } : { text: pack.fullP, title: 'SSIRO Thumbnail' };
+        if (navigator.share && (!navigator.canShare || navigator.canShare(shareData))) {
+          try {
+            await navigator.share(shareData);
+            showToast(`✅ ${files.length} फ़ोटो + Prompt भेजे गए — ${target === 'gemini' ? 'Gemini' : 'ChatGPT'} में text न दिखे तो लंबा दबाकर Paste करें (prompt कॉपी है)।`);
+            return;
+          } catch (e) { if (e?.name === 'AbortError') return; }
+        }
         openMobileAiSendSheet(target, vr, buildStrictPrompt);
         return;
       }
