@@ -124,6 +124,32 @@
       from { opacity: 0; transform: translateY(4px); }
       to { opacity: 1; transform: translateY(0); }
     }
+    @keyframes ssiroXraySweep {
+      0% { top: -6%; opacity: 0.4; }
+      10% { opacity: 1; }
+      50% { top: 92%; opacity: 1; }
+      90% { opacity: 1; }
+      100% { top: -6%; opacity: 0.4; }
+    }
+    .ssiro-xray-grid {
+      background-image:
+        linear-gradient(to right, rgba(34, 211, 238, 0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(34, 211, 238, 0.16) 1px, transparent 1px),
+        repeating-linear-gradient(0deg, rgba(16, 185, 129, 0.08) 0px, rgba(16, 185, 129, 0.08) 2px, transparent 2px, transparent 6px);
+      background-size: 24px 24px, 24px 24px, 100% 6px;
+      background-color: rgba(4, 15, 28, 0.56);
+      backdrop-filter: contrast(1.18) saturate(1.1);
+    }
+    .ssiro-xray-beam {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 18px;
+      background: linear-gradient(180deg, rgba(34,211,238,0) 0%, rgba(34,211,238,0.85) 48%, #ffffff 50%, rgba(16,185,129,0.85) 54%, rgba(16,185,129,0) 100%);
+      box-shadow: 0 0 22px 6px rgba(34, 211, 238, 0.65);
+      animation: ssiroXraySweep 1.55s ease-in-out infinite;
+      pointer-events: none;
+    }
     .pulse-dot {
       box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5);
       animation: pulseGreen 2s infinite;
@@ -3522,6 +3548,24 @@ function renderFullAuditReportHtml(rawReport) {
 // ============================================================================
 // RENDER NAVIGATION & SHELL
 // ============================================================================
+function renderXrayScanOverlayHtml(label = '🔬 AI VISION X-RAY SCANNING...') {
+  return `
+    <div class="ssiro-xray-grid absolute inset-0 z-20 pointer-events-none flex flex-col justify-between p-2.5">
+      <div class="ssiro-xray-beam"></div>
+      <div class="flex items-start justify-between">
+        <span class="w-4 h-4 border-t-2 border-l-2 border-cyan-300 rounded-tl-sm"></span>
+        <span class="text-[9px] font-mono font-bold px-2 py-0.5 rounded bg-cyan-950/90 text-cyan-200 border border-cyan-400/50 tracking-wider uppercase animate-pulse">LIVE VISION</span>
+        <span class="w-4 h-4 border-t-2 border-r-2 border-cyan-300 rounded-tr-sm"></span>
+      </div>
+      <div class="flex items-end justify-between gap-2">
+        <span class="w-4 h-4 border-b-2 border-l-2 border-cyan-300 rounded-bl-sm"></span>
+        <span class="text-[10px] font-mono font-bold px-2.5 py-1 rounded-full bg-black/85 text-cyan-300 border border-cyan-400/60 shadow-lg truncate">${escapeHtml(label)}</span>
+        <span class="w-4 h-4 border-b-2 border-r-2 border-cyan-300 rounded-br-sm"></span>
+      </div>
+    </div>
+  `;
+}
+
 function renderThumbnailArt(video, useNew = false, compact = false) {
   const label = useNew ? video.thumbTextNew : video.thumbTextOld;
   const badge = compact ? (video.duration || (useNew ? 'NEW' : 'VID')) : (useNew ? 'AI' : (video.duration || 'VID'));
@@ -4073,12 +4117,14 @@ function openVideoStatusModal(video) {
 
   openModal(`VidIQ Video Status — ${video.type || 'Video'}`, `
     <div class="space-y-4">
-      <div class="rounded-2xl overflow-hidden bg-zinc-950 border border-warmborder aspect-video w-full flex items-center justify-center relative">
+      <div id="modalThumbPreviewWrap" title="Click thumbnail to run Live AI Vision X-Ray Scan" class="rounded-2xl overflow-hidden bg-zinc-950 border border-warmborder aspect-video w-full flex items-center justify-center relative cursor-pointer group select-none">
         ${safeThumb
-          ? `<img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-contain" />`
+          ? `<img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-contain transition duration-300 group-hover:scale-[1.01]" />`
           : `<div class="p-6 text-center text-white font-bold text-sm">${escapeHtml(video.title || '')}</div>`}
-        <span class="absolute top-2.5 left-2.5 text-[11px] font-bold px-2.5 py-1 rounded-lg ${video.type === 'Short' ? 'bg-crimson text-white' : video.type === 'Live' ? 'bg-amberpro text-white' : 'bg-black/80 text-white'}">${escapeHtml(video.type || 'Video')}</span>
-        <span class="absolute bottom-2.5 right-2.5 text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-black/85 text-white">${escapeHtml(video.duration || '0:00')}</span>
+        <div id="modalThumbXrayOverlay" class="${video.thumbAudit ? 'hidden' : ''}">${renderXrayScanOverlayHtml('🔬 X-RAY SCANNING TEXT, FACE & CTR...')}</div>
+        <span class="absolute top-2.5 left-2.5 z-10 text-[11px] font-bold px-2.5 py-1 rounded-lg ${video.type === 'Short' ? 'bg-crimson text-white' : video.type === 'Live' ? 'bg-amberpro text-white' : 'bg-black/80 text-white'}">${escapeHtml(video.type || 'Video')}</span>
+        <span id="modalThumbScanHintPill" class="absolute bottom-2.5 left-2.5 z-10 text-[10px] font-bold px-2.5 py-1 rounded-lg bg-black/80 text-cyan-300 border border-cyan-400/40 backdrop-blur-xs">${video.thumbAudit ? `${video.thumbAudit.score >= 78 ? '✅' : '⚠️'} ${video.thumbAudit.score}/100 • Tap for X-Ray Scan` : '🔬 Tap to X-Ray Scan'}</span>
+        <span class="absolute bottom-2.5 right-2.5 z-10 text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-black/85 text-white">${escapeHtml(video.duration || '0:00')}</span>
       </div>
 
       <!-- AI VISION THUMBNAIL INSPECTOR CARD -->
@@ -4147,6 +4193,10 @@ function openVideoStatusModal(video) {
   };
   const runModalVisionScan = async () => {
     const box = document.getElementById('modalThumbAuditBox');
+    const xrayEl = document.getElementById('modalThumbXrayOverlay');
+    const hintEl = document.getElementById('modalThumbScanHintPill');
+    if (xrayEl) xrayEl.classList.remove('hidden');
+    if (hintEl) hintEl.textContent = '🔬 X-Ray Scanning Thumbnail...';
     if (!box) return;
     box.className = 'p-3 rounded-xl border bg-[#F7F6F2] border-warmborder';
     box.innerHTML = renderModalThumbAuditInner(null);
@@ -4156,6 +4206,8 @@ function openVideoStatusModal(video) {
       if (sEl) sEl.textContent = msg;
       if (bEl) bEl.style.width = `${Math.round((st / 3) * 100)}%`;
     });
+    if (xrayEl) xrayEl.classList.add('hidden');
+    if (hintEl && audit) hintEl.textContent = `${audit.score >= 78 ? '✅' : '⚠️'} ${audit.score}/100 • Tap for X-Ray Scan`;
     const curBox = document.getElementById('modalThumbAuditBox');
     if (curBox && audit) {
       curBox.className = `p-3 rounded-xl border ${audit.score >= 78 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200'}`;
@@ -4163,6 +4215,7 @@ function openVideoStatusModal(video) {
       bindModalAuditButtons();
     }
   };
+  document.getElementById('modalThumbPreviewWrap')?.addEventListener('click', () => runModalVisionScan());
 
   if (video.thumbAudit) bindModalAuditButtons();
   else runModalVisionScan();
@@ -4790,8 +4843,8 @@ function renderDoctorView() {
             <span>${item.views.toLocaleString()} views</span>
           </div>
           <div class="mt-2 pt-2 border-t border-warmborder flex items-center justify-between text-[10px] font-semibold">
-            <span class="text-muted">SEO ${computeVidIqSeoScore(item).total}/100 • ${(item.likes || 0).toLocaleString()} likes</span>
-            <span class="text-crimson">View Status →</span>
+            <span class="text-muted">SEO ${computeVidIqSeoScore(item).total}/100 • ${item.thumbAudit ? `${item.thumbAudit.score >= 78 ? '✅' : '⚠️'} Thumb ${item.thumbAudit.score}/100` : '🔬 Tap to X-Ray'}</span>
+            <span class="text-crimson">X-Ray &amp; Status →</span>
           </div>
         </div>
       `).join('')}
@@ -6024,7 +6077,7 @@ function renderThumbnailView() {
                   </div>
                   <label class="cursor-pointer block group">
                     ${slotSrc
-                      ? `<div class="w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-warmborder flex items-center justify-center"><img src="${escapeHtml(slotSrc)}" alt="Slot ${ltr}" class="w-full h-full object-contain" /></div>`
+                      ? `<div class="w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-warmborder flex items-center justify-center relative"><img src="${escapeHtml(slotSrc)}" alt="Slot ${ltr}" class="w-full h-full object-contain" /><div class="arena-xray-overlay hidden">${renderXrayScanOverlayHtml(`🔬 X-RAY SLOT ${ltr}...`)}</div></div>`
                       : `<div class="w-full aspect-video rounded-xl border-2 border-dashed border-stone-300 group-hover:border-ink bg-white flex flex-col items-center justify-center gap-1 text-center p-2 transition">
                            <i data-lucide="image-plus" class="w-4 h-4 text-muted group-hover:text-ink"></i>
                            <span class="text-[11px] font-bold text-ink">+ Attach ${ltr}</span>
@@ -8298,14 +8351,16 @@ function bindViewEvents() {
     });
   });
   const cmpBtn = document.getElementById('compareArenaVisionBtn');
-  if (cmpBtn) cmpBtn.addEventListener('click', () => withButtonLoading(cmpBtn, 'AI Vision Reviewing...', async () => {
+  if (cmpBtn) cmpBtn.addEventListener('click', () => withButtonLoading(cmpBtn, 'AI Vision X-Ray Scanning...', async () => {
+    document.querySelectorAll('.arena-xray-overlay').forEach(el => el.classList.remove('hidden'));
     const rev = await compareArenaThumbnailsWithVision((msg) => {
       const stEl = document.getElementById('thumbArenaReviewStatus');
-      if (stEl) { stEl.classList.remove('hidden'); stEl.textContent = `⏳ ${msg}`; }
+      if (stEl) { stEl.classList.remove('hidden'); stEl.textContent = `🔬 ${msg}`; }
     });
+    document.querySelectorAll('.arena-xray-overlay').forEach(el => el.classList.add('hidden'));
     if (rev) {
       addLog('Thumbnail Arena', `Vision Review picked Slot ${['A', 'B', 'C'][rev.winnerSlot]} (${rev.providerUsed})`, 'emerald');
-      showToast(`🏆 AI Vision समीक्षा तैयार! Recommended: Slot ${['A', 'B', 'C'][rev.winnerSlot]}`);
+      showToast(`🏆 AI Vision X-Ray समीक्षा तैयार! Recommended: Slot ${['A', 'B', 'C'][rev.winnerSlot]}`);
       renderAll();
     }
   }));
