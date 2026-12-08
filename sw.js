@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ssiro-yt-os-v38';
+const CACHE_NAME = 'ssiro-yt-os-v39';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   './vendor/tailwind.min.css', './vendor/chart.umd.min.js', './vendor/lucide.min.js', './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/mammoth.browser.min.js', './fonts/Khand-Bold.ttf', './fonts/Teko-Bold.ttf', './fonts/mukta-devanagari-400-normal.woff2', './fonts/mukta-devanagari-500-normal.woff2', './fonts/mukta-devanagari-600-normal.woff2', './fonts/mukta-latin-400-normal.woff2', './fonts/mukta-latin-500-normal.woff2', './fonts/mukta-latin-600-normal.woff2'];
 

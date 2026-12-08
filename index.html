@@ -1230,6 +1230,7 @@ function applySavedStateObj(saved) {
   if (typeof saved.refAutoCollect === 'boolean') state.refAutoCollect = saved.refAutoCollect;
   if (saved.refAutoAt) state.refAutoAt = Number(saved.refAutoAt) || 0;
   if (typeof saved.refNicheQuery === 'string') state.refNicheQuery = saved.refNicheQuery;
+  if (saved.commentBrain && typeof saved.commentBrain === 'object') { state.commentBrain = { ...saved.commentBrain, wa: { ...(saved.commentBrain.wa || {}), key: vdec(saved.commentBrain.wa?.key || '', 'cb_wa') } }; cb(); }
   if (saved.repliedComments && typeof saved.repliedComments === 'object') state.repliedComments = { ...state.repliedComments, ...saved.repliedComments };
   if (saved.commentScope) state.commentScope = saved.commentScope;
   if (saved.revenueNiche) state.revenueNiche = saved.revenueNiche;
@@ -1391,6 +1392,7 @@ function saveState() {
     refNicheQuery: state.refNicheQuery || '',
     repliedComments: Object.fromEntries(Object.entries(state.repliedComments || {}).slice(-250)),
     commentScope: state.commentScope || 'channel',
+    commentBrain: (() => { const b = cb(); return { ...b, people: Object.fromEntries(Object.entries(b.people).slice(-500)), wa: { ...b.wa, key: venc(b.wa.key, 'cb_wa') } }; })(),
     pcEngineUrl: state.pcEngine.url,
     revenueNiche: state.revenueNiche,
     revenueCurrency: state.revenueCurrency,
@@ -3351,6 +3353,7 @@ async function applyFixToYouTube(videoId, opts = {}) {
     v.lastEditedAt = new Date().toISOString();
     v.issues = [`Live ${fixLabel} ✓`, `SEO ${v.healthScore}/100`];
     showToast(`✅ ${fixLabel} updated — 14-day tracking started${thumbPassed ? '' : ' (thumbnail is weak)'}`);
+    waNotifyChange(`🛠 ${fixLabel} updated live\n🎬 ${v.title.slice(0, 90)}\nSEO ${v.healthScore}/100 · 14-day tracking`);
   }
   state.seoPushSuccess = {
     videoId: v.id,
@@ -6072,64 +6075,331 @@ function smartLocalCommentFallback(cm, videoTitle = '') {
   return fStyles[hash % fStyles.length];
 }
 
+// ============ COMMENT BRAIN — shared memory across channels + auto replies + WhatsApp ============
+const CB_DEFAULT = { audience: '', style: '', faq: [], mySamples: [], people: {}, learnedAt: 0, auto: 'off', everyMin: 30, dailyCap: 25, dayKey: '', dayCount: 0, lastRunAt: 0, wa: { phone: '', key: '', on: false, all: true }, activity: [] };
+function cb() {
+  if (!state.commentBrain || typeof state.commentBrain !== 'object') state.commentBrain = JSON.parse(JSON.stringify(CB_DEFAULT));
+  const b = state.commentBrain;
+  for (const k of Object.keys(CB_DEFAULT)) if (b[k] === undefined) b[k] = JSON.parse(JSON.stringify(CB_DEFAULT[k]));
+  return b;
+}
+function cbPerson(id, name) {
+  const b = cb(); const key = id || `n:${String(name || '').toLowerCase()}`;
+  if (!b.people[key]) b.people[key] = { name: name || 'Viewer', stance: '', strikes: 0, closed: false, notes: '', seen: 0, chats: 0 };
+  const p = b.people[key]; if (name) p.name = name; p.seen = Date.now();
+  const keys = Object.keys(b.people);
+  if (keys.length > 500) keys.sort((a, c) => (b.people[a].seen || 0) - (b.people[c].seen || 0)).slice(0, keys.length - 500).forEach(k => delete b.people[k]);
+  return p;
+}
+function cbAddSample(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (t.length < 25) return;
+  const b = cb(); if (b.mySamples.includes(t)) return;
+  b.mySamples = [t.slice(0, 300), ...b.mySamples].slice(0, 30);
+}
+function cbActivity(kind, who, text, extra = '') {
+  const b = cb();
+  b.activity = [{ at: Date.now(), kind, who, text: String(text || '').slice(0, 220), extra }, ...b.activity].slice(0, 60);
+}
+function cbToday() {
+  const b = cb(); const d = new Date().toISOString().slice(0, 10);
+  if (b.dayKey !== d) { b.dayKey = d; b.dayCount = 0; }
+  return b;
+}
+async function waNotify(text, { force = false } = {}) {
+  const w = cb().wa;
+  if (!force && (!w.on || !w.phone || !w.key)) return false;
+  if (!w.phone || !w.key) return false;
+  const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(w.phone.replace(/\s+/g, ''))}&text=${encodeURIComponent(String(text).slice(0, 1200))}&apikey=${encodeURIComponent(w.key)}`;
+  try { await fetch(url, { mode: 'no-cors' }); } catch (e) { return false; }
+  try { if (document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification('SSIRO YT OS', { body: String(text).slice(0, 180) }); } catch (e) {}
+  return true;
+}
+function waNotifyChange(text) { const w = cb().wa; if (w.on && w.all) waNotify(text); }
+
+// Full thread (oldest → newest) for one commentThreads item
+async function cmBuildThread(it, chId) {
+  const top = it.snippet.topLevelComment.snippet;
+  let replies = (it.replies?.comments || []).slice();
+  const total = Number(it.snippet.totalReplyCount || 0);
+  const mine = (sn) => chId && String(sn.authorChannelId?.value || '') === chId;
+  if (total > replies.length && (replies.some(r => mine(r.snippet)) || state.repliedComments?.[it.snippet.topLevelComment.id])) {
+    try {
+      const d = await ytApiGet('comments', { part: 'snippet', parentId: it.snippet.topLevelComment.id, maxResults: 100, textFormat: 'plainText' });
+      if (d.items?.length) replies = d.items;
+    } catch (e) {}
+  }
+  replies.sort((a, c) => String(a.snippet.publishedAt).localeCompare(String(c.snippet.publishedAt)));
+  const row = (sn) => ({ who: mine(sn) ? 'me' : 'viewer', author: sn.authorDisplayName || '', authorId: sn.authorChannelId?.value || '', text: stripHtmlPlain(sn.textOriginal || sn.textDisplay || '').slice(0, 500) });
+  return [row(top), ...replies.map(r => row(r.snippet))];
+}
+
+async function cmPullCore({ silent = false } = {}) {
+  const v = getSelectedVideo();
+  if (!state.oauth.accessToken) throw new Error('Connect YouTube first');
+  await ensureFreshToken?.();
+  const chId = state.selectedChannel && state.selectedChannel.startsWith('UC') ? state.selectedChannel : '';
+  const useCh = state.commentScope !== 'video' && Boolean(chId);
+  if (!useCh && (!v?.id || v.id.startsWith('custom'))) throw new Error('Pick a video');
+  const data = await ytApiGet('commentThreads', useCh
+    ? { part: 'snippet,replies', maxResults: 40, allThreadsRelatedToChannelId: chId, textFormat: 'plainText' }
+    : { part: 'snippet,replies', maxResults: 40, videoId: v.id, textFormat: 'plainText' });
+  const titleById = {}; state.videos.forEach(x => { titleById[x.id] = x.title; });
+  const items = data.items || [];
+  const out = [];
+  let deep = 0;
+  for (const it of items) {
+    const sn = it.snippet.topLevelComment.snippet;
+    const vidId = it.snippet.videoId || sn.videoId || v?.id;
+    const st = evaluateCommentThreadState(it, chId, state.repliedComments || {});
+    const thread = deep < 12 && Number(it.snippet.totalReplyCount || 0) > (it.replies?.comments?.length || 0) ? (deep++, await cmBuildThread(it, chId)) : await cmBuildThread({ ...it, snippet: { ...it.snippet, totalReplyCount: 0 } }, chId);
+    thread.filter(t => t.who === 'me').forEach(t => cbAddSample(t.text));
+    const last = thread[thread.length - 1];
+    const lastViewer = [...thread].reverse().find(t => t.who === 'viewer') || thread[0];
+    const o = {
+      id: it.id, topLevelId: it.snippet.topLevelComment.id, videoId: vidId,
+      videoTitle: titleById[vidId] || v?.title || 'Channel video',
+      author: sn.authorDisplayName || 'Viewer', authorId: sn.authorChannelId?.value || '',
+      likeCount: Number(sn.likeCount || 0), text: stripHtmlPlain(sn.textOriginal || sn.textDisplay || ''),
+      totalReplyCount: Number(it.snippet.totalReplyCount || 0),
+      ...st, thread, draftReply: ''
+    };
+    // the person to answer is the author of the latest viewer message in the thread
+    o.replyTo = { name: lastViewer.author || o.author, id: lastViewer.authorId || o.authorId, text: lastViewer.text };
+    if (last.who === 'me') { o.replied = true; o.threadStatus = 'answered'; o.lastCreatorReply = last.text; }
+    else if (thread.some(t => t.who === 'me')) { o.replied = false; o.threadStatus = 'followup'; o.followupText = last.text; o.lastCreatorReply = [...thread].reverse().find(t => t.who === 'me')?.text || o.lastCreatorReply; }
+    const tri = triageCommentPriority(o);
+    o.category = tri.cat; o.needsReply = tri.needsReply; o.triage = tri.triage; o.triageReason = tri.reason;
+    if (LIVE_ABUSE.test(o.replyTo.text) && !o.replied) { o.category = 'abuse'; o.needsReply = true; o.triage = 'must_reply'; }
+    const p = cbPerson(o.replyTo.id, o.replyTo.name);
+    if (p.closed && !o.replied) {
+      if (LIVE_ABUSE.test(o.replyTo.text)) { o.needsReply = false; o.triage = 'closed'; o.triageReason = 'Conversation closed (repeated abuse)'; }
+      else { p.closed = false; p.strikes = Math.min(p.strikes, 1); } // came back civil → reopen
+    }
+    out.push(o);
+  }
+  return out;
+}
+
+function cbPromptContext() {
+  const b = cb();
+  return `Channel audience: ${b.audience || 'Hindi-speaking viewers interested in ancient Indian history, archaeology and inscriptions; many debate religious/historical claims.'}
+Creator's reply style: ${b.style || 'calm, respectful, evidence-first, short, uses viewer\'s language.'}
+Frequent viewer questions: ${(b.faq || []).slice(0, 8).join(' | ') || '-'}
+Real replies the creator wrote (copy this voice, not the words):
+${(b.mySamples || []).slice(0, 8).map(s => `- ${s}`).join('\n') || '-'}`;
+}
+
+// Draft replies for a batch (shared by manual + auto)
 async function generateSmartRepliesForComments(commentsBatch = [], { includeLowSignal = false } = {}) {
   const targetList = (commentsBatch || []).filter(c => {
     if (c.threadStatus === 'answered' || c.replied) return false;
-    if (c.category === 'spam') return false;
+    if (c.category === 'spam' || c.triage === 'closed') return false;
     return includeLowSignal ? true : c.needsReply !== false;
   });
   if (!targetList.length) return commentsBatch;
-
-  const brainHint = getActiveChannelBrainHint();
   const recentSent = Object.values(state.repliedComments || {}).slice(-8).map(r => r.lastReplyText).filter(Boolean);
-  const payload = targetList.slice(0, 12).map(c => ({
-    id: c.id,
-    videoTitle: c.videoTitle || state.oauth.channelTitle || 'Channel Video',
-    author: c.author,
-    threadStatus: c.threadStatus || 'fresh',
-    previousCreatorReply: c.lastCreatorReply || '',
-    viewerFollowup: c.followupText || '',
-    comment: stripHtmlPlain(c.text).slice(0, 280)
-  }));
-  try {
+  for (let i = 0; i < targetList.length; i += 8) {
+    const chunk = targetList.slice(i, i + 8);
+    const payload = chunk.map(c => {
+      const p = cbPerson(c.replyTo?.id || c.authorId, c.replyTo?.name || c.author);
+      return {
+        id: c.id, video: c.videoTitle,
+        thread: (c.thread || [{ who: 'viewer', author: c.author, text: c.text }]).slice(-8).map(t => `${t.who === 'me' ? 'ME' : t.author}: ${t.text.slice(0, 400)}`),
+        replyTo: c.replyTo?.name || c.author,
+        person: { stance: p.stance || 'unknown', notes: p.notes || '', abuseStrikesBefore: p.strikes || 0, pastChats: p.chats || 0 }
+      };
+    });
     const res = await runMasterAI({
-      taskType: 'general',
-      systemPrompt: `You are the human creator replying personally on YouTube (NOT an automated bot).
-STRICT HUMAN-BRAIN RULES:
-1. NEVER write identical or formulaic templates! Never start multiple replies the same way (ban clichés like "बहुत-बहुत शुक्रिया आपके सुझाव के लिए").
-2. Match each viewer's language (Hindi/Hinglish/English) & tone. Quote or respond directly to their SPECIFIC argument, question, or observation.
-3. If threadStatus === "followup", read "previousCreatorReply" and "viewerFollowup" carefully and continue the conversation like an intelligent human (do NOT repeat your first reply!).
-4. If a comment doesn't really add a point/question (rare edge case), mark "shouldReply": false.
-5. Keep replies concise, warm, real (1-2 sharp human sentences, zero markdown **).
-Already sent recently (DO NOT repeat these openings/phrases): ${JSON.stringify(recentSent)}
-Return STRICT JSON array ONLY: [{"id":"...","category":"question|criticism|praise|feedback|spam","shouldReply":true,"reply":"..."}]`,
-      userPrompt: `Creator Identity: ${brainHint}\nEngaging Comments:\n${JSON.stringify(payload)}`,
+      taskType: 'general', json: true, maxTokens: 2200,
+      systemPrompt: `You write YouTube comment replies AS the creator of "${state.oauth.channelTitle || 'this channel'}" (Hindi channel on ancient Indian history, archaeology, inscriptions). Sound like a real person, never like a bot.
+${cbPromptContext()}
+
+RULES
+- Read the whole thread. Reply ONLY to the latest message of "replyTo". Do not repeat what ME already said.
+- Same language and script as that viewer (Hindi, Hinglish or English). 1-3 sentences (debate: up to 4). No hashtags, no markdown, at most one emoji, no generic openers like "धन्यवाद आपके कमेंट के लिए".
+- kind = question | debate | praise | feedback | abuse | spam | none
+- question: answer directly if you are sure; otherwise say you will check, or point to the video. 
+- debate (factual disagreement): respectful and firm. Use only well-established evidence (inscriptions, texts, archaeology, named scholars) you are sure of; ask for their primary source; invite them to continue on evidence.
+- abuse (insults/gaali): never insult back, no threats of violence or legal action.
+   abuseStrikesBefore 0 → calm but firm warning + invite back to facts.
+   1 → firmer: abusive comments get removed and the account may be blocked; still invite evidence-based discussion.
+   2 or more → one short closing line: the conversation ends here, come back with evidence and respect.
+- spam / none (nothing to answer) → shouldReply false.
+- NEVER invent dates, numbers, quotes, book names or links. If unsure, confidence "low".
+Already used recently (don't reuse openings): ${JSON.stringify(recentSent)}
+Return STRICT JSON array: [{"id":"","kind":"","confidence":"high|low","shouldReply":true,"reply":"","stance":"supporter|curious|debater|critic|abusive","note":"max 12 words about this viewer"}]`,
+      userPrompt: JSON.stringify(payload),
       demoFallbackFn: () => ''
     });
-    if (!aiOk(res)) { showToast('AI unavailable — try later', 'info'); return commentsBatch; }
-    const m = res.text.match(/\[[\s\S]*\]/);
-    const arr = JSON.parse(m ? m[0] : res.text);
-    if (Array.isArray(arr)) {
-      const byId = {};
-      arr.forEach(r => { if (r && r.id) byId[String(r.id)] = r; });
-      targetList.forEach(c => {
-        const match = byId[c.id];
-        if (match && match.shouldReply === false) {
-          c.needsReply = false;
-          c.triage = 'heart_only';
-          c.draftReply = '';
-          return;
-        }
-        if (match && match.reply) {
-          c.draftReply = String(match.reply).replace(/\*{2,}/g, '').trim();
-          if (match.category) c.category = String(match.category).toLowerCase();
-        }
-      });
-    }
-  } catch (e) {
-    showToast('Could not read AI reply — retry', 'info');
+    if (!aiOk(res)) { if (!i) showToast('AI unavailable — try later', 'info'); break; }
+    let arr; try { arr = extractJsonFromAI(res.text); } catch (e) { arr = null; }
+    if (!Array.isArray(arr)) continue;
+    const byId = {}; arr.forEach(r => { if (r && r.id) byId[String(r.id)] = r; });
+    chunk.forEach(c => {
+      const m = byId[c.id]; if (!m) return;
+      const p = cbPerson(c.replyTo?.id || c.authorId, c.replyTo?.name || c.author);
+      if (m.stance) p.stance = String(m.stance).slice(0, 20);
+      if (m.note) p.notes = String(m.note).slice(0, 90);
+      c.kind = String(m.kind || '').toLowerCase();
+      c.confidence = m.confidence === 'high' ? 'high' : 'low';
+      if (m.shouldReply === false || !m.reply) { c.needsReply = false; c.triage = 'heart_only'; c.draftReply = ''; return; }
+      c.draftReply = String(m.reply).replace(/\*{2,}/g, '').trim().slice(0, 1200);
+      if (c.kind === 'abuse') c.category = 'abuse';
+      else if (['question', 'praise', 'feedback'].includes(c.kind)) c.category = c.kind;
+      else if (c.kind === 'debate') c.category = 'criticism';
+    });
   }
   return commentsBatch;
+}
+
+async function cbPostReply(cm, text, { auto = false } = {}) {
+  const t = String(text || '').trim();
+  if (!t || !cm.topLevelId) return false;
+  const r = await fetch('https://www.googleapis.com/youtube/v3/comments?part=snippet', {
+    method: 'POST', headers: { Authorization: `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ snippet: { parentId: cm.topLevelId, textOriginal: t } })
+  }).catch(() => null);
+  if (!r || !r.ok) return false;
+  cm.draftReply = t;
+  const key = cm.topLevelId || cm.id;
+  state.repliedComments = state.repliedComments || {};
+  state.repliedComments[key] = { threadId: cm.id, topLevelId: cm.topLevelId, videoId: cm.videoId || '', author: cm.author, lastReplyText: t, repliedAt: new Date().toISOString(), knownReplyCount: Number(cm.totalReplyCount || 0) + 1 };
+  cm.replied = true; cm.threadStatus = 'answered'; cm.lastCreatorReply = t; cm.needsReply = false;
+  (cm.thread = cm.thread || []).push({ who: 'me', author: 'me', text: t });
+  const p = cbPerson(cm.replyTo?.id || cm.authorId, cm.replyTo?.name || cm.author);
+  p.chats = (p.chats || 0) + 1;
+  if (cm.kind === 'abuse' || cm.category === 'abuse') { p.strikes = (p.strikes || 0) + 1; if (p.strikes >= 3) p.closed = true; }
+  if (!auto) cbAddSample(t);
+  cbToday().dayCount++;
+  cbActivity(auto ? 'auto' : 'manual', cm.replyTo?.name || cm.author, t, cm.kind || cm.category || '');
+  addLog('Comment Miner', `${auto ? 'Auto-replied' : 'Replied'} to ${cm.replyTo?.name || cm.author}`, 'emerald');
+  saveState();
+  return true;
+}
+
+// Learn audience + style from recent comments and real replies (cheap: max once / 3 days unless forced)
+async function cbLearn({ force = false } = {}) {
+  const b = cb();
+  if (!force && Date.now() - (b.learnedAt || 0) < 3 * 86400000) return false;
+  const viewerTexts = (state.comments || []).flatMap(c => (c.thread || []).filter(t => t.who === 'viewer').map(t => t.text)).slice(0, 80);
+  if (viewerTexts.length < 8 && !b.mySamples.length) { if (force) showToast('Pull comments first', 'info'); return false; }
+  const res = await runMasterAI({
+    taskType: 'reasoning', json: true, maxTokens: 900,
+    systemPrompt: `You study a YouTube channel's comment section to help the creator reply in his own voice. Return STRICT JSON: {"audience":"2-3 sentences: who comments, their language mix, typical attitudes","style":"2-3 sentences describing how the creator replies (tone, length, language, habits), based only on his real replies","faq":["up to 8 recurring viewer questions/claims, short"]}. Merge with the previous profile; keep what is still true.`,
+    userPrompt: `Previous profile: ${JSON.stringify({ audience: b.audience, style: b.style, faq: b.faq })}\n\nCreator's real replies:\n${b.mySamples.slice(0, 20).join('\n')}\n\nRecent viewer comments:\n${viewerTexts.map(t => t.slice(0, 200)).join('\n')}`,
+    demoFallbackFn: () => ''
+  });
+  if (!aiOk(res)) { if (force) showToast('AI unavailable', 'error'); return false; }
+  try {
+    const j = extractJsonFromAI(res.text);
+    if (j.audience) b.audience = String(j.audience).slice(0, 600);
+    if (j.style) b.style = String(j.style).slice(0, 600);
+    if (Array.isArray(j.faq)) b.faq = j.faq.map(x => String(x).slice(0, 120)).slice(0, 8);
+    b.learnedAt = Date.now(); saveState();
+    if (force) showToast('🧠 Comment Brain updated');
+    return true;
+  } catch (e) { return false; }
+}
+
+// One auto cycle: pull → draft → post what the mode allows → WhatsApp digest
+async function cbAutoRun({ manual = false } = {}) {
+  const b = cbToday();
+  if (window.__cbRunning) return;
+  if (!state.oauth.accessToken) { if (manual) showToast('Connect YouTube first', 'error'); return; }
+  window.__cbRunning = true; b.lastRunAt = Date.now();
+  const posted = [], queued = [];
+  try {
+    const fetched = await cmPullCore();
+    await generateSmartRepliesForComments(fetched);
+    cbLearn().catch(() => {});
+    const allowed = b.auto === 'full' ? ['question', 'praise', 'feedback', 'debate', 'abuse'] : ['question', 'praise', 'feedback'];
+    for (const c of fetched) {
+      if (c.replied || !c.draftReply || c.needsReply === false) continue;
+      const ok = b.auto !== 'off' && allowed.includes(c.kind) && (c.confidence === 'high' || c.kind === 'praise' || c.kind === 'abuse') && b.dayCount < b.dailyCap;
+      if (ok && await cbPostReply(c, c.draftReply, { auto: true })) posted.push(c);
+      else queued.push(c);
+    }
+    state.comments = fetched; state.commentFilter = 'pending';
+    if (posted.length || queued.length) {
+      const lines = posted.slice(0, 8).map(c => `✅ ${c.replyTo?.name || c.author} (${c.kind}): ${String(c.replyTo?.text || c.text).slice(0, 60)}\n↳ ${c.draftReply.slice(0, 140)}`);
+      waNotify(`💬 SSIRO Comments — ${state.oauth.channelTitle || ''}\n${posted.length} auto-replied · ${queued.length} need you\n\n${lines.join('\n\n')}`);
+    }
+    if (manual) showToast(`${posted.length} posted · ${queued.length} waiting for you`);
+  } catch (e) {
+    if (manual) showToast(`Comments: ${e.message}`, 'error');
+  } finally {
+    window.__cbRunning = false; saveState();
+    if (state.activeTab === 'comments') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); }
+  }
+}
+setInterval(() => {
+  const b = cb();
+  if (b.auto === 'off' || !state.oauth.accessToken || !navigator.onLine) return;
+  if (Date.now() - (b.lastRunAt || 0) >= Math.max(10, b.everyMin) * 60000) cbAutoRun();
+}, 60000);
+
+function renderCommentBrainCard() {
+  const b = cbToday();
+  const people = Object.values(b.people);
+  const closed = people.filter(p => p.closed).length;
+  const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${m}m ago` : m < 2880 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+  const nextIn = b.auto === 'off' ? '' : Math.max(0, Math.round((b.lastRunAt + b.everyMin * 60000 - Date.now()) / 60000));
+  const pill = (val, label, cls) => `<button type="button" data-cb-auto="${val}" class="cb-auto-btn px-3 py-1.5 rounded-lg ${b.auto === val ? cls : 'text-muted'}">${label}</button>`;
+  return `
+    <div class="bento-card p-3.5 sm:p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-sm font-bold text-ink whitespace-nowrap">🧠 Comment Brain</div>
+          <div class="text-[11px] text-muted">${people.length} viewers · ${b.mySamples.length} of your replies · learned ${ago(b.learnedAt)}${closed ? ` · ${closed} closed` : ''}</div>
+        </div>
+        <button type="button" id="cbLearnBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">🧠 Learn now</button>
+      </div>
+      ${b.audience ? `<details class="text-[11px] text-muted"><summary class="cursor-pointer font-semibold text-ink">Profile</summary><div class="mt-1.5 space-y-1"><div><b class="text-ink">Audience:</b> ${escapeHtml(b.audience)}</div><div><b class="text-ink">Your style:</b> ${escapeHtml(b.style)}</div>${b.faq.length ? `<div><b class="text-ink">Often asked:</b> ${escapeHtml(b.faq.join(' · '))}</div>` : ''}</div></details>` : ''}
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] font-bold">
+          ${pill('off', 'Off', 'bg-ink text-white')}${pill('safe', '🛡 Safe', 'bg-emeraldpro text-white')}${pill('full', '⚡ Full', 'bg-crimson text-white')}
+        </div>
+        <select id="cbEverySel" class="px-2 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white">${[15, 30, 60, 120].map(m => `<option value="${m}" ${b.everyMin === m ? 'selected' : ''}>Every ${m < 60 ? m + ' min' : m / 60 + ' h'}</option>`).join('')}</select>
+        <select id="cbCapSel" class="px-2 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white">${[10, 25, 40].map(n => `<option value="${n}" ${b.dailyCap === n ? 'selected' : ''}>Max ${n}/day</option>`).join('')}</select>
+        <button type="button" id="cbRunNowBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white">▶ Run now</button>
+        <span class="text-[11px] text-muted">${b.dayCount}/${b.dailyCap} today${b.auto !== 'off' ? ` · next in ${nextIn}m` : ''}</span>
+      </div>
+      <div class="text-[11px] text-muted">${b.auto === 'safe' ? 'Auto-posts confident replies to questions, praise and feedback. Debates and abuse wait for you.' : b.auto === 'full' ? 'Also handles debates (only when sure) and abuse (warn → firmer warning → close). Unsure replies wait for you.' : 'Drafts only — you post.'} Runs while the app is open.</div>
+      <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-warmborder">
+        <span class="text-[11px] font-bold text-ink">🟢 WhatsApp</span>
+        <input id="cbWaPhone" value="${escapeHtml(b.wa.phone)}" placeholder="+91 98xxxxxx" class="w-36 px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white" />
+        <input id="cbWaKey" type="password" value="${escapeHtml(b.wa.key)}" placeholder="CallMeBot key" class="w-32 px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white" />
+        <label class="flex items-center gap-1 text-[11px] font-bold text-ink"><input id="cbWaOn" type="checkbox" ${b.wa.on ? 'checked' : ''} class="rounded"> On</label>
+        <label class="flex items-center gap-1 text-[11px] text-muted" title="Also notify SEO / thumbnail updates"><input id="cbWaAll" type="checkbox" ${b.wa.all ? 'checked' : ''} class="rounded"> All changes</label>
+        <button type="button" id="cbWaTestBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">Test</button>
+        <a href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank" rel="noopener" class="text-[11px] font-bold text-crimson">Get key ↗</a>
+      </div>
+      ${b.activity.length ? `<details class="text-[11px]"><summary class="cursor-pointer font-semibold text-ink">Activity (${b.activity.length})</summary><div class="mt-1.5 space-y-1 max-h-56 overflow-y-auto scrollbar-thin">${b.activity.slice(0, 25).map(a => `<div class="p-2 rounded-lg bg-[#F7F6F2] border border-warmborder"><span class="font-bold text-ink">${a.kind === 'auto' ? '⚡' : '✋'} ${escapeHtml(a.who)}</span> <span class="text-muted">· ${escapeHtml(a.extra)} · ${ago(a.at)}</span><div class="text-ink">${escapeHtml(a.text)}</div></div>`).join('')}</div></details>` : ''}
+    </div>`;
+}
+function bindCommentBrainEvents() {
+  const b = cb();
+  document.querySelectorAll('.cb-auto-btn').forEach(x => x.addEventListener('click', () => {
+    b.auto = x.getAttribute('data-cb-auto');
+    if (b.auto !== 'off') { b.lastRunAt = Date.now() - b.everyMin * 60000 + 5000; try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {} }
+    saveState(); renderAll();
+    showToast(b.auto === 'off' ? 'Auto replies off' : `Auto replies: ${b.auto}`);
+  }));
+  document.getElementById('cbEverySel')?.addEventListener('change', e => { b.everyMin = Number(e.target.value) || 30; saveState(); });
+  document.getElementById('cbCapSel')?.addEventListener('change', e => { b.dailyCap = Number(e.target.value) || 25; saveState(); });
+  document.getElementById('cbRunNowBtn')?.addEventListener('click', e => withButtonLoading(e.currentTarget, 'Running…', () => cbAutoRun({ manual: true })));
+  document.getElementById('cbLearnBtn')?.addEventListener('click', e => withButtonLoading(e.currentTarget, 'Learning…', async () => { await cbLearn({ force: true }); renderAll(); }));
+  document.getElementById('cbWaPhone')?.addEventListener('change', e => { b.wa.phone = e.target.value.trim(); saveState(); });
+  document.getElementById('cbWaKey')?.addEventListener('change', e => { b.wa.key = e.target.value.trim(); saveState(); });
+  document.getElementById('cbWaOn')?.addEventListener('change', e => { b.wa.on = e.target.checked; saveState(); });
+  document.getElementById('cbWaAll')?.addEventListener('change', e => { b.wa.all = e.target.checked; saveState(); });
+  document.getElementById('cbWaTestBtn')?.addEventListener('click', async () => {
+    b.wa.phone = (document.getElementById('cbWaPhone')?.value || '').trim(); b.wa.key = (document.getElementById('cbWaKey')?.value || '').trim(); saveState();
+    if (!b.wa.phone || !b.wa.key) { showToast('Enter phone and key', 'error'); return; }
+    await waNotify('✅ SSIRO YT OS connected — notifications will arrive here.', { force: true });
+    showToast('Test sent — check WhatsApp');
+  });
 }
 
 function escapeHtml(str = '') {
@@ -11002,6 +11272,8 @@ function renderCommentsView() {
       </div>
     `)}
 
+    ${renderCommentBrainCard()}
+
     ${allCm.length ? `
       <div class="bento-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1">
@@ -11030,7 +11302,9 @@ function renderCommentsView() {
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                 <span class="text-xs font-bold text-ink">${escapeHtml(cm.author)}</span>
-                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${cm.category === 'spam' ? 'bg-red-50 text-crimson' : cm.category === 'question' ? 'bg-emerald-50 text-emerald-700' : cm.category === 'criticism' ? 'bg-red-50 text-crimson' : cm.category === 'low_signal' ? 'bg-stone-100 text-muted' : cm.category === 'praise' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}">${escapeHtml(cm.category === 'low_signal' ? 'heart only' : cm.category)}</span>
+                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${cm.category === 'spam' ? 'bg-red-50 text-crimson' : cm.category === 'question' ? 'bg-emerald-50 text-emerald-700' : cm.category === 'criticism' || cm.category === 'abuse' ? 'bg-red-50 text-crimson' : cm.category === 'low_signal' ? 'bg-stone-100 text-muted' : cm.category === 'praise' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}">${escapeHtml(cm.category === 'low_signal' ? 'heart only' : cm.category)}</span>
+                ${cm.category === 'abuse' ? (() => { const pp = cb().people[cm.replyTo?.id || cm.authorId]; return pp ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-red-50 text-crimson">⚠ ${pp.closed ? 'closed' : `strike ${pp.strikes || 0}/3`}</span>` : ''; })() : ''}
+                ${cm.draftReply && cm.confidence === 'low' && !cm.replied ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800">check facts</span>` : ''}
                 ${cm.threadStatus === 'followup' ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900">💬 Viewer Replied Back</span>` : ''}
                 ${cm.videoTitle ? `<span class="text-[10px] text-muted truncate max-w-[200px] sm:max-w-[300px]">on: ${escapeHtml(cm.videoTitle)}</span>` : ''}
               </div>
@@ -11040,7 +11314,8 @@ function renderCommentsView() {
             ${cm.threadStatus === 'followup' ? `
               <div class="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200 text-[11px] space-y-1">
                 ${cm.lastCreatorReply ? `<div><strong class="text-muted">Your earlier reply:</strong> ${escapeHtml(cm.lastCreatorReply)}</div>` : ''}
-                <div><strong class="text-amber-900">Viewer follow-up:</strong> ${escapeHtml(cm.followupText)}</div>
+                ${(cm.thread || []).length > 3 ? `<details><summary class="cursor-pointer text-muted font-semibold">Full thread (${cm.thread.length})</summary><div class="mt-1 space-y-0.5">${cm.thread.slice(1, -1).map(t => `<div><b class="${t.who === 'me' ? 'text-emerald-700' : 'text-ink'}">${t.who === 'me' ? 'You' : escapeHtml(t.author)}:</b> ${escapeHtml(t.text)}</div>`).join('')}</div></details>` : ''}
+                <div><strong class="text-amber-900">${escapeHtml(cm.replyTo?.name || 'Viewer')}:</strong> ${escapeHtml(cm.followupText)}</div>
               </div>
             ` : ''}
             ${(cm.replied || cm.threadStatus === 'answered') ? `
@@ -14219,6 +14494,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       v.thumbUrl = lightThumbUrl(v);
       state.thumbLab.doneAt = Date.now();
       addLog('Thumbnail Lab', `Pushed Slot ${slotLetter} live to YouTube (${v.id})!`, 'emerald');
+      waNotifyChange(`🖼 Thumbnail ${slotLetter} pushed live\n🎬 ${String(v.title || '').slice(0, 90)}`);
       showToast(`✅ Slot ${slotLetter} live — 14-day tracking`);
     } catch (err) {
       showToast(`Thumbnail upload failed: ${err.message}`, 'error');
@@ -14384,33 +14660,17 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   };
 
   document.querySelectorAll('.post-reply-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', () => withButtonLoading(btn, 'Posting…', async () => {
       const id = btn.getAttribute('data-post-reply');
       const cm = state.comments.find(x => x.id === id);
       const inp = document.querySelector(`[data-reply-input="${id}"]`);
-      if (cm && inp) {
-        cm.draftReply = inp.value.trim();
-        if (!cm.draftReply) { showToast('Write a reply first', 'error'); return; }
-        if (state.oauth.connected && state.oauth.accessToken && cm.topLevelId) {
-          fetch('https://www.googleapis.com/youtube/v3/comments?part=snippet', {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ snippet: { parentId: cm.topLevelId, textOriginal: cm.draftReply } })
-          }).then(r => {
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            markCommentRepliedInMemory(cm);
-            addLog('Comment Miner', `Posted live YouTube reply to ${cm.author}`, 'emerald');
-            showToast(`Live reply posted to ${cm.author} (won't re-queue unless viewer replies back)!`);
-            renderAll();
-          }).catch(err => showToast(`Reply error: ${err.message}`, 'error'));
-        } else {
-          markCommentRepliedInMemory(cm);
-          addLog('Comment Miner', `Saved reply to ${cm.author}`, 'emerald');
-          showToast(`Reply saved for ${cm.author} (locked from repeat replies)!`);
-          renderAll();
-        }
-      }
-    });
+      if (!cm || !inp) return;
+      const txt = inp.value.trim();
+      if (!txt) { showToast('Write a reply first', 'error'); return; }
+      if (!state.oauth.accessToken) { showToast('Connect YouTube first', 'error'); return; }
+      if (await cbPostReply(cm, txt)) { showToast(`Reply posted to ${cm.replyTo?.name || cm.author}`); waNotifyChange(`✋ You replied to ${cm.replyTo?.name || cm.author}\n“${String(cm.replyTo?.text || cm.text).slice(0, 80)}”\n↳ ${txt.slice(0, 160)}`); renderAll(); }
+      else showToast('Reply failed — check connection', 'error');
+    }));
   });
 
   document.querySelectorAll('.ai-single-reply-btn').forEach(btn => {
@@ -14435,62 +14695,20 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
 
   const pullCmBtn = document.getElementById('pullLiveCommentsBtn');
   if (pullCmBtn) pullCmBtn.addEventListener('click', () => withButtonLoading(pullCmBtn, 'Pulling...', async () => {
-    if (!state.oauth.connected || !state.oauth.accessToken || (!state.videos.length && (!v.id || v.id.startsWith('custom')))) {
-      showToast('Connect YouTube first', 'error');
-      openChannelConnectModal();
-      return;
-    }
+    if (!state.oauth.accessToken) { showToast('Connect YouTube first', 'error'); openChannelConnectModal(); return; }
     try {
-      const chId = state.selectedChannel && state.selectedChannel.startsWith('UC') ? state.selectedChannel : '';
-      const useChScope = state.commentScope !== 'video' && Boolean(chId);
-      const url = useChScope
-        ? `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&maxResults=40&allThreadsRelatedToChannelId=${encodeURIComponent(chId)}`
-        : `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&maxResults=40&videoId=${encodeURIComponent(v.id)}`;
-      const res = await fetch(url, { headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` } });
-      if (res.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
-      if (!res.ok) throw new Error(`Comments API ${res.status}`);
-      const data = await res.json();
-      const rawItems = data.items || [];
-      const vidTitleById = {};
-      state.videos.forEach(x => { vidTitleById[x.id] = x.title; });
-      const fetched = rawItems.map((it, idx) => {
-        const sn = it.snippet.topLevelComment.snippet;
-        const vidId = it.snippet.videoId || sn.videoId || v.id;
-        const txt = stripHtmlPlain(sn.textOriginal || sn.textDisplay || '');
-        const threadState = evaluateCommentThreadState(it, chId, state.repliedComments || {});
-        const draftObj = {
-          id: it.id || `cm_live_${idx}`,
-          topLevelId: it.snippet.topLevelComment.id,
-          videoId: vidId,
-          videoTitle: vidTitleById[vidId] || v.title || 'Channel Video',
-          author: sn.authorDisplayName || 'Viewer',
-          likeCount: Number(sn.likeCount || 0),
-          text: txt,
-          ...threadState,
-          draftReply: ''
-        };
-        const tri = triageCommentPriority(draftObj);
-        return {
-          ...draftObj,
-          category: tri.cat,
-          needsReply: tri.needsReply,
-          triage: tri.triage,
-          triageReason: tri.reason
-        };
-      });
+      const fetched = await cmPullCore();
       await generateSmartRepliesForComments(fetched);
-      state.comments = fetched;
-      state.commentFilter = 'pending';
+      state.comments = fetched; state.commentFilter = 'pending';
       const pendingCnt = fetched.filter(c => !c.replied && c.needsReply !== false).length;
-      const skippedCnt = fetched.filter(c => !c.replied && c.needsReply === false).length;
       const ansCnt = fetched.filter(c => c.replied).length;
-      addLog('Comment Miner', `Triaged ${fetched.length} comments: ${pendingCnt} need reply, ${ansCnt} already answered, ${skippedCnt} heart-only`, 'emerald');
-      showToast(`${pendingCnt} engaging replies drafted • ${ansCnt} answered hidden • ${skippedCnt} generic skipped!`);
-      renderAll();
-    } catch (err) {
-      showToast(`Comments pull failed: ${err.message}`, 'error');
-    }
+      addLog('Comment Miner', `Pulled ${fetched.length} threads: ${pendingCnt} need reply, ${ansCnt} answered`, 'emerald');
+      showToast(`${pendingCnt} replies drafted · ${ansCnt} answered`);
+      saveState(); renderAll();
+      cbLearn().catch(() => {});
+    } catch (err) { showToast(`Comments pull failed: ${err.message}`, 'error'); }
   }));
+  bindCommentBrainEvents();
 
   document.querySelectorAll('.idea-from-cm-btn').forEach(btn => {
     btn.addEventListener('click', () => {
