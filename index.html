@@ -670,8 +670,12 @@ let state = {
   scriptTopic: '',
   scriptResult: '',
   repurposeMode: 'video_promo',
+  repurposeTone: 'heartfelt',
+  repurposeFocus: '',
   repurposeToggles: { yt: false, broadcast: false, social: false, x: false },
+  repurposePosted: {},
   repurposeLoading: false,
+  repurposeCardLoading: '',
   repurposeResult: null,
   pcEngine: {
     url: 'http://127.0.0.1:5050',
@@ -943,6 +947,10 @@ function loadState() {
     if (typeof saved.scriptResult === 'string') state.scriptResult = saved.scriptResult;
     if (typeof saved.radarQuery === 'string') state.radarQuery = saved.radarQuery;
     if (Array.isArray(saved.radarResults)) state.radarResults = saved.radarResults;
+    if (saved.repurposeMode) state.repurposeMode = saved.repurposeMode;
+    if (saved.repurposeTone) state.repurposeTone = saved.repurposeTone;
+    if (typeof saved.repurposeFocus === 'string') state.repurposeFocus = saved.repurposeFocus;
+    if (saved.repurposePosted && typeof saved.repurposePosted === 'object') state.repurposePosted = saved.repurposePosted;
     if (saved.repurposeResult) state.repurposeResult = saved.repurposeResult;
     if (saved.revenueNiche) state.revenueNiche = saved.revenueNiche;
     if (saved.revenueCurrency) state.revenueCurrency = saved.revenueCurrency;
@@ -983,6 +991,10 @@ function saveState() {
       scriptResult: (state.scriptResult || '').slice(0, 8000),
       radarQuery: state.radarQuery,
       radarResults: (state.radarResults || []).slice(0, 6),
+      repurposeMode: state.repurposeMode,
+      repurposeTone: state.repurposeTone,
+      repurposeFocus: (state.repurposeFocus || '').slice(0, 140),
+      repurposePosted: Object.fromEntries(Object.entries(state.repurposePosted || {}).slice(-7)),
       repurposeResult: state.repurposeResult,
       pcEngineUrl: state.pcEngine.url,
       clipperLab: {
@@ -3560,7 +3572,9 @@ const BRAND_SVG = {
   facebook: '<svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="currentColor"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7H7.9V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4h-1.2c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.4v7A10 10 0 0 0 22 12z"/></svg>',
   instagram: '<svg class="w-4 h-4 text-pink-600" viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 2h9A5.5 5.5 0 0 1 22 7.5v9a5.5 5.5 0 0 1-5.5 5.5h-9A5.5 5.5 0 0 1 2 16.5v-9A5.5 5.5 0 0 1 7.5 2zm0 2A3.5 3.5 0 0 0 4 7.5v9A3.5 3.5 0 0 0 7.5 20h9a3.5 3.5 0 0 0 3.5-3.5v-9A3.5 3.5 0 0 0 16.5 4h-9zm9.8 1.5a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zM12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>',
   copy: '<svg class="w-3.5 h-3.5 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
-  share: '<svg class="w-3.5 h-3.5 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>'
+  share: '<svg class="w-3.5 h-3.5 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
+  check: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  refresh: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>'
 };
 
 function splitThreadToBoxes(rawThread) {
@@ -3581,36 +3595,52 @@ function getRepurposeVideoUrl(v) {
   return v.type === 'Short' ? `https://youtube.com/shorts/${v.id}` : `https://youtube.com/watch?v=${v.id}`;
 }
 
-function buildDailyRepurposeFallback(v, mode = 'video_promo') {
+function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
   const todayKey = new Date().toISOString().slice(0, 10);
   const title = (v?.optimizedTitle || v?.title || 'आज की नई पड़ताल').replace(/\*{2,}/g, '').trim();
-  const shortEnt = title.split(/[:|\-–—?]/)[0].trim().slice(0, 48) || title.slice(0, 48);
+  const shortEnt = title.split(/[:|\-–—?]/)[0].trim().slice(0, 46) || title.slice(0, 46);
   const vidUrl = getRepurposeVideoUrl(v);
+  const cleanFocus = String(focusNote || '').replace(/\*{2,}/g, '').trim().slice(0, 120);
 
-  const pollByMode = mode === 'daily_debate'
-    ? `📊 आज का सवाल — आपकी राय क्या है?\n"${shortEnt}" के विषय में सबसे मजबूत साक्ष्य किसे मानते हैं?\n1️⃣ प्राचीन शिलालेख और पुरातात्विक प्रमाण\n2️⃣ समकालीन साहित्यिक व मूल ग्रंथ\n3️⃣ दोनों को साथ रखकर देखना चाहिए\n4️⃣ इस पर विस्तृत वीडियो बनाइए 👇`
-    : `📊 कम्युनिटी पोल:\n"${shortEnt}" — इस विषय पर आपकी क्या समझ है?\n1️⃣ मूल साक्ष्यों की बात ज़्यादा ठोस है\n2️⃣ इस पर अभी और शोध होना चाहिए\n3️⃣ वीडियो देखकर राय बनाई (कमेंट में लिखें 👇)`;
+  const toneHookMap = {
+    heartfelt: `कभी शांत बैठकर सोचिए — "${shortEnt}" सिर्फ़ इतिहास का कोई पन्ना नहीं, हमारी जड़ों की एक अनकही धड़कन है।`,
+    curious: `बहुत कम लोगों ने कभी इस नज़रिए से सोचा होगा कि "${shortEnt}" के पीछे असली कहानी क्या कहती है।`,
+    bold: `शोर और अधूरे दावों से अलग — आज "${shortEnt}" को बिल्कुल सीधे, साफ़ और सच्चे आईने में देखने का वक़्त है।`
+  };
+  const opener = toneHookMap[tone] || toneHookMap.heartfelt;
+  const focusLine = cleanFocus
+    ? `\n• ख़ास बात: ${cleanFocus}`
+    : tone === 'curious'
+    ? `\n• जो बात अक्सर अनसुनी रह जाती है, वही पूरा अर्थ बदल देती है।`
+    : tone === 'bold'
+    ? `\n• एक ठोस प्रमाण सौ सुनी-सुनाई बातों पर भारी पड़ता है।`
+    : `\n• जब अतीत की सच्चाई दिल तक पहुँचती है, तो गर्व और समझ दोनों गहरे होते हैं।`;
 
-  const postByMode = mode === 'daily_fact'
-    ? `💡 आज का विचारणीय तथ्य (${todayKey}):\n\nइतिहास में कई बार हम प्रचलित कहानियों को ही सच मान लेते हैं, जबकि मूल अभिलेख और समकालीन प्रमाण बिल्कुल अलग कहानी कहते हैं।\n\n"${shortEnt}" से जुड़ा पूरा संदर्भ इस वीडियो में देखें:\n▶️ ${vidUrl}\n\nआपके हिसाब से सबसे ज़रूरी सबूत कौन-सा था?`
-    : `✍️ नया अपडेट (${todayKey}):\n\n"${title}" — इस विषय पर हमने अफ़वाहों से दूर रहकर सिर्फ़ मूल स्रोतों और साक्ष्यों को सामने रखने की कोशिश की है।\n\nपूरा वीडियो यहाँ देखें:\n▶️ ${vidUrl}\n\nअगर कोई और पहलू छूट गया हो, तो कमेंट में ज़रूर बताएं।`;
+  const communityPoll = mode === 'daily_debate'
+    ? `${opener}\n\nआपकी नज़र में "${shortEnt}" को सबसे सही ढंग से कौन-सा प्रमाण समझाता है?\n\n1️⃣ शिलालेख और ज़मीनी पुरातात्विक साक्ष्य\n2️⃣ उस दौर के मूल साहित्य और पांडुलिपियाँ\n3️⃣ दोनों को साथ रखकर पढ़ना ज़रूरी है\n4️⃣ इस अनकहे पहलू पर एक और गहरा वीडियो बनाइए 👇`
+    : `"${shortEnt}" — जब आप ऐसी ऐतिहासिक और सांस्कृतिक कहानियाँ सुनते हैं, तो मन में सबसे पहला भाव क्या आता है?\n\n1️⃣ अपनी विरासत पर गहरा गर्व महसूस होता है\n2️⃣ लगता है हमें मूल स्रोतों तक और गहराई से जाना चाहिए\n3️⃣ अभी यह वीडियो देखना है — लिंक कमेंट में है 👇`;
 
-  const broadcastPost = `🔔 ${shortEnt}\n\n${title}\n\nबिना किसी घुमाव के सीधे मूल संदर्भ और ऐतिहासिक प्रमाण इस वीडियो में देखे जा सकते हैं।\n\n▶️ अभी देखें: ${vidUrl}`;
+  const communityPost = mode === 'daily_fact'
+    ? `${opener}${focusLine}\n\nकई बार किताबों की दो लाइनों के पीछे सदियों की तपस्या और सचाई छिपी होती है। "${shortEnt}" की इस यात्रा को मैंने पूरी संवेदनशीलता से इस वीडियो में पिरोया है।\n\n▶️ पूरा संदर्भ देखें: ${vidUrl}\n\nइस कहानी के किस हिस्से ने आपको सबसे ज़्यादा छू लिया? नीचे दिल से लिखिएगा।`
+    : `${opener}${focusLine}\n\n"${title}" — इसे बनाते समय बार-बार यही लगा कि काश हर पाठक और दर्शक इसे सिर्फ़ जानकारी की तरह नहीं, एक जीवंत अनुभव की तरह महसूस करे।\n\n▶️ थोड़ा समय निकालकर ज़रूर देखें:\n${vidUrl}\n\nक्या इस विषय से जुड़ा कोई प्रश्न या एहसास आपके मन में भी है? कमेंट में बात करते हैं।`;
+
+  const broadcastPost = `✨ ${shortEnt}\n\n${opener}${focusLine}\n\nशोर से दूर, थोड़े सुकून के साथ यह पूरा वीडियो सुनिए — यक़ीन मानिए, यह नज़रिए को बदल देगा:\n▶️ ${vidUrl}\n\nअच्छा लगे तो किसी एक ऐसे मित्र को ज़रूर भेजें जो गहरी बातें पसंद करता हो।`;
 
   const xTweets = [
-    `1/ ${shortEnt} — अक्सर इस विषय पर आधी जानकारी ही चर्चा में रहती है।\n\nजब हम सीधे मूल साक्ष्यों और कालक्रम को देखते हैं, तो पूरी तस्वीर बदल जाती है। 🧵👇`,
-    `2/ सबसे बड़ी बात यह है कि प्रचलित दावे और वास्तविक अभिलेख/स्रोत कई जगह आपस में मेल नहीं खाते।\n\nइसी अंतर को बिना किसी लाग-लपेट के हमने क्रम से समझाया है।`,
-    `3/ पूरा संदर्भ और प्रमाण देखने के लिए यह वीडियो देखें:\n▶️ ${vidUrl}\n\nआपका इस पर क्या मत है, कमेंट में साझा करें।`
+    `1/ ${opener}\n\nज़्यादातर चर्चाएँ ऊपर-ऊपर से गुज़र जाती हैं, लेकिन असल कहानी गहराई में साँस लेती है। 🧵👇`,
+    `2/ ${cleanFocus || `"${shortEnt}" में सबसे मार्मिक मोड़ तब आता है जब मूल स्रोतों को बिना किसी पूर्वाग्रह के एक साथ पढ़ा जाता है।`}\n\nयही संवेदना और प्रमाण हमें आज भी जोड़ते हैं।`,
+    `3/ पूरी पड़ताल शांत मन से यहाँ देख सकते हैं:\n▶️ ${vidUrl}\n\nपढ़ने के बाद आपका पहला विचार क्या रहा? कमेंट में लिखिएगा।`
   ];
 
-  const igFbCaption = `${title}\n\nइस विषय को शांत तरीके से मूल प्रमाणों के साथ समझिए। पूरा वीडियो चैनल पर लाइव है।\n\n▶️ Link in Bio / Watch: ${vidUrl}\n\n#HistoryIndia #HindiDocumentary #FactCheck #Indology`;
+  const igFbCaption = `${opener}${focusLine}\n\n"${title}"\n\nकभी-कभी अतीत से मिला एक सच्चा प्रमाण आज के पूरे नज़रिए को रोशन कर देता है। पूरा वीडियो चैनल पर लाइव है।\n\n▶️ Watch Full Story: ${vidUrl}\n\nअगर बात दिल को छूए, तो ❤️ या अपनी राय ज़रूर लिखें।\n\n#IndianHeritage #UntoldHistory #Storytelling #Indology`;
 
   return {
     dateKey: todayKey,
     videoId: v?.id || 'default',
     mode,
-    communityPoll: pollByMode,
-    communityPost: postByMode,
+    tone,
+    communityPoll,
+    communityPost,
     broadcastPost,
     xTweets,
     igFbCaption,
@@ -3618,14 +3648,15 @@ function buildDailyRepurposeFallback(v, mode = 'video_promo') {
   };
 }
 
-function normalizeRepurposeResult(rep, v, mode = 'video_promo') {
-  const fb = buildDailyRepurposeFallback(v, mode);
+function normalizeRepurposeResult(rep, v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
+  const fb = buildDailyRepurposeFallback(v, mode, tone, focusNote);
   if (!rep || typeof rep !== 'object') return fb;
   const tweets = splitThreadToBoxes(rep.xTweets || rep.xThread);
   return {
     dateKey: rep.dateKey || fb.dateKey,
     videoId: rep.videoId || (v?.id || 'default'),
     mode: rep.mode || mode,
+    tone: rep.tone || tone,
     communityPoll: String(rep.communityPoll || fb.communityPoll).replace(/\*{2,}/g, '').trim(),
     communityPost: String(rep.communityPost || fb.communityPost).replace(/\*{2,}/g, '').trim(),
     broadcastPost: String(rep.broadcastPost || rep.telegramPost || fb.broadcastPost).replace(/\*{2,}/g, '').trim(),
@@ -3635,43 +3666,95 @@ function normalizeRepurposeResult(rep, v, mode = 'video_promo') {
   };
 }
 
-async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKey = false) {
+async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKey = false, opts = {}) {
   if (!v) return null;
   if (silentIfNoKey && getActiveProviders().length === 0) return null;
   const todayKey = new Date().toISOString().slice(0, 10);
+  const tone = opts.tone || state.repurposeTone || 'heartfelt';
+  const focusNote = (opts.focusNote !== undefined ? opts.focusNote : state.repurposeFocus) || '';
+  const targetCard = opts.targetCard || 'all';
   const title = v.optimizedTitle || v.title || 'YouTube Video';
-  const desc = String(v.optimizedDescription || v.description || '').slice(0, 600);
+  const desc = String(v.optimizedDescription || v.description || '').slice(0, 700);
   const vidUrl = getRepurposeVideoUrl(v);
-  const modeRule = mode === 'daily_debate'
-    ? 'Focus on triggering respectful discussion & curiosity around today\'s topic (Community Debate Angle).'
-    : mode === 'daily_fact'
-    ? 'Focus on one sharp surprising fact/insight viewers learn today, linking cleanly to the video.'
-    : 'Promote this video naturally across every platform without sounding salesy or spammy.';
 
-  state.repurposeLoading = true;
+  const modeRule = mode === 'daily_debate'
+    ? 'Trigger thoughtful reflection and respectful dialogue (Community Debate).'
+    : mode === 'daily_fact'
+    ? 'Highlight one unforgettable, moving historical insight viewers carry with them today.'
+    : 'Invite viewers warmly to experience the full story without sounding pushy or promotional.';
+
+  const toneRule = tone === 'curious'
+    ? 'Voice: Quiet, intriguing curiosity — pause-worthy mystery that draws thoughtful minds in.'
+    : tone === 'bold'
+    ? 'Voice: Calm, fearless clarity — respectfully challenges shallow claims with grounded confidence.'
+    : 'Voice: Deeply heartfelt, soulful and poetic human warmth — touches emotion, pride, and reflection.';
+
+  const schemaByTarget = targetCard === 'yt'
+    ? `{
+  "communityPoll": "1 evocative question + 3-4 clean numbered options (1️⃣ 2️⃣ 3️⃣ 4️⃣) with breathing room",
+  "communityPost": "Systematically formatted 4-part Hindi/Hinglish post: Hook line -> 2 emotional human lines -> Highlight bullet (•) -> Warm CTA + ${vidUrl}"
+}`
+    : targetCard === 'broadcast'
+    ? `{
+  "broadcastPost": "Clean Telegram & WhatsApp Broadcast: ✨ Title -> Hook line -> 2 warm story lines -> • Key highlight -> ▶️ ${vidUrl} -> 1 personal invite line"
+}`
+    : targetCard === 'social'
+    ? `{
+  "igFbCaption": "Systematically spaced IG/FB/Threads post: Evocative Hook -> Emotional human story -> ▶️ ${vidUrl} -> Genuine question -> 4 tasteful hashtags"
+}`
+    : targetCard === 'x'
+    ? `{
+  "xTweets": ["1/ Sharp emotional hook <= 255 chars", "2/ Deep human insight or proof <= 255 chars", "3/ Moving takeaway + ▶️ ${vidUrl} + question <= 255 chars"]
+}`
+    : `{
+  "communityPoll": "1 evocative question + 3-4 clean numbered options (1️⃣ 2️⃣ 3️⃣ 4️⃣) with breathing room",
+  "communityPost": "Systematically spaced YouTube Community Post: Hook -> 2 warm lines -> • Highlight -> ▶️ ${vidUrl} -> Sincere closing question",
+  "broadcastPost": "Clean Telegram & WhatsApp Broadcast: ✨ Title -> Hook -> Warm story -> • Highlight -> ▶️ ${vidUrl} -> Friendly share invite",
+  "xTweets": ["1/ Evocative hook <= 255 chars", "2/ Deep human insight or proof <= 255 chars", "3/ Moving takeaway + ▶️ ${vidUrl} + question <= 255 chars"],
+  "igFbCaption": "Systematically spaced IG/FB/Threads caption -> ▶️ ${vidUrl} -> Warm question -> 4 hashtags"
+}`;
+
+  if (targetCard === 'all') state.repurposeLoading = true;
+  else state.repurposeCardLoading = targetCard;
   if (state.activeTab === 'repurpose') renderAll();
 
   const res = await runMasterAI({
     taskType: 'seo',
-    systemPrompt: `You are a thoughtful Indian YouTube Creator (Claude-style natural human tone — NEVER sound like robotic AI, ZERO markdown **, ZERO clichés like "आज हम जिस सच को").
+    systemPrompt: `You are an acclaimed Indian storyteller and YouTube creator writing like Claude at its best — soulful, deeply human, emotionally resonant, and visually clean.
+Rules:
+- ZERO raw markdown (**bold**, ###, ---).
+- NEVER use robotic AI clichés ("आज हम जिस सच को", "बिना किसी घुमाव के", "अफ़वाहों से दूर", "In today's video").
+- Systematic structure: 1 evocative hook line -> blank line -> 2 warm emotional lines -> crisp visual highlight -> Video URL -> genuine closing question.
+- ${toneRule}
 Return STRICT JSON ONLY with keys:
-{
-  "communityPoll": "Engaging YouTube Community Poll question + 3-4 numbered options (1️⃣ 2️⃣ 3️⃣)",
-  "communityPost": "Natural 3-4 line YouTube Community Text/Image Post teasing insight + link",
-  "broadcastPost": "Clean unified Telegram & WhatsApp Broadcast promo with crisp Hook + Video URL",
-  "xTweets": ["Tweet 1 hook <= 260 chars", "Tweet 2 key proof <= 260 chars", "Tweet 3 punchline + link <= 260 chars"],
-  "igFbCaption": "Clean Instagram/Facebook/Threads caption + 4 hashtags + link"
-}`,
-    userPrompt: `Date: ${todayKey} | Mode: ${modeRule}\nVideo Title: ${title}\nVideo URL: ${vidUrl}\nContext: ${desc}`,
-    demoFallbackFn: () => JSON.stringify(buildDailyRepurposeFallback(v, mode))
+${schemaByTarget}`,
+    userPrompt: `Date: ${todayKey} | Mode: ${modeRule}${focusNote ? `\nCreator Focus Angle: ${focusNote}` : ''}\nVideo Title: ${title}\nVideo URL: ${vidUrl}\nContext: ${desc}`,
+    demoFallbackFn: () => JSON.stringify(buildDailyRepurposeFallback(v, mode, tone, focusNote))
   });
 
   state.repurposeLoading = false;
+  state.repurposeCardLoading = '';
+  const prevRep = normalizeRepurposeResult(state.repurposeResult, v, mode, tone, focusNote);
   try {
     const parsed = extractJsonFromAI(res.text);
-    state.repurposeResult = normalizeRepurposeResult({ ...parsed, dateKey: todayKey, videoId: v.id, mode, providerUsed: res.providerUsed }, v, mode);
+    const base = targetCard === 'all' ? {} : prevRep;
+    state.repurposeResult = normalizeRepurposeResult({
+      ...base,
+      ...parsed,
+      dateKey: todayKey,
+      videoId: v.id,
+      mode,
+      tone,
+      providerUsed: res.providerUsed
+    }, v, mode, tone, focusNote);
   } catch (e) {
-    state.repurposeResult = normalizeRepurposeResult({ ...buildDailyRepurposeFallback(v, mode), broadcastPost: String(res.text || '').slice(0, 900), dateKey: todayKey, videoId: v.id, mode, providerUsed: res.providerUsed }, v, mode);
+    const fb = buildDailyRepurposeFallback(v, mode, tone, focusNote);
+    const patched = targetCard === 'broadcast'
+      ? { ...prevRep, broadcastPost: String(res.text || fb.broadcastPost).replace(/\*{2,}/g, '').slice(0, 900) }
+      : targetCard === 'all'
+      ? { ...fb, providerUsed: res.providerUsed }
+      : { ...prevRep, providerUsed: res.providerUsed };
+    state.repurposeResult = normalizeRepurposeResult({ ...patched, dateKey: todayKey, videoId: v.id, mode, tone, providerUsed: res.providerUsed }, v, mode, tone, focusNote);
   }
   saveState();
   return state.repurposeResult;
@@ -6540,11 +6623,26 @@ function renderRepurposeView() {
   }
   const todayKey = new Date().toISOString().slice(0, 10);
   const mode = state.repurposeMode || 'video_promo';
+  const tone = state.repurposeTone || 'heartfelt';
+  const focusNote = state.repurposeFocus || '';
   const rawRep = state.repurposeResult;
   const isStale = !rawRep || rawRep.dateKey !== todayKey || rawRep.videoId !== v.id;
-  const rep = normalizeRepurposeResult(isStale ? buildDailyRepurposeFallback(v, mode) : rawRep, v, mode);
+  const rep = normalizeRepurposeResult(isStale ? buildDailyRepurposeFallback(v, mode, tone, focusNote) : rawRep, v, mode, tone, focusNote);
   const rt = state.repurposeToggles || { yt: false, broadcast: false, social: false, x: false };
-  const iconBtn = 'w-8 h-8 rounded-xl bg-white border border-warmborder hover:border-ink flex items-center justify-center transition shrink-0 shadow-2xs';
+  const doneMap = (state.repurposePosted && state.repurposePosted[todayKey]) || {};
+  const doneCount = ['yt', 'broadcast', 'social', 'x'].filter(k => doneMap[k]).length;
+  const iconBtn = 'w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white border border-warmborder hover:border-ink flex items-center justify-center transition shrink-0 shadow-2xs';
+  const cardCtrl = (k, titleLabel) => {
+    const isDone = !!doneMap[k];
+    const isSpin = state.repurposeCardLoading === k;
+    return `
+      <button type="button" data-rep-posted="${k}" title="${isDone ? 'Posted Today' : `Mark ${titleLabel} Done`}" class="rep-posted-btn w-7 h-7 sm:w-8 sm:h-8 rounded-xl border flex items-center justify-center transition shrink-0 ${isDone ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-muted border-warmborder hover:border-ink hover:text-ink'}">${BRAND_SVG.check}</button>
+      <button type="button" data-rep-refresh="${k}" title="Rewrite ${titleLabel}" class="rep-card-refresh-btn ${iconBtn} text-muted hover:text-ink ${isSpin ? 'animate-spin text-crimson' : ''}">${BRAND_SVG.refresh}</button>
+    `;
+  };
+  const donePill = (k) => doneMap[k]
+    ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Done</span>'
+    : '';
 
   return `
     ${moduleHeader('repurpose', `
@@ -6552,26 +6650,42 @@ function renderRepurposeView() {
         <select id="repVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 flex-1 sm:max-w-[220px] truncate">
           ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
         </select>
-        <button id="regenRepurposeBtn" title="Refresh Today's Content" class="w-8 h-8 rounded-xl bg-crimson text-white hover:bg-red-600 flex items-center justify-center text-xs font-bold transition shrink-0">↻</button>
-        <button id="repNativeShareBtn" title="Share via Phone" class="${iconBtn}">${BRAND_SVG.share}</button>
+        <button id="regenRepurposeBtn" title="Refresh All Platforms" class="w-8 h-8 rounded-xl bg-crimson text-white hover:bg-red-600 flex items-center justify-center text-xs font-bold transition shrink-0">${BRAND_SVG.refresh}</button>
+        <button id="repNativeShareBtn" title="Share via Phone" class="w-8 h-8 rounded-xl bg-white border border-warmborder hover:border-ink flex items-center justify-center transition shrink-0 shadow-2xs">${BRAND_SVG.share}</button>
       </div>
     `)}
 
-    <!-- SLIM DAILY MODE STRIP -->
-    <div class="bento-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-1">
-        ${[['video_promo', 'Promo'], ['daily_debate', 'Poll'], ['daily_fact', 'Fact']].map(([mk, ml]) => `
-          <button type="button" data-rep-mode="${mk}" class="rep-mode-btn px-3 py-1 rounded-lg text-[11px] font-bold transition ${mode === mk ? 'bg-ink text-white' : 'text-muted hover:text-ink hover:bg-stone-100'}">${ml}</button>
-        `).join('')}
+    <!-- SLIM DAILY MODE, TONE & CHECKLIST BAR -->
+    <div class="bento-card px-3.5 py-2.5 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1">
+          ${[['video_promo', 'Promo'], ['daily_debate', 'Poll'], ['daily_fact', 'Fact']].map(([mk, ml]) => `
+            <button type="button" data-rep-mode="${mk}" class="rep-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${mode === mk ? 'bg-ink text-white' : 'text-muted hover:text-ink hover:bg-stone-100'}">${ml}</button>
+          `).join('')}
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${doneCount === 4 ? 'bg-emerald-600 text-white' : 'bg-[#F7F6F2] text-ink border border-warmborder'}">
+            ${doneCount}/4 Done
+          </span>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isStale ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
+            ${todayKey}
+          </span>
+        </div>
       </div>
-      <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${isStale ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
-        ${todayKey} • ${isStale ? 'Draft' : 'Ready'}
-      </span>
+      <div class="pt-2 border-t border-warmborder/60 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1">
+          <span class="text-[10px] font-semibold text-muted mr-1">Tone:</span>
+          ${[['heartfelt', 'Heartfelt'], ['curious', 'Curious'], ['bold', 'Bold']].map(([tk, tl]) => `
+            <button type="button" data-rep-tone="${tk}" class="rep-tone-btn px-2.5 py-0.5 rounded-lg text-[10px] font-bold transition ${tone === tk ? 'bg-crimson text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink'}">${tl}</button>
+          `).join('')}
+        </div>
+        <input id="repFocusIn" type="text" value="${escapeHtml(focusNote)}" placeholder="Focus angle (optional)..." class="text-[11px] bg-[#F7F6F2] border border-warmborder rounded-lg px-2.5 py-1 w-full sm:w-56 focus:outline-none focus:border-ink" />
+      </div>
     </div>
 
     ${state.repurposeLoading ? `
       <div class="px-4 py-2.5 rounded-xl border border-crimson bg-red-50/40 text-xs font-semibold text-crimson animate-pulse">
-        ⏳ Generating today's posts...
+        ⏳ Crafting soulful posts...
       </div>
     ` : ''}
 
@@ -6579,17 +6693,19 @@ function renderRepurposeView() {
     <div class="space-y-3">
       <!-- 1. YOUTUBE COMMUNITY -->
       <div class="bento-card p-3.5 sm:p-4">
-        <div data-rep-toggle="yt" class="rep-toggle-hdr flex items-center justify-between gap-3 cursor-pointer select-none">
+        <div data-rep-toggle="yt" class="rep-toggle-hdr flex items-center justify-between gap-2 cursor-pointer select-none">
           <div class="min-w-0">
             <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
               <span>${rt.yt ? '▾' : '▸'}</span>
-              <span>YouTube Community</span>
+              <span class="truncate">YouTube Community</span>
+              ${donePill('yt')}
             </div>
             <div class="text-[10px] text-muted pl-4">Poll &amp; Story Post</div>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            ${cardCtrl('yt', 'YouTube Community')}
             <button type="button" data-copy-field="communityPoll" title="Copy Poll" class="copy-field-btn ${iconBtn}">${BRAND_SVG.copy}</button>
-            <button type="button" data-social-launch="yt_poll" title="Post Poll on YouTube" class="social-launch-btn ${iconBtn}">${BRAND_SVG.youtube}</button>
+            <button type="button" data-social-launch="yt_poll" title="Post on YouTube" class="social-launch-btn ${iconBtn}">${BRAND_SVG.youtube}</button>
           </div>
         </div>
         <div class="${rt.yt ? 'mt-3 pt-3 border-t border-warmborder grid grid-cols-1 lg:grid-cols-2 gap-3' : 'hidden'}">
@@ -6618,15 +6734,17 @@ function renderRepurposeView() {
 
       <!-- 2. BROADCAST (TELEGRAM & WHATSAPP) -->
       <div class="bento-card p-3.5 sm:p-4">
-        <div data-rep-toggle="broadcast" class="rep-toggle-hdr flex items-center justify-between gap-3 cursor-pointer select-none">
+        <div data-rep-toggle="broadcast" class="rep-toggle-hdr flex items-center justify-between gap-2 cursor-pointer select-none">
           <div class="min-w-0">
             <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
               <span>${rt.broadcast ? '▾' : '▸'}</span>
-              <span>Broadcast</span>
+              <span class="truncate">Broadcast</span>
+              ${donePill('broadcast')}
             </div>
             <div class="text-[10px] text-muted pl-4">Telegram &amp; WhatsApp</div>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            ${cardCtrl('broadcast', 'Broadcast')}
             <button type="button" data-copy-field="broadcastPost" title="Copy Broadcast" class="copy-field-btn ${iconBtn}">${BRAND_SVG.copy}</button>
             <button type="button" data-social-launch="telegram" title="Send on Telegram" class="social-launch-btn ${iconBtn}">${BRAND_SVG.telegram}</button>
             <button type="button" data-social-launch="whatsapp" title="Send on WhatsApp" class="social-launch-btn ${iconBtn}">${BRAND_SVG.whatsapp}</button>
@@ -6639,15 +6757,17 @@ function renderRepurposeView() {
 
       <!-- 3. SOCIAL FEED (IG, FACEBOOK & THREADS) -->
       <div class="bento-card p-3.5 sm:p-4">
-        <div data-rep-toggle="social" class="rep-toggle-hdr flex items-center justify-between gap-3 cursor-pointer select-none">
+        <div data-rep-toggle="social" class="rep-toggle-hdr flex items-center justify-between gap-2 cursor-pointer select-none">
           <div class="min-w-0">
             <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
               <span>${rt.social ? '▾' : '▸'}</span>
-              <span>Social Feed</span>
+              <span class="truncate">Social Feed</span>
+              ${donePill('social')}
             </div>
-            <div class="text-[10px] text-muted pl-4">Instagram, Facebook &amp; Threads</div>
+            <div class="text-[10px] text-muted pl-4">IG, Facebook &amp; Threads</div>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            ${cardCtrl('social', 'Social Feed')}
             <button type="button" data-copy-field="igFbCaption" title="Copy Caption" class="copy-field-btn ${iconBtn}">${BRAND_SVG.copy}</button>
             <button type="button" data-social-launch="threads" title="Post on Threads" class="social-launch-btn ${iconBtn}">${BRAND_SVG.threads}</button>
             <button type="button" data-social-launch="facebook" title="Share on Facebook" class="social-launch-btn ${iconBtn}">${BRAND_SVG.facebook}</button>
@@ -6661,15 +6781,17 @@ function renderRepurposeView() {
 
       <!-- 4. X THREAD (SEPARATE TWEET CARDS) -->
       <div class="bento-card p-3.5 sm:p-4">
-        <div data-rep-toggle="x" class="rep-toggle-hdr flex items-center justify-between gap-3 cursor-pointer select-none">
+        <div data-rep-toggle="x" class="rep-toggle-hdr flex items-center justify-between gap-2 cursor-pointer select-none">
           <div class="min-w-0">
             <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
               <span>${rt.x ? '▾' : '▸'}</span>
-              <span>X Thread</span>
+              <span class="truncate">X Thread</span>
+              ${donePill('x')}
             </div>
             <div class="text-[10px] text-muted pl-4">${rep.xTweets.length} Separate Posts</div>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            ${cardCtrl('x', 'X Thread')}
             <button type="button" id="copyFullXThreadBtn" title="Copy All Tweets" class="${iconBtn}">${BRAND_SVG.copy}</button>
             <button type="button" data-post-tw="0" title="Post Tweet 1 on X" class="post-tw-btn ${iconBtn}">${BRAND_SVG.x}</button>
           </div>
@@ -9081,20 +9203,29 @@ function bindViewEvents() {
     renderAll();
   });
 
-  // Repurpose / Shorts & Social events (Daily Freshness + 1-Click Platform Actions + Separate Tweet Boxes)
+  // Repurpose / Shorts & Social events (Daily Freshness + Tone + Posted Checklist + Per-Card Regen)
   if (state.activeTab === 'repurpose' && v) {
     const todayK = new Date().toISOString().slice(0, 10);
     const repCur = state.repurposeResult;
-    const autoKey = `${todayK}|${v.id}|${state.repurposeMode || 'video_promo'}`;
+    const autoKey = `${todayK}|${v.id}|${state.repurposeMode || 'video_promo'}|${state.repurposeTone || 'heartfelt'}`;
     if ((!repCur || repCur.dateKey !== todayK || repCur.videoId !== v.id) && !state.repurposeLoading && window.__autoRepDoneKey !== autoKey && getActiveProviders().length > 0) {
       window.__autoRepDoneKey = autoKey;
-      setTimeout(() => runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', true), 40);
+      setTimeout(() => runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', true, { tone: state.repurposeTone || 'heartfelt', focusNote: state.repurposeFocus || '' }), 40);
     }
   }
   const ensureMutableRep = () => {
     const mode = state.repurposeMode || 'video_promo';
-    state.repurposeResult = normalizeRepurposeResult(state.repurposeResult, v, mode);
+    const tone = state.repurposeTone || 'heartfelt';
+    const focusNote = state.repurposeFocus || '';
+    state.repurposeResult = normalizeRepurposeResult(state.repurposeResult, v, mode, tone, focusNote);
     return state.repurposeResult;
+  };
+  const setRepPosted = (cardKey, val = true) => {
+    const todayK = new Date().toISOString().slice(0, 10);
+    if (!state.repurposePosted) state.repurposePosted = {};
+    if (!state.repurposePosted[todayK]) state.repurposePosted[todayK] = {};
+    state.repurposePosted[todayK][cardKey] = val;
+    saveState();
   };
   document.getElementById('repVideoPicker')?.addEventListener('change', e => {
     state.selectedVideoId = e.target.value;
@@ -9104,9 +9235,59 @@ function bindViewEvents() {
   document.querySelectorAll('.rep-mode-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       state.repurposeMode = btn.getAttribute('data-rep-mode') || 'video_promo';
-      state.repurposeResult = normalizeRepurposeResult(buildDailyRepurposeFallback(v, state.repurposeMode), v, state.repurposeMode);
+      const tone = state.repurposeTone || 'heartfelt';
+      const focusNote = state.repurposeFocus || '';
+      state.repurposeResult = normalizeRepurposeResult(buildDailyRepurposeFallback(v, state.repurposeMode, tone, focusNote), v, state.repurposeMode, tone, focusNote);
       window.__autoRepDoneKey = '';
       saveState();
+      renderAll();
+    });
+  });
+  document.querySelectorAll('.rep-tone-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.repurposeTone = btn.getAttribute('data-rep-tone') || 'heartfelt';
+      const mode = state.repurposeMode || 'video_promo';
+      const focusNote = state.repurposeFocus || '';
+      state.repurposeResult = normalizeRepurposeResult(buildDailyRepurposeFallback(v, mode, state.repurposeTone, focusNote), v, mode, state.repurposeTone, focusNote);
+      window.__autoRepDoneKey = '';
+      saveState();
+      renderAll();
+    });
+  });
+  const repFocusEl = document.getElementById('repFocusIn');
+  if (repFocusEl) {
+    repFocusEl.addEventListener('input', e => {
+      state.repurposeFocus = e.target.value;
+      saveState();
+    });
+    repFocusEl.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        document.getElementById('regenRepurposeBtn')?.click();
+      }
+    });
+  }
+  document.querySelectorAll('.rep-posted-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const k = btn.getAttribute('data-rep-posted');
+      const todayK = new Date().toISOString().slice(0, 10);
+      const cur = !!(state.repurposePosted?.[todayK]?.[k]);
+      setRepPosted(k, !cur);
+      renderAll();
+    });
+  });
+  document.querySelectorAll('.rep-card-refresh-btn').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const k = btn.getAttribute('data-rep-refresh');
+      if (!k || state.repurposeCardLoading) return;
+      const out = await runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', false, {
+        tone: state.repurposeTone || 'heartfelt',
+        focusNote: state.repurposeFocus || '',
+        targetCard: k
+      });
+      if (out) showToast(`Refreshed ${k.toUpperCase()} (${out.tone}) via ${out.providerUsed}`, 'success');
       renderAll();
     });
   });
@@ -9169,7 +9350,9 @@ function bindViewEvents() {
       const repObj = ensureMutableRep();
       const txt = repObj.xTweets[idx] || '';
       copyText(txt, `Tweet #${idx + 1} copied & opening X!`);
+      setRepPosted('x', true);
       window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(txt)}`, '_blank', 'noopener,noreferrer');
+      renderAll();
     });
   });
   document.getElementById('copyFullXThreadBtn')?.addEventListener('click', (e) => {
@@ -9188,23 +9371,30 @@ function bindViewEvents() {
       if (target === 'yt_poll' || target === 'yt_post') {
         const txt = target === 'yt_poll' ? repObj.communityPoll : repObj.communityPost;
         copyText(txt, `Copied! Paste directly inside YouTube Community.`);
+        setRepPosted('yt', true);
         window.open(ytCommUrl, '_blank', 'noopener,noreferrer');
       } else if (target === 'telegram') {
         copyText(repObj.broadcastPost, 'Broadcast copied — opening Telegram!');
+        setRepPosted('broadcast', true);
         window.open(`https://t.me/share/url?url=${encodeURIComponent(vidUrl)}&text=${encodeURIComponent(repObj.broadcastPost)}`, '_blank', 'noopener,noreferrer');
       } else if (target === 'whatsapp') {
         copyText(repObj.broadcastPost, 'Broadcast copied — opening WhatsApp!');
+        setRepPosted('broadcast', true);
         window.open(`https://wa.me/?text=${encodeURIComponent(repObj.broadcastPost)}`, '_blank', 'noopener,noreferrer');
       } else if (target === 'threads') {
         copyText(repObj.igFbCaption, 'Caption copied — opening Threads!');
+        setRepPosted('social', true);
         window.open(`https://www.threads.net/intent/post?text=${encodeURIComponent(repObj.igFbCaption)}`, '_blank', 'noopener,noreferrer');
       } else if (target === 'facebook') {
         copyText(repObj.igFbCaption, 'Caption copied — opening Facebook Share!');
+        setRepPosted('social', true);
         window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(vidUrl)}&quote=${encodeURIComponent(repObj.igFbCaption)}`, '_blank', 'noopener,noreferrer');
       } else if (target === 'instagram') {
         copyText(repObj.igFbCaption, 'Caption copied — paste in Instagram!');
+        setRepPosted('social', true);
         window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
       }
+      renderAll();
     });
   });
   document.getElementById('repNativeShareBtn')?.addEventListener('click', async () => {
@@ -9219,11 +9409,15 @@ function bindViewEvents() {
     copyText(repObj.broadcastPost, 'Broadcast copied (Share sheet available on Mobile/HTTPS)!');
   });
   const regRep = document.getElementById('regenRepurposeBtn');
-  if (regRep) regRep.addEventListener('click', () => withButtonLoading(regRep, 'Generating Today...', async () => {
-    const out = await runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', false);
+  if (regRep) regRep.addEventListener('click', () => withButtonLoading(regRep, '...', async () => {
+    const out = await runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', false, {
+      tone: state.repurposeTone || 'heartfelt',
+      focusNote: state.repurposeFocus || '',
+      targetCard: 'all'
+    });
     if (out) {
-      addLog('Shorts & Social', `Generated Today's Social Pack (${out.mode}) via ${out.providerUsed}`, 'emerald');
-      showToast(`✅ Today's Social Pack & Separate Tweets ready (${out.providerUsed})!`);
+      addLog('Shorts & Social', `Generated Today's Social Pack (${out.mode}/${out.tone}) via ${out.providerUsed}`, 'emerald');
+      showToast(`Generated ${out.tone} posts via ${out.providerUsed}!`, 'success');
       renderAll();
     }
   }));
