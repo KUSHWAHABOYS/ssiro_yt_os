@@ -6834,8 +6834,8 @@ function renderFullAuditView() {
         ${(ra.dailyRows && ra.dailyRows.length) ? `<div class="relative h-40 w-full"><canvas id="auditAnalyticsChartCanvas"></canvas></div>` : ''}
       ` : `
         <div class="p-3.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span class="text-muted">OAuth लॉगिन से YouTube Analytics API का असली Watch Hours, Retention व Subscribers डेटा यहाँ लोड होता है।</span>
-          <button id="auditReconnectQuickBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">⚡ Connect &amp; Load</button>
+          <span class="text-muted">असली Watch Hours व Retention के लिए OAuth कनेक्ट करें।</span>
+          <button id="auditReconnectQuickBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">⚡ Connect</button>
         </div>
       `}
     </div>
@@ -6843,10 +6843,7 @@ function renderFullAuditView() {
     <!-- SECTION 2: CHANNEL BRAIN & LEARNED SKILL PROFILE -->
     <div class="bento-card p-4 sm:p-5 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-bold text-ink">Channel DNA &amp; Learned Skill Memory</h2>
-          <p class="text-[10px] text-muted">सॉफ़्टवेयर आपके चैनल के प्रारूप और विजेता पैटर्न को सीखकर सभी एजेंट्स को ट्रेंड करता है।</p>
-        </div>
+        <h2 class="text-sm font-bold text-ink">Channel DNA</h2>
         <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-stone-100 text-ink">${escapeHtml(brain.dominantFormat)}</span>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
@@ -6873,7 +6870,7 @@ function renderFullAuditView() {
 
     <!-- SECTION 3: ALL AGENTS LIVE FEEDBACK -->
     <div class="bento-card p-4 sm:p-5 space-y-3">
-      <h2 class="text-sm font-bold text-ink">Multi-Agent Live Status Feedback</h2>
+      <h2 class="text-sm font-bold text-ink">Agent Status</h2>
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
         <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
           <div class="flex items-center justify-between"><strong class="text-ink">🩺 Channel Doctor</strong><span class="text-[10px] font-bold ${avgRet >= 45 ? 'text-emerald-700' : 'text-amber-800'}">Ret ${avgRet}%</span></div>
@@ -6901,9 +6898,9 @@ function renderFullAuditView() {
     <!-- SECTION 4: FULL STRATEGIC AUDIT & NEXT CONTENT PLAN -->
     <div class="bento-card p-4 sm:p-5 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-bold text-ink">AI Growth Plan &amp; Next Content Roadmap</h2>
-          <p class="text-[10px] text-muted">असली डेटा व चैनल मेमोरी के आधार पर अगला ठोस कदम (${todayKey})</p>
+        <div class="flex items-center gap-2">
+          <h2 class="text-sm font-bold text-ink">AI Growth Plan</h2>
+          <span class="text-[10px] text-muted">${todayKey}</span>
         </div>
       </div>
       <div id="fullAuditAiBox" class="p-3.5 sm:p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed text-ink">${renderFullAuditReportHtml(state.fullAuditReport)}</div>
@@ -6912,7 +6909,7 @@ function renderFullAuditView() {
     <!-- SECTION 5: DAILY AUDIT TRACKER -->
     ${history.length ? `
       <div class="bento-card p-4 sm:p-5 space-y-2.5">
-        <h2 class="text-sm font-bold text-ink">Daily Audit Progress Log (${history.length} Days)</h2>
+        <h2 class="text-sm font-bold text-ink">Audit Log (${history.length}d)</h2>
         <div class="space-y-2 max-h-56 overflow-y-auto scrollbar-thin">
           ${[...history].reverse().map(h => `
             <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -6972,7 +6969,6 @@ function renderDoctorView() {
     <div class="flex flex-wrap items-center gap-1.5">
       ${docTabs.map(f => `<button data-doc-filter="${f}" class="doc-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold ${(state.doctorFilter || 'All') === f ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted'}">${f} (${state.videos.filter(x => matchDoctorFilter(x, f)).length})</button>`).join('')}
       ${liveCount === 0 ? `<span class="text-[11px] text-muted px-2.5 py-1 rounded-xl bg-stone-100">0 Live Streams</span>` : ''}
-      <span class="text-[11px] text-muted ml-auto hidden sm:inline">किसी भी वीडियो पर क्लिक करें → पूरा VidIQ स्टेटस खुलेगा</span>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
       ${state.videos.filter(item => matchDoctorFilter(item, state.doctorFilter || 'All')).map(item => `
@@ -6997,12 +6993,9 @@ function renderDoctorView() {
 
     <div id="doctorDeepXrayCard" class="bento-card p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-bold text-ink">Deep X-Ray Diagnosis: ${escapeHtml(v.title)}</h2>
-          <p class="text-xs text-muted">Pinpoints exactly why impressions or watch-time stalled.</p>
-        </div>
+        <h2 class="text-sm font-bold text-ink truncate max-w-xl">X-Ray: ${escapeHtml(v.title)}</h2>
         <button id="runDoctorAiBtn" class="text-xs font-semibold px-3.5 py-2 rounded-xl bg-ink text-white hover:bg-zinc-800 flex items-center gap-1.5">
-          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Run Deep AI X-Ray
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Run AI X-Ray
         </button>
       </div>
       <div class="relative h-56 w-full">
@@ -7399,10 +7392,7 @@ function renderClipperView() {
       </select>
     `)}
 
-    <!-- MOBILE NOTE: PHONE = AI TIMESTAMPS & STORYBOARD, PC = REAL FFMPEG CUTTING -->
-    <div class="lg:hidden p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
-      📱 <strong>मोबाइल मोड:</strong> फ़ोन पर आप AI Timestamps, Transcript Scan और Storyboard प्लान बना सकते हैं। असली MP4/FFmpeg वीडियो कटिंग घर के PC पर <code>pc-engine/server.py</code> चालू करके होगी।
-    </div>
+
 
     <!-- INTEGRATED SSIRO STUDIO v4.5 5-STEP PIPELINE BAR -->
     <div class="bento-card p-2.5 sm:p-3.5 bg-gradient-to-r from-white to-stone-50">
@@ -7420,7 +7410,7 @@ function renderClipperView() {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <span class="w-2.5 h-2.5 rounded-full ${state.pcEngine.connected ? 'bg-emeraldpro pulse-dot' : 'bg-stone-300'}"></span>
-          <div class="text-xs font-bold text-ink">PC Studio Engine (:5050) — Real yt-dlp + FFmpeg Bridge</div>
+          <div class="text-xs font-bold text-ink">PC Engine (:5050)</div>
         </div>
         <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${state.pcEngine.connected ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-muted'}">${state.pcEngine.connected ? `Connected v${escapeHtml(state.pcEngine.status?.version || '4.5')}` : 'Not Connected'}</span>
       </div>
@@ -7431,8 +7421,8 @@ function renderClipperView() {
         <button id="pcEngineAnalyzeBtn" class="sm:col-span-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600">Fetch Subtitles</button>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <button id="pcEngineExtractBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Run Real FFmpeg Cut on PC</button>
-        <button id="pcEngineRefreshFilesBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">Refresh PC Files</button>
+        <button id="pcEngineExtractBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Cut on PC</button>
+        <button id="pcEngineRefreshFilesBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">Refresh</button>
         ${state.pcEngine.lastJobId ? `<span class="text-[11px] font-mono text-muted">Job ${escapeHtml(state.pcEngine.lastJobId)}: <strong>${escapeHtml(state.pcEngine.jobStatus || 'running')}</strong></span>` : ''}
       </div>
       ${state.pcEngine.jobLogs.length ? `<pre class="p-2.5 rounded-xl bg-zinc-900 text-emerald-300 text-[10px] font-mono max-h-24 overflow-y-auto">${escapeHtml(state.pcEngine.jobLogs.slice(-8).join('\n'))}</pre>` : ''}
@@ -7447,26 +7437,26 @@ function renderClipperView() {
     <div class="bento-card p-4 space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div class="text-xs font-bold text-ink">Clip Any YouTube Video / Debate by Link (URL)</div>
+          <div class="text-xs font-bold text-ink">Clip by URL</div>
 
         </div>
       </div>
       <div class="flex flex-col sm:flex-row gap-2">
-        <input id="clipYoutubeUrlIn" type="url" value="${escapeHtml(cl.sourceUrl)}" placeholder="https://www.youtube.com/watch?v=... या Live Link पेस्ट करें..." class="flex-1 px-3.5 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
-        <button id="loadClipUrlBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white shrink-0">Load YouTube Link</button>
+        <input id="clipYoutubeUrlIn" type="url" value="${escapeHtml(cl.sourceUrl)}" placeholder="https://www.youtube.com/watch?v=..." class="flex-1 px-3.5 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+        <button id="loadClipUrlBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white shrink-0">Load URL</button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-12 gap-2 pt-1">
         <div class="md:col-span-7">
-          <label class="text-[10px] font-bold uppercase text-muted block mb-1">SSIRO Studio Timestamps (START-END | Title)</label>
+          <label class="text-[10px] font-bold uppercase text-muted block mb-1">Timestamps</label>
           <textarea id="clipStudioTsIn" rows="2" placeholder="04:15-27:30 | Debate_Part1&#10;04:15-05:27 | Viral_Short1" class="w-full px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-[#F7F6F2] focus:outline-none focus:border-ink">${escapeHtml(cl.studioTimestamps)}</textarea>
         </div>
         <div class="md:col-span-5 flex flex-col justify-between gap-2">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
-              <label class="text-[10px] font-bold uppercase text-muted block mb-1">Output Format</label>
-              <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder">
-                <button type="button" data-clip-fmt="mp4" class="clip-fmt-pill py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${cl.clipFormat === 'mp4' ? 'bg-ink text-white shadow-2xs' : 'text-muted hover:text-ink'}">MP4 720p</button>
-                <button type="button" data-clip-fmt="mp3" class="clip-fmt-pill py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${cl.clipFormat === 'mp3' ? 'bg-ink text-white shadow-2xs' : 'text-muted hover:text-ink'}">MP3 Audio</button>
+              <label class="text-[10px] font-bold uppercase text-muted block mb-1">Format</label>
+              <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder">
+                <button type="button" data-clip-fmt="mp4" class="clip-fmt-pill flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-[11px] font-bold transition ${cl.clipFormat === 'mp4' ? 'bg-ink text-white shadow-sm ring-1 ring-ink' : 'bg-white/70 text-muted hover:text-ink border border-warmborder/60'}">🎬 <span>MP4</span></button>
+                <button type="button" data-clip-fmt="mp3" class="clip-fmt-pill flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-[11px] font-bold transition ${cl.clipFormat === 'mp3' ? 'bg-crimson text-white shadow-sm ring-1 ring-crimson' : 'bg-white/70 text-muted hover:text-ink border border-warmborder/60'}">🎵 <span>MP3</span></button>
               </div>
             </div>
             <div>
@@ -7499,7 +7489,7 @@ function renderClipperView() {
     <!-- 3-GATE PROTOCOL, MULTI-SKILL & SMART BLEEP CONTROL PANEL -->
     <div class="bento-card p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="text-xs font-bold text-ink">3-Gate Gemini Protocol + Multi-Skill &amp; Smart Bleep</div>
+        <div class="text-xs font-bold text-ink">AI Style &amp; Bleep</div>
         <div class="flex flex-wrap items-center gap-3">
           <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
             <input id="clipAutoRecCb" type="checkbox" ${cl.autoRecommendStyle ? 'checked' : ''} class="rounded" />
@@ -7530,13 +7520,13 @@ function renderClipperView() {
           </div>
         </div>
         <div>
-          <label class="text-[10px] font-bold uppercase text-muted block mb-1">Custom Instructions for Gemini</label>
+          <label class="text-[10px] font-bold uppercase text-muted block mb-1">Custom Note</label>
           <input id="clipCustomNoteIn" type="text" value="${escapeHtml(cl.customEditNote)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white focus:outline-none focus:border-ink" />
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-1.5 pt-1">
-        <span class="text-[10px] font-bold uppercase text-muted mr-1">Multi-Skill Mix (Optional):</span>
+        <span class="text-[10px] font-bold uppercase text-muted mr-1">Skills:</span>
         ${skillOptions.map(sk => {
           const active = cl.selectedSkills.includes(sk.id);
           return `<button data-toggle-skill="${sk.id}" class="toggle-skill-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ${active ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">${active ? '✓ ' : '+ '}${sk.name}</button>`;
@@ -7547,10 +7537,10 @@ function renderClipperView() {
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
       <div class="lg:col-span-7 bento-card p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-bold text-ink">In-App Clip Previewer, Summary Chart &amp; Storyboard</h2>
+          <h2 class="text-sm font-bold text-ink">Clip Preview &amp; Storyboard</h2>
           <div class="flex items-center gap-1.5">
             <label class="cursor-pointer text-xs font-semibold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">
-              Load Video for Preview
+              Load Video
               <input id="clipLocalVideoIn" type="file" accept="video/*" class="hidden" />
             </label>
             <button id="analyzeTranscriptBtn" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800">AI Re-Scan Transcript</button>
