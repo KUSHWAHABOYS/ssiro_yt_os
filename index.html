@@ -996,17 +996,16 @@ async function fetchPlaylistIdSet(playlistId, headers = {}, apiKey = '') {
 function classifyYouTubeVideoType(item, shortsSet = new Set(), liveSet = new Set(), videosSet = new Set()) {
   const dur = parseIsoDuration(item.contentDetails?.duration || '');
   const titleDesc = `${item.snippet?.title || ''} ${item.snippet?.description || ''} ${(item.snippet?.tags || []).join(' ')}`;
-  const lbc = item.snippet?.liveBroadcastContent || 'none';
+  const lbc = String(item.snippet?.liveBroadcastContent || 'none').toLowerCase();
   const isOfficialLongVideo = videosSet.has(item.id);
-  // Live: ONLY if actively live/upcoming OR in official UULV playlist AND not in official UULF (regular videos/premieres)
-  const hasRealLiveSignal = lbc === 'live'
-    || lbc === 'upcoming'
-    || Boolean(item.liveStreamingDetails?.concurrentViewers)
-    || Boolean(item.liveStreamingDetails?.activeLiveChatId)
-    || (liveSet.has(item.id) && !isOfficialLongVideo);
+  const isOfficialShort = shortsSet.has(item.id);
+  // Real Live Stream ONLY when actively broadcasting right now (duration === 0, since Premieres have duration > 0)
+  // OR listed exclusively in official UULV playlist (never in UULF Videos or UUSH Shorts, and not an upcoming premiere).
+  const hasRealLiveSignal = (lbc === 'live' && dur.seconds === 0 && !isOfficialLongVideo && !isOfficialShort)
+    || (liveSet.has(item.id) && !isOfficialLongVideo && !isOfficialShort && lbc === 'none');
   if (hasRealLiveSignal) return 'Live';
   // Short: Official UUSH playlist, <=60s, or <=180s when UULF loaded & does NOT include this video (3-min Shorts) or #shorts tag
-  if (shortsSet.has(item.id)) return 'Short';
+  if (isOfficialShort) return 'Short';
   if (isOfficialLongVideo) return 'Video';
   if (dur.seconds > 0 && dur.seconds <= 60) return 'Short';
   if (videosSet.size > 0 && !liveSet.has(item.id) && dur.seconds > 0 && dur.seconds <= 180) return 'Short';
@@ -1019,9 +1018,11 @@ function normalizeCachedVideos(videos = [], channelTypeVersion = 0) {
     const dur = parseIsoDuration(vid.duration || '');
     const ver = Number(vid.typeVerified || channelTypeVersion || 0);
     let fixedType = vid.type || 'Video';
-    if (ver < 3) {
-      // Remove unverified legacy 'Live' falsified on uploaded Premieres/videos
-      if (fixedType === 'Live' && !vid.liveConfirmed) fixedType = 'Video';
+    if (ver < 4) {
+      // Remove legacy/unverified 'Live' falsified on Premieres or upcoming uploads before v4 UULV verification
+      if (fixedType === 'Live' || fixedType === 'Live Stream') {
+        fixedType = (dur.seconds > 0 && dur.seconds <= 60) ? 'Short' : 'Video';
+      }
       const titleDesc = `${vid.title || ''} ${vid.description || ''} ${(vid.tags || []).join(' ')}`;
       if (dur.seconds > 0 && dur.seconds <= 60) fixedType = 'Short';
       else if (dur.seconds > 0 && dur.seconds <= 180 && /#shorts?\b/i.test(titleDesc)) fixedType = 'Short';
@@ -1031,11 +1032,14 @@ function normalizeCachedVideos(videos = [], channelTypeVersion = 0) {
     const cleanRetentionLabels = isDemoVid ? vid.retentionLabels : (vid.retentionCurveReal && Array.isArray(vid.retentionLabels) ? vid.retentionLabels : []);
     const cleanCtr = (!isDemoVid && vid.ctrEstimated && Number(vid.ctr) === 4.5) ? 0 : (vid.ctr || 0);
     const cleanAvgRet = (!isDemoVid && !vid.retentionReal && Number(vid.avgRetention) === 45) ? 0 : (vid.avgRetention || 0);
+    const verifiedLive = ver >= 4 && (fixedType === 'Live' || fixedType === 'Live Stream') && vid.liveConfirmed === true;
+    const cleanType = verifiedLive ? 'Live' : ((fixedType === 'Live' || fixedType === 'Live Stream') ? 'Video' : fixedType);
     return {
       ...vid,
       duration: dur.formatted,
-      type: fixedType,
-      isLive: fixedType === 'Live',
+      type: cleanType,
+      isLive: verifiedLive,
+      liveConfirmed: verifiedLive,
       ctr: cleanCtr,
       avgRetention: cleanAvgRet,
       retentionCurve: cleanRetentionCurve,
@@ -6060,7 +6064,7 @@ function mapYtApiItemToVideo(item, chId, shortsSet, liveSet, retentionMap = {}, 
     thumbUrl: item.snippet?.thumbnails?.maxres?.url || item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
     isLive: vidType === 'Live',
     liveConfirmed: vidType === 'Live',
-    typeVerified: 3,
+    typeVerified: 4,
     title: item.snippet?.title || 'Untitled',
     optimizedTitle: item.snippet?.title || 'Untitled',
     description: desc,
@@ -6149,7 +6153,7 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
       email: prev?.email || '',
       avatar: chItem.snippet?.thumbnails?.default?.url || '',
       subs: chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '',
-      typeVerified: 3,
+      typeVerified: 4,
       realAnalytics: prev?.realAnalytics || null,
       channelBrain: prev?.channelBrain || null,
       auditHistory: prev?.auditHistory || [],
@@ -6263,7 +6267,7 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
       email: userEmail,
       avatar: chAvatar,
       subs: chSubs,
-      typeVerified: 3,
+      typeVerified: 4,
       realAnalytics: realAnalytics || prevOauthCh?.realAnalytics || null,
       channelBrain: prevOauthCh?.channelBrain || null,
       auditHistory: prevOauthCh?.auditHistory || [],
@@ -7853,11 +7857,11 @@ function renderDoctorView() {
     `;
   }
   const curChDoc = state.savedChannels.find(x => x.id === state.selectedChannel);
-  const needsResyncNotice = curChDoc && (!curChDoc.typeVerified || curChDoc.typeVerified < 3);
-  const liveCount = state.videos.filter(x => x.type === 'Live' || x.type === 'Live Stream').length;
-  if (state.doctorFilter === 'Live' && liveCount === 0) state.doctorFilter = 'All';
-  const docTabs = liveCount > 0 ? ['All', 'Video', 'Short', 'Live'] : ['All', 'Video', 'Short'];
+  const needsResyncNotice = curChDoc && (!curChDoc.typeVerified || curChDoc.typeVerified < 4);
+  const docTabs = ['All', 'Video', 'Short', 'Live'];
   const matchDoctorFilter = (x, f) => f === 'All' || x.type === f || (f === 'Video' && x.type === 'Long Video') || (f === 'Live' && x.type === 'Live Stream');
+  const activeDocFilter = state.doctorFilter || 'All';
+  const filteredDocVideos = state.videos.filter(item => matchDoctorFilter(item, activeDocFilter));
   return `
     ${moduleHeader('doctor', `
       <label class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold bg-white border border-warmborder px-3 py-1.5 rounded-xl hover:bg-stone-50">
@@ -7874,11 +7878,16 @@ function renderDoctorView() {
     ` : ''}
 
     <div class="flex flex-wrap items-center gap-1.5">
-      ${docTabs.map(f => `<button data-doc-filter="${f}" class="doc-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold ${(state.doctorFilter || 'All') === f ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted'}">${f} (${state.videos.filter(x => matchDoctorFilter(x, f)).length})</button>`).join('')}
-      ${liveCount === 0 ? `<span class="text-[11px] text-muted px-2.5 py-1 rounded-xl bg-stone-100">0 Live Streams</span>` : ''}
+      ${docTabs.map(f => `<button data-doc-filter="${f}" class="doc-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold ${activeDocFilter === f ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted'}">${f} (${state.videos.filter(x => matchDoctorFilter(x, f)).length})</button>`).join('')}
     </div>
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-      ${state.videos.filter(item => matchDoctorFilter(item, state.doctorFilter || 'All')).map(item => `
+    ${filteredDocVideos.length === 0 ? `
+      <div class="bento-card p-6 text-center space-y-1.5">
+        <div class="text-sm font-bold text-ink">${activeDocFilter === 'Live' ? '📺 कोई Live Stream नहीं (0 Live)' : `No ${escapeHtml(activeDocFilter)} Found`}</div>
+        <p class="text-xs text-muted">${activeDocFilter === 'Live' ? 'इस चैनल पर अभी तक कोई लाइव स्ट्रीम मौजूद नहीं है, इसलिए लाइव सेक्शन खाली है।' : 'इस श्रेणी में कोई वीडियो नहीं मिला।'}</p>
+      </div>
+    ` : `
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        ${filteredDocVideos.map(item => `
         <div data-select-vid="${item.id}" class="video-select-card bento-card p-3.5 cursor-pointer hover:border-ink transition ${item.id === v.id ? 'ring-2 ring-crimson' : ''}">
           ${renderThumbnailArt(item, item.applied, false)}
           <div class="mt-3 flex items-start justify-between gap-2">
@@ -7896,7 +7905,8 @@ function renderDoctorView() {
           </div>
         </div>
       `).join('')}
-    </div>
+      </div>
+    `}
 
     <div id="doctorDeepXrayCard" class="bento-card p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
