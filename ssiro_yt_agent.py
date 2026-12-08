@@ -170,7 +170,9 @@ def main():
         if len(desc) < 150 or len(title) < 35 or len(tags) < 5:
             transcript_hint = fetch_transcript_excerpt(vid_id)
             suggestion = ask_master_ai(
-                f"Optimize this YouTube video in Hindi/Hinglish STRICT JSON (keys: title, description, tags). "
+                f"Optimize this YouTube video in Hindi/Hinglish STRICT JSON ONLY (keys: title, description, tags). "
+                f"Title rule: punchy high-CTR (45-85 chars), add max 1 sharp contextual symbol ONLY when high-impact/investigative (e.g. 🔍, ⚠️, 📜, ⚡, ⚔️) — NEVER smiley emojis or markdown **. "
+                f"Description rule: clean scannable YouTube sections using UI symbols (🔍 Hook, 📌 Key Points, 📜 Proof/Sources, ⏱️ Chapters 00:00, 🔔 Subscribe, 4 #hashtags) — ZERO markdown **. "
                 f"Title: {title} | Desc: {desc[:500]} | Transcript: {transcript_hint}"
             )
             report.append({"videoId": vid_id, "oldTitle": title, "aiSuggestion": suggestion})
