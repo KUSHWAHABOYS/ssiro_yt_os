@@ -1133,6 +1133,11 @@ function applySavedStateObj(saved) {
   if (typeof saved.scriptResult === 'string') state.scriptResult = saved.scriptResult;
   if (typeof saved.radarQuery === 'string') state.radarQuery = saved.radarQuery;
   if (Array.isArray(saved.radarResults)) state.radarResults = saved.radarResults;
+  if (Array.isArray(saved.competitors)) state.competitors = saved.competitors.slice(0, 8);
+  if (Array.isArray(saved.compVideos)) state.compVideos = saved.compVideos.slice(0, 60);
+  if (saved.compScannedAt) state.compScannedAt = saved.compScannedAt;
+  if (saved.videoXray && typeof saved.videoXray === 'object') state.videoXray = saved.videoXray;
+  if (saved.scriptBp && typeof saved.scriptBp === 'object') state.scriptBp = saved.scriptBp;
   if (saved.repurposeMode) state.repurposeMode = saved.repurposeMode;
   if (saved.repurposeTone) state.repurposeTone = saved.repurposeTone;
   if (typeof saved.repurposeFocus === 'string') state.repurposeFocus = saved.repurposeFocus;
@@ -1361,7 +1366,12 @@ function saveState() {
     scriptTopic: state.scriptTopic,
     scriptResult: (state.scriptResult || '').slice(0, 8000),
     radarQuery: state.radarQuery,
-    radarResults: (state.radarResults || []).slice(0, 6),
+    radarResults: (state.radarResults || []).slice(0, 15),
+    competitors: state.competitors || [],
+    compVideos: (state.compVideos || []).slice(0, 60),
+    compScannedAt: state.compScannedAt || 0,
+    videoXray: Object.fromEntries(Object.entries(state.videoXray || {}).slice(-15)),
+    scriptBp: state.scriptBp || null,
     repurposeResult: state.repurposeResult,
     clipperLab: {
       platform: state.clipperLab.platform,
@@ -9152,69 +9162,340 @@ function renderThumbnailView() {
 // ============================================================================
 // VIEW 6: TREND & COMPETITOR RADAR
 // ============================================================================
+// ============================================================================
+// TREND READER + COMPETITOR WATCH + VIDEO X-RAY  (data layer)
+// ============================================================================
+const MY_NICHE_DEFAULT = 'प्राचीन भारतीय इतिहास, पुरातत्व, शिलालेख';
+function hasYtAccess() { return Boolean(state.oauth.accessToken || state.oauth.ytApiKey); }
+async function ytApiGet(path, params = {}) {
+  const qs = new URLSearchParams(params);
+  const headers = {};
+  if (state.oauth.accessToken) headers.Authorization = `Bearer ${state.oauth.accessToken}`;
+  else if (state.oauth.ytApiKey) qs.set('key', state.oauth.ytApiKey);
+  else throw new Error('YouTube से जुड़ें (OAuth) या YouTube API Key डालें');
+  const r = await fetchWithTimeout(`https://www.googleapis.com/youtube/v3/${path}?${qs}`, { headers }, 20000);
+  if (!r.ok) throw new Error(`YouTube API ${r.status}: ${(await r.text().catch(() => '')).slice(0, 120)}`);
+  return r.json();
+}
+function parseIsoDurSec(d) { const m = String(d || '').match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0; }
+function fmtCount(n) { n = Number(n || 0); return n >= 1e7 ? (n / 1e7).toFixed(1) + ' Cr' : n >= 1e5 ? (n / 1e5).toFixed(1) + ' L' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n); }
+function mapYtVideo(it) {
+  const views = Number(it.statistics?.viewCount || 0);
+  const ageH = Math.max(1, (Date.now() - new Date(it.snippet.publishedAt).getTime()) / 3600000);
+  return {
+    id: it.id, title: it.snippet.title, channelId: it.snippet.channelId, channel: it.snippet.channelTitle,
+    publishedAt: it.snippet.publishedAt, views, comments: Number(it.statistics?.commentCount || 0),
+    vph: Math.round(views / ageH), ageDays: Math.round(ageH / 24), durSec: parseIsoDurSec(it.contentDetails?.duration),
+    thumb: it.snippet.thumbnails?.medium?.url || '', desc: String(it.snippet.description || '').slice(0, 600)
+  };
+}
+async function ytVideosByIds(ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const d = await ytApiGet('videos', { part: 'snippet,statistics,contentDetails', id: ids.slice(i, i + 50).join(',') });
+    out.push(...(d.items || []).map(mapYtVideo));
+  }
+  return out;
+}
+function mapYtChannel(c) {
+  return { id: c.id, title: c.snippet.title, handle: c.snippet.customUrl || '', thumb: c.snippet.thumbnails?.default?.url || '', subs: Number(c.statistics?.subscriberCount || 0), uploads: c.contentDetails?.relatedPlaylists?.uploads || ('UU' + c.id.slice(2)) };
+}
+async function resolveCompetitorChannel(input) {
+  const raw = String(input || '').trim();
+  if (!raw) throw new Error('चैनल लिंक या @handle डालें');
+  let m, params = null;
+  if ((m = raw.match(/channel\/(UC[\w-]{20,})/)) || (m = raw.match(/^(UC[\w-]{20,})$/))) params = { id: m[1] };
+  else if ((m = raw.match(/@([^\s/?#]+)/))) params = { forHandle: '@' + decodeURIComponent(m[1]) };
+  if (params) {
+    const d = await ytApiGet('channels', { part: 'snippet,statistics,contentDetails', ...params });
+    if (d.items?.[0]) return mapYtChannel(d.items[0]);
+  }
+  const sr = await ytApiGet('search', { part: 'snippet', type: 'channel', maxResults: 1, q: raw.replace(/^https?:\/\/[^/]+\//, '') });
+  const cid = sr.items?.[0]?.id?.channelId || sr.items?.[0]?.snippet?.channelId;
+  if (!cid) throw new Error('चैनल नहीं मिला — पूरा चैनल लिंक डालें');
+  const d = await ytApiGet('channels', { part: 'snippet,statistics,contentDetails', id: cid });
+  return mapYtChannel(d.items[0]);
+}
+async function scanCompetitors() {
+  const all = [];
+  for (const c of state.competitors || []) {
+    try {
+      const pl = await ytApiGet('playlistItems', { part: 'contentDetails', playlistId: c.uploads, maxResults: 25 });
+      const ids = (pl.items || []).map(x => x.contentDetails?.videoId).filter(Boolean);
+      const vids = await ytVideosByIds(ids);
+      const sorted = vids.map(v => v.views).sort((a, b) => a - b);
+      const median = sorted[Math.floor(sorted.length / 2)] || 1;
+      const byNewest = [...vids].sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
+      byNewest.forEach((v, i) => {
+        v.outlier = +(v.views / Math.max(1, median)).toFixed(1);
+        v.isRecent = i < 3;
+        v.isViral = v.outlier >= 2;
+      });
+      all.push(...byNewest.filter(v => v.isRecent || v.isViral));
+    } catch (e) { addLog('Competitor Watch', `${c.title}: ${e.message}`, 'amber'); }
+  }
+  state.compVideos = all.sort((a, b) => (Number(b.isViral) - Number(a.isViral)) || (b.outlier - a.outlier)).slice(0, 60);
+  state.compScannedAt = Date.now();
+}
+async function scanNicheTrends(nicheInput) {
+  const terms = String(nicheInput || MY_NICHE_DEFAULT).split(/[,|]/).map(x => x.trim()).filter(Boolean).slice(0, 4);
+  const found = new Map();
+  if (hasYtAccess()) {
+    const pubAfter = new Date(Date.now() - 30 * 86400000).toISOString();
+    for (const q of terms) {
+      try {
+        const sr = await ytApiGet('search', { part: 'snippet', type: 'video', order: 'viewCount', publishedAfter: pubAfter, maxResults: 20, q, regionCode: 'IN' });
+        const ids = (sr.items || []).map(x => x.id?.videoId).filter(Boolean);
+        (await ytVideosByIds(ids)).forEach(v => found.set(v.id, { ...v, source: 'search' }));
+      } catch (e) { addLog('Trend Reader', e.message, 'amber'); }
+    }
+  }
+  (state.compVideos || []).filter(v => v.isViral && v.ageDays <= 60).forEach(v => found.set(v.id, { ...v, source: 'competitor' }));
+  const refs = [...found.values()].sort((a, b) => b.vph - a.vph).slice(0, 15);
+  const channelName = state.oauth.channelTitle || 'Sanaatan Samiksha';
+  const res = await runMasterAI({
+    taskType: 'reasoning', json: true, maxTokens: 3500,
+    systemPrompt: `You are the content strategist of the Hindi YouTube channel "${channelName}" (niche: ${terms.join(', ')}; evidence-first, respectful, research based). Return STRICT JSON ONLY:
+{"ideas":[{"ref":0,"kind":"reply|inspired|new","titleHindi":"my video title (max 70 chars, natural Hindi, no clickbait lies)","angle":"1-2 lines: my unique evidence-based angle","why":"why it can perform now"}]}
+Rules: produce 12 to 15 ideas. For each trending reference video (ref = its index) give an idea: "reply" if it makes claims worth answering with evidence, otherwise "inspired". If fewer than 12 references exist, add "new" ideas (ref = -1) from the niche. Never invent facts in titles; no communal or insulting framing.`,
+    userPrompt: `Niche: ${terms.join(', ')}\nTrending reference videos (last 30 days):\n${refs.map((v, i) => `${i}. "${v.title}" — ${v.channel}, ${fmtCount(v.views)} views, ${v.vph} views/hour, ${v.ageDays} days old`).join('\n') || '(no YouTube data available)'}`,
+    demoFallbackFn: () => '{}'
+  });
+  let ideas = [];
+  try { ideas = (extractJsonFromAI(res.text)?.ideas || []).slice(0, 15); } catch (e) {}
+  if (!ideas.length) ideas = refs.map((v, i) => ({ ref: i, kind: 'inspired', titleHindi: v.title, angle: 'इस ट्रेंड पर अपने प्रमाणों के साथ बेहतर वीडियो बनाएँ।', why: `${v.vph} views/hour` }));
+  state.radarResults = ideas.map(it => {
+    const r = refs[Number(it.ref)] || null;
+    return {
+      topic: String(it.titleHindi || r?.title || '').slice(0, 120), kind: ['reply', 'inspired', 'new'].includes(it.kind) ? it.kind : 'inspired',
+      angle: String(it.angle || ''), why: String(it.why || ''),
+      ref: r ? { id: r.id, title: r.title, channel: r.channel, views: r.views, vph: r.vph, ageDays: r.ageDays, source: r.source, desc: r.desc } : null
+    };
+  }).filter(x => x.topic);
+  state.radarQuery = terms.join(', ');
+  return { count: state.radarResults.length, refs: refs.length, provider: res.providerUsed };
+}
+// Gemini can watch & listen to a public YouTube video directly from its URL
+async function xrayVideo(v) {
+  const channelName = state.oauth.channelTitle || 'Sanaatan Samiksha';
+  const sys = `You are the senior research editor of the Hindi YouTube channel "${channelName}" (ancient Indian history, archaeology, inscriptions; evidence first). Analyse another creator's video fairly and precisely. Return STRICT JSON ONLY:
+{"summaryHindi":"3-4 lines","mainClaims":[{"time":"mm:ss","claim":"..."}],"issues":[{"time":"mm:ss","type":"factual error|missing evidence|misquote|weak logic|outdated","detailHindi":"what is wrong and why","checkWith":"primary source to verify"}],"replyAngles":[{"titleHindi":"...","hookHindi":"first 2 spoken lines","whyItCanWork":"..."}],"whatWorkedForThem":"why this video performed (topic, hook, packaging)","caution":"what is uncertain and must be verified before replying"}
+Rules: list only issues you can justify (max 6); uncertain points go to caution. Criticise claims, never the person. No insults, no communal framing. Exactly 3 reply angles.`;
+  const url = `https://www.youtube.com/watch?v=${v.id}`;
+  const userText = `Video: "${v.title}" by ${v.channel} (${fmtCount(v.views)} views). URL: ${url}\nDescription: ${v.desc || ''}`;
+  const gem = state.providers.find(p => p.id === 'gemini' && p.enabled && p.apiKey && p.apiKey.trim().length > 6);
+  if (gem) {
+    try {
+      const model = /gemini-(2\.5|3)/.test(gem.model || '') ? gem.model : 'gemini-2.5-flash';
+      const gcfg = { temperature: 0.3, maxOutputTokens: 4096, responseMimeType: 'application/json', mediaResolution: 'MEDIA_RESOLUTION_LOW' };
+      if (/2\.5-flash/.test(model)) gcfg.thinkingConfig = { thinkingBudget: 0 };
+      const r = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gem.apiKey.trim())}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ fileData: { fileUri: url, mimeType: 'video/*' } }, { text: userText }] }], generationConfig: gcfg })
+      }, 180000);
+      if (r.ok) {
+        const d = await r.json();
+        const j = extractJsonFromAI((d?.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join(''));
+        if (j && j.summaryHindi) return { ...j, mode: 'watched', provider: `Gemini (${model}) — वीडियो देखा और सुना`, at: Date.now() };
+      } else addLog('Video X-Ray', `Gemini could not read the video (HTTP ${r.status}) — using title/description`, 'amber');
+    } catch (e) { addLog('Video X-Ray', e.message, 'amber'); }
+  }
+  const res = await runMasterAI({ taskType: 'reasoning', json: true, maxTokens: 2500, systemPrompt: sys + '\nIMPORTANT: you only have the title and description, not the video itself. Keep issues tentative and say so in caution.', userPrompt: userText, demoFallbackFn: () => '{}' });
+  if (/^(Demo|API Error)/.test(res.providerUsed || '')) return null;
+  const j = extractJsonFromAI(res.text) || {};
+  return j.summaryHindi ? { ...j, mode: 'metadata', provider: `${res.providerUsed} — सिर्फ़ टाइटल/विवरण से (वीडियो नहीं देखा)`, at: Date.now() } : null;
+}
+function renderXrayHtml(v, x) {
+  const li = (arr, fn) => (Array.isArray(arr) && arr.length) ? arr.map(fn).join('') : '<li class="text-muted">—</li>';
+  return `
+    <div class="space-y-3 text-xs">
+      <div class="p-2 rounded-lg ${x.mode === 'watched' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'} font-semibold">${escapeHtml(x.provider || '')}</div>
+      <div><b>📄 सार:</b> ${escapeHtml(x.summaryHindi || '')}</div>
+      <div><b>🎯 इन्होंने क्या सही किया:</b> ${escapeHtml(x.whatWorkedForThem || '')}</div>
+      <div><b>❗ ग़लतियाँ / कमज़ोर बिंदु:</b><ul class="list-disc pl-5 space-y-1 mt-1">${li(x.issues, it => `<li><b>${escapeHtml(it.time || '')}</b> [${escapeHtml(it.type || '')}] ${escapeHtml(it.detailHindi || '')}${it.checkWith ? ` <span class="text-muted">(जाँचें: ${escapeHtml(it.checkWith)})</span>` : ''}</li>`)}</ul></div>
+      <div><b>🎬 आपके Reply वीडियो के Angle:</b><ul class="list-disc pl-5 space-y-1 mt-1">${li(x.replyAngles, a => `<li><b>${escapeHtml(a.titleHindi || '')}</b><br><span class="text-muted">Hook: ${escapeHtml(a.hookHindi || '')}</span></li>`)}</ul></div>
+      ${x.caution ? `<div class="p-2 rounded-lg bg-[#F7F6F2] border border-warmborder"><b>⚠️ पहले जाँचें:</b> ${escapeHtml(x.caution)}</div>` : ''}
+      <p class="text-[10px] text-muted">AI से ग़लती हो सकती है — reply बनाने से पहले हर बिंदु मूल स्रोत से जाँच लें।</p>
+      <button type="button" data-xray-script="${escapeHtml(v.id)}" class="xray-to-script-btn w-full py-2 rounded-xl text-xs font-bold bg-crimson text-white">📝 इस पर Reply Script Blueprint बनाएँ</button>
+    </div>`;
+}
+
 function renderRadarView() {
   const ideas = state.radarResults || [];
+  const comps = state.competitors || [];
+  const cvids = state.compVideos || [];
+  const kindBadge = { reply: ['bg-red-50 text-red-700', '↩ Reply'], inspired: ['bg-emerald-50 text-emerald-700', '✨ Inspired'], new: ['bg-sky-50 text-sky-700', '🆕 New'] };
   return `
     ${moduleHeader('radar')}
-    <div class="bento-card p-5 space-y-4">
+    ${!hasYtAccess() ? `<div class="bento-card p-3 text-xs text-amber-800 bg-amber-50 border border-amber-200">YouTube का असली डेटा (ट्रेंड, कॉम्पिटिटर) के लिए YouTube से जुड़ें या YouTube API Key डालें। बिना इसके सिर्फ़ AI सुझाव मिलेंगे।</div>` : ''}
+    <div class="bento-card p-5 space-y-3">
+      <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-bold text-ink">👥 Competitor Watch (${comps.length}/8)</h2>
+        ${comps.length ? `<button id="scanCompBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white">↻ नए व वायरल वीडियो देखें</button>` : ''}</div>
       <div class="flex flex-col sm:flex-row gap-2">
-        <input id="radarNicheInput" type="text" placeholder="Enter any niche or topic to scan viral gaps..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" value="${escapeHtml(state.radarQuery || '')}" />
-        <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Scan Outliers</button>
+        <input id="compAddInput" type="text" placeholder="कॉम्पिटिटर चैनल का लिंक या @handle (जैसे @ChannelName)" class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs" />
+        <button id="compAddBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white shrink-0">+ जोड़ें</button>
+      </div>
+      ${comps.length ? `<div class="flex flex-wrap gap-2">${comps.map(c => `
+        <span class="inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full bg-[#F7F6F2] border border-warmborder text-[11px] font-semibold">
+          ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-5 h-5 rounded-full" />` : ''}${escapeHtml(c.title)} <span class="text-muted">${fmtCount(c.subs)}</span>
+          <button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn text-muted hover:text-crimson">✕</button></span>`).join('')}</div>` : ''}
+      ${cvids.length ? `
+        <div class="text-[10px] text-muted">आख़िरी स्कैन: ${state.compScannedAt ? new Date(state.compScannedAt).toLocaleString() : '—'} • 🔥 = चैनल के औसत से 2x+ व्यूज़</div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-96 overflow-y-auto scrollbar-thin">${cvids.map(v => `
+          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex gap-2.5">
+            ${v.thumb ? `<img src="${escapeHtml(v.thumb)}" class="w-28 h-16 object-cover rounded-lg shrink-0" />` : ''}
+            <div class="min-w-0 flex-1 space-y-1">
+              <a href="https://www.youtube.com/watch?v=${escapeHtml(v.id)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-ink leading-snug line-clamp-2 hover:underline">${escapeHtml(v.title)}</a>
+              <div class="text-[10px] text-muted">${escapeHtml(v.channel)} • ${fmtCount(v.views)} views • ${v.ageDays}d ${v.isViral ? `• <b class="text-crimson">🔥 ${v.outlier}x</b>` : ''}${v.isRecent ? ' • 🆕' : ''}</div>
+              <button data-xray-vid="${escapeHtml(v.id)}" class="xray-btn px-2 py-0.5 rounded-lg text-[10px] font-bold ${state.videoXray?.[v.id] ? 'bg-emeraldpro text-white' : 'bg-white border border-warmborder text-ink'}">${state.videoXray?.[v.id] ? '✅ X-Ray देखें' : '🔍 X-Ray (देखो-सुनो-जाँचो)'}</button>
+            </div>
+          </div>`).join('')}</div>` : (comps.length ? '<p class="text-[11px] text-muted">"नए व वायरल वीडियो देखें" दबाएँ।</p>' : '<p class="text-[11px] text-muted">अपने niche के 2-5 चैनल जोड़ें — ऐप उनके नए और वायरल वीडियो पर नज़र रखेगा।</p>')}
+    </div>
+
+    <div class="bento-card p-5 space-y-4">
+      <h2 class="text-sm font-bold text-ink">📈 Trend Reader — आपके niche के 10-15 मौके</h2>
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input id="radarNicheInput" type="text" placeholder="${escapeHtml(MY_NICHE_DEFAULT)} (कॉमा से अलग करें)" value="${escapeHtml(state.radarQuery || '')}" class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs" />
+        <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">ट्रेंड स्कैन करें</button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-        ${ideas.map(it => `
+        ${ideas.map((it, i) => {
+          const kb = kindBadge[it.kind] || kindBadge.inspired;
+          return `
           <div class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-col justify-between gap-3">
             <div class="space-y-2">
-              <div class="flex items-center justify-between gap-1">
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">${escapeHtml(it.demand)}</span>
-                <span class="text-[10px] font-semibold text-muted">${escapeHtml(it.competition)}</span>
-              </div>
-              <div class="text-xs font-bold text-ink leading-snug">${escapeHtml(it.topic)}</div>
-              <p class="text-[11px] text-muted italic">"${escapeHtml(it.hook)}"</p>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${kb[0]}">${kb[1]}</span>
+              <div class="text-xs font-bold text-ink leading-snug">${escapeHtml(it.topic || '')}</div>
+              ${it.angle ? `<p class="text-[11px] text-ink/80">${escapeHtml(it.angle)}</p>` : ''}
+              ${it.ref ? `<a href="https://www.youtube.com/watch?v=${escapeHtml(it.ref.id)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-muted hover:underline">प्रेरणा: "${escapeHtml(String(it.ref.title || '').slice(0, 70))}" — ${escapeHtml(it.ref.channel || '')} • ${fmtCount(it.ref.views)} views • ${it.ref.vph}/घंटा</a>` : ''}
+              ${it.why ? `<p class="text-[10px] text-emerald-700">${escapeHtml(it.why)}</p>` : ''}
             </div>
-            <button data-send-script="${escapeHtml(it.topic)}" class="send-to-script-btn w-full py-1.5 rounded-lg text-[11px] font-semibold bg-white border border-warmborder hover:bg-stone-100 text-ink">Send to Script Architect →</button>
-          </div>
-        `).join('')}
+            <div class="flex gap-1.5">
+              <button data-idea-script="${i}" class="idea-script-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white">📝 Script Blueprint</button>
+              ${it.ref ? `<button data-xray-vid="${escapeHtml(it.ref.id)}" class="xray-btn px-2 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-ink">🔍 X-Ray</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')}
       </div>
     </div>
   `;
 }
 
 // ============================================================================
-// VIEW 7: SCRIPT & HOOK ARCHITECT
+// VIEW 7: SCRIPT BLUEPRINT ARCHITECT (guides + master prompt; the writing happens in Claude / ChatGPT / Gemini)
 // ============================================================================
+const SCRIPT_FORMATS = {
+  documentary: { label: 'Documentary (8-12 मिनट)', min: 10 },
+  explainer: { label: 'Explainer (6-8 मिनट)', min: 7 },
+  reply: { label: 'Reply / खंडन वीडियो', min: 10 },
+  short: { label: 'YouTube Short (60 सेकंड)', min: 1 },
+  podcast: { label: 'Podcast / बातचीत', min: 15 }
+};
+function buildScriptMasterPrompt(bp) {
+  const fmt = SCRIPT_FORMATS[bp.format] || SCRIPT_FORMATS.documentary;
+  const mins = Number(bp.minutes) || fmt.min;
+  const words = Math.round(mins * 140);
+  const g = bp.guide || null;
+  const x = bp.refVideoId ? state.videoXray?.[bp.refVideoId] : null;
+  const channelName = state.oauth.channelTitle || 'Sanaatan Samiksha';
+  const lang = bp.lang || 'Hindi (Devanagari)';
+  const parts = [];
+  parts.push(`You are my scriptwriter AND video edit planner for my ${lang} YouTube channel "${channelName}" (ancient Indian history, archaeology, inscriptions — evidence first, calm and respectful tone).
+Write everything now in one reply. Do not ask me questions first.`);
+  parts.push(`=== VIDEO ===
+Topic / working title: ${bp.topic}
+Format: ${fmt.label} — target about ${mins} minute(s) ≈ ${words} spoken words (140 words per minute).
+${bp.angle ? `My angle / stance: ${bp.angle}` : ''}
+${bp.notes ? `My research notes & evidence (use these, they are my sources):\n${bp.notes}` : ''}`.trim());
+  if (bp.refTitle) {
+    parts.push(`=== REPLY CONTEXT ===
+This video answers / is inspired by: "${bp.refTitle}" (${bp.refChannel || 'another channel'}).
+${x?.issues?.length ? `Points to answer (verify each before using):\n${x.issues.map(it => `- ${it.time || ''} ${it.detailHindi || ''} (check: ${it.checkWith || 'primary source'})`).join('\n')}` : ''}
+Answer the claims with evidence. Never insult or mock the other creator; name the claim, not the person's character.`);
+  }
+  if (g) {
+    parts.push(`=== BLUEPRINT TO FOLLOW ===
+Core question: ${g.coreQuestion || ''}
+Promise to the viewer: ${g.audiencePromise || ''}
+Hook options (pick the strongest or improve): ${(g.hookOptions || []).map((h, i) => `\n${i + 1}. ${h}`).join('')}
+Story beats:${(g.beats || []).map((b, i) => `\n${i + 1}. ${b.title || ''} — say: ${b.whatToSay || ''} | show: ${b.evidenceToShow || ''} | feeling: ${b.emotion || ''}`).join('')}
+Sources to cite: ${(g.mustCite || []).join('; ')}
+Avoid: ${(g.avoid || []).join('; ')}
+Ending / CTA idea: ${g.ctaIdea || ''}`);
+  }
+  parts.push(`=== WRITING RULES (human, not AI) ===
+- Write the way I actually speak to my viewers: short spoken sentences, simple everyday ${lang.startsWith('Hindi') ? 'Hindi (Sanskrit/Urdu words only where natural)' : lang}, direct "आप", real curiosity.
+- First 30 seconds: a sharp question or surprising fact + why it matters + what the viewer will see; no greetings, no "आज हम जानेंगे", no "दोस्तों स्वागत है".
+- Every 60-90 seconds add a small re-hook (a question, a contrast, "लेकिन असली बात यहाँ है…").
+- Banned clichés: "आज हम जानेंगे", "गहन विश्लेषण", "99% लोग नहीं जानते", "चौंकाने वाला सच", "अंत तक देखें".
+- Tone: confident, fair, respectful to every community and faith; present opposing views honestly before answering them.`);
+  parts.push(`=== FACT RULES ===
+- Use only facts from my notes or well-established scholarship. Never invent quotes, dates, numbers, inscriptions or book names.
+- After each factual sentence add the source in brackets: [स्रोत: book/author/page, inscription, report].
+- If you are not sure, write [VERIFY: what to check] instead of guessing.`);
+  parts.push(`=== DELIVER IN 4 PARTS ===
+PART A — RECORDING SCRIPT (धारा-प्रवाह): the continuous narration exactly as I will speak it, in paragraphs, no scene labels. Mark natural pauses with "…". About ${words} words.
+
+PART B — SCENE-BY-SCENE EDIT PLAN as a table with columns:
+# | समय (mm:ss–mm:ss) | Narration (exact words from Part A) | Visual on screen | प्रमाण / Screenshot (exact source, page, inscription line — or "—") | On-screen text (max 5 words) | B-roll: stock search term or AI image prompt | Music & SFX | Transition | Editor note
+Rules: a new visual every 3-6 seconds; faster cuts in the first 30 seconds; every factual claim gets a proof scene (screenshot of the book page / inscription / report / map); timings follow 140 words per minute; together the scenes must cover ALL of Part A with no gaps.
+
+PART C — EDITOR JSON: the same scenes as a JSON array in one code block:
+[{"n":1,"start":"00:00","end":"00:04","narration":"","visual":"","proof":"","onScreenText":"","broll":"","aiImagePrompt":"","music":"","sfx":"","transition":"","note":""}]
+
+PART D — PROOF CHECKLIST: every screenshot / document / map I must collect before editing, with where to find it.`);
+  return parts.join('\n\n');
+}
+
 function renderScriptView() {
-  const output = state.scriptResult || 'Enter your video topic on the left and click Build Script.';
+  const bp = state.scriptBp || {};
+  const topic = bp.topic || state.scriptTopic || '';
+  const g = bp.guide || null;
+  const prompt = topic ? buildScriptMasterPrompt({ ...bp, topic }) : '';
+  const fmtOpts = Object.entries(SCRIPT_FORMATS).map(([k, f]) => `<option value="${k}" ${(bp.format || 'documentary') === k ? 'selected' : ''}>${f.label}</option>`).join('');
+  const langOpts = ['Hindi (Devanagari)', 'Hinglish', 'English'].map(l => `<option ${(bp.lang || 'Hindi (Devanagari)') === l ? 'selected' : ''}>${l}</option>`).join('');
   return `
     ${moduleHeader('script')}
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
       <div class="lg:col-span-5 bento-card p-5 space-y-3">
         <div>
-          <label class="text-xs font-bold block mb-1">Video Topic / Title</label>
-          <input id="scriptTopicInput" type="text" placeholder="Enter your video topic..." value="${escapeHtml(state.scriptTopic || '')}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+          <label class="text-xs font-bold block mb-1">वीडियो विषय / टाइटल</label>
+          <input id="bpTopicIn" type="text" value="${escapeHtml(topic)}" placeholder="जैसे: अशोक स्तंभ के शिलालेख में क्या लिखा है?" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="text-xs font-bold block mb-1">Format</label>
-            <select id="scriptFormatSelect" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white">
-              <option>Documentary (8-12 min)</option><option>Explainer (Dhruv Style)</option><option>YouTube Short (60 sec)</option><option>Live Stream Outline</option>
-            </select>
-          </div>
-          <div>
-            <label class="text-xs font-bold block mb-1">Language</label>
-            <select id="scriptLangSelect" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white">
-              <option>Hindi (Devanagari)</option><option>Hinglish</option><option>English</option>
-            </select>
-          </div>
+        ${bp.refTitle ? `<div class="p-2 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-800">↩ Reply/प्रेरणा: "${escapeHtml(bp.refTitle)}" — ${escapeHtml(bp.refChannel || '')}${state.videoXray?.[bp.refVideoId] ? ' • X-Ray के बिंदु prompt में जुड़ेंगे' : ''} <button id="bpClearRefBtn" class="underline ml-1">हटाएँ</button></div>` : ''}
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2"><label class="text-xs font-bold block mb-1">प्रारूप</label><select id="bpFormatSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${fmtOpts}</select></div>
+          <div><label class="text-xs font-bold block mb-1">मिनट</label><input id="bpMinutesIn" type="number" min="1" max="60" value="${escapeHtml(String(bp.minutes || (SCRIPT_FORMATS[bp.format || 'documentary'] || {}).min || 10))}" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs" /></div>
         </div>
-        <button id="generateScriptBtn" class="w-full py-2.5 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition">Generate High-Retention Script</button>
+        <div><label class="text-xs font-bold block mb-1">भाषा</label><select id="bpLangSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${langOpts}</select></div>
+        <div><label class="text-xs font-bold block mb-1">आपका नज़रिया / पक्ष (वैकल्पिक)</label><textarea id="bpAngleIn" rows="2" placeholder="जैसे: शिलालेख के मूल पाठ से दिखाना है कि…" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(bp.angle || '')}</textarea></div>
+        <div><label class="text-xs font-bold block mb-1">आपके प्रमाण / रिसर्च नोट्स (वैकल्पिक)</label><textarea id="bpNotesIn" rows="4" placeholder="किताब, पेज नंबर, शिलालेख, रिपोर्ट…" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(bp.notes || '')}</textarea></div>
+        <button id="bpGuideBtn" class="w-full py-2.5 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white">🧭 ब्लूप्रिंट बनाएँ (क्या-क्या और कैसे लिखना है)</button>
+        <p class="text-[10px] text-muted">ऐप ख़ुद स्क्रिप्ट नहीं लिखता — वह ढाँचा बताता है और एक पक्का prompt बनाता है जो Claude / ChatGPT / Gemini में स्क्रिप्ट + सीन-बाय-सीन एडिट प्लान लिखवाएगा।</p>
       </div>
-      <div class="lg:col-span-7 bento-card p-5 space-y-3">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-bold text-ink">Generated Script &amp; B-Roll Cues</h2>
-          <button id="copyScriptBtn" class="text-xs font-semibold px-3 py-1 rounded-lg bg-stone-100 hover:bg-stone-200">Copy Script</button>
+      <div class="lg:col-span-7 space-y-4">
+        ${g ? `<div class="bento-card p-5 space-y-2 text-xs">
+          <h2 class="text-sm font-bold text-ink">🧭 ब्लूप्रिंट <span class="text-[10px] text-muted font-normal">(${escapeHtml(bp.guideProvider || '')})</span></h2>
+          <div><b>मुख्य सवाल:</b> ${escapeHtml(g.coreQuestion || '')}</div>
+          <div><b>दर्शक से वादा:</b> ${escapeHtml(g.audiencePromise || '')}</div>
+          <div><b>Hook विकल्प:</b><ol class="list-decimal pl-5">${(g.hookOptions || []).map(h => `<li>${escapeHtml(h)}</li>`).join('')}</ol></div>
+          <div><b>कहानी का क्रम:</b><ol class="list-decimal pl-5 space-y-1">${(g.beats || []).map(b => `<li><b>${escapeHtml(b.title || '')}</b> — ${escapeHtml(b.whatToSay || '')}<br><span class="text-muted">दिखाएँ: ${escapeHtml(b.evidenceToShow || '')} • भाव: ${escapeHtml(b.emotion || '')}</span></li>`).join('')}</ol></div>
+          ${(g.mustCite || []).length ? `<div><b>ज़रूरी स्रोत:</b> ${escapeHtml(g.mustCite.join('; '))}</div>` : ''}
+          ${(g.avoid || []).length ? `<div><b>बचें:</b> ${escapeHtml(g.avoid.join('; '))}</div>` : ''}
+          ${g.ctaIdea ? `<div><b>अंत / CTA:</b> ${escapeHtml(g.ctaIdea)}</div>` : ''}
+        </div>` : ''}
+        <div class="bento-card p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-ink">🚀 Master Prompt (स्क्रिप्ट + सीन प्लान + Editor JSON)</h2>
+            <div class="flex flex-wrap gap-1.5">
+              <button data-send-prompt="claude" class="send-prompt-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-[#D97757] text-white" ${prompt ? '' : 'disabled'}>Claude में भेजें</button>
+              <button data-send-prompt="chatgpt" class="send-prompt-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white" ${prompt ? '' : 'disabled'}>ChatGPT</button>
+              <button data-send-prompt="gemini" class="send-prompt-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-sky-600 text-white" ${prompt ? '' : 'disabled'}>Gemini</button>
+              <button data-send-prompt="copy" class="send-prompt-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 text-ink" ${prompt ? '' : 'disabled'}>📋 Copy</button>
+            </div>
+          </div>
+          <pre id="bpPromptPre" class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] leading-relaxed max-h-96 overflow-y-auto scrollbar-thin whitespace-pre-wrap">${escapeHtml(prompt || 'बाईं ओर विषय लिखें — prompt यहाँ अपने-आप बनेगा।')}</pre>
         </div>
-        <div id="scriptOutputPre" class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed max-h-80 overflow-y-auto scrollbar-thin">${formatAiRichHtml(output)}</div>
       </div>
     </div>
   `;
@@ -12246,97 +12527,129 @@ function bindViewEvents() {
   }));
 
   // Radar events
+  // Trend Reader + Competitor Watch events
   const radarIn = document.getElementById('radarNicheInput');
   if (radarIn) radarIn.addEventListener('input', e => { state.radarQuery = e.target.value; });
   const runRad = document.getElementById('runRadarBtn');
-  if (runRad) runRad.addEventListener('click', () => withButtonLoading(runRad, 'Scanning Outliers...', async () => {
-    const niche = (document.getElementById('radarNicheInput')?.value || state.radarQuery || '').trim() || 'Indian History';
-    state.radarQuery = niche;
-    let liveResults = [];
-    if (state.oauth.connected && state.oauth.accessToken) {
-      try {
-        const pubAfter = new Date(Date.now() - 30 * 86400000).toISOString();
-        const sRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&order=viewCount&publishedAfter=${encodeURIComponent(pubAfter)}&maxResults=6&q=${encodeURIComponent(niche)}`, {
-          headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` }
-        });
-        if (sRes.ok) {
-          const sData = await sRes.json();
-          const vIds = (sData.items || []).map(x => x.id?.videoId).filter(Boolean);
-          if (vIds.length) {
-            const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${vIds.join(',')}`, {
-              headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` }
-            });
-            if (vRes.ok) {
-              const vData = await vRes.json();
-              liveResults = (vData.items || []).slice(0, 3).map(it => {
-                const views = Number(it.statistics?.viewCount || 0);
-                const hrs = Math.max(1, (Date.now() - new Date(it.snippet.publishedAt).getTime()) / 3600000);
-                const vph = Math.round(views / hrs);
-                const oppScore = Math.min(98, Math.max(45, 55 + Math.round(Math.log10(Math.max(10, views)) * 7)));
-                return {
-                  topic: it.snippet.title,
-                  demand: `Score ${oppScore}/100 • ${vph} VPH (30d)`,
-                  competition: `${views.toLocaleString()} views`,
-                  hook: `Recent Outlier by ${it.snippet.channelTitle} — click to script your stronger angle.`
-                };
-              });
-            }
-          }
-        }
-      } catch (e) { /* fallback to AI */ }
-    }
-    if (liveResults.length) {
-      state.radarResults = liveResults;
-      saveState();
-      showToast(`Found ${liveResults.length} recent YouTube Outliers (last 30 days)!`);
-    } else {
-      const res = await runMasterAI({
-        taskType: 'reasoning',
-        systemPrompt: 'Suggest 3 high-opportunity viral YouTube video topics in Hindi for this keyword/niche, separated by newlines.',
-        userPrompt: niche,
-        demoFallbackFn: () => `${niche}: 5 अनसुलझे प्रमाण\n${niche}: सबसे बड़ा मिथक बनाम असली सच\n${niche}: 10 मिनट में पूरा एक्सप्लेनर`
-      });
-      const lines = res.text.split('\n').map(x => x.replace(/^[-*\d.)\s]+/, '').trim()).filter(Boolean).slice(0, 3);
-      if (lines.length) {
-        state.radarResults = lines.map((t, i) => ({ topic: t, demand: `Score ${92 - i * 5}/100`, competition: 'Low Competition', hook: 'Click to build a 30-sec retention hook.' }));
-      }
-      saveState();
-      showToast(`Keyword Opportunity scan complete (${res.providerUsed})`);
-    }
-    renderAll();
+  if (runRad) runRad.addEventListener('click', () => withButtonLoading(runRad, 'स्कैन हो रहा है...', async () => {
+    const out = await scanNicheTrends((radarIn?.value || state.radarQuery || '').trim() || MY_NICHE_DEFAULT);
+    saveState(); renderAll();
+    showToast(`${out.count} मौके मिले (${out.refs} असली ट्रेंडिंग वीडियो से) • ${out.provider}`);
   }));
-  document.querySelectorAll('.send-to-script-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.scriptTopic = btn.getAttribute('data-send-script') || '';
+  const compAdd = document.getElementById('compAddBtn');
+  if (compAdd) compAdd.addEventListener('click', () => withButtonLoading(compAdd, '...', async () => {
+    try {
+      state.competitors = state.competitors || [];
+      if (state.competitors.length >= 8) { showToast('अधिकतम 8 कॉम्पिटिटर।', 'error'); return; }
+      const ch = await resolveCompetitorChannel(document.getElementById('compAddInput')?.value);
+      if (state.competitors.some(c => c.id === ch.id)) { showToast('यह चैनल पहले से जुड़ा है।', 'info'); return; }
+      state.competitors.push(ch);
+      saveState(); renderAll();
+      showToast(`${ch.title} जुड़ गया — अब "नए व वायरल वीडियो देखें" दबाएँ।`);
+    } catch (e) { showToast(e.message, 'error'); }
+  }));
+  document.querySelectorAll('.comp-del-btn').forEach(btn => btn.addEventListener('click', () => {
+    const id = btn.getAttribute('data-comp-del');
+    state.competitors = (state.competitors || []).filter(c => c.id !== id);
+    state.compVideos = (state.compVideos || []).filter(v => v.channelId !== id);
+    saveState(); renderAll();
+  }));
+  const scanComp = document.getElementById('scanCompBtn');
+  if (scanComp) scanComp.addEventListener('click', () => withButtonLoading(scanComp, 'चैनल पढ़ रहे हैं...', async () => {
+    await scanCompetitors();
+    saveState(); renderAll();
+    showToast(`${(state.compVideos || []).length} नए/वायरल वीडियो मिले।`);
+  }));
+  const findVideoById = (id) => (state.compVideos || []).find(v => v.id === id)
+    || (() => { const r = (state.radarResults || []).find(it => it.ref?.id === id)?.ref; return r ? { ...r } : null; })();
+  document.querySelectorAll('.xray-btn').forEach(btn => btn.addEventListener('click', () => withButtonLoading(btn, 'देख-सुन रहा है...', async () => {
+    const id = btn.getAttribute('data-xray-vid');
+    const v = findVideoById(id);
+    if (!v) return;
+    let x = state.videoXray?.[id];
+    if (!x) {
+      showToast('AI वीडियो देख-सुन रहा है — लंबे वीडियो में 1-2 मिनट लग सकते हैं...', 'info');
+      x = await xrayVideo(v);
+      if (!x) { showToast('X-Ray नहीं हो पाया — Gemini key जाँचें।', 'error'); return; }
+      state.videoXray = { ...(state.videoXray || {}), [id]: x };
+      saveState();
+    }
+    openModal(`🔍 X-Ray: ${String(v.title).slice(0, 60)}`, renderXrayHtml(v, x));
+    document.querySelector('.xray-to-script-btn')?.addEventListener('click', () => {
+      const first = (x.replyAngles || [])[0] || {};
+      state.scriptBp = { ...(state.scriptBp || {}), topic: first.titleHindi || v.title, format: 'reply', minutes: 10, refVideoId: v.id, refTitle: v.title, refChannel: v.channel, guide: null };
       state.activeTab = 'script';
-      saveState();
-      renderAll();
-      showToast('Topic sent to Script Architect!');
+      closeModal?.();
+      saveState(); renderAll();
     });
-  });
-
-  // Script Architect events
-  const scrTopicIn = document.getElementById('scriptTopicInput');
-  if (scrTopicIn) scrTopicIn.addEventListener('input', e => { state.scriptTopic = e.target.value; });
-  const genScr = document.getElementById('generateScriptBtn');
-  if (genScr) genScr.addEventListener('click', () => withButtonLoading(genScr, 'Writing...', async () => {
-    const topic = (document.getElementById('scriptTopicInput')?.value || state.scriptTopic || '').trim();
-    if (!topic) { showToast('Enter a video topic first!', 'error'); return; }
-    state.scriptTopic = topic;
-    const fmt = document.getElementById('scriptFormatSelect').value;
-    const lang = document.getElementById('scriptLangSelect').value;
-    const res = await runMasterAI({
-      taskType: 'general',
-      systemPrompt: `Write a high-retention YouTube ${fmt} script outline in ${lang} with 0-30s hook, chapters, and B-Roll cues. Format cleanly with simple section labels and bullets; NEVER use raw markdown hashes (###) or repeated stars (***).`,
-      userPrompt: topic,
-      demoFallbackFn: () => `🎬 HOOK (00:00-00:30) — ${topic}\n"आज हम जिस सच को सामने लाने जा रहे हैं, वह आपकी पूरी सोच बदल देगा..."\n\n📌 PART 1: मुख्य प्रमाण और संदर्भ\n📌 PART 2: आम गलतियाँ और फैक्ट-चेक\n📌 OUTRO: अगले वीडियो के लिए क्यूरियोसिटी लूप`
-    });
-    state.scriptResult = `[Generated via ${res.providerUsed}]\n\n${res.text}`;
-    saveState();
     renderAll();
+  })));
+  document.querySelectorAll('.idea-script-btn').forEach(btn => btn.addEventListener('click', () => {
+    const it = (state.radarResults || [])[Number(btn.getAttribute('data-idea-script'))];
+    if (!it) return;
+    state.scriptBp = { ...(state.scriptBp || {}), topic: it.topic, format: it.kind === 'reply' ? 'reply' : (state.scriptBp?.format || 'documentary'), angle: it.angle || '', refVideoId: it.ref?.id || null, refTitle: it.ref?.title || '', refChannel: it.ref?.channel || '', guide: null };
+    state.activeTab = 'script';
+    saveState(); renderAll();
+    showToast('विषय Script Blueprint में भेज दिया!');
   }));
-  const copyScr = document.getElementById('copyScriptBtn');
-  if (copyScr) copyScr.addEventListener('click', () => copyText(state.scriptResult || document.getElementById('scriptOutputPre').innerText, 'Script copied!'));
+
+  // Script Blueprint events
+  const bpRead = () => {
+    const bp = state.scriptBp = state.scriptBp || {};
+    const val = (id) => document.getElementById(id)?.value;
+    if (val('bpTopicIn') !== undefined) bp.topic = val('bpTopicIn').trim();
+    if (val('bpFormatSel')) bp.format = val('bpFormatSel');
+    if (val('bpMinutesIn')) bp.minutes = Math.max(1, Math.min(60, Number(val('bpMinutesIn')) || 10));
+    if (val('bpLangSel')) bp.lang = val('bpLangSel');
+    if (val('bpAngleIn') !== undefined) bp.angle = val('bpAngleIn').trim();
+    if (val('bpNotesIn') !== undefined) bp.notes = val('bpNotesIn').trim();
+    state.scriptTopic = bp.topic || '';
+    return bp;
+  };
+  const bpRefreshPrompt = () => { const bp = bpRead(); const pre = document.getElementById('bpPromptPre'); if (pre && bp.topic) pre.textContent = buildScriptMasterPrompt(bp); saveState(); };
+  ['bpTopicIn', 'bpMinutesIn', 'bpAngleIn', 'bpNotesIn'].forEach(id => document.getElementById(id)?.addEventListener('input', bpRefreshPrompt));
+  ['bpFormatSel', 'bpLangSel'].forEach(id => document.getElementById(id)?.addEventListener('change', () => {
+    const bp = bpRead();
+    if (id === 'bpFormatSel') { bp.minutes = (SCRIPT_FORMATS[bp.format] || {}).min || 10; }
+    saveState(); renderAll();
+  }));
+  document.getElementById('bpClearRefBtn')?.addEventListener('click', () => { const bp = bpRead(); bp.refVideoId = null; bp.refTitle = ''; bp.refChannel = ''; saveState(); renderAll(); });
+  const bpGuide = document.getElementById('bpGuideBtn');
+  if (bpGuide) bpGuide.addEventListener('click', () => withButtonLoading(bpGuide, 'ब्लूप्रिंट बन रहा है...', async () => {
+    const bp = bpRead();
+    if (!bp.topic) { showToast('पहले विषय लिखें!', 'error'); return; }
+    const x = bp.refVideoId ? state.videoXray?.[bp.refVideoId] : null;
+    const fmt = SCRIPT_FORMATS[bp.format] || SCRIPT_FORMATS.documentary;
+    const res = await runMasterAI({
+      taskType: 'reasoning', json: true, maxTokens: 2500,
+      systemPrompt: `You are a senior story editor for an evidence-first Hindi history YouTube channel. Do NOT write the script. Plan it. Return STRICT JSON ONLY:
+{"coreQuestion":"the one question the video answers","audiencePromise":"what the viewer gains by the end","hookOptions":["3 spoken Hindi hook lines, 1-2 sentences each"],"beats":[{"title":"short","whatToSay":"what this part must explain, in plain Hindi","evidenceToShow":"which proof/screenshot/map to show","emotion":"curiosity/surprise/clarity/pride"}],"mustCite":["primary sources to cite"],"avoid":["mistakes, clichés or sensitive framings to avoid"],"ctaIdea":"natural ending + call to action"}
+Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-established facts or the creator's notes; respectful to all communities; if reply context exists, answer claims not people.`,
+      userPrompt: `Topic: ${bp.topic}\nFormat: ${fmt.label}\nAngle: ${bp.angle || '-'}\nNotes: ${bp.notes || '-'}\n${bp.refTitle ? `Reply/inspiration video: "${bp.refTitle}" (${bp.refChannel})\n` : ''}${x?.issues?.length ? `Its weak points: ${x.issues.map(i => i.detailHindi).join(' | ')}` : ''}`,
+      demoFallbackFn: () => '{}'
+    });
+    if (/^(Demo|API Error)/.test(res.providerUsed || '')) { showToast('AI उपलब्ध नहीं — Master Prompt फिर भी तैयार है, उसे सीधे भेज सकते हैं।', 'error'); return; }
+    const j = extractJsonFromAI(res.text) || {};
+    if (!Array.isArray(j.beats) || !j.beats.length) { showToast('ब्लूप्रिंट अधूरा आया — दोबारा कोशिश करें।', 'error'); return; }
+    bp.guide = j; bp.guideProvider = res.providerUsed;
+    saveState(); renderAll();
+    showToast('ब्लूप्रिंट तैयार — Master Prompt में जुड़ गया!');
+  }));
+  document.querySelectorAll('.send-prompt-btn').forEach(btn => btn.addEventListener('click', async () => {
+    const bp = bpRead();
+    if (!bp.topic) return;
+    const prompt = buildScriptMasterPrompt(bp);
+    const target = btn.getAttribute('data-send-prompt');
+    await copyText(prompt, 'Master Prompt कॉपी हो गया!');
+    if (target === 'copy') return;
+    const short = prompt.length < 6000;
+    let url = '';
+    if (target === 'claude') url = short ? `https://claude.ai/new?q=${encodeURIComponent(prompt)}` : 'https://claude.ai/new';
+    else if (target === 'chatgpt') url = short ? `https://chatgpt.com/?q=${encodeURIComponent(prompt)}` : 'https://chatgpt.com/';
+    else { url = 'https://gemini.google.com/app'; sendToChromeBridgeExtension('gemini', prompt, []); }
+    window.open(url, '_blank', 'noopener,noreferrer');
+    if (!short || target === 'gemini') showToast('खुलने पर चैट बॉक्स में Ctrl+V दबाकर भेजें (Gemini में extension अपने-आप भर देगा)।', 'info');
+  }));
 
   // Comment Miner events (Human Triage + Anti-Duplicate Memory + Follow-up Conversation)
   document.querySelectorAll('.cm-scope-pill').forEach(btn => {
