@@ -687,7 +687,7 @@ let state = {
   dashShowcaseIdx: 0,
   dashFixTickerIdx: 0,
   fullAuditReport: null,
-  seoToggles: { beforeDesc: false, beforeTags: false, afterDesc: true, afterTags: false },
+  seoToggles: { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false },
   seoPushSuccess: null,
   radarQuery: '',
   radarResults: [],
@@ -7063,10 +7063,12 @@ function renderSeoView() {
     return { min: acc.min + e.minRev, max: acc.max + e.maxRev };
   }, { min: 0, max: 0 });
   const cp = state.chapterPinResult;
-  const tg = state.seoToggles || { beforeDesc: false, beforeTags: false, afterDesc: true, afterTags: false };
+  const tg = state.seoToggles || { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false };
+  const tagsChanged = Array.isArray(v.optimizedTags) && v.optimizedTags.length > 0 && JSON.stringify(v.optimizedTags) !== JSON.stringify(v.tags || []);
+  const displayNewTags = tagsChanged ? v.optimizedTags : [];
   const pushOk = (state.seoPushSuccess && state.seoPushSuccess.videoId === v.id) ? state.seoPushSuccess : null;
   const descLinesCount = Math.max(8, Math.ceil((v.optimizedDescription || '').length / 54) + ((v.optimizedDescription || '').match(/\n/g) || []).length + 1);
-  const tagLinesCount = Math.max(4, Math.ceil(((v.optimizedTags || []).join(', ')).length / 54) + 1);
+  const tagLinesCount = Math.max(3, Math.ceil((displayNewTags.join(', ')).length / 54) + 1);
 
   return `
     ${moduleHeader('seo', `
@@ -7165,7 +7167,7 @@ function renderSeoView() {
 
         <div>
           <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-ink">Title (Full View)</label>
+            <label class="text-[11px] font-semibold text-ink">Title</label>
             <span id="seoTitleRankBadge" class="text-[10px] font-bold ${afterAudit.titleScore >= 80 ? 'text-emerald-700' : afterAudit.titleScore >= 56 ? 'text-amber-700' : 'text-crimson'}">${afterAudit.titleVerdict} ${afterAudit.titleScore}/100</span>
           </div>
           <textarea id="seoTitleInput" rows="2" class="seo-autogrow mt-1 w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs font-semibold leading-snug resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(v.optimizedTitle)}</textarea>
@@ -7173,34 +7175,22 @@ function renderSeoView() {
 
         <div>
           <button type="button" data-seo-toggle="afterDesc" class="seo-toggle-btn w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition text-left">
-            <span class="text-[11px] font-bold text-ink">${tg.afterDesc ? '▲' : '▼'} Description Editor (${(v.optimizedDescription || '').length} chars)</span>
+            <span class="text-[11px] font-bold text-ink">${tg.afterDesc ? '▲' : '▼'} Description (${(v.optimizedDescription || '').length})</span>
             <span id="seoDescAuditBadge" class="text-[10px] font-bold ${afterAudit.descPassed ? 'text-emerald-700' : 'text-amber-700'}">${afterAudit.descPassed ? `Passed ✓ (${afterAudit.descScore})` : `${afterAudit.descScore}/100 • Add: ${afterAudit.descMissing.join(', ')}`}</span>
           </button>
           <div class="${tg.afterDesc ? 'mt-1.5' : 'hidden'}">
             <textarea id="seoDescInput" rows="${descLinesCount}" class="seo-autogrow w-full p-3 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(v.optimizedDescription)}</textarea>
           </div>
-          ${!tg.afterDesc ? `<div class="mt-1 px-2 text-[11px] text-muted truncate">${escapeHtml((v.optimizedDescription || '—').replace(/\n+/g, ' '))}</div>` : ''}
         </div>
 
         <div>
           <button type="button" data-seo-toggle="afterTags" class="seo-toggle-btn w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition text-left">
-            <span class="text-[11px] font-bold text-ink">${tg.afterTags ? '▲' : '▼'} Tags &amp; Rank Check</span>
-            <span id="seoTagStatsBadge" class="text-[10px] font-bold ${afterAudit.tagChars > 500 ? 'text-crimson' : 'text-muted'}">${afterAudit.tagCount} Tags • ${afterAudit.tagChars}/500</span>
+            <span class="text-[11px] font-bold text-ink">${tg.afterTags ? '▲' : '▼'} New Tags</span>
+            <span id="seoTagStatsBadge" class="text-[10px] font-bold ${afterAudit.tagChars > 500 ? 'text-crimson' : 'text-muted'}">${tagsChanged ? `${displayNewTags.length} New • ${displayNewTags.join(', ').length}/500` : 'Click Fix to generate'}</span>
           </button>
-          <div class="${tg.afterTags ? 'mt-1.5 space-y-2' : 'hidden'}">
-            <textarea id="seoTagsInput" rows="${tagLinesCount}" placeholder="comma से अलग टैग्स लिखें..." class="seo-autogrow w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml((v.optimizedTags || []).join(', '))}</textarea>
-            <div class="space-y-1">
-              <div class="text-[10px] text-muted flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                <span class="text-emerald-700 font-semibold">🟢 High (75+)</span>
-                <span class="text-amber-800 font-semibold">🟡 Mid (50–74)</span>
-                <span class="text-crimson font-semibold">🔴 Weak (&lt;50) — बदलें/हटाएँ</span>
-              </div>
-              <div id="seoRankedTagsGrid" class="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-                ${afterAudit.rankedTags.length ? afterAudit.rankedTags.map(rt => renderRankedTagPill(rt, true)).join('') : '<span class="text-[11px] text-muted">No tags</span>'}
-              </div>
-            </div>
+          <div class="${tg.afterTags ? 'mt-1.5' : 'hidden'}">
+            <textarea id="seoTagsInput" rows="${tagLinesCount}" placeholder="Fix दबाने पर नए टैग्स यहाँ दिखेंगे (या खुद लिखें)..." class="seo-autogrow w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(displayNewTags.join(', '))}</textarea>
           </div>
-          ${!tg.afterTags ? `<div class="mt-1 px-2 text-[11px] text-muted truncate">${escapeHtml((v.optimizedTags || []).slice(0, 5).join(', ') || 'Click above to view & edit all tags')}</div>` : ''}
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 pt-1">
@@ -9566,7 +9556,7 @@ function bindViewEvents() {
   document.querySelectorAll('.seo-toggle-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const k = btn.getAttribute('data-seo-toggle');
-      if (!state.seoToggles) state.seoToggles = { beforeDesc: false, beforeTags: false, afterDesc: true, afterTags: false };
+      if (!state.seoToggles) state.seoToggles = { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false };
       state.seoToggles[k] = !state.seoToggles[k];
       renderAll();
     });
@@ -9601,7 +9591,8 @@ function bindViewEvents() {
   const refreshLiveSeoScore = () => {
     const tVal = document.getElementById('seoTitleInput')?.value || '';
     const dVal = document.getElementById('seoDescInput')?.value || '';
-    const tagsArr = (document.getElementById('seoTagsInput')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+    const rawTagsArr = (document.getElementById('seoTagsInput')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+    const tagsArr = rawTagsArr.length ? rawTagsArr : (v.tags || []);
     const aud = auditSeoMetadata(tVal, dVal, tagsArr);
 
     const badge = document.getElementById('seoScoreBadge');
@@ -9620,7 +9611,7 @@ function bindViewEvents() {
     const db = document.getElementById('seoDescAuditBadge');
     if (db) db.textContent = aud.descPassed ? `Passed ✓ (${aud.descScore})` : `${aud.descScore}/100 • Add: ${aud.descMissing.join(', ')}`;
     const sb = document.getElementById('seoTagStatsBadge');
-    if (sb) sb.textContent = `${aud.tagCount} Tags • ${aud.tagChars}/500`;
+    if (sb) sb.textContent = rawTagsArr.length ? `${rawTagsArr.length} New • ${rawTagsArr.join(', ').length}/500` : `${aud.tagCount} Tags • ${aud.tagChars}/500`;
 
     const grid = document.getElementById('seoRankedTagsGrid');
     if (grid) {
@@ -9643,14 +9634,17 @@ function bindViewEvents() {
   if (seoPush) seoPush.addEventListener('click', () => {
     v.optimizedTitle = document.getElementById('seoTitleInput').value.trim() || v.optimizedTitle;
     v.optimizedDescription = document.getElementById('seoDescInput').value.trim() || v.optimizedDescription;
-    v.optimizedTags = document.getElementById('seoTagsInput').value.split(',').map(s => s.trim()).filter(Boolean);
+    const typedTags = document.getElementById('seoTagsInput').value.split(',').map(s => s.trim()).filter(Boolean);
+    if (typedTags.length) v.optimizedTags = typedTags;
+    else if (!Array.isArray(v.optimizedTags) || !v.optimizedTags.length) v.optimizedTags = [...(v.tags || [])];
     applyFixToYouTube(v.id);
   });
 
   const runSmartSeoUpdate = async (btnEl, surgicalOnly = false) => {
     const curTitle = document.getElementById('seoTitleInput')?.value || v.title || '';
     const curDesc = document.getElementById('seoDescInput')?.value || v.description || '';
-    const curTags = (document.getElementById('seoTagsInput')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+    const typedCurTags = (document.getElementById('seoTagsInput')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+    const curTags = typedCurTags.length ? typedCurTags : (v.tags || []);
     const curAud = auditSeoMetadata(curTitle, curDesc, curTags);
 
     const descInstruction = curAud.descPassed
@@ -9684,20 +9678,22 @@ function bindViewEvents() {
         document.getElementById('seoTitleInput').value = t;
         v.optimizedTitle = t;
       }
-      if (curAud.descPassed) {
-        showToast(`✅ Description पहले से Passed (${curAud.descScore}/100) — सुरक्षित रखा गया!`);
-      } else if (parsed.description) {
+      if (!state.seoToggles) state.seoToggles = { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false };
+      if (!curAud.descPassed && parsed.description) {
         const d = String(parsed.description).replace(/\*{2,}/g, '').trim();
         document.getElementById('seoDescInput').value = d;
         v.optimizedDescription = d;
+        state.seoToggles.afterDesc = true;
+      } else if (curAud.descPassed) {
+        showToast(`✅ Description पहले से Passed (${curAud.descScore}/100) — सुरक्षित रखा गया!`);
       }
       if (Array.isArray(parsed.tags) && parsed.tags.length) {
         v.optimizedTags = trimTagsForYouTube(parsed.tags.map(x => String(x).trim()).filter(Boolean), 480, 15);
         document.getElementById('seoTagsInput').value = v.optimizedTags.join(', ');
+        state.seoToggles.afterTags = true;
       }
-      refreshLiveSeoScore();
-      autoGrowSeoBoxes();
       saveState();
+      renderAll();
       if (!curAud.descPassed) showToast(`${surgicalOnly ? '✨ Weak parts refined' : 'Full SEO refreshed'} via ${res.providerUsed}`);
     } catch (e) {
       const cleanT = res.text.replace(/^["']|["']$/g, '').slice(0, 98);
