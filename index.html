@@ -5542,8 +5542,7 @@ function openChannelConnectModal() {
       ${state.savedChannels.length ? `
         <div class="space-y-1.5">
           <div class="flex items-center justify-between px-0.5">
-            <span class="text-[10px] font-bold uppercase tracking-wider text-muted">Connected Channels (${state.savedChannels.length}/${MAX_CONNECTED_CHANNELS} Max)</span>
-            <span class="text-[10px] text-muted">${MAX_CONNECTED_CHANNELS - state.savedChannels.length} स्लॉट खाली</span>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-muted">Connected Channels (${state.savedChannels.length}/${MAX_CONNECTED_CHANNELS})</span>
           </div>
           <div class="space-y-1.5 max-h-40 overflow-y-auto scrollbar-thin pr-0.5">
             ${state.savedChannels.map(ch => `
@@ -5568,7 +5567,6 @@ function openChannelConnectModal() {
       <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
         <div class="flex items-center justify-between gap-2">
           <label class="text-[11px] font-bold text-ink">Google OAuth Client ID</label>
-          <span class="text-[10px] font-semibold text-muted">सभी चैनलों के लिए 1 ही ID</span>
         </div>
         <input id="modalOauthClientIdIn" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white focus:outline-none focus:border-ink" />
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -5578,14 +5576,10 @@ function openChannelConnectModal() {
       </div>
 
       <details class="text-[11px] text-muted bg-[#F7F6F2] rounded-2xl border border-warmborder px-3 py-2">
-        <summary class="cursor-pointer font-bold text-ink">2nd / Brand Channel व @Handle Sync कैसे जोड़ें?</summary>
+        <summary class="cursor-pointer font-bold text-ink">Advanced: @Handle Sync &amp; Manual Token</summary>
         <div class="mt-2.5 space-y-2.5">
-          <ul class="list-disc pl-4 space-y-1 text-[11px] leading-relaxed">
-            <li><strong>दूसरा चैनल (Brand/Manager):</strong> ऊपर <em>Google Auth</em> दोबारा दबाएँ और Google पॉप-अप में अपना दूसरा चैनल चुन लें (नई Key नहीं बनानी है)।</li>
-            <li><strong>Studio Permission वाला चैनल:</strong> नीचे <code>@Handle</code> + अपनी ही YouTube API Key डालकर Read-Only ऑडिट लोड करें।</li>
-          </ul>
           <div class="p-2.5 rounded-xl bg-white border border-warmborder space-y-2">
-            <div class="text-[11px] font-bold text-ink">Sync by @Handle + YouTube API Key</div>
+            <div class="text-[11px] font-bold text-ink">@Handle + YouTube API Key (Read-Only)</div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               <input id="modalQuickHandleIn" type="text" value="${escapeHtml(state.oauth.quickHandle || '')}" placeholder="@YourChannel" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-[#F7F6F2]" />
               <input id="modalQuickApiKeyIn" type="password" value="${escapeHtml(state.oauth.ytApiKey || '')}" placeholder="YouTube API Key" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-[#F7F6F2]" />
@@ -5599,9 +5593,8 @@ function openChannelConnectModal() {
         </div>
       </details>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-muted">
-        <span>🔒 OAuth Token एन्क्रिप्टेड सेव रहता है (रिफ़्रेश पर लॉगआउट नहीं होगा, ~1h बाद रिफ्रेश करें)।</span>
-        <button id="modalGoAutopilotBtn" class="font-bold text-ink hover:text-crimson underline shrink-0">AI Pool &amp; 24/7 Kit →</button>
+      <div class="flex items-center justify-end gap-2 pt-0.5 text-[11px]">
+        <button id="modalGoAutopilotBtn" class="font-bold text-ink hover:text-crimson underline">AI Pool &amp; 24/7 Kit →</button>
       </div>
     </div>
   `);
@@ -6094,13 +6087,10 @@ function renderDashboardView() {
 
     ${state.savedChannels.length >= 2 ? `
       <div class="bento-card p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-xs sm:text-sm font-bold text-ink">All Connected Channels Status (${state.savedChannels.length}/${MAX_CONNECTED_CHANNELS})</h2>
-            <p class="text-[11px] text-muted">एक साथ सभी चैनलों (अधिकतम ${MAX_CONNECTED_CHANNELS}) का हेल्थ स्कोर और लाइव स्टेटस देखें — क्लिक करके स्विच करें।</p>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-xs sm:text-sm font-bold text-ink">Connected Channels (${state.savedChannels.length}/${MAX_CONNECTED_CHANNELS})</h2>
+            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-muted">Multi-Channel</span>
           </div>
-          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-muted">Multi-Channel Hub</span>
-        </div>
         <div class="grid grid-cols-1 md:grid-cols-2 ${state.savedChannels.length >= 3 ? 'xl:grid-cols-3' : ''} gap-3">
           ${state.savedChannels.map(ch => {
             const normVids = normalizeCachedVideos(ch.videos || [], ch.typeVerified || 0);
@@ -6663,14 +6653,14 @@ function renderImpactView() {
             <button type="button" data-impact-filter="${fk}" class="impact-filter-pill px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${filterMode === fk ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted hover:text-ink'}">${fl}</button>
           `).join('')}
         </div>
-        <span class="text-[10px] text-muted">आप किसी भी कार्ड को <strong>Archive</strong> या <strong>Delete</strong> कर सकते हैं</span>
+        <span class="text-[10px] font-muted"></span>
       </div>
     ` : ''}
 
     ${!enriched.length ? `
-      <div class="bento-card p-8 text-center space-y-2">
+      <div class="bento-card p-8 text-center space-y-1.5">
         <div class="text-sm font-bold text-ink">${enrichedAll.length ? 'No Records in This Filter' : 'No Verified Live Fixes Yet'}</div>
-        <p class="text-xs text-muted max-w-md mx-auto">${enrichedAll.length ? 'दूसरा फ़िल्टर चुनें।' : `केवल <strong>Live YouTube OAuth</strong> से किए गए पूर्ण फिक्स (SEO + Thumbnail) ही यहाँ 14-दिन की रियल मॉनिटरिंग के लिए दिखेंगे। पुराने बिना-पुष्टि वाले रिकॉर्ड साफ़ कर दिए गए हैं।`}</p>
+        <p class="text-xs text-muted max-w-md mx-auto">${enrichedAll.length ? 'Try another filter tab above.' : 'Complete live YouTube fixes (SEO + Thumbnail) will appear here for 14-day monitoring.'}</p>
       </div>
     ` : `
       <div class="space-y-3">
@@ -7031,10 +7021,7 @@ function renderDoctorView() {
     <!-- TOPIC-WISE PLAYLIST ORGANIZER -->
     <div class="bento-card p-4 sm:p-5 space-y-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-bold text-ink">Smart Topic Playlist Organizer</h2>
-          <p class="text-[11px] text-muted">चैनल के वीडियो को विषय (Topic Series) के अनुसार ऑटो-ग्रूप करें और 1-क्लिक में YouTube Playlist बनाएँ।</p>
-        </div>
+        <h2 class="text-sm font-bold text-ink">Smart Topic Playlist Organizer</h2>
         <button id="genPlaylistClustersBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition shrink-0">Auto-Group Playlists</button>
       </div>
       ${(state.playlistClusters && state.playlistClusters.length) ? `
@@ -7052,7 +7039,7 @@ function renderDoctorView() {
             </div>
           `).join('')}
         </div>
-      ` : `<div class="p-3.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted">ऊपर <strong>Auto-Group Playlists</strong> दबाएँ — आपके चैनल के बिखरे वीडियो अपने-आप सीरीज़ प्लेलिस्ट में बँट जाएँगे।</div>`}
+      ` : `<div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted">Click <strong>Auto-Group Playlists</strong> to organize channel series.</div>`}
     </div>
   `;
 }
@@ -8021,13 +8008,10 @@ function renderThumbnailView() {
       </div>
     </div>
 
-    <!-- STEP 2: REF-IMAGE-FIRST WORKFLOW (CREATOR FACE + FONT BLUEPRINT + FREE INTERNET PHOTOS) -->
+    <!-- STEP 2: REFERENCE PHOTOS & FACE LOCK -->
     <div class="bento-card p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="text-xs font-bold text-ink">Step 2: Ref-Image-First Lock (Your Face + Font Sheet + Proof Photos)</h2>
-          <p class="text-[10px] text-muted">99% चेहरे की पहचान और सटीक देवनागरी फ़ॉन्ट के लिए रेफ़रेंस इमेज चुनें</p>
-        </div>
+        <h2 class="text-xs font-bold text-ink">Step 2: Reference Photos &amp; Face Lock</h2>
         <div class="flex items-center gap-3">
           <button type="button" id="dlFontSpecBtn" class="text-[11px] font-bold text-ink bg-[#F7F6F2] hover:bg-stone-200 border border-warmborder px-2.5 py-1 rounded-lg">⬇ Font Blueprint</button>
           <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
@@ -8227,11 +8211,11 @@ function renderThumbnailView() {
               </div>
 
               <details class="rounded-xl bg-[#F7F6F2] border border-warmborder p-2.5 text-[11px]">
-                <summary class="cursor-pointer font-bold text-ink select-none">🇮🇳 हिंदी विवरण व प्रो प्रॉम्प्ट देखें (${escapeHtml(tl.sizeRatio)})</summary>
+                <summary class="cursor-pointer font-bold text-ink select-none">Prompt &amp; Visual Specs (${escapeHtml(tl.sizeRatio)})</summary>
                 <div class="mt-2 space-y-1.5 text-ink/90">
-                  ${hg.layout ? `<div><strong>• लेआउट:</strong> ${escapeHtml(hg.layout)}</div>` : ''}
-                  ${hg.cameraExp ? `<div><strong>• कैमरा/भाव:</strong> ${escapeHtml(hg.cameraExp)}</div>` : ''}
-                  ${hg.lightingStyle ? `<div><strong>• लाइटिंग:</strong> ${escapeHtml(hg.lightingStyle)}</div>` : ''}
+                  ${hg.layout ? `<div><strong>Layout:</strong> ${escapeHtml(hg.layout)}</div>` : ''}
+                  ${hg.cameraExp ? `<div><strong>Camera:</strong> ${escapeHtml(hg.cameraExp)}</div>` : ''}
+                  ${hg.lightingStyle ? `<div><strong>Lighting:</strong> ${escapeHtml(hg.lightingStyle)}</div>` : ''}
                   <pre id="varPromptText_${vr.id}" class="mt-1.5 text-[10px] text-muted font-mono whitespace-pre-wrap leading-relaxed bg-white p-2 rounded-lg border border-warmborder max-h-36 overflow-y-auto scrollbar-thin">${escapeHtml(vr.prompt)}</pre>
                 </div>
               </details>
@@ -8248,21 +8232,16 @@ function renderThumbnailView() {
         }).join('')}
       </div>
     ` : `
-      <div class="bento-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="space-y-1">
-          <div class="text-sm font-bold text-ink">Step 3: 6 Concepts &amp; A/B/C Thumbnail Engine</div>
-          <p class="text-xs text-muted">ऊपर 6 में से कोई Format चुनें, टाइटल या PDF डालें और <strong>Build 6 Concepts + A/B/C</strong> दबाएँ — यहाँ 2–4 शब्दों के हुक्स, 6 कॉन्सेप्ट और पूरे प्रो प्रॉम्प्ट बनेंगे।</p>
-        </div>
+      <div class="bento-card p-4 flex items-center justify-between gap-3">
+        <span class="text-xs font-bold text-ink">Step 3: 6 Concepts &amp; A/B/C Variants</span>
+        <span class="text-[11px] text-muted">Click <strong>Build 6 Concepts + A/B/C</strong> above to generate</span>
       </div>
     `}
 
-    <!-- STEP 4: FULL-WIDTH PRO 3-SLOT YOUTUBE TEST ARENA (RESPONSIVE DESKTOP, TABLET & MOBILE) -->
+    <!-- STEP 4: 3-SLOT YOUTUBE TEST ARENA -->
     <div id="thumbArenaSection" class="bento-card p-4 sm:p-5 space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-warmborder">
-        <div>
-          <h2 class="text-sm sm:text-base font-bold text-ink">3-Slot YouTube Test Arena (Old A vs New B &amp; C)</h2>
-          <p class="text-[11px] text-muted">पुराना थंबनेल <strong>Slot A</strong> में दिखेगा; ChatGPT/Gemini से बने नए थंबनेल <strong>Slot B/C</strong> में <strong>Upload या 📋 Paste</strong> करें और AI Vision से तीनों की तुलना देखें।</p>
-        </div>
+        <h2 class="text-sm sm:text-base font-bold text-ink">3-Slot YouTube Test Arena (A vs B vs C)</h2>
         <div class="grid grid-cols-3 sm:inline-flex gap-1 bg-stone-100 p-1 rounded-xl w-full sm:w-auto shrink-0">
           <button data-sim-view="mobile" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'mobile' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}">Mobile</button>
           <button data-sim-view="dark" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'dark' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}">Dark</button>
@@ -8303,11 +8282,8 @@ function renderThumbnailView() {
             }).join('')}
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#F7F6F2] border border-warmborder">
-            <div class="text-[11px] text-muted leading-snug flex-1 min-w-[200px]">
-              💡 <strong>1-क्लिक समीक्षा:</strong> ChatGPT/Gemini से बनी फोटो कॉपी करके <strong>📋 Paste</strong> दबाएँ (या <code>Ctrl+V</code>) — फिर तीनों थंबनेल का AI रिव्यू देखें।
-            </div>
-            <button type="button" id="compareArenaVisionBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink hover:bg-zinc-800 text-white shrink-0 shadow-xs">
+          <div class="flex items-center justify-end">
+            <button type="button" id="compareArenaVisionBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-ink hover:bg-zinc-800 text-white shadow-xs">
               ⚖️ AI Vision Compare All
             </button>
           </div>
@@ -10920,19 +10896,19 @@ function bindViewEvents() {
     openModal(`Send Prompt + Photos → ${label}`, `
       <div class="space-y-3 text-xs">
         <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">
-          ✅ Prompt Clipboard में कॉपी हो गया है! (${label} में जाकर सीधे <strong>Ctrl+V</strong> करें${target === 'chatgpt' ? ' — ChatGPT में पहले से भर भी दिया गया है' : ''})
+          ✅ Prompt copied to clipboard.
         </div>
         <div class="flex flex-wrap gap-2">
-          <button type="button" id="bdCopyPromptBtn" class="px-3 py-1.5 rounded-xl bg-ink text-white font-bold text-[11px]">📋 Copy Prompt Again</button>
-          <a href="${escapeHtml(targetUrl)}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-crimson text-white font-bold text-[11px]">↗ Open ${label} Tab</a>
-          <button type="button" id="bdCopySheetImgBtn" class="px-3 py-1.5 rounded-xl bg-emeraldpro text-white font-bold text-[11px]">🖼️ Copy All Photos (Paste Ctrl+V)</button>
+          <button type="button" id="bdCopyPromptBtn" class="px-3 py-1.5 rounded-xl bg-ink text-white font-bold text-[11px]">📋 Copy Prompt</button>
+          <a href="${escapeHtml(targetUrl)}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-crimson text-white font-bold text-[11px]">↗ Open ${label}</a>
+          <button type="button" id="bdCopySheetImgBtn" class="px-3 py-1.5 rounded-xl bg-emeraldpro text-white font-bold text-[11px]">🖼️ Copy All Photos</button>
         </div>
         <div id="bdPhotosGrid" class="space-y-2">
-          <div class="text-[11px] text-muted">⏳ रेफ़रेंस फ़ोटो तैयार हो रही हैं...</div>
+          <div class="text-[11px] text-muted">⏳ Preparing reference photos...</div>
         </div>
         <details class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-muted">
-          <summary class="cursor-pointer font-bold text-ink">⚡ Auto-Attach Chrome Bridge Extension (1-Click Setup)</summary>
-          <p class="mt-1 leading-relaxed">ब्राउज़र सुरक्षा के कारण कोई भी वेब पेज दूसरी वेबसाइट में फ़ोटो फ़ाइल अपने-आप अपलोड नहीं कर सकता जब तक आप <strong>chrome-bridge-extension</strong> लोड न करें: Chrome में <code>chrome://extensions</code> खोलें → Developer Mode ON करें → <strong>Load unpacked</strong> से प्रोजेक्ट का <code>chrome-bridge-extension</code> फ़ोल्डर चुनें। इसके बाद ↗ बटन दबाते ही ChatGPT/Gemini में Prompt और Photos अपने-आप लग जाएँगे!</p>
+          <summary class="cursor-pointer font-bold text-ink">Chrome Bridge Extension Setup</summary>
+          <p class="mt-1 leading-relaxed">Open <code>chrome://extensions</code> → enable Developer Mode → click <strong>Load unpacked</strong> and select the <code>chrome-bridge-extension</code> folder to auto-attach prompts and photos inside ChatGPT and Gemini.</p>
         </details>
       </div>
     `);
