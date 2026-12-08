@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Anton&family=Bebas+Neue&family=Khand:wght@700&family=Montserrat:wght@800&family=Poppins:wght@700;800&family=Rozha+One&family=Teko:wght@700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Anton&family=Bebas+Neue&family=Khand:wght@600;700&family=Montserrat:wght@800;900&family=Noto+Sans+Devanagari:wght@600;700;900&family=Oswald:wght@700&family=Poppins:wght@700;800;900&family=Rozha+One&family=Teko:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <meta id="metaThemeColor" name="theme-color" content="#F7F6F2" />
@@ -577,13 +577,26 @@ let state = {
     docText: '',
     sizeRatio: '16:9',
     selectedFont: 'auto',
-    overrideFormat: 'auto',
+    overrideFormat: 'auto', // legacy compat
+    formatId: 'documentary', // 'documentary' | 'debate' | 'podcast' | 'explainer' | 'news' | 'mystery_rev'
+    subStyleId: '',
+    intent: 'auto', // 'auto' | 'exposing' | 'shock' | 'tribute' | 'debate' | 'documentary'
+    mood: 'auto', // 'auto' | 'curiosity' | 'shock' | 'debate' | 'authority'
+    patternOverride: 'auto', // 'auto' | 'heritage' | 'yellow_split' | 'faceoff'
     debatePhotoMode: 'my_plus_ai',
     hostPhoto: null,
     opponentPhoto: null,
     opponentAiPrompt: '',
     detected: null,
+    researchInsights: null,
+    hooksPreview: [],
+    lockedHookIdx: 0,
+    customLockedHook: '',
+    concepts: [],
+    selectedConceptIdx: 0,
+    regenCount: 0,
     variants: [],
+    generatedImages: {},
     slots: [null, null, null],
     winnerSlot: 0,
     simView: 'mobile',
@@ -2217,98 +2230,125 @@ function drawVariant2DCanvas(vr, tl) {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
-  const fontFam = (tl.detected?.font || 'Khand').replace(' Bold', '').split('/')[0].trim();
+  const fontFam = (tl.detected?.font || (tl.selectedFont && tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '').split('/')[0].trim();
+  const intent = getEffectiveThumbIntent(tl.manualTitle || '', tl.docText || '', tl);
+  const isTribute = intent.id === 'tribute';
+  const sc = (vr.shortCode || vr.id || 'A').toUpperCase();
 
   const drawScene = async (img1, img2) => {
     try { if (document.fonts?.ready) await document.fonts.ready; } catch (e) {}
     ctx.clearRect(0, 0, W, H);
     const isVert = H > W;
 
-    if (vr.id === 'A') {
+    if (sc === 'A') {
       const g = ctx.createLinearGradient(0, 0, W, H);
-      g.addColorStop(0, '#18181b');
-      g.addColorStop(1, '#451a03');
+      g.addColorStop(0, '#071020');
+      g.addColorStop(1, '#12223d');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, H);
 
-      const ix = isVert ? 24 : Math.round(W * 0.47);
-      const iy = isVert ? Math.round(H * 0.34) : 24;
-      const iw = isVert ? W - 48 : Math.round(W * 0.49);
-      const ih = isVert ? Math.round(H * 0.42) : Math.round(H * 0.72);
+      const ix = isVert ? 22 : Math.round(W * 0.47);
+      const iy = isVert ? Math.round(H * 0.20) : 22;
+      const iw = isVert ? W - 44 : Math.round(W * 0.49);
+      const ih = isVert ? Math.round(H * 0.34) : Math.round(H * 0.78);
       if (img1) {
         ctx.save();
         ctx.beginPath(); ctx.roundRect(ix, iy, iw, ih, 14); ctx.clip();
-        const sc = Math.max(iw / img1.width, ih / img1.height);
-        ctx.drawImage(img1, ix + (iw - img1.width * sc) / 2, iy + (ih - img1.height * sc) / 2, img1.width * sc, img1.height * sc);
+        const scF = Math.max(iw / img1.width, ih / img1.height);
+        ctx.drawImage(img1, ix + (iw - img1.width * scF) / 2, iy + (ih - img1.height * scF) / 2, img1.width * scF, img1.height * scF);
         ctx.restore();
       } else {
-        ctx.fillStyle = 'rgba(255,255,255,0.07)';
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
         ctx.fillRect(ix, iy, iw, ih);
       }
-      ctx.strokeStyle = '#EF4444'; ctx.lineWidth = 5;
+      ctx.strokeStyle = isTribute ? '#FFD700' : '#EF4444';
+      ctx.lineWidth = isTribute ? 3.5 : 5;
       ctx.beginPath(); ctx.arc(ix + iw / 2, iy + ih / 2, Math.min(iw, ih) * 0.22, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = `bold ${isVert ? 32 : 38}px "${fontFam}", Inter, sans-serif`;
-      ctx.fillText(String(vr.hook1 || '').slice(0, 18), 24, isVert ? 120 : 145);
-      ctx.fillStyle = '#FACC15';
-      ctx.font = `bold ${isVert ? 36 : 42}px "${fontFam}", Inter, sans-serif`;
-      ctx.fillText(String(vr.hook2 || '').slice(0, 18), 24, isVert ? 168 : 200);
 
-    } else if (vr.id === 'B') {
-      ctx.fillStyle = '#064e3b'; ctx.fillRect(0, 0, W / 2, H);
-      ctx.fillStyle = '#7f1d1d'; ctx.fillRect(W / 2, 0, W / 2, H);
+      const textY1 = isVert ? Math.round(H * 0.62) : Math.round(H * 0.40);
+      const textY2 = isVert ? Math.round(H * 0.70) : Math.round(H * 0.56);
+      ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 12;
+      ctx.fillStyle = '#FFD700';
+      ctx.font = `bold ${isVert ? 30 : 40}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+      ctx.fillText(String(vr.hook1 || '').slice(0, 18), 24, textY1);
+      if (vr.hook2) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `bold ${isVert ? 28 : 36}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+        ctx.fillText(String(vr.hook2 || '').slice(0, 18), 24, textY2);
+      }
+      ctx.shadowBlur = 0;
+
+    } else if (sc === 'B') {
+      ctx.fillStyle = '#071020'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#0a2e26';
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(W * 0.54, 0); ctx.lineTo(W * 0.44, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = isTribute ? '#2b2007' : '#3d0e14';
+      ctx.beginPath(); ctx.moveTo(W * 0.54, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H); ctx.lineTo(W * 0.44, H); ctx.closePath(); ctx.fill();
       if (img1) {
-        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W / 2 - 4, H); ctx.clip();
-        const sc = Math.max((W / 2) / img1.width, H / img1.height);
-        ctx.drawImage(img1, ((W / 2) - img1.width * sc) / 2, (H - img1.height * sc) / 2, img1.width * sc, img1.height * sc);
+        ctx.save(); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(W * 0.53, 0); ctx.lineTo(W * 0.43, H); ctx.lineTo(0, H); ctx.closePath(); ctx.clip();
+        const scF = Math.max((W * 0.52) / img1.width, H / img1.height);
+        ctx.drawImage(img1, ((W * 0.5) - img1.width * scF) / 2, (H - img1.height * scF) / 2, img1.width * scF, img1.height * scF);
         ctx.restore();
       }
       if (img2) {
-        ctx.save(); ctx.beginPath(); ctx.rect(W / 2 + 4, 0, W / 2 - 4, H); ctx.clip();
-        const sc = Math.max((W / 2) / img2.width, H / img2.height);
-        ctx.drawImage(img2, W / 2 + ((W / 2) - img2.width * sc) / 2, (H - img2.height * sc) / 2, img2.width * sc, img2.height * sc);
+        ctx.save(); ctx.beginPath(); ctx.moveTo(W * 0.55, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H); ctx.lineTo(W * 0.45, H); ctx.closePath(); ctx.clip();
+        const scF = Math.max((W * 0.52) / img2.width, H / img2.height);
+        ctx.drawImage(img2, W * 0.5 + ((W * 0.5) - img2.width * scF) / 2, (H - img2.height * scF) / 2, img2.width * scF, img2.height * scF);
         ctx.restore();
       }
-      ctx.fillStyle = '#FACC15'; ctx.fillRect(W / 2 - 3, 0, 6, H);
-      ctx.fillStyle = '#E63946'; ctx.beginPath(); ctx.arc(W / 2, H / 2 - 15, 28, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 22px Inter, sans-serif'; ctx.fillText('VS', W / 2 - 15, H / 2 - 7);
-      ctx.fillStyle = 'rgba(0,0,0,0.78)'; ctx.fillRect(0, H - 108, W, 108);
-      ctx.fillStyle = '#FFFFFF'; ctx.font = `bold ${isVert ? 28 : 34}px "${fontFam}", Inter, sans-serif`;
-      ctx.fillText(String(vr.hook1 || '').slice(0, 24), 24, H - 62);
-      ctx.fillStyle = '#FACC15'; ctx.font = `bold ${isVert ? 30 : 38}px "${fontFam}", Inter, sans-serif`;
-      ctx.fillText(String(vr.hook2 || '').slice(0, 24), 24, H - 18);
+      ctx.strokeStyle = '#FFD700'; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.moveTo(W * 0.54, 0); ctx.lineTo(W * 0.44, H); ctx.stroke();
+      if (tl.formatId === 'debate' || intent.id === 'debate' || intent.id === 'exposing') {
+        ctx.fillStyle = '#E63946'; ctx.beginPath(); ctx.arc(W * 0.49, H * 0.44, 24, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 18px Inter, sans-serif'; ctx.fillText('VS', W * 0.49 - 13, H * 0.44 + 6);
+      }
+      const scrimY = isVert ? Math.round(H * 0.54) : H - 96;
+      const scrimH = isVert ? Math.round(H * 0.22) : 96;
+      ctx.fillStyle = 'rgba(7,12,24,0.86)'; ctx.fillRect(0, scrimY, W, scrimH);
+      ctx.fillStyle = '#FFD700'; ctx.font = `bold ${isVert ? 26 : 32}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+      ctx.fillText(String(vr.hook1 || '').slice(0, 22), 20, scrimY + 38);
+      if (vr.hook2) {
+        ctx.fillStyle = '#FFFFFF'; ctx.font = `bold ${isVert ? 24 : 30}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+        ctx.fillText(String(vr.hook2 || '').slice(0, 22), 20, scrimY + 76);
+      }
 
     } else {
-      const g = ctx.createRadialGradient(W * 0.7, H * 0.5, 40, W * 0.5, H * 0.5, Math.max(W, H) * 0.7);
-      g.addColorStop(0, '#3f3f46'); g.addColorStop(1, '#09090b');
+      const g = ctx.createRadialGradient(W * 0.72, H * 0.48, 35, W * 0.5, H * 0.5, Math.max(W, H) * 0.75);
+      g.addColorStop(0, '#1e293b'); g.addColorStop(1, '#05070c');
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-      const ix = isVert ? 40 : Math.round(W * 0.59);
-      const iy = isVert ? Math.round(H * 0.36) : 20;
-      const iw = isVert ? W - 80 : Math.round(W * 0.375);
-      const ih = isVert ? Math.round(H * 0.45) : Math.round(H * 0.89);
+      const ix = isVert ? 32 : Math.round(W * 0.56);
+      const iy = isVert ? Math.round(H * 0.19) : 20;
+      const iw = isVert ? W - 64 : Math.round(W * 0.41);
+      const ih = isVert ? Math.round(H * 0.34) : Math.round(H * 0.88);
       if (img1) {
-        ctx.save(); ctx.beginPath(); ctx.roundRect(ix, iy, iw, ih, 20); ctx.clip();
-        const sc = Math.max(iw / img1.width, ih / img1.height);
-        ctx.drawImage(img1, ix + (iw - img1.width * sc) / 2, iy + (ih - img1.height * sc) / 2, img1.width * sc, img1.height * sc);
+        ctx.save(); ctx.beginPath(); ctx.roundRect(ix, iy, iw, ih, 18); ctx.clip();
+        const scF = Math.max(iw / img1.width, ih / img1.height);
+        ctx.drawImage(img1, ix + (iw - img1.width * scF) / 2, iy + (ih - img1.height * scF) / 2, img1.width * scF, img1.height * scF);
         ctx.restore();
       }
-      ctx.fillStyle = '#FACC15';
-      ctx.font = `bold ${isVert ? 36 : 46}px "${fontFam}", Inter, sans-serif`;
-      ctx.fillText(String(vr.hook1 || '').slice(0, 16), 28, isVert ? 120 : 155);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = `bold ${isVert ? 34 : 44}px "${fontFam}", Inter, sans-serif`;
-      ctx.fillText(String(vr.hook2 || '').slice(0, 16), 28, isVert ? 170 : 215);
+      const textY1 = isVert ? Math.round(H * 0.62) : Math.round(H * 0.42);
+      const textY2 = isVert ? Math.round(H * 0.70) : Math.round(H * 0.59);
+      ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 12;
+      ctx.fillStyle = '#FFD700';
+      ctx.font = `bold ${isVert ? 30 : 42}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+      ctx.fillText(String(vr.hook1 || '').slice(0, 16), 24, textY1);
+      if (vr.hook2) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `bold ${isVert ? 28 : 38}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+        ctx.fillText(String(vr.hook2 || '').slice(0, 16), 24, textY2);
+      }
+      ctx.shadowBlur = 0;
     }
 
-    ctx.fillStyle = 'rgba(24,24,27,0.88)'; ctx.fillRect(16, 14, 155, 24);
-    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 11px Inter, sans-serif';
-    ctx.fillText(`LAYOUT ${vr.id} • ${fontFam.toUpperCase()}`, 24, 30);
-    ctx.fillStyle = 'rgba(0,0,0,0.88)'; ctx.fillRect(W - 86, H - 34, 72, 22);
-    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 12px monospace'; ctx.fillText('18:42', W - 67, H - 19);
+    ctx.fillStyle = 'rgba(7,16,32,0.88)'; ctx.fillRect(14, 12, 170, 22);
+    ctx.fillStyle = '#FFD700'; ctx.font = 'bold 10px Inter, sans-serif';
+    ctx.fillText(`VAR ${sc} • ${fontFam.toUpperCase()} (${tl.sizeRatio || '16:9'})`, 20, 27);
+    ctx.fillStyle = 'rgba(0,0,0,0.88)'; ctx.fillRect(W - 82, H - 32, 68, 20);
+    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 11px monospace'; ctx.fillText('18:42', W - 64, H - 18);
   };
 
-  const src1 = vr.id === 'B' ? (tl.hostPhoto || tl.selectedWikiUrls[0]) : (tl.selectedWikiUrls[0] || tl.hostPhoto);
-  const src2 = vr.id === 'B' ? (tl.opponentPhoto || tl.selectedWikiUrls[1] || tl.selectedWikiUrls[0]) : null;
+  const src1 = sc === 'B' ? (tl.hostPhoto || tl.selectedWikiUrls[0]) : (tl.selectedWikiUrls[0] || tl.hostPhoto);
+  const src2 = sc === 'B' ? (tl.opponentPhoto || tl.selectedWikiUrls[1] || tl.selectedWikiUrls[0]) : null;
   let img1 = null, img2 = null, pending = (src1 ? 1 : 0) + (src2 ? 1 : 0);
   if (pending === 0) { drawScene(null, null); return; }
   const done = () => { pending--; if (pending <= 0) drawScene(img1, img2); };
@@ -2382,6 +2422,384 @@ function downloadCombinedReferenceSheet(tl) {
       finishIfDone();
     };
     img.src = item.src;
+  });
+}
+
+// ============================================================================
+// PRO 6-SYSTEM THUMBNAIL ENGINE (PORTED & AUDITED FROM YT-SEO ARCHITECTURE)
+// ============================================================================
+const YT_THUMB_FORMATS_DB = {
+  documentary: {
+    id: 'documentary', code: 'A', name: 'Documentary', icon: '🎬', shortDesc: 'Cinematic & archival proof',
+    subStyles: [
+      { id: 'cinematic_doc', name: 'Cinematic Documentary', blueprint: 'Wide anamorphic frame; expressive narrator on one third, atmospheric depth location and primary story artifact on the other two thirds.' },
+      { id: 'historical_recon', name: 'Historical Reconstruction', blueprint: 'Photorealistic period reconstruction bringing an ancient era or monument to life with authentic architecture and dramatic sunlight.' },
+      { id: 'arch_discovery', name: 'Archaeological Discovery', blueprint: 'Excavation trench / ancient stone inscription or unearthed artifact in razor-sharp macro foreground with warm torchlight.' },
+      { id: 'mystery_doc', name: 'Mystery Documentary', blueprint: 'Moody chiaroscuro documentary frame with a central enigma, half-lit subject, and a single glowing clue emerging from shadow.' },
+      { id: 'investigative_doc', name: 'Investigative Documentary', blueprint: 'Forensic documentary wall with archival maps, manuscripts, and a spotlight isolating the decisive proof.' },
+      { id: 'ancient_civ', name: 'Ancient Civilization', blueprint: 'Sweeping monumental view of an ancient city paired with a foreground sacred seal or artifact for immediate scale.' },
+      { id: 'dark_mystery', name: 'Dark Mystery', blueprint: 'Obsidian low-key lighting, volumetric fog, stark rim-lit subject, and high-tension suspense atmosphere.' },
+      { id: 'historical_rev', name: 'Historical Revelation', blueprint: 'Dramatic unveiling composition where a weathered curtain/scroll/stone layer parts to reveal the hidden historical truth.' },
+      { id: 'epic_hist_scene', name: 'Epic Historical Scene', blueprint: 'Large-scale IMAX historical tableau with dynamic depth, central figure in foreground, and dramatic sky/architecture.' },
+      { id: 'before_after_hist', name: 'Before & After History', blueprint: 'Seamless diagonal transition showing the ancient monument on one side vs its modern ruins/excavation on the other.' }
+    ]
+  },
+  debate: {
+    id: 'debate', code: 'B', name: 'Debate / Face-Off', icon: '⚔️', shortDesc: 'Clash & split-screen',
+    subStyles: [
+      { id: 'split_screen_debate', name: 'Split-Screen Debate', blueprint: 'Razor-sharp diagonal split-screen with warm crimson lighting on Left Side (Claim A) and cool emerald/cyan lighting on Right Side (Claim B).' },
+      { id: 'two_person_face', name: 'Two-Person Face-to-Face', blueprint: 'High-tension profile face-off between two opposing figures looking toward a glowing central divide.' },
+      { id: 'extreme_closeup_debate', name: 'Extreme Close-up Debate', blueprint: 'Tight macro facial close-ups (eyes and expressions filling 70% of frame) capturing raw intellectual intensity.' },
+      { id: 'hist_vs_modern', name: 'Historical vs Modern Expert', blueprint: 'Left side features a period-accurate historical figure/statue; Right side features a modern creator examining the claim.' },
+      { id: 'two_hist_comp', name: 'Two Historical Figures', blueprint: 'Side-by-side dramatic portraits of two historical personalities with contrasting color grading and symbolic backdrop.' },
+      { id: 'question_vs_answer', name: 'Question vs Answer', blueprint: 'Left half poses the visual dilemma/question in moody shadow; Right half illuminates the decisive evidence-backed answer.' },
+      { id: 'controversial_debate', name: 'Controversial Topic Debate', blueprint: 'Central contested monument/text flanked by two opposing viewpoints in high-contrast studio lighting.' },
+      { id: 'evidence_vs_claim', name: 'Evidence vs Claim', blueprint: 'Popular myth/claim shown on one side contrasted directly against hard archaeological/textual proof on the other.' },
+      { id: 'intellectual_faceoff', name: 'Intellectual Face-off', blueprint: 'Two composed scholars in a dramatic dark forum with primary texts highlighted between them.' },
+      { id: 'three_person_debate', name: 'Three-Person Debate', blueprint: 'Balanced triangular composition: central moderator/topic anchor flanked by two opposing speakers.' }
+    ]
+  },
+  podcast: {
+    id: 'podcast', code: 'C', name: 'Podcast', icon: '🎙️', shortDesc: 'Studio mic & host-guest',
+    subStyles: [
+      { id: 'two_person_podcast', name: 'Two-Person Podcast', blueprint: 'Dark podcast studio; Host and Guest in crisp framing with broadcast boom-arm microphones and warm tungsten rim lights.' },
+      { id: 'host_guest_closeup', name: 'Host & Guest Close-up', blueprint: 'Tight dual facial close-ups of Host (listening) and Guest (speaking) with condenser mics in lower foreground.' },
+      { id: 'single_interview', name: 'Single-Person Interview', blueprint: 'Powerful solo close-up leaning toward a studio microphone with moody acoustic studio backdrop.' },
+      { id: 'cinematic_podcast', name: 'Cinematic Podcast', blueprint: 'Filmic podcast set with shallow depth-of-field, warm practical lights, and subtle topic visual composite in corner.' },
+      { id: 'dark_studio_podcast', name: 'Dark Studio Podcast', blueprint: 'Obsidian acoustic studio with golden and teal edge rim-lighting sculpting faces and metallic studio mic.' },
+      { id: 'multi_person_disc', name: 'Multi-Person Discussion', blueprint: 'Roundtable podcast studio framing 3 speakers in crisp depth layers with dynamic energy.' },
+      { id: 'serious_conversation', name: 'Serious Conversation', blueprint: 'Low-key intimate studio lighting on a deeply serious expression next to a broadcast microphone.' },
+      { id: 'expert_interview', name: 'Expert Interview', blueprint: 'Authoritative domain expert at a podcast mic with a glowing archival inset of the topic beside them.' },
+      { id: 'dramatic_podcast_faceoff', name: 'Dramatic Podcast Face-off', blueprint: 'Heated podcast debate across a studio table with mics in foreground and warm vs cool rim lights.' }
+    ]
+  },
+  explainer: {
+    id: 'explainer', code: 'D', name: 'Explainer', icon: '💡', shortDesc: 'Visual breakdown & maps',
+    subStyles: [
+      { id: 'big_question', name: 'Big Question Concept', blueprint: 'Expressive creator close-up pointing or reacting to a giant crystal-clear visual paradox or focal object.' },
+      { id: 'one_main_closeup', name: 'One Subject Close-up', blueprint: '80% frame dominance on one extraordinary hero subject/artifact in macro detail with clean dark negative space.' },
+      { id: 'visual_explanation', name: 'Visual Explanation', blueprint: 'Clean cross-section or step-by-step cause-and-effect composition that explains the mechanism at a glance.' },
+      { id: 'mystery_reveal', name: 'Mystery Reveal', blueprint: 'Magnifying lens or spotlight beam cutting through darkness to isolate one critical hidden detail.' },
+      { id: 'comparison_concept', name: 'Comparison Concept', blueprint: 'Clean side-by-side scale, timeline, or capability comparison with high-contrast visual contrast.' },
+      { id: 'before_vs_after', name: 'Before vs After', blueprint: 'Sharp split transformation showing initial state vs final outcome with immediate contrast.' },
+      { id: 'hidden_truth', name: 'Hidden Truth Concept', blueprint: 'Surface appearance peeling back to expose the real underlying structure and primary evidence.' },
+      { id: 'map_based', name: 'Map-Based Explanation', blueprint: '3D illuminated terrain/historical map in perspective with glowing route lines, pins, and foreground subject.' }
+    ]
+  },
+  news: {
+    id: 'news', code: 'E', name: 'News & Analysis', icon: '📰', shortDesc: 'Breaking news & analysis',
+    subStyles: [
+      { id: 'breaking_analysis', name: 'Breaking Analysis', blueprint: 'High-urgency photojournalistic focal scene paired with an authoritative analyst close-up and crimson/gold accents.' },
+      { id: 'political_faceoff', name: 'Political Face-off', blueprint: 'Stark confrontation between two key public figures with official backdrop and high-tension lighting.' },
+      { id: 'news_investigation', name: 'News Investigation', blueprint: 'Investigative dossier, highlighted official document excerpt, and subject portrait under spotlight.' },
+      { id: 'major_event', name: 'Major Event Explanation', blueprint: 'Iconic keyframe of major event in background with crisp foreground presenter and clear hierarchy.' },
+      { id: 'personality_closeup', name: 'Personality Close-up', blueprint: 'Tight editorial portrait of the central personality with dramatic rim lighting and symbolic context.' },
+      { id: 'evidence_news', name: 'Evidence-Based News', blueprint: 'Foreground primary proof (verified report, satellite frame, or official record) with red callout frame.' }
+    ]
+  },
+  mystery_rev: {
+    id: 'mystery_rev', code: 'F', name: 'Mystery & Reveal', icon: '🔮', shortDesc: 'Hidden history & discovery',
+    subStyles: [
+      { id: 'hidden_history', name: 'Hidden History', blueprint: 'Ancient subterranean chamber or sealed temple door illuminated by a single torch beam revealing carvings.' },
+      { id: 'secret_discovery', name: 'Secret Discovery', blueprint: 'Newly unearthed sacred/historical object glowing with warm rim light as dust particles float in dark air.' },
+      { id: 'lost_civilization', name: 'Lost Civilization', blueprint: 'Submerged or overgrown monumental ruins of an ancient civilization with a lone researcher for scale.' },
+      { id: 'ancient_mystery', name: 'Ancient Mystery', blueprint: 'Enigmatic ancient symbol, undeciphered script, or megalithic structure under a dramatic twilight sky.' },
+      { id: 'shocking_revelation', name: 'Shocking Revelation', blueprint: 'High-emotion expressive face close-up paired with spotlighted evidence that flips conventional belief.' },
+      { id: 'unexplained_evidence', name: 'Unexplained Evidence', blueprint: 'Macro forensic view of an anomalous historical/scientific artifact that defies standard explanation.' },
+      { id: 'lost_knowledge', name: 'Lost Knowledge', blueprint: 'Ancient palm-leaf manuscript or stone inscription radiating subtle golden light in a dark archival sanctum.' }
+    ]
+  }
+};
+
+const YT_THUMB_SIZES_DB = {
+  '16:9': { ratio: '16:9', res: '1920x1080', platform: 'YouTube Video', orientation: 'Horizontal Widescreen', layoutRule: 'Rule-of-thirds horizontal split: Hero Subject on one third, Primary Proof in center bridge, Bold Headline in opposite dark negative space.', safeZone: 'Keep headline and faces clear of bottom-right corner (YouTube duration badge) and outer 5% margins.' },
+  '9:16': { ratio: '9:16', res: '1080x1920', platform: 'YouTube Shorts / Reels', orientation: 'Vertical Portrait', layoutRule: 'Shorts Feed-Safe vertical frame: expressive Hero Face + Primary Proof in upper-center (18%-52% height) and bold headline in lower-center safe band (54%-72% height) inside a dark gradient scrim.', safeZone: 'STRICT SHORTS FEED-SAFE LOCK: Keep ALL text strictly inside 54%-72% from top and 15% clear of right edge so Feed & Player never crop text.' },
+  '4:5': { ratio: '4:5', res: '1080x1350', platform: 'IG / FB Feed', orientation: 'Tall Feed Portrait', layoutRule: 'Tall 4:5 grid-safe framing: hero portrait + artifact in upper-center (16%-54%) and bold headline in 56%-78% safe zone so 1:1 grid never clips letters.', safeZone: 'Keep all text and faces inside central 14%-86% vertical zone and 8% side margins.' },
+  '1:1': { ratio: '1:1', res: '1080x1080', platform: 'Community / Square', orientation: 'Balanced Square', layoutRule: 'Compact 1:1 square poster: tightly cropped hero close-up and primary proof balanced side-by-side with punchy headline on top or bottom dark band.', safeZone: 'Maintain 8% outer padding on all 4 sides.' }
+};
+
+const YT_INTENT_RULES = {
+  exposing: { id: 'exposing', label: '🔍 Exposing / खंडन', mood: 'debate', fmt: 'debate', rule: 'Refuting a false claim or myth using hard primary evidence/proofs.' },
+  shock: { id: 'shock', label: '😱 Shock / रहस्य', mood: 'shock', fmt: 'mystery_rev', rule: 'Revealing a stunned, unexpected historical or scientific discovery.' },
+  tribute: { id: 'tribute', label: '🙏 Tribute / प्रशंसा', mood: 'authority', fmt: 'documentary', rule: 'Respectful celebration of heritage, scripture, or historical achievement (ZERO red debunk arrows or clash frames).' },
+  debate: { id: 'debate', label: '⚔️ Debate / Reply', mood: 'debate', fmt: 'debate', rule: 'Direct point-by-point reply or ideological clash between two viewpoints.' },
+  documentary: { id: 'documentary', label: '📚 Knowledge / Doc', mood: 'curiosity', fmt: 'documentary', rule: 'In-depth educational storytelling and forensic analytical breakdown.' }
+};
+
+const YT_MOOD_DIRECTIVES = {
+  curiosity: '99% identical facial bone structure from IMAGE #1, animated with INVESTIGATIVE CURIOSITY: one eyebrow raised, sharp analytical eyes locked on lens, slight 8-degree head tilt gesturing toward proof.',
+  shock: '99% identical facial bone structure from IMAGE #1 (zero distortion), animated with UNMISTAKABLE SHOCK & REVELATION: eyebrows raised high, eyes wide with bright catchlights, parted lips in genuine disbelief, leaning forward.',
+  debate: '99% identical facial bone structure from IMAGE #1 (and 2nd person if attached), animated with SHARP DEBATE INTENSITY: knitted furrowed eyebrows, challenging stare into lens, firm assertive expression, pointing hand gesture.',
+  authority: '99% identical facial bone structure from IMAGE #1, animated with COMMANDING DOCUMENTARY GRAVITAS: intense focused eyes, calm determined brow, poised 3/4 chest-up stance.'
+};
+
+function detectThumbIntent(title = '', desc = '', formatId = 'auto') {
+  const blob = `${title} ${desc}`.toLowerCase();
+  if (/(गलत|झूठ|धोखा|फर्जी|पर्दाफाश|बेनकाब|खंडन|expose|debunk|fake|myth|lie|false)/i.test(blob)) return YT_INTENT_RULES.exposing;
+  if (/(बनाम|\bvs\.?\b|डिबेट|debate|बहस|जवाब|reply|rebuttal)/i.test(blob) || formatId === 'debate') return YT_INTENT_RULES.debate;
+  if (/(महाराणा|शिवाजी|शंकराचार्य|बुद्ध|विवेकानंद|चाणक्य|गौरव|विरासत|सम्मान|तारीफ|tribute|greatness|glory)/i.test(blob)) return YT_INTENT_RULES.tribute;
+  if (/(चौंका|शॉक|रहस्य|गायब|मिला|खतरनाक|shock|mystery|secret|hidden|!)/i.test(blob) || formatId === 'mystery_rev') return YT_INTENT_RULES.shock;
+  return YT_INTENT_RULES.documentary;
+}
+
+function getEffectiveThumbIntent(title = '', desc = '', tl = {}) {
+  if (tl.intent && tl.intent !== 'auto' && YT_INTENT_RULES[tl.intent]) return YT_INTENT_RULES[tl.intent];
+  return detectThumbIntent(title, desc, tl.formatId || 'auto');
+}
+
+function splitHookIntoTwoLines(hookRaw = '') {
+  const cleaned = String(hookRaw || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return { line1: 'असली प्रमाण?', line2: '' };
+  if (cleaned.includes('|')) {
+    const parts = cleaned.split('|').map(x => x.trim()).filter(Boolean);
+    return { line1: parts[0] || '', line2: parts.slice(1).join(' ') };
+  }
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  if (words.length <= 3 && [...cleaned].length <= 22) return { line1: cleaned, line2: '' };
+  const mid = Math.ceil(words.length / 2);
+  return { line1: words.slice(0, mid).join(' '), line2: words.slice(mid).join(' ') };
+}
+
+function enforceThumbPunchlineCap(rawHook = '', maxWords = 4) {
+  const cleaned = String(rawHook || '').replace(/\*{2,}/g, '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  const trailing = new Set(['का', 'की', 'के', 'में', 'को', 'से', 'पर', 'और', 'या', 'है', 'हैं', 'था', 'थे', 'थी', 'कि', 'जो', 'तो', 'of', 'in', 'on', 'the', 'and', 'or', 'is', 'are', 'to', 'for']);
+  const trimTrailing = (arr) => {
+    const out = [...arr];
+    while (out.length > 1 && trailing.has(out[out.length - 1].toLowerCase())) out.pop();
+    return out;
+  };
+  const genericFillerRe = /^(असली सच|सबसे बड़ा रहस्य|पूरा सच|बड़ा सबूत|पूरी कहानी|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष|real truth|the truth)[!?.]*$/i;
+  const parts = cleaned.split('|').map(s => s.trim()).filter(Boolean);
+  if (parts.length >= 2) {
+    let w1 = parts[0].split(/\s+/).filter(Boolean);
+    const p2Text = parts.slice(1).join(' ').trim();
+    if (w1.length >= 2 && genericFillerRe.test(p2Text)) return trimTrailing(w1.slice(0, maxWords)).join(' ');
+    let w2 = p2Text.split(/\s+/).filter(Boolean);
+    if (w1.length + w2.length > maxWords) {
+      const half = Math.max(1, Math.floor(maxWords / 2));
+      w1 = trimTrailing(w1.slice(0, half));
+      w2 = trimTrailing(w2.slice(0, Math.max(1, maxWords - w1.length)));
+    }
+    return `${w1.join(' ')} | ${w2.join(' ')}`;
+  }
+  const allW = trimTrailing(cleaned.split(/\s+/).filter(Boolean).slice(0, maxWords));
+  if (allW.length <= 3) return allW.join(' ');
+  const mid = Math.ceil(allW.length / 2);
+  return `${allW.slice(0, mid).join(' ')} | ${allW.slice(mid).join(' ')}`;
+}
+
+function computeThumbCtrScore(hookRaw = '', shortCode = 'A') {
+  const { line1, line2 } = splitHookIntoTwoLines(hookRaw);
+  const w1 = line1.trim().split(/\s+/).filter(Boolean).length;
+  const w2 = line2.trim().split(/\s+/).filter(Boolean).length;
+  let score = 88;
+  let tip = 'Optimal punchy hook for mobile feeds.';
+  if (w1 > 4 || w2 > 4) { score -= 9; tip = 'Keep lines 2–4 words for instant 0.5s mobile readability.'; }
+  else if (w1 >= 2 && w2 <= 3) { score += 7; tip = 'Sharp 2–4 word paradox contrast — high mobile CTR.'; }
+  if (shortCode === 'A') score = Math.min(98, score + 2);
+  return { score: Math.max(72, Math.min(98, score)), tip };
+}
+
+function getThumbCategoryColorSpec(nicheName = '') {
+  const n = nicheName.toLowerCase();
+  let catTone = 'Deep Royal Cobalt-Obsidian backdrop (#071020 to #0C1A33) contrasted with True-Gold Amber Rim Light (#FFD700) and museum-lit artifact detail.';
+  if (/religion|philosophy|संस्कृत|धर्म/.test(n)) catTone = 'Deep Midnight Indigo-Obsidian (#090E1C) with Sacred Gold Rim Glow (#FFD700) & true-color ivory highlights.';
+  else if (/tech|ai/.test(n)) catTone = 'Matte Obsidian-Slate (#0A0F18) with True Electric Cyan (#00D4FF) rim + Warm Amber accent.';
+  else if (/finance|business/.test(n)) catTone = 'Obsidian Charcoal (#090E16) with Emerald-Mint (#10B981) + Pure Gold (#FFD700) rim separation.';
+  else if (/science|space/.test(n)) catTone = 'Deep Space Obsidian (#070C18) with Cobalt-Cyan (#38BDF8) + Warm Tungsten (#FF9F33) dual rim.';
+  return `GLOSSY PURE-HD COMMERCIAL STUDIO GRADE (ADOBE CAMERA RAW S-CURVE): (1) Crisp specular catchlights in pupils, rich blacks #05070B, ZERO flat muddy haze; (2) 5400K neutral-natural skin tones with real micro-pores (NEVER plastic CGI); (3) -2.5 EV dark contrasting backdrop with 2px Electric Gold/Cyan rim separation. PALETTE: ${catTone}`;
+}
+
+function getThumbForensicCueSpec(intentId, hasExtraImgs) {
+  if (intentId === 'tribute') {
+    return 'FORENSIC CUE (DIGNIFIED TRIBUTE MODE): ZERO red debunk arrows or crosses! Use a Golden Museum Spotlight & optionally a subtle 2x Illuminated Manuscript Loupe with soft drop shadow.';
+  }
+  const parts = [];
+  if (hasExtraImgs) parts.push('ASSET ZOOM POP-OUT: Keep attached book/inscription/artifact AS-IS and add a crisp 2.5x Circular Magnifier Loupe over key evidence with #FFD700 rim.');
+  if (intentId === 'exposing' || intentId === 'debate') {
+    parts.push('EXPOSING CALLOUT (MAX 1-2 CLEAN CUES): Add 1 sleek minimalist Red/Gold Arrow (#FF3B30/#FFD700) + 1 Forensic Circle isolating the disproven detail (never spam arrows).');
+  } else {
+    parts.push('MYSTERY SPOTLIGHT CUE: Use a crisp radial light beam or gold loupe ring isolating the hidden detail so eyes lock in 0.3s.');
+  }
+  return parts.join(' ') + ' NEVER place arrows or strokes across headline typography.';
+}
+
+function getThumbPosePatternSpec(sc, fmtId, nicheObj, intentId, patternOv = 'auto') {
+  const isDebate = fmtId === 'debate' || intentId === 'debate' || intentId === 'exposing';
+  if (patternOv === 'yellow_split' || (patternOv === 'auto' && sc === 'B')) {
+    return 'DESIGN PATTERN (3-PANEL YELLOW DIAGONAL SPLIT + 3D OVERLAP): Split frame with razor-sharp diagonal #FFD700 Golden-Yellow divider line (~6px), with Hero Subject overlapping slightly IN FRONT for 3D depth. Host in sharp 30deg 3/4 chest-up posture reacting with intensity.';
+  }
+  if (patternOv === 'faceoff' || (patternOv === 'auto' && sc === 'C')) {
+    return 'DESIGN PATTERN (LOW-ANGLE 24mm MONUMENTAL SCALE): Dramatic wide perspective pitting foreground Proof/Monument on Left-Center against Hero Subject on Right Third, volumetric god-rays behind.';
+  }
+  return (nicheObj?.heritageLock && !isDebate)
+    ? 'DESIGN PATTERN (IMPERIAL 3-LAYER HERITAGE + STUDIO GLOSS): Foreground artifact, midground monumental architecture, Foreground Hero Portrait on Right with golden rim-light & clean dark scrim on Left for headline.'
+    : 'DESIGN PATTERN (ULTRA-CLOSE STUDIO TENSION): Massive 85mm close-up portrait filling 60% height on one third, opposed by illuminated primary proof/subject in dark cobalt contrast backdrop.';
+}
+
+function renderFontBlueprintDataUrl(hookRaw, fontFam = 'Khand', lineMode = '2line') {
+  try {
+    if (typeof document === 'undefined' || !document.createElement) return null;
+    const { line1, line2: rawL2 } = splitHookIntoTwoLines(hookRaw || 'असली प्रमाण?');
+    const l1 = String(line1 || 'असली प्रमाण?').trim();
+    const l2 = (lineMode === '1line' || !rawL2) ? '' : String(rawL2).trim();
+    const c = document.createElement('canvas');
+    c.width = 960; c.height = 420;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#071020'; ctx.fillRect(0, 0, 960, 420);
+    ctx.fillStyle = '#11192e'; ctx.fillRect(0, 0, 960, 52);
+    ctx.fillStyle = '#10B981'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(`FONT SPECIMEN: ${fontFam.toUpperCase()} (${l2 ? '2-LINE' : 'STRICT 1-LINE'})`, 480, 34);
+    ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 5;
+    if (!l2) {
+      ctx.fillStyle = '#FFD700';
+      ctx.font = `700 96px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+      ctx.fillText(l1, 480, 225, 880);
+    } else {
+      ctx.fillStyle = '#FFD700';
+      ctx.font = `700 80px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+      ctx.fillText(l1, 480, 170, 880);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `700 72px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+      ctx.fillText(l2, 480, 265, 880);
+    }
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.fillStyle = '#11192e'; ctx.fillRect(0, 336, 960, 84);
+    ctx.fillStyle = '#ffb95f'; ctx.font = `700 26px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+    ctx.fillText('अ आ इ क ख ग घ च ज ट त द न प ब म य र ल व श स ह  |  A B C D E F 0 1 2 3 4 5', 480, 386, 900);
+    return c.toDataURL('image/png');
+  } catch (e) { return null; }
+}
+
+function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
+  const sz = YT_THUMB_SIZES_DB[tl.sizeRatio] || YT_THUMB_SIZES_DB['16:9'];
+  const fontName = (cls?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
+  const lineMode = tl.lineMode || '2line';
+  const rawH1 = String(vr.hook1 || concept?.hookHindi || 'असली प्रमाण?').trim();
+  const rawH2 = lineMode === '1line' ? '' : String(vr.hook2 || '').trim();
+  const intent = getEffectiveThumbIntent(title, facts, tl);
+  const moodKey = (tl.mood && tl.mood !== 'auto') ? tl.mood : intent.mood;
+  const moodDir = YT_MOOD_DIRECTIVES[moodKey] || YT_MOOD_DIRECTIVES.curiosity;
+  const sc = (vr.shortCode || vr.id || 'A').toUpperCase();
+  const hasExtraImgs = Boolean((tl.selectedWikiUrls || []).length || tl.opponentPhoto);
+
+  let personRelLock = '';
+  if (tl.hostPhoto && (fmtObj.id === 'debate' || intent.id === 'exposing' || intent.id === 'debate')) {
+    personRelLock = `\n• TWO-PERSON DEBATE/REPLY LOCK (${tl.debatePhotoMode}): Frame Creator (IMAGE #1) in sharp analytical rebuttal posture vs Opposing Claim/Person (${tl.debatePhotoMode === 'both' ? 'Attached Opponent Photo' : (tl.opponentAiPrompt || 'opposing figure')}) across split contrast.`;
+  } else if (tl.hostPhoto && intent.id === 'tribute') {
+    personRelLock = `\n• HOST + TRIBUTE LOCK: Frame Creator (IMAGE #1) respectfully presenting/gesturing toward the revered heritage site or artifact under warm golden spotlight (zero adversarial clash).`;
+  }
+
+  const refCount = (tl.selectedWikiUrls || []).length + (tl.opponentPhoto ? 1 : 0);
+  const manifestLines = [];
+  if (tl.hostPhoto || refCount) {
+    manifestLines.push('=== ATTACHED IMAGES MANIFEST (USE ALL ATTACHED IMAGES EXACTLY!) ===');
+    if (tl.hostPhoto) manifestLines.push('• IMAGE #1: Creator Real Portrait (99% biometric identity lock — NEVER alter facial bone structure/eyes/glasses).');
+    manifestLines.push(`• FONT BLUEPRINT SHEET: Exact ${fontName.toUpperCase()} geometry reference for headline rendering.`);
+    if (tl.opponentPhoto) manifestLines.push('• ATTACHED OPPONENT PHOTO: Include AS-IS on opposing split half with rim lighting.');
+    (tl.selectedWikiUrls || []).slice(0, 4).forEach((u, idx) => manifestLines.push(`• EVIDENCE PHOTO #${idx + 1}: "${u}" — Composite cleanly with Camera Raw grading; NEVER redraw historical inscription/artifact.`));
+  }
+
+  const typoBlock = rawH2
+    ? `• 2-LINE HEADLINE LOCK (${fontName.toUpperCase()}):\n  - LINE 1: "${rawH1}" -> '${fontName} Bold', SOLID GOLDEN YELLOW (#FFD700)\n  - LINE 2: "${rawH2}" -> '${fontName} Bold', SOLID PURE WHITE (#FFFFFF)`
+    : `• STRICT 1-LINE GIANT HEADLINE LOCK (${fontName.toUpperCase()} — DO NOT ADD A 2ND LINE!):\n  - SINGLE LINE ONLY: "${rawH1}" -> '${fontName} Bold', SOLID GOLDEN YELLOW (#FFD700) with crisp black 3D drop shadow.`;
+
+  const heritageBlock = cls?.heritageLock
+    ? '\n• MUSEUM & HERITAGE SAFETY LOCK: Respectful National Geographic educational aesthetic; depict ancient sculptures/temples in carved stone/bronze museum dignity with crisp ceremonial drape/bust framing.'
+    : '';
+
+  const headlineSummary = rawH2 ? `Line 1: "${rawH1}" | Line 2: "${rawH2}"` : `1-Line Headline: "${rawH1}" (DO NOT add a 2nd line!)`;
+  const promptBody = `${manifestLines.length ? manifestLines.join('\n') + '\n\n' : ''}You are a Senior YouTube Thumbnail Designer & Adobe Photoshop CC Compositor.
+Create a DSLR-authentic, ultra-detailed ${sz.ratio} (${sz.resolution}px, ${sz.orientation}) ${sz.platform} Thumbnail:
+• Niche & Format: ${cls?.niche || 'Documentary'} | ${fmtObj.name} — ${concept?.subStyleName || fmtObj.subStyles[0]?.name} (Variant ${sc})
+• Video Title: "${(title || '').slice(0, 120)}"
+• Topic Context: "${(facts || title || '').slice(0, 260)}"
+
+=== STEP 0 — CTR TITLE RANKING GATE ===
+• Proposed Hook: ${headlineSummary}
+• Score out of 10 against Video Title for Hindi YouTube CTR. If >=8/10, state score briefly & GENERATE IMMEDIATELY. If <8/10, offer 3 punchier 2–4 word alternatives ([1], [2], [3]) first.
+
+=== STEP 1 — DSLR REALISM & MANDATORY PHOTO CHECK ===
+• Check if Creator Portrait (IMAGE #1) is attached. If NOT uploaded yet and no 'skip' instruction, briefly invite upload first; once attached, preserve 99% biometric identity.
+• ${getThumbCategoryColorSpec(cls?.niche || '')}
+• MAX 3 ELEMENTS RULE: (1) Expressive Creator Portrait, (2) ONE large Primary Proof/Artifact, (3) ONE clean deep atmospheric scene. NO crowds or tiny background faces. Keep bottom-right clear for timestamp.${personRelLock}
+• ${getThumbForensicCueSpec(intent.id, hasExtraImgs)}
+
+=== STEP 2 — VARIANT ${sc} COMPOSITION & POSE ===
+• Scene: ${concept?.whatIsShown || vr.angle || 'Focused primary proof balanced with creator reaction'}
+• Layout (${sz.ratio}): ${sz.layoutRule}
+• Safe Zone: ${sz.safeZone}
+• Pose & Pattern: ${getThumbPosePatternSpec(sc, fmtObj.id, cls, intent.id, tl.patternOverride)}
+• Mood Directive: ${moodDir}
+• ${vr.lighting || '-2.5 EV Deep Cobalt-Obsidian backdrop (#071020) + 2px Gold (#FFD700) / Cyan (#00D4FF) rim light'}
+
+=== STEP 3 — TYPOGRAPHY LOCK ===
+${typoBlock}
+• Keep spelling/matras 100% accurate with dark vignette scrim behind text. Zero neon outline boxes or brush clutter.${heritageBlock}`;
+
+  return intent.id === 'tribute'
+    ? promptBody.replace(/\bcrimson\b|\bRed\b/gi, 'Warm Gold')
+    : promptBody;
+}
+
+function stripPromptGatesForDirectApi(fullPrompt = '') {
+  return String(fullPrompt || '')
+    .replace(/=== STEP 0 — CTR TITLE RANKING GATE ===[\s\S]*?(?==== STEP 1)/i, '')
+    .replace(/• Check if Creator Portrait[\s\S]*?biometric identity\./i, '• GENERATE THE FINAL 8K THUMBNAIL IMAGE DIRECTLY NOW using all attached images and rules below.');
+}
+
+function buildFallbackSixConcepts(topicTitle, factsText, cls, fmtObj, intentObj) {
+  const cleanT = (topicTitle || 'विषय').trim();
+  const shortEnt = cleanT.split(/[:|\-–—?]/)[0].trim().split(/\s+/).slice(0, 3).join(' ') || 'प्राचीन प्रमाण';
+  const subs = fmtObj.subStyles || [];
+  const sampleHooks = [
+    { hi: `${shortEnt} | बड़ा सबूत!`, hg: `${shortEnt} | PROOF!`, en: `${shortEnt} | REAL PROOF` },
+    { hi: `${shortEnt}? | सच गायब!`, hg: `KYA ${shortEnt}? | TRUTH`, en: `REAL ${shortEnt}?` },
+    { hi: `2,500 साल | शिलालेख सच!`, hg: `2500 YEARS | INSCRIPTION`, en: `2500 YRS | PROOF` },
+    { hi: `1 सवाल | जवाब गायब!`, hg: `1 SAWAL | NO ANSWER!`, en: `1 QUESTION | NO REPLY` },
+    { hi: `किताबों से | क्यों गायब?`, hg: `BOOKS SE | GAYAB KYON?`, en: `MISSING FROM BOOKS?` },
+    { hi: `${shortEnt} | नई खोज!`, hg: `${shortEnt} | NEW FIND!`, en: `${shortEnt} | DISCOVERY` }
+  ];
+  return Array.from({ length: 6 }, (_, i) => {
+    const sub = subs[i % subs.length] || { id: 'doc', name: fmtObj.name, blueprint: 'Balanced rule-of-thirds composition.' };
+    const hk = sampleHooks[i];
+    return {
+      num: i + 1,
+      title: `${sub.name}: ${shortEnt}`,
+      subStyleName: sub.name,
+      subStyleBlueprint: sub.blueprint,
+      whatIsShown: `${sub.blueprint} Features crisp focal proof for "${cleanT}".`,
+      whatIsShownHindi: `${sub.name} शैली में मुख्य व्यक्ति व "${shortEnt}" का प्रमुख प्रमाण आमने-सामने दिखेगा।`,
+      whyItWorks: `Combines ${sub.name} contrast with immediate ${intentObj.label} curiosity.`,
+      whyItWorksHindi: `मोबाइल फ़ीड में तुरंत ध्यान खींचने वाला हाई-कंट्रास्ट फ़ॉर्मैट और 2-4 शब्द का पैराडॉक्स हुक।`,
+      hookHindi: enforceThumbPunchlineCap(hk.hi, 4),
+      hookHinglish: enforceThumbPunchlineCap(hk.hg, 4),
+      hookEnglish: enforceThumbPunchlineCap(hk.en, 4)
+    };
+  });
+}
+
+async function urlToCompressedDataUrl(url, maxDim = 960) {
+  if (!url) return '';
+  if (String(url).startsWith('data:image/')) return url;
+  return new Promise((resolve) => {
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const sc = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round((img.width || 512) * sc));
+          c.height = Math.max(1, Math.round((img.height || 512) * sc));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.88));
+        } catch (e) { resolve(''); }
+      };
+      img.onerror = () => resolve('');
+      img.src = url;
+    } catch (e) { resolve(''); }
   });
 }
 
@@ -4690,47 +5108,91 @@ function autoClassifyTopicClient(text, forceFormat = 'auto', fontOverride = 'aut
 }
 
 function buildVariantPromptFromData(vr, topicTitle, factsText, cls, tl) {
-  const sizeRule = tl.sizeRatio === '9:16'
-    ? '9:16 vertical Shorts safe-zone (keep top 15% and bottom 25% clear of text)'
-    : tl.sizeRatio === '1:1'
-    ? '1:1 square centered composition'
-    : '16:9 widescreen YouTube thumbnail (keep bottom-right corner empty for duration timestamp)';
-  const heritageStr = cls.heritageLock ? ' Strict Museum & Heritage Safety Lock (G-rated respectful educational aesthetic).' : '';
-  const cleanTitle = (topicTitle || 'YouTube Video').slice(0, 90);
-
-  let debateInstr = '';
-  if (cls.format === 'debate' && vr.id === 'B') {
-    if (tl.debatePhotoMode === 'both') {
-      debateInstr = ' Split-screen Debate layout: Host photo on Left (confident) vs Opponent photo on Right (surprised/questioning), electric divider line + "VS" badge in center.';
-    } else if (tl.debatePhotoMode === 'my_plus_ai') {
-      debateInstr = ` Split-screen Debate layout: Host photo on Left vs AI-generated Opponent on Right (${tl.opponentAiPrompt || 'serious scholar in dramatic rim light'}), sharp VS divider in center.`;
-    } else {
-      debateInstr = ' Symbolic Debate Face-Off: two opposing microphones/texts facing each other across a glowing crack line.';
-    }
-  }
-
-  const isOneLine = tl.lineMode === '1line' || !String(vr.hook2 || '').trim();
-  const headlineSpec = isOneLine
-    ? `STRICT 1-LINE ONLY Headline in ${cls.font} Bold: "${vr.hook1}" (Do NOT add any second line or extra subtitle!).`
-    : `Exact 2-line ${cls.font} Bold headline: Line 1 "${vr.hook1}" / Line 2 "${vr.hook2}" in high-contrast negative space.`;
-  const placementMap = tl.hostPhoto
-    ? (vr.id === 'B' ? ' Placement Map: Host Photo (Left Foreground) vs Opponent/Evidence (Right Foreground).' : ' Placement Map: Host Photo (Left/Right Foreground) + Evidence/Topic Photo (Opposite Side).')
-    : '';
-  return `${sizeRule}. Niche: ${cls.niche} (${cls.subNiche}). Visual style: ${vr.angle}.${debateInstr}${placementMap} Topic: "${cleanTitle}". Key context: ${(factsText || cleanTitle).slice(0, 180)}. ${headlineSpec}${heritageStr}`;
+  const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
+  const concept = (tl.concepts && tl.concepts[tl.selectedConceptIdx || 0]) || {
+    num: 1,
+    title: topicTitle,
+    subStyleName: (fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0])?.name || fmtObj.name,
+    whatIsShown: vr.angle || fmtObj.shortDesc
+  };
+  return buildProThumbPrompt(vr, concept, fmtObj, cls, topicTitle, factsText, tl);
 }
 
 function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
   const cleanTitle = (topicTitle || '').trim() || 'Your Topic';
-  const words = cleanTitle.split(/\s+/).filter(Boolean);
-  const h1 = words.slice(0, 3).join(' ') || 'असली सच';
-  const h2 = words.slice(3, 6).join(' ') || 'पूरा प्रमाण देखें!';
+  const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
+  const intentObj = getEffectiveThumbIntent(cleanTitle, factsText, tl);
+  const concept = (tl.concepts && tl.concepts[tl.selectedConceptIdx || 0]) || buildFallbackSixConcepts(cleanTitle, factsText, cls, fmtObj, intentObj)[0];
+  const hooksList = tl.hooksPreview || [];
+  const customLocked = String(tl.customLockedHook || '').trim();
+  const lockedIdx = tl.lockedHookIdx ?? 0;
+  const lockedObj = (!customLocked && lockedIdx !== 'all' && hooksList[lockedIdx]) ? hooksList[lockedIdx] : null;
 
-  const raw = [
-    { id: 'A', label: `Variant A — ${cls.patterns[0].split(':')[0]}`, hook1: h1, hook2: h2, angle: cls.patterns[0] },
-    { id: 'B', label: cls.format === 'debate' ? 'Variant B — Debate Face-Off (VS)' : `Variant B — ${cls.patterns[1].split(':')[0]}`, hook1: cls.format === 'debate' ? 'सीधी बहस (LIVE)' : 'दावा बनाम सच', hook2: cls.format === 'debate' ? 'कौन सही, कौन गलत?' : h1, angle: cls.patterns[1] },
-    { id: 'C', label: `Variant C — ${cls.patterns[2].split(':')[0]}`, hook1: h1, hook2: '3 सेकंड में समझें!', angle: cls.patterns[2] }
+  const pickHook = (i, fallbackHi, fallbackHg, fallbackEn) => {
+    if (customLocked) return { hindi: customLocked, hinglish: customLocked, english: customLocked };
+    if (lockedObj) return { hindi: lockedObj.hindi || fallbackHi, hinglish: lockedObj.hinglish || fallbackHg, english: lockedObj.english || fallbackEn };
+    const slot = hooksList[i];
+    return {
+      hindi: (slot?.hindi) || concept.hookHindi || fallbackHi,
+      hinglish: (slot?.hinglish) || concept.hookHinglish || fallbackHg,
+      english: (slot?.english) || concept.hookEnglish || fallbackEn
+    };
+  };
+
+  const hA = pickHook(0, concept.hookHindi || 'बड़ा प्रमाण?', concept.hookHinglish || 'REAL PROOF?', concept.hookEnglish || 'REAL PROOF?');
+  const hB = pickHook(1, intentObj.id === 'debate' || fmtObj.id === 'debate' ? '1 सवाल | जवाब गायब!' : 'दावा बनाम | असली प्रमाण', 'CLAIM VS | REAL PROOF', 'MYTH VS | REAL FACT');
+  const hC = pickHook(2, concept.hookHindi || 'अनकहा सच?', concept.hookHinglish || 'UNTOLD FACT?', concept.hookEnglish || 'THE UNTOLD TRUTH');
+
+  const specs = [
+    {
+      id: 'A', shortCode: 'A',
+      label: `Variant A — Hero Close-Up & Proof`,
+      angle: `${concept.subStyleName || fmtObj.name}: Hero Close-Up + Primary Proof`,
+      lighting: '-2.5 EV Deep Cobalt-Obsidian backdrop (#071020) + 2px Gold (#FFD700) rim light + spotlight on proof',
+      hooks: hA, activeLang: 'hindi',
+      hindiGuide: {
+        layout: 'दाईं तरफ मुख्य व्यक्ति/चेहरा क्लोज़-अप, बीच में चमकता हुआ मुख्य सबूत, बाईं तरफ गहरे बैकग्राउंड पर बोल्ड टाइटल।',
+        cameraExp: '85mm पोर्ट्रेट लेंस + गहरा जिज्ञासु/चौंकाने वाला भाव (99% असली चेहरा लॉक)।',
+        lightingStyle: 'सब्जेक्ट पर सुनहरी रिम-लाइट और -2.5 EV कोबाल्ट-ब्लैक बैकग्राउंड कंट्रास्ट।'
+      }
+    },
+    {
+      id: 'B', shortCode: 'B',
+      label: (fmtObj.id === 'debate' || intentObj.id === 'debate' || intentObj.id === 'exposing') ? `Variant B — Dual VS Diagonal Split` : `Variant B — 3-Panel Yellow Split`,
+      angle: `3-Panel Yellow Diagonal Split (#FFD700) + 3D Overlap Contrast`,
+      lighting: 'Dual-tone chiaroscuro split: Warm Crimson/Gold Left vs Crisp Emerald/Cyan Spotlight Right',
+      hooks: hB, activeLang: 'hindi',
+      hindiGuide: {
+        layout: 'तिरेछे पीले (#FFD700) डिवाइडर से बंटी स्प्लिट स्क्रीन — एक तरफ दावा/विरोधी और दूसरी तरफ असली प्रमाण + आगे उभरता चेहरा।',
+        cameraExp: 'लो-एंगल 35mm ड्रामाई फ्रेम, तीखी नज़र और पॉइंटिंग जेस्चर।',
+        lightingStyle: 'दो रंगों का तेज़ कंट्रास्ट (गर्म लाल-गोल्ड बनाम ठंडा सियान/एमराल्ड) और साफ़ सेफ़-ज़ोन स्क्रिम।'
+      }
+    },
+    {
+      id: 'C', shortCode: 'C',
+      label: `Variant C — 24mm Cinema Scale & Reveal`,
+      angle: `24mm IMAX Scale Tableau + Foreground Evidence inset`,
+      lighting: 'Volumetric god-rays + deep obsidian shadows + metallic/carved stone micro-detailing',
+      hooks: hC, activeLang: 'hindi',
+      hindiGuide: {
+        layout: 'Netflix/NatGeo पोस्टर जैसी भव्य गहराई — पीछे पूरा दृश्य, कोने में ज़ूम किया हुआ सबूत, ऊपर-बाएँ बोल्ड टाइटल।',
+        cameraExp: '24mm वाइड-एंगल कमांडिंग स्टांस व सिनेमैटिक लाइट किरणें।',
+        lightingStyle: 'ऊपर से आती सुनहरी किरणें (God-Rays) और डीप ऑब्सिडियन परछाई।'
+      }
+    }
   ];
-  return raw.map(vr => ({ ...vr, prompt: buildVariantPromptFromData(vr, cleanTitle, factsText, cls, tl) }));
+
+  return specs.map(vr => {
+    const chosenStr = vr.hooks[vr.activeLang] || vr.hooks.hindi;
+    const { line1, line2 } = splitHookIntoTwoLines(chosenStr);
+    const out = {
+      ...vr,
+      hook1: line1,
+      hook2: tl.lineMode === '1line' ? '' : line2
+    };
+    out.prompt = buildVariantPromptFromData(out, cleanTitle, factsText, cls, tl);
+    return out;
+  });
 }
 
 function renderThumbnailView() {
@@ -4738,64 +5200,84 @@ function renderThumbnailView() {
   const tl = state.thumbLab;
   const det = tl.detected;
   const activeTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || 'Your Video Title');
+  const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
+  const activeSub = fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0];
+  const activeConcept = (tl.concepts && tl.concepts[tl.selectedConceptIdx || 0]) || null;
+  const effectiveIntent = getEffectiveThumbIntent(activeTitle, tl.docText || v.transcript || '', tl);
   const fonts = [
-    { id: 'auto', label: 'Font: Auto (AI Niche)' },
+    { id: 'auto', label: 'Font: Auto (Niche)' },
     { id: 'Khand', label: 'Khand Bold (Viral Hindi)' },
     { id: 'Teko', label: 'Teko Bold (Debate/News)' },
     { id: 'Rozha One', label: 'Rozha One (Royal/History)' },
-    { id: 'Poppins', label: 'Poppins ExtraBold (Tech)' },
-    { id: 'Anton', label: 'Anton Impact (Finance)' },
-    { id: 'Bebas Neue', label: 'Bebas Neue (Science)' },
-    { id: 'Montserrat', label: 'Montserrat (Clean)' }
+    { id: 'Poppins', label: 'Poppins ExtraBold' },
+    { id: 'Anton', label: 'Anton Impact' },
+    { id: 'Bebas Neue', label: 'Bebas Neue (Doc)' },
+    { id: 'Montserrat', label: 'Montserrat Black' }
   ];
 
   return `
     ${moduleHeader('thumbnail', `
-      <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
-        <select id="thumbFontSel" class="w-full sm:w-auto text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 min-w-0 truncate">
-          ${fonts.map(f => `<option value="${f.id}" ${tl.selectedFont === f.id ? 'selected' : ''}>${f.label}</option>`).join('')}
-        </select>
-        <select id="thumbSizeSel" class="w-full sm:w-auto text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 min-w-0">
-          <option value="16:9" ${tl.sizeRatio === '16:9' ? 'selected' : ''}>16:9 YouTube</option>
+      <div class="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        <select id="thumbSizeSel" class="w-full sm:w-auto text-xs font-medium bg-white border border-warmborder rounded-xl px-2 py-1.5 min-w-0">
+          <option value="16:9" ${tl.sizeRatio === '16:9' ? 'selected' : ''}>16:9 YT</option>
           <option value="9:16" ${tl.sizeRatio === '9:16' ? 'selected' : ''}>9:16 Shorts</option>
+          <option value="4:5" ${tl.sizeRatio === '4:5' ? 'selected' : ''}>4:5 Feed</option>
           <option value="1:1" ${tl.sizeRatio === '1:1' ? 'selected' : ''}>1:1 Square</option>
         </select>
-        <select id="thumbLineModeSel" class="w-full sm:w-auto text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 min-w-0">
-          <option value="2line" ${tl.lineMode === '2line' ? 'selected' : ''}>2-Line Hook</option>
-          <option value="1line" ${tl.lineMode === '1line' ? 'selected' : ''}>1-Line Only (Strict)</option>
+        <select id="thumbFontSel" class="w-full sm:w-auto text-xs font-medium bg-white border border-warmborder rounded-xl px-2 py-1.5 min-w-0 truncate">
+          ${fonts.map(f => `<option value="${f.id}" ${tl.selectedFont === f.id ? 'selected' : ''}>${f.label}</option>`).join('')}
         </select>
-        <select id="thumbFormatOverride" class="w-full sm:w-auto text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 min-w-0">
-          <option value="auto" ${tl.overrideFormat === 'auto' ? 'selected' : ''}>Format: Auto-Detect</option>
-          <option value="standard" ${tl.overrideFormat === 'standard' ? 'selected' : ''}>Force Standard</option>
-          <option value="debate" ${tl.overrideFormat === 'debate' ? 'selected' : ''}>Force Debate Skill</option>
+        <select id="thumbLineModeSel" class="w-full sm:w-auto text-xs font-medium bg-white border border-warmborder rounded-xl px-2 py-1.5 min-w-0">
+          <option value="2line" ${tl.lineMode === '2line' ? 'selected' : ''}>2-Line Hook</option>
+          <option value="1line" ${tl.lineMode === '1line' ? 'selected' : ''}>1-Line Only</option>
         </select>
       </div>
     `)}
 
-    <!-- STEP 1: TOPIC / PDF / CHANNEL INPUT -->
+    <!-- STEP 1: 6-SYSTEM FORMAT + SUB-STYLE + TOPIC/PDF + SMART INTENT -->
     <div class="bento-card p-4 sm:p-5 space-y-3.5">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <!-- 6 Thumbnail Formats Clean Grid (No clutter) -->
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-muted">6 Thumbnail Systems (${fmtObj.code}. ${escapeHtml(fmtObj.name)})</span>
+          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${escapeHtml(effectiveIntent.label)}</span>
+        </div>
+        <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+          ${Object.values(YT_THUMB_FORMATS_DB).map(f => {
+            const act = f.id === fmtObj.id;
+            return `<button type="button" data-thumb-fmt="${f.id}" class="thumb-fmt-pill px-2 py-2 rounded-xl text-[11px] font-bold border transition text-center truncate ${act ? 'bg-ink text-white border-ink shadow-xs' : 'bg-[#F7F6F2] text-ink border-warmborder hover:border-ink'}">${f.icon} ${escapeHtml(f.name.split('/')[0].trim())}</button>`;
+          }).join('')}
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center pt-0.5">
+          <div class="sm:col-span-5">
+            <select id="thumbSubStyleSel" class="w-full text-xs font-semibold bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2">
+              ${fmtObj.subStyles.map(s => `<option value="${s.id}" ${s.id === activeSub?.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="sm:col-span-7 text-[11px] text-muted leading-snug bg-[#F7F6F2] px-3 py-1.5 rounded-xl border border-warmborder truncate" title="${escapeHtml(activeSub?.blueprint || '')}">
+            <strong>Blueprint:</strong> ${escapeHtml(activeSub?.blueprint || fmtObj.shortDesc)}
+          </div>
+        </div>
+      </div>
+
+      <!-- Input Mode + Primary Action -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-warmborder">
         <div class="flex flex-wrap gap-1.5">
-          <button data-tl-mode="title" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'title' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">1. Enter Title</button>
-          <button data-tl-mode="doc" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'doc' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">2. Upload PDF / Word</button>
+          <button data-tl-mode="title" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'title' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">1. Title</button>
+          <button data-tl-mode="doc" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'doc' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">2. PDF / Word</button>
           <button data-tl-mode="video" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'video' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">3. Channel Video</button>
         </div>
-        <button id="runAgentThumbPipelineBtn" class="w-full sm:w-auto justify-center px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0">
-          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Build A/B/C Concepts
+        <button id="runAgentThumbPipelineBtn" class="w-full sm:w-auto justify-center px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Build 6 Concepts + A/B/C
         </button>
       </div>
 
       ${tl.inputMode === 'video' ? `
-        <div class="flex flex-col sm:flex-row gap-2 items-center">
-          <select id="thumbVideoPicker" class="w-full sm:flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs bg-[#F7F6F2] font-medium">
-            ${state.videos.length ? state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)} (CTR ${x.ctr}%)</option>`).join('') : '<option value="">No channel video synced yet — use Title or PDF mode</option>'}
-          </select>
-        </div>
+        <select id="thumbVideoPicker" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-[#F7F6F2] font-medium">
+          ${state.videos.length ? state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)} (CTR ${x.ctr}%)</option>`).join('') : '<option value="">No channel video synced yet — use Title or PDF mode</option>'}
+        </select>
       ` : tl.inputMode === 'title' ? `
-        <div class="space-y-1.5">
-          <input id="tlManualTitleInput" type="text" value="${escapeHtml(tl.manualTitle)}" placeholder="यहाँ अपना वीडियो टाइटल लिखें (जैसे: 'अशोक के शिलालेख: पाली बनाम संस्कृत का सच' या 'iPhone 17 vs S26 Camera Test')..." class="w-full px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
-          <details class="text-[11px] text-muted"><summary class="cursor-pointer font-semibold">How It Works</summary><ul class="list-disc pl-4 mt-1 space-y-0.5"><li>Enter a video title and click <strong>Analyze, Find Photos &amp; Build A/B/C</strong>.</li><li>The engine auto-detects niche, font, free-domain reference photos, and 3 distinct layouts.</li></ul></details>
-        </div>
+        <input id="tlManualTitleInput" type="text" value="${escapeHtml(tl.manualTitle)}" placeholder="अपना वीडियो टाइटल लिखें (जैसे: 'अशोक के शिलालेख: पाली बनाम संस्कृत का सच' या 'Gautam Buddha vs Fake Claims')..." class="w-full px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
       ` : `
         <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
           <label class="md:col-span-5 cursor-pointer border-2 border-dashed border-warmborder hover:border-ink rounded-xl p-3.5 text-center bg-[#F7F6F2] transition">
@@ -4807,46 +5289,65 @@ function renderThumbnailView() {
         </div>
       `}
 
-      ${det ? `
-        <div class="pt-2 border-t border-warmborder flex flex-wrap items-center gap-1.5">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-muted mr-1">Auto-Detected:</span>
-          <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-stone-100 text-ink">${escapeHtml(det.niche)}</span>
-          <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-stone-100 text-ink">${escapeHtml(det.subNiche)}</span>
-          <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${det.format === 'debate' ? 'bg-red-50 text-crimson border border-red-200' : 'bg-emerald-50 text-emerald-700'}">${det.format === 'debate' ? 'Debate Skill ON' : 'Standard Format'}</span>
-          <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800">Font: ${escapeHtml(det.font)}</span>
-          ${det.heritageLock ? `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Heritage Lock ON</span>` : ''}
+      <!-- Compact Intent + Collapsible Mood & Pattern Controls (Zero clutter) -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div class="flex flex-wrap items-center gap-1">
+          <span class="text-[10px] font-bold text-muted mr-1">Intent:</span>
+          ${[['auto', '🤖 Auto'], ['exposing', '🔍 Exposing'], ['shock', '😱 Shock'], ['tribute', '🙏 Tribute'], ['debate', '⚔️ Debate'], ['documentary', '📚 Doc']].map(([k, lbl]) => `
+            <button type="button" data-tl-intent="${k}" class="tl-intent-btn px-2 py-1 rounded-lg text-[10px] font-bold transition ${(tl.intent || 'auto') === k ? 'bg-ink text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink border border-warmborder'}">${lbl}</button>
+          `).join('')}
         </div>
-      ` : ''}
+        <details class="text-[11px]">
+          <summary class="cursor-pointer font-bold text-crimson select-none">⚙️ Mood &amp; Pattern (${escapeHtml(tl.mood || 'auto')} • ${escapeHtml(tl.patternOverride || 'auto')})</summary>
+          <div class="mt-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap gap-3">
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="text-[10px] font-bold text-muted">Mood:</span>
+              ${[['auto', 'Auto'], ['curiosity', 'Curiosity'], ['shock', 'Shock'], ['debate', 'Debate'], ['authority', 'Authority']].map(([m, l]) => `
+                <button type="button" data-tl-mood="${m}" class="tl-mood-btn px-2 py-0.5 rounded text-[10px] font-bold ${(tl.mood || 'auto') === m ? 'bg-crimson text-white' : 'bg-white border border-warmborder text-ink'}">${l}</button>
+              `).join('')}
+            </div>
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="text-[10px] font-bold text-muted">Pattern:</span>
+              ${[['auto', 'Auto'], ['heritage', 'Heritage 3-Layer'], ['yellow_split', 'Yellow Split'], ['faceoff', '24mm Faceoff']].map(([p, l]) => `
+                <button type="button" data-tl-pattern="${p}" class="tl-pattern-btn px-2 py-0.5 rounded text-[10px] font-bold ${(tl.patternOverride || 'auto') === p ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">${l}</button>
+              `).join('')}
+            </div>
+          </div>
+        </details>
+      </div>
     </div>
 
-    <!-- STEP 2: FREE-DOMAIN INTERNET PHOTOS + YOUR PHOTOS (DEBATE / HOST) -->
+    <!-- STEP 2: REF-IMAGE-FIRST WORKFLOW (CREATOR FACE + FONT BLUEPRINT + FREE INTERNET PHOTOS) -->
     <div class="bento-card p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-xs font-bold text-ink">Step 2: Select Reference Photos (Internet Free-Domain + Your Photos)</h2>
-
+          <h2 class="text-xs font-bold text-ink">Step 2: Ref-Image-First Lock (Your Face + Font Sheet + Proof Photos)</h2>
+          <p class="text-[10px] text-muted">99% चेहरे की पहचान और सटीक देवनागरी फ़ॉन्ट के लिए रेफ़रेंस इमेज चुनें</p>
         </div>
-        <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
-          <input id="strictPhotoLockCb" type="checkbox" ${tl.strictPhotoLock ? 'checked' : ''} class="rounded" />
-          Strict Photo Lock
-        </label>
+        <div class="flex items-center gap-3">
+          <button type="button" id="dlFontSpecBtn" class="text-[11px] font-bold text-ink bg-[#F7F6F2] hover:bg-stone-200 border border-warmborder px-2.5 py-1 rounded-lg">⬇ Font Blueprint</button>
+          <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
+            <input id="strictPhotoLockCb" type="checkbox" ${tl.strictPhotoLock ? 'checked' : ''} class="rounded" />
+            Strict Photo Lock
+          </label>
+        </div>
       </div>
 
       <div class="flex flex-col sm:flex-row gap-2">
-        <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery)}" placeholder="Search free internet photos (e.g. Ashoka Pillar, NASA Mars, Brain)..." class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
-        <button id="wikiSearchBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Find Free Internet Photos</button>
+        <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery)}" placeholder="Search free internet photos (e.g. Ashoka Pillar, Nalanda, Ancient Scroll)..." class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+        <button id="wikiSearchBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Find Free Photos</button>
         <label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink text-center shrink-0">
-          ${tl.hostPhoto ? '✓ Host Photo Added' : '+ Upload My Photo'}
+          ${tl.hostPhoto ? '✓ Face Locked (Change)' : '+ Upload My Face (IMAGE #1)'}
           <input id="tlHostPhotoInput" type="file" accept="image/*" class="hidden" />
         </label>
       </div>
 
       ${tl.wikiImages.length ? `
-        <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2 pt-1">
+        <div class="grid grid-cols-4 sm:grid-cols-8 gap-2 pt-1">
           ${tl.wikiImages.map((img, i) => {
             const isSel = tl.selectedWikiUrls.includes(img.url);
             return `
-              <button data-wiki-toggle="${i}" class="wiki-pick-btn relative rounded-xl overflow-hidden border-2 ${isSel ? 'border-emeraldpro ring-2 ring-emerald-200' : 'border-warmborder'} h-20 sm:h-16 bg-stone-100" title="${escapeHtml(img.title)}">
+              <button data-wiki-toggle="${i}" class="wiki-pick-btn relative rounded-xl overflow-hidden border-2 ${isSel ? 'border-emeraldpro ring-2 ring-emerald-200' : 'border-warmborder'} h-16 bg-stone-100" title="${escapeHtml(img.title)}">
                 <img src="${escapeHtml(img.thumb)}" alt="${escapeHtml(img.title)}" class="w-full h-full object-cover" />
                 <span class="absolute top-1 right-1 w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center ${isSel ? 'bg-emeraldpro text-white' : 'bg-black/60 text-white'}">${isSel ? '✓' : '+'}</span>
               </button>
@@ -4854,80 +5355,181 @@ function renderThumbnailView() {
           }).join('')}
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
-          <span>${tl.selectedWikiUrls.length} internet photo(s) selected</span>
+          <span>${tl.selectedWikiUrls.length} internet photo(s) attached as Evidence</span>
           <button id="dlRefSheetBtn" class="font-bold text-crimson hover:underline">Download Combined Reference Sheet PNG</button>
         </div>
       ` : ''}
 
-      ${(det && det.format === 'debate') ? `
-        <div class="pt-3 border-t border-warmborder space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-xs font-bold text-crimson">Debate Opponent Setup:</span>
-            <div class="flex gap-1.5">
-              <button data-debate-mode="both" class="debate-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ${tl.debatePhotoMode === 'both' ? 'bg-crimson text-white' : 'bg-stone-100'}">Both Photos</button>
-              <button data-debate-mode="my_plus_ai" class="debate-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ${tl.debatePhotoMode === 'my_plus_ai' ? 'bg-crimson text-white' : 'bg-stone-100'}">My Photo + AI Opponent</button>
-              <button data-debate-mode="symbolic" class="debate-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ${tl.debatePhotoMode === 'symbolic' ? 'bg-crimson text-white' : 'bg-stone-100'}">Symbolic VS</button>
-            </div>
+      ${(fmtObj.id === 'debate' || effectiveIntent.id === 'debate' || effectiveIntent.id === 'exposing') ? `
+        <div class="pt-2.5 border-t border-warmborder flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[11px] font-bold text-crimson">2-Person Split:</span>
+            <button data-debate-mode="both" class="debate-mode-btn px-2 py-1 rounded-lg text-[10px] font-semibold ${tl.debatePhotoMode === 'both' ? 'bg-crimson text-white' : 'bg-stone-100'}">Both Photos</button>
+            <button data-debate-mode="my_plus_ai" class="debate-mode-btn px-2 py-1 rounded-lg text-[10px] font-semibold ${tl.debatePhotoMode === 'my_plus_ai' ? 'bg-crimson text-white' : 'bg-stone-100'}">My Photo + AI</button>
+            <button data-debate-mode="symbolic" class="debate-mode-btn px-2 py-1 rounded-lg text-[10px] font-semibold ${tl.debatePhotoMode === 'symbolic' ? 'bg-crimson text-white' : 'bg-stone-100'}">Symbolic VS</button>
           </div>
           ${tl.debatePhotoMode === 'both' ? `
-            <label class="cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs font-semibold">
-              ${tl.opponentPhoto ? '✓ Opponent Photo Attached' : '+ Upload Opponent / Debater Photo'}
+            <label class="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F7F6F2] border border-warmborder text-[11px] font-semibold">
+              ${tl.opponentPhoto ? '✓ 2nd Person Attached' : '+ Upload 2nd Person'}
               <input id="tlOpponentPhotoInput" type="file" accept="image/*" class="hidden" />
             </label>
           ` : tl.debatePhotoMode === 'my_plus_ai' ? `
-            <input id="tlOpponentAiPromptInput" type="text" value="${escapeHtml(tl.opponentAiPrompt)}" placeholder="AI को निर्देश दें कि डिबेटर कैसा दिखे (जैसे: चश्मे वाला विद्वान, हल्की छाया में)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+            <input id="tlOpponentAiPromptInput" type="text" value="${escapeHtml(tl.opponentAiPrompt)}" placeholder="AI 2nd person description..." class="flex-1 min-w-[180px] px-2.5 py-1 rounded-lg border border-warmborder text-[11px]" />
           ` : ''}
         </div>
       ` : ''}
     </div>
 
-    <!-- STEP 3: A, B, C VARIANTS (BALANCED RESPONSIVE GRID) -->
+    <!-- STEP 3: 2-4 WORD PUNCHLINE HOOKS + 6 CONCEPTS SWITCHER (CLEAN TABBED BENTO) -->
+    ${(tl.concepts && tl.concepts.length) ? `
+      <div class="bento-card p-4 sm:p-5 space-y-3">
+        <!-- 3 AI Topic-Unique Hooks -->
+        ${(tl.hooksPreview && tl.hooksPreview.length) ? `
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-extrabold text-ink uppercase tracking-wider">⚡ Lock 2–4 Word Viral Hook (Cliché-Free)</span>
+              <button type="button" id="useAll3HooksBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold border transition ${tl.lockedHookIdx === 'all' ? 'bg-crimson text-white border-crimson' : 'bg-[#F7F6F2] border-warmborder text-ink'}">Use All 3 Across A/B/C</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              ${tl.hooksPreview.slice(0, 3).map((hk, hIdx) => {
+                const isAct = tl.lockedHookIdx === hIdx && !tl.customLockedHook;
+                const { line1, line2 } = splitHookIntoTwoLines(hk.hindi);
+                return `
+                  <button type="button" data-pick-hook="${hIdx}" class="pick-hook-pill text-left p-2.5 rounded-xl border transition ${isAct ? 'border-crimson bg-red-50/50 ring-1 ring-red-200' : 'border-warmborder bg-[#F7F6F2] hover:border-ink'}">
+                    <div class="flex items-center justify-between text-[9px] font-bold text-muted mb-0.5">
+                      <span>HOOK ${hIdx + 1}</span>
+                      <span class="text-emerald-700">${hk.score ? `CTR ${hk.score}/10` : '2–4w'}</span>
+                    </div>
+                    <div class="text-xs font-extrabold text-ink truncate">${escapeHtml(line1)}${line2 ? ` <span class="text-crimson">|</span> ${escapeHtml(line2)}` : ''}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+            <div class="flex gap-2">
+              <input id="customLockedHookIn" type="text" value="${escapeHtml(tl.customLockedHook || '')}" placeholder="कस्टम टाइटल लॉक करें (Line 1 | Line 2 — 2 से 4 शब्द)..." class="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+              <button type="button" id="lockCustomHookBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-ink text-white shrink-0">Lock Custom</button>
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- 6 Concepts Compact Switcher Pills -->
+        <div class="pt-2 border-t border-warmborder space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] font-extrabold text-ink uppercase tracking-wider">6 Thumbnail Concepts (Select 1 to View Variants A, B, C)</span>
+            <button type="button" id="regenConceptsVariantsBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">↻ New Angles</button>
+          </div>
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+            ${tl.concepts.slice(0, 6).map((c, cIdx) => {
+              const isAct = cIdx === (tl.selectedConceptIdx || 0);
+              return `<button type="button" data-pick-concept="${cIdx}" class="pick-concept-pill px-2 py-1.5 rounded-xl text-[11px] font-bold border transition truncate ${isAct ? 'bg-crimson text-white border-crimson' : 'bg-[#F7F6F2] text-ink border-warmborder hover:border-ink'}">Concept ${cIdx + 1}</button>`;
+            }).join('')}
+          </div>
+          ${activeConcept ? `
+            <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div class="space-y-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[10px] font-extrabold px-2 py-0.5 rounded bg-ink text-white">CONCEPT ${(tl.selectedConceptIdx || 0) + 1}</span>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-warmborder text-crimson">${escapeHtml(activeConcept.subStyleName || fmtObj.name)}</span>
+                </div>
+                <div class="text-xs font-bold text-ink">${escapeHtml(activeConcept.title)}</div>
+                <div class="text-[11px] text-ink/90 leading-snug">🇮🇳 ${escapeHtml(activeConcept.whatIsShownHindi || activeConcept.whatIsShown)}</div>
+                <div class="text-[10px] text-emerald-700 font-semibold">क्यों क्लिक होगा: ${escapeHtml(activeConcept.whyItWorksHindi || activeConcept.whyItWorks)}</div>
+              </div>
+              ${tl.researchInsights ? `
+                <details class="text-[10px] shrink-0 sm:max-w-xs bg-white p-2 rounded-xl border border-warmborder">
+                  <summary class="cursor-pointer font-bold text-ink select-none">📊 3-Layer AI Insights</summary>
+                  <div class="mt-1.5 space-y-1 text-muted">
+                    <div><strong class="text-ink">Curiosity:</strong> ${escapeHtml(tl.researchInsights.curiosityQuestion || '')}</div>
+                    <div><strong class="text-ink">Visual Anchor:</strong> ${escapeHtml(tl.researchInsights.bestVisualAnchor || '')}</div>
+                  </div>
+                </details>
+              ` : ''}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    ` : ''}
+
+    <!-- STEP 4: A, B, C VARIANTS (PRO COMPOSITOR + IN-APP AI GEN + MOBILE SHARE BRIDGE) -->
     ${tl.variants.length ? `
       <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        ${tl.variants.map(vr => `
+        ${tl.variants.map(vr => {
+          const ctr = computeThumbCtrScore(`${vr.hook1} ${vr.hook2}`, vr.shortCode || vr.id);
+          const genImg = sanitizeImageUrl(tl.generatedImages?.[vr.id] || '');
+          const hg = vr.hindiGuide || {};
+          return `
           <div class="bento-card p-4 flex flex-col justify-between gap-3">
             <div class="space-y-2.5">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-xs font-bold text-ink truncate">${escapeHtml(vr.label)}</span>
-                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-stone-100 text-muted shrink-0">${escapeHtml(vr.angle)}</span>
+                <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">CTR ${ctr.score}/100</span>
               </div>
-              <div class="rounded-xl overflow-hidden border border-warmborder bg-zinc-900 flex justify-center">
-                <canvas id="var2dCanvas_${vr.id}" width="${tl.sizeRatio === '9:16' ? 360 : tl.sizeRatio === '1:1' ? 480 : 640}" height="${tl.sizeRatio === '9:16' ? 640 : tl.sizeRatio === '1:1' ? 480 : 360}" class="${tl.sizeRatio === '9:16' ? 'max-h-[340px] w-auto' : 'w-full h-auto'} block"></canvas>
+
+              ${genImg ? `
+                <div class="rounded-xl overflow-hidden border-2 border-emeraldpro bg-zinc-950 space-y-1.5 p-1.5">
+                  <img src="${escapeHtml(genImg)}" alt="AI Generated ${vr.id}" class="w-full aspect-video object-contain rounded-lg" />
+                  <div class="flex items-center justify-between gap-1 px-1">
+                    <span class="text-[10px] font-bold text-emerald-400">✓ AI Generated 8K Preview</span>
+                    <div class="flex gap-1">
+                      <button type="button" data-use-gen="${vr.id}" class="use-gen-slot-btn px-2 py-0.5 rounded bg-emeraldpro text-white text-[10px] font-bold">→ Arena Slot ${vr.id}</button>
+                      <a href="${escapeHtml(genImg)}" download="ssiro_thumb_${vr.id}.png" class="px-2 py-0.5 rounded bg-white text-ink text-[10px] font-bold">Save</a>
+                    </div>
+                  </div>
+                </div>
+              ` : `
+                <div class="rounded-xl overflow-hidden border border-warmborder bg-zinc-900 flex justify-center">
+                  <canvas id="var2dCanvas_${vr.id}" width="${tl.sizeRatio === '9:16' ? 360 : tl.sizeRatio === '4:5' ? 400 : tl.sizeRatio === '1:1' ? 480 : 640}" height="${tl.sizeRatio === '9:16' ? 640 : tl.sizeRatio === '4:5' ? 500 : tl.sizeRatio === '1:1' ? 480 : 360}" class="${(tl.sizeRatio === '9:16' || tl.sizeRatio === '4:5') ? 'max-h-[300px] w-auto' : 'w-full h-auto'} block"></canvas>
+                </div>
+              `}
+
+              <!-- Language Toggle + Editable Line 1 / Line 2 -->
+              <div class="flex items-center justify-between gap-1">
+                <div class="flex gap-1">
+                  ${[['hindi', 'Hindi'], ['hinglish', 'Hinglish'], ['english', 'Eng']].map(([lk, ll]) => `
+                    <button type="button" data-var-lang="${vr.id}:${lk}" class="var-lang-btn px-2 py-0.5 rounded text-[10px] font-bold ${(vr.activeLang || 'hindi') === lk ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">${ll}</button>
+                  `).join('')}
+                </div>
+                <span class="text-[9px] text-muted truncate">${escapeHtml(ctr.tip)}</span>
               </div>
+
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <label class="text-[10px] font-bold text-muted block mb-0.5">Editable Line 1</label>
+                  <label class="text-[10px] font-bold text-muted block mb-0.5">Line 1 (Yellow #FFD700)</label>
                   <input data-edit-hook="${vr.id}:hook1" type="text" value="${escapeHtml(vr.hook1)}" class="edit-hook-in w-full px-2.5 py-1.5 rounded-lg bg-[#F7F6F2] border border-warmborder text-xs font-bold text-ink focus:outline-none focus:border-ink" />
                 </div>
                 <div>
-                  <label class="text-[10px] font-bold text-muted block mb-0.5">Editable Line 2</label>
+                  <label class="text-[10px] font-bold text-muted block mb-0.5">Line 2 (White #FFFFFF)</label>
                   <input data-edit-hook="${vr.id}:hook2" type="text" value="${escapeHtml(vr.hook2)}" class="edit-hook-in w-full px-2.5 py-1.5 rounded-lg bg-[#F7F6F2] border border-warmborder text-xs font-bold text-crimson focus:outline-none focus:border-ink" />
                 </div>
               </div>
-              <p id="varPromptText_${vr.id}" class="text-[11px] text-muted leading-relaxed bg-stone-50 p-2.5 rounded-xl border border-warmborder max-h-24 overflow-y-auto scrollbar-thin">${escapeHtml(vr.prompt)}</p>
+
+              <details class="rounded-xl bg-[#F7F6F2] border border-warmborder p-2.5 text-[11px]">
+                <summary class="cursor-pointer font-bold text-ink select-none">🇮🇳 हिंदी विवरण व प्रो प्रॉम्प्ट देखें (${escapeHtml(tl.sizeRatio)})</summary>
+                <div class="mt-2 space-y-1.5 text-ink/90">
+                  ${hg.layout ? `<div><strong>• लेआउट:</strong> ${escapeHtml(hg.layout)}</div>` : ''}
+                  ${hg.cameraExp ? `<div><strong>• कैमरा/भाव:</strong> ${escapeHtml(hg.cameraExp)}</div>` : ''}
+                  ${hg.lightingStyle ? `<div><strong>• लाइटिंग:</strong> ${escapeHtml(hg.lightingStyle)}</div>` : ''}
+                  <pre id="varPromptText_${vr.id}" class="mt-1.5 text-[10px] text-muted font-mono whitespace-pre-wrap leading-relaxed bg-white p-2 rounded-lg border border-warmborder max-h-36 overflow-y-auto scrollbar-thin">${escapeHtml(vr.prompt)}</pre>
+                </div>
+              </details>
             </div>
-            <div class="flex flex-wrap gap-1.5 pt-1">
-              <button data-copy-var="${vr.id}" class="copy-var-btn px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-ink text-white hover:bg-zinc-800">Copy Prompt</button>
-              <button data-bridge-var="gemini:${vr.id}" class="bridge-var-btn px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100">↗ Gemini</button>
-              <button data-bridge-var="chatgpt:${vr.id}" class="bridge-var-btn px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100">↗ ChatGPT</button>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
+              <button data-copy-var="${vr.id}" class="copy-var-btn px-2 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Copy</button>
+              <button data-gen-img="${vr.id}" class="gen-img-var-btn px-2 py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600">⚡ Gen Img</button>
+              <button data-bridge-var="gemini:${vr.id}" class="bridge-var-btn px-2 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100">↗ Gemini</button>
+              <button data-bridge-var="chatgpt:${vr.id}" class="bridge-var-btn px-2 py-1.5 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-800 hover:bg-amber-100">↗ ChatGPT</button>
             </div>
           </div>
-        `).join('')}
+        `;
+        }).join('')}
       </div>
     ` : `
       <div class="bento-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="space-y-1">
-          <div class="text-sm font-bold text-ink">Step 3: A, B, C Thumbnail Concepts</div>
-          <p class="text-xs text-muted">ऊपर Step 1 में टाइटल या PDF डालकर <strong>Build A/B/C Concepts</strong> दबाएँ — यहाँ 3 अलग-अलग 2D ब्लूप्रिंट और AI प्रॉम्प्ट बनेंगे।</p>
+          <div class="text-sm font-bold text-ink">Step 3: 6 Concepts &amp; A/B/C Thumbnail Engine</div>
+          <p class="text-xs text-muted">ऊपर 6 में से कोई Format चुनें, टाइटल या PDF डालें और <strong>Build 6 Concepts + A/B/C</strong> दबाएँ — यहाँ 2–4 शब्दों के हुक्स, 6 कॉन्सेप्ट और पूरे प्रो प्रॉम्प्ट बनेंगे।</p>
         </div>
-        <details class="text-xs text-muted shrink-0">
-          <summary class="cursor-pointer font-semibold text-ink px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200">Step-by-Step Guide</summary>
-          <ul class="list-disc pl-4 mt-2 space-y-1 max-w-xs">
-            <li>Step 1 में वीडियो टाइटल या PDF/Word डालें।</li>
-            <li>Step 2 में अपनी या फ़्री इंटरनेट फोटो चुनें।</li>
-            <li>Line 1 / Line 2 एडिट करें और प्रॉम्प्ट कॉपी करें।</li>
-          </ul>
-        </details>
       </div>
     `}
 
@@ -6707,7 +7309,85 @@ function bindViewEvents() {
     }
   }));
 
-  // Agentic 3-Slot Thumbnail Lab events
+  // Agentic 6-System / 6-Concept Thumbnail Lab events
+  const getActiveThumbContext = () => {
+    const tl = state.thumbLab;
+    const topicTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || 'Your Topic');
+    const sourceFacts = tl.inputMode === 'video' ? v.transcript : (tl.docText || tl.manualTitle || '');
+    const fmtFlag = tl.formatId === 'debate' ? 'debate' : tl.overrideFormat;
+    const cls = autoClassifyTopicClient(`${topicTitle} ${sourceFacts.slice(0, 500)}`, fmtFlag, tl.selectedFont);
+    return { tl, topicTitle, sourceFacts, cls };
+  };
+  const rebuildThumbVariantsIfReady = () => {
+    const { tl, topicTitle, sourceFacts, cls } = getActiveThumbContext();
+    if (!tl.detected && !tl.variants.length && !tl.concepts?.length) return;
+    tl.detected = { ...(tl.detected || {}), ...cls };
+    tl.variants = buildDynamicThreeVariants(topicTitle, sourceFacts, cls, tl);
+  };
+
+  document.querySelectorAll('.thumb-fmt-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const fId = btn.getAttribute('data-thumb-fmt');
+      if (!YT_THUMB_FORMATS_DB[fId]) return;
+      state.thumbLab.formatId = fId;
+      state.thumbLab.subStyleId = YT_THUMB_FORMATS_DB[fId].subStyles[0]?.id || '';
+      state.thumbLab.overrideFormat = fId === 'debate' ? 'debate' : 'auto';
+      if (state.thumbLab.concepts?.length) {
+        const { topicTitle, sourceFacts, cls } = getActiveThumbContext();
+        const intentObj = getEffectiveThumbIntent(topicTitle, sourceFacts, state.thumbLab);
+        if (!state.thumbLab.detected?.aiGenerated) {
+          state.thumbLab.concepts = buildFallbackSixConcepts(topicTitle, sourceFacts, cls, YT_THUMB_FORMATS_DB[fId], intentObj);
+        }
+      }
+      rebuildThumbVariantsIfReady();
+      renderAll();
+    });
+  });
+  document.getElementById('thumbSubStyleSel')?.addEventListener('change', e => {
+    state.thumbLab.subStyleId = e.target.value;
+    const fmtObj = YT_THUMB_FORMATS_DB[state.thumbLab.formatId] || YT_THUMB_FORMATS_DB.documentary;
+    const sub = fmtObj.subStyles.find(s => s.id === e.target.value);
+    if (sub && state.thumbLab.concepts?.[state.thumbLab.selectedConceptIdx || 0]) {
+      const c = state.thumbLab.concepts[state.thumbLab.selectedConceptIdx || 0];
+      c.subStyleName = sub.name;
+      c.subStyleBlueprint = sub.blueprint;
+    }
+    rebuildThumbVariantsIfReady();
+    renderAll();
+  });
+  document.querySelectorAll('.tl-intent-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.thumbLab.intent = btn.getAttribute('data-tl-intent') || 'auto';
+      rebuildThumbVariantsIfReady();
+      renderAll();
+    });
+  });
+  document.querySelectorAll('.tl-mood-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.thumbLab.mood = btn.getAttribute('data-tl-mood') || 'auto';
+      rebuildThumbVariantsIfReady();
+      renderAll();
+    });
+  });
+  document.querySelectorAll('.tl-pattern-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.thumbLab.patternOverride = btn.getAttribute('data-tl-pattern') || 'auto';
+      rebuildThumbVariantsIfReady();
+      renderAll();
+    });
+  });
+  document.getElementById('dlFontSpecBtn')?.addEventListener('click', () => {
+    const tl = state.thumbLab;
+    const activeVr = tl.variants?.[0];
+    const hk = activeVr ? `${activeVr.hook1} | ${activeVr.hook2}` : (tl.hooksPreview?.[0]?.hindi || 'असली प्रमाण?');
+    const fontFam = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
+    const pngUrl = renderFontBlueprintDataUrl(hk, fontFam, tl.lineMode || '2line');
+    if (!pngUrl) { showToast('Font Blueprint error', 'error'); return; }
+    const a = document.createElement('a'); a.href = pngUrl; a.download = `ssiro_font_${fontFam.toLowerCase().replace(/\s+/g, '_')}.png`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    showToast(`Downloaded ${fontFam} Font Blueprint PNG (IMAGE #2)!`);
+  });
+
   document.querySelectorAll('.tl-mode-btn').forEach(btn => {
     btn.addEventListener('click', () => { state.thumbLab.inputMode = btn.getAttribute('data-tl-mode'); renderAll(); });
   });
@@ -6716,46 +7396,17 @@ function bindViewEvents() {
   const tlLineSel = document.getElementById('thumbLineModeSel');
   if (tlLineSel) tlLineSel.addEventListener('change', e => {
     state.thumbLab.lineMode = e.target.value;
-    if (state.thumbLab.detected) {
-      const topicTitle = state.thumbLab.inputMode === 'video' ? v.title : (state.thumbLab.manualTitle || state.thumbLab.docName || 'Your Topic');
-      const sourceFacts = state.thumbLab.inputMode === 'video' ? v.transcript : (state.thumbLab.docText || state.thumbLab.manualTitle || '');
-      state.thumbLab.variants.forEach(vr => {
-        if (state.thumbLab.lineMode === '1line') vr.hook2 = '';
-        vr.prompt = buildVariantPromptFromData(vr, topicTitle, sourceFacts, state.thumbLab.detected, state.thumbLab);
-      });
-    }
+    rebuildThumbVariantsIfReady();
     renderAll();
   });
   const tlFont = document.getElementById('thumbFontSel');
   if (tlFont) tlFont.addEventListener('change', e => {
     state.thumbLab.selectedFont = e.target.value;
-    if (state.thumbLab.detected) {
-      const topicTitle = state.thumbLab.inputMode === 'video' ? v.title : (state.thumbLab.manualTitle || state.thumbLab.docName || 'Your Topic');
-      const sourceFacts = state.thumbLab.inputMode === 'video' ? v.transcript : (state.thumbLab.docText || state.thumbLab.manualTitle || '');
-      state.thumbLab.detected = autoClassifyTopicClient(`${topicTitle} ${sourceFacts.slice(0, 500)}`, state.thumbLab.overrideFormat, state.thumbLab.selectedFont);
-      state.thumbLab.variants.forEach(vr => {
-        vr.prompt = buildVariantPromptFromData(vr, topicTitle, sourceFacts, state.thumbLab.detected, state.thumbLab);
-      });
-    }
-    renderAll();
-  });
-  const rebuildThumbVariantsIfReady = () => {
-    const tl = state.thumbLab;
-    if (!tl.detected && !tl.variants.length) return;
-    const topicTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || 'Your Topic');
-    const sourceFacts = tl.inputMode === 'video' ? v.transcript : (tl.docText || tl.manualTitle || '');
-    const cls = autoClassifyTopicClient(`${topicTitle} ${sourceFacts.slice(0, 500)}`, tl.overrideFormat, tl.selectedFont);
-    tl.detected = { ...(tl.detected || {}), ...cls };
-    tl.variants = buildDynamicThreeVariants(topicTitle, sourceFacts, cls, tl);
-  };
-  const tlSize = document.getElementById('thumbSizeSel');
-  if (tlSize) tlSize.addEventListener('change', e => { state.thumbLab.sizeRatio = e.target.value; rebuildThumbVariantsIfReady(); renderAll(); });
-  const tlFmt = document.getElementById('thumbFormatOverride');
-  if (tlFmt) tlFmt.addEventListener('change', e => {
-    state.thumbLab.overrideFormat = e.target.value;
     rebuildThumbVariantsIfReady();
     renderAll();
   });
+  const tlSize = document.getElementById('thumbSizeSel');
+  if (tlSize) tlSize.addEventListener('change', e => { state.thumbLab.sizeRatio = e.target.value; rebuildThumbVariantsIfReady(); renderAll(); });
   const tlTitleIn = document.getElementById('tlManualTitleInput');
   if (tlTitleIn) tlTitleIn.addEventListener('input', e => { state.thumbLab.manualTitle = e.target.value; });
   const tlDocPrev = document.getElementById('tlDocTextPreview');
@@ -6798,7 +7449,7 @@ function bindViewEvents() {
 
   // Debate photo modes & uploads
   document.querySelectorAll('.debate-mode-btn').forEach(btn => {
-    btn.addEventListener('click', () => { state.thumbLab.debatePhotoMode = btn.getAttribute('data-debate-mode'); renderAll(); });
+    btn.addEventListener('click', () => { state.thumbLab.debatePhotoMode = btn.getAttribute('data-debate-mode'); rebuildThumbVariantsIfReady(); renderAll(); });
   });
   const hostUp = document.getElementById('tlHostPhotoInput');
   if (hostUp) hostUp.addEventListener('change', async e => {
@@ -6807,7 +7458,8 @@ function bindViewEvents() {
     try {
       state.thumbLab.hostPhoto = await compressImageFile(f, 512, 0.82);
       saveState();
-      showToast('Creator Photo compressed & saved in Vault!');
+      showToast('Creator Face Photo compressed & saved in Vault (IMAGE #1)!');
+      rebuildThumbVariantsIfReady();
       renderAll();
     } catch (err) { showToast(`Photo error: ${err.message}`, 'error'); }
   });
@@ -6817,39 +7469,150 @@ function bindViewEvents() {
     if (!f) return;
     try {
       state.thumbLab.opponentPhoto = await compressImageFile(f, 512, 0.82);
-      showToast('Opponent photo compressed & locked!');
+      showToast('2nd Person photo compressed & locked!');
+      rebuildThumbVariantsIfReady();
       renderAll();
     } catch (err) { showToast(`Photo error: ${err.message}`, 'error'); }
   });
   const oppAiIn = document.getElementById('tlOpponentAiPromptInput');
   if (oppAiIn) oppAiIn.addEventListener('input', e => { state.thumbLab.opponentAiPrompt = e.target.value; });
 
-  // Main Agentic Analyze & Build A, B, C Pipeline
+  // Hook & Concept Switchers
+  document.querySelectorAll('.pick-hook-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.thumbLab.lockedHookIdx = Number(btn.getAttribute('data-pick-hook')) || 0;
+      state.thumbLab.customLockedHook = '';
+      rebuildThumbVariantsIfReady();
+      renderAll();
+    });
+  });
+  document.getElementById('useAll3HooksBtn')?.addEventListener('click', () => {
+    state.thumbLab.lockedHookIdx = 'all';
+    state.thumbLab.customLockedHook = '';
+    rebuildThumbVariantsIfReady();
+    renderAll();
+  });
+  document.getElementById('lockCustomHookBtn')?.addEventListener('click', () => {
+    const txt = (document.getElementById('customLockedHookIn')?.value || '').trim();
+    state.thumbLab.customLockedHook = txt;
+    rebuildThumbVariantsIfReady();
+    showToast(txt ? '🔒 Custom Hook locked across A, B & C!' : 'Unlocked custom hook');
+    renderAll();
+  });
+  document.querySelectorAll('.pick-concept-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.thumbLab.selectedConceptIdx = Number(btn.getAttribute('data-pick-concept')) || 0;
+      state.thumbLab.generatedImages = {};
+      rebuildThumbVariantsIfReady();
+      renderAll();
+    });
+  });
+  document.getElementById('regenConceptsVariantsBtn')?.addEventListener('click', () => {
+    state.thumbLab.regenCount = (state.thumbLab.regenCount || 0) + 1;
+    state.thumbLab.selectedConceptIdx = (state.thumbLab.selectedConceptIdx + 1) % Math.max(1, (state.thumbLab.concepts || []).length);
+    rebuildThumbVariantsIfReady();
+    showToast('Switched to fresh Concept angle + A/B/C!');
+    renderAll();
+  });
+  document.querySelectorAll('.var-lang-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const [vid, lk] = btn.getAttribute('data-var-lang').split(':');
+      const vr = state.thumbLab.variants.find(x => x.id === vid);
+      if (!vr || !vr.hooks) return;
+      vr.activeLang = lk;
+      const { line1, line2 } = splitHookIntoTwoLines(vr.hooks[lk] || vr.hooks.hindi);
+      vr.hook1 = line1;
+      vr.hook2 = state.thumbLab.lineMode === '1line' ? '' : line2;
+      const { topicTitle, sourceFacts, cls } = getActiveThumbContext();
+      vr.prompt = buildVariantPromptFromData(vr, topicTitle, sourceFacts, state.thumbLab.detected || cls, state.thumbLab);
+      renderAll();
+    });
+  });
+
+  // Main Agentic 6-Concept + Cliché-Free Hook + Wikimedia Pipeline
   const runTlBtn = document.getElementById('runAgentThumbPipelineBtn');
-  if (runTlBtn) runTlBtn.addEventListener('click', () => withButtonLoading(runTlBtn, 'Analyzing & Finding Photos...', async () => {
-    const tl = state.thumbLab;
-    const topicTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || '').trim();
-    const sourceFacts = tl.inputMode === 'video' ? v.transcript : (tl.docText || tl.manualTitle || '').trim();
+  if (runTlBtn) runTlBtn.addEventListener('click', () => withButtonLoading(runTlBtn, 'Building 6 Concepts...', async () => {
+    const { tl, topicTitle, sourceFacts, cls } = getActiveThumbContext();
     if (!topicTitle && !sourceFacts) {
       showToast('पहले अपना वीडियो टाइटल लिखें या PDF/Word फ़ाइल डालें!', 'error');
       return;
     }
-    const cls = autoClassifyTopicClient(`${topicTitle} ${sourceFacts.slice(0, 500)}`, tl.overrideFormat, tl.selectedFont);
+    const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
+    const activeSub = fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0];
+    const intentObj = getEffectiveThumbIntent(topicTitle, sourceFacts, tl);
     tl.wikiQuery = extractWikiSearchKeywords(`${topicTitle} ${sourceFacts.slice(0, 300)}`);
+
+    const [wikiRes, aiRes] = await Promise.all([
+      fetchWikimediaFreeImages(tl.wikiQuery).catch(() => []),
+      runMasterAI({
+        taskType: 'reasoning',
+        systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
+{
+  "curiosityQuestion": "sharp viewer hook question",
+  "bestVisualAnchor": "strongest foreground visual proof + person",
+  "hooks": [
+    {"hindi":"2-4 words Line 1 | Line 2","hinglish":"2-4w","english":"2-4w","score":9.3},
+    {"hindi":"2-4 words question","hinglish":"...","english":"...","score":9.0},
+    {"hindi":"2-4 words twist","hinglish":"...","english":"...","score":8.8}
+  ],
+  "concepts": [
+    {"num":1,"title":"specific descriptive title","subStyleName":"${activeSub.name}","whatIsShown":"2 crisp English visual sentences","whatIsShownHindi":"2 सरल हिंदी वाक्य","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","hookHindi":"2-4 words","hookHinglish":"2-4 words","hookEnglish":"2-4 words"}
+  ]
+}
+STRICT RULES:
+1. "concepts" MUST have EXACTLY 6 distinct items covering diverse ${fmtObj.name} angles (${fmtObj.subStyles.slice(0, 6).map(s => s.name).join(', ')}).
+2. "hooks" MUST be **2–4 words TOTAL** (e.g. "4500 साल | DNA सच!" or "1 सवाल | जवाब गायब!"). NEVER use clichés like "असली सच", "सबसे बड़ा रहस्य", "99% लोग", "पूरा विश्लेषण".`,
+        userPrompt: `Title: ${topicTitle}\nFormat: ${fmtObj.name} (${activeSub.name})\nIntent: ${intentObj.label} (${intentObj.rule})\nNiche: ${cls.niche}\nMaterial:\n${sourceFacts.slice(0, 2600)}`,
+        demoFallbackFn: () => JSON.stringify({
+          curiosityQuestion: `${topicTitle} का असली प्रमाण क्या है?`,
+          bestVisualAnchor: activeSub.blueprint,
+          hooks: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj).slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: Number((9.3 - idx * 0.3).toFixed(1)) })),
+          concepts: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj)
+        })
+      })
+    ]);
+
+    if (Array.isArray(wikiRes) && wikiRes.length) tl.wikiImages = wikiRes;
+    const bannedCliche = /(क्या है असली सच|असली सच\?|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;
     try {
-      const imgs = await fetchWikimediaFreeImages(tl.wikiQuery);
-      if (imgs.length) tl.wikiImages = imgs;
-    } catch (e) { /* keep working if offline */ }
-    const aiRes = await runMasterAI({
-      taskType: 'reasoning',
-      systemPrompt: 'Analyze the topic/document. Return 2 crisp lines in Hindi summarizing the core conflict/hook and 3 distinct YouTube Test & Compare thumbnail visual angles.',
-      userPrompt: `Title: ${topicTitle}\nDetected Niche: ${cls.niche}\nFacts: ${sourceFacts.slice(0, 2000)}`,
-      demoFallbackFn: () => `${topicTitle} — ${cls.niche} श्रेणी में 3 अलग विज़ुअल पैटर्न तैयार हैं।`
-    });
-    tl.detected = { ...cls, summary: aiRes.text.slice(0, 260) };
+      const parsed = extractJsonFromAI(aiRes.text);
+      const rawConcepts = Array.isArray(parsed.concepts) && parsed.concepts.length ? parsed.concepts : buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj);
+      tl.concepts = rawConcepts.slice(0, 6).map((c, i) => ({
+        num: i + 1,
+        title: c.title || `Concept ${i + 1}`,
+        subStyleName: c.subStyleName || fmtObj.subStyles[i % fmtObj.subStyles.length]?.name || fmtObj.name,
+        subStyleBlueprint: fmtObj.subStyles.find(s => s.name === c.subStyleName)?.blueprint || activeSub.blueprint,
+        whatIsShown: c.whatIsShown || activeSub.blueprint,
+        whatIsShownHindi: c.whatIsShownHindi || c.whatIsShown || '',
+        whyItWorks: c.whyItWorks || '',
+        whyItWorksHindi: c.whyItWorksHindi || c.whyItWorks || '',
+        hookHindi: enforceThumbPunchlineCap(c.hookHindi, 4) || 'असली प्रमाण?',
+        hookHinglish: enforceThumbPunchlineCap(c.hookHinglish, 4) || 'REAL PROOF?',
+        hookEnglish: enforceThumbPunchlineCap(c.hookEnglish, 4) || 'REAL PROOF?'
+      }));
+      const rawHooks = Array.isArray(parsed.hooks) && parsed.hooks.length ? parsed.hooks : tl.concepts.slice(0, 3).map(c => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.0 }));
+      tl.hooksPreview = rawHooks.slice(0, 3).map(h => {
+        const hi = enforceThumbPunchlineCap(h.hindi, 4);
+        return {
+          hindi: (hi && !bannedCliche.test(hi)) ? hi : tl.concepts[0].hookHindi,
+          hinglish: enforceThumbPunchlineCap(h.hinglish, 4) || 'REAL PROOF?',
+          english: enforceThumbPunchlineCap(h.english, 4) || 'REAL PROOF?',
+          score: h.score || 9.0
+        };
+      });
+      tl.researchInsights = { curiosityQuestion: parsed.curiosityQuestion || '', bestVisualAnchor: parsed.bestVisualAnchor || activeSub.blueprint };
+      tl.detected = { ...cls, aiGenerated: !String(aiRes.providerUsed || '').includes('Demo'), summary: aiRes.providerUsed };
+    } catch (e) {
+      tl.concepts = buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj);
+      tl.hooksPreview = tl.concepts.slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.2 - idx * 0.2 }));
+      tl.detected = { ...cls, aiGenerated: false };
+    }
+
+    tl.selectedConceptIdx = 0;
+    tl.generatedImages = {};
     tl.variants = buildDynamicThreeVariants(topicTitle, sourceFacts, cls, tl);
-    addLog('Thumbnail Lab', `Auto-detected [${cls.niche} • ${cls.font}] & built A/B/C`, 'emerald');
-    showToast(`Built A, B, C (${cls.niche}) + found ${tl.wikiImages.length} free photos!`);
+    addLog('Thumbnail Lab', `Built 6 ${fmtObj.name} Concepts + A/B/C (${aiRes.providerUsed})`, 'emerald');
+    showToast(`✅ 6 ${fmtObj.name} Concepts & A/B/C तैयार! (${tl.wikiImages.length} free photos found)`);
     renderAll();
   }));
 
@@ -6860,18 +7623,19 @@ function bindViewEvents() {
       const vr = state.thumbLab.variants.find(x => x.id === vid);
       if (!vr) return;
       vr[field] = inp.value;
-      const topicTitle = state.thumbLab.inputMode === 'video' ? v.title : (state.thumbLab.manualTitle || state.thumbLab.docName || '');
-      const sourceFacts = state.thumbLab.inputMode === 'video' ? v.transcript : (state.thumbLab.docText || state.thumbLab.manualTitle || '');
-      vr.prompt = buildVariantPromptFromData(vr, topicTitle, sourceFacts, state.thumbLab.detected || autoClassifyTopicClient(topicTitle), state.thumbLab);
+      const { topicTitle, sourceFacts, cls } = getActiveThumbContext();
+      vr.prompt = buildVariantPromptFromData(vr, topicTitle, sourceFacts, state.thumbLab.detected || cls, state.thumbLab);
       const pEl = document.getElementById(`varPromptText_${vid}`);
       if (pEl) pEl.textContent = vr.prompt;
       drawVariant2DCanvas(vr, state.thumbLab);
     });
   });
 
-  // Render 2D Blueprint Canvases for Variants A, B, C
+  // Render 2D Blueprint Canvases for Variants without generated AI images
   if (state.activeTab === 'thumbnail') {
-    state.thumbLab.variants.forEach(vr => drawVariant2DCanvas(vr, state.thumbLab));
+    state.thumbLab.variants.forEach(vr => {
+      if (!state.thumbLab.generatedImages?.[vr.id]) drawVariant2DCanvas(vr, state.thumbLab);
+    });
   }
 
   // Wikimedia Free-Domain Image Search & Selection
@@ -6898,6 +7662,7 @@ function bindViewEvents() {
       const pos = arr.indexOf(img.url);
       if (pos >= 0) arr.splice(pos, 1);
       else arr.push(img.url);
+      rebuildThumbVariantsIfReady();
       renderAll();
     });
   });
@@ -6906,35 +7671,131 @@ function bindViewEvents() {
   const dlRef = document.getElementById('dlRefSheetBtn');
   if (dlRef) dlRef.addEventListener('click', () => downloadCombinedReferenceSheet(state.thumbLab));
 
-  // Variant Copy & Paid Bridge (with Strict Photo Lock)
+  // Shared helper to collect real DataURL images (Host + Font Blueprint + Opponent + converted Wiki URLs)
   const buildStrictPrompt = (vr) => {
     const tl = state.thumbLab;
     const refs = [];
     if (tl.hostPhoto) refs.push('Host Photo (Attached)');
     if (tl.opponentPhoto) refs.push('Opponent Photo (Attached)');
-    tl.selectedWikiUrls.forEach((u, i) => refs.push(`Free-Domain Photo #${i+1}: ${u}`));
+    tl.selectedWikiUrls.forEach((u, i) => refs.push(`Evidence Photo #${i + 1}: ${u}`));
     const lockLine = tl.strictPhotoLock && refs.length
-      ? `\n\nSTRICT ATTACHED IMAGE LOCK: Use ONLY these selected/attached reference photos (${refs.join(' | ')}). Do NOT invent random faces or unrequested subjects.`
+      ? `\n\nSTRICT ATTACHED IMAGE LOCK: Composite ONLY these attached reference photos (${refs.join(' | ')}) as-is with Camera Raw color grading. Never replace them with unrelated subjects.`
       : '';
     return vr.prompt + lockLine;
   };
+  const collectAttachedThumbImages = async (vr) => {
+    const tl = state.thumbLab;
+    const fontFam = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
+    const fontPng = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line');
+    const wikiDataUrls = await Promise.all((tl.selectedWikiUrls || []).slice(0, 3).map(u => urlToCompressedDataUrl(u, 900)));
+    return [tl.hostPhoto, fontPng, tl.opponentPhoto, ...wikiDataUrls].filter(s => s && String(s).startsWith('data:image/')).slice(0, 6);
+  };
+
+  // Direct In-App AI Image Generation (Gemini Image API / OpenRouter fallback)
+  document.querySelectorAll('.gen-img-var-btn').forEach(btn => {
+    btn.addEventListener('click', () => withButtonLoading(btn, 'Generating 8K...', async () => {
+      const vid = btn.getAttribute('data-gen-img');
+      const vr = state.thumbLab.variants.find(x => x.id === vid);
+      if (!vr) return;
+      const gemKey = state.providers.find(p => p.id === 'gemini' && p.apiKey)?.apiKey || '';
+      const orKey = state.providers.find(p => p.id === 'openrouter' && p.apiKey)?.apiKey || '';
+      if (!gemKey && !orKey) {
+        showToast('In-App इमेज बनाने के लिए AI Pool में Gemini या OpenRouter Key जोड़ें — या ↗ Gemini / ChatGPT बटन दबाएँ!', 'info');
+        return;
+      }
+      const cleanPrompt = stripPromptGatesForDirectApi(buildStrictPrompt(vr));
+      const allImgs = await collectAttachedThumbImages(vr);
+      let outSrc = '';
+
+      if (gemKey) {
+        const parts = [{ text: cleanPrompt }];
+        allImgs.forEach(dUrl => {
+          const [meta, b64] = dUrl.split(',');
+          const mime = (meta?.match(/data:(.*?);/) || [])[1] || 'image/jpeg';
+          if (b64) parts.push({ inlineData: { mimeType: mime, data: b64 } });
+        });
+        for (const mName of ['gemini-2.5-flash-image', 'gemini-2.0-flash-exp-image-generation']) {
+          try {
+            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${mName}:generateContent?key=${encodeURIComponent(gemKey)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } })
+            });
+            const data = await resp.json().catch(() => ({}));
+            const imgPart = (data?.candidates?.[0]?.content?.parts || []).find(pt => pt.inlineData?.data);
+            if (imgPart) { outSrc = `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`; break; }
+          } catch (e) {}
+        }
+      }
+      if (!outSrc && orKey) {
+        try {
+          const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${orKey}`, 'HTTP-Referer': location.origin },
+            body: JSON.stringify({ model: 'google/gemini-2.5-flash-image-preview', modalities: ['image', 'text'], messages: [{ role: 'user', content: cleanPrompt }] })
+          });
+          const d = await r.json().catch(() => ({}));
+          outSrc = d?.choices?.[0]?.message?.images?.[0]?.image_url?.url || '';
+        } catch (e) {}
+      }
+
+      if (outSrc) {
+        state.thumbLab.generatedImages = { ...(state.thumbLab.generatedImages || {}), [vid]: outSrc };
+        addLog('Thumbnail Lab', `Generated AI Thumbnail for Variant ${vid}`, 'emerald');
+        showToast(`✅ Variant ${vid} Thumbnail ready! Click "→ Arena Slot ${vid}" to push to YouTube.`);
+        renderAll();
+      } else {
+        showToast('आपकी API Key पर Image Generation उपलब्ध नहीं मिली — "↗ Gemini" या "↗ ChatGPT" बटन से 1-क्लिक में बनाएँ!', 'info');
+      }
+    }));
+  });
+
+  document.querySelectorAll('.use-gen-slot-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const vid = btn.getAttribute('data-use-gen');
+      const idx = ['A', 'B', 'C'].indexOf(vid);
+      const imgUrl = state.thumbLab.generatedImages?.[vid];
+      if (idx >= 0 && imgUrl) {
+        state.thumbLab.slots[idx] = imgUrl;
+        state.thumbLab.winnerSlot = idx;
+        showToast(`Variant ${vid} loaded into Test Arena Slot ${vid}!`);
+        renderAll();
+      }
+    });
+  });
+
   document.querySelectorAll('.copy-var-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const vr = state.thumbLab.variants.find(x => x.id === btn.getAttribute('data-copy-var'));
-      if (vr) copyText(buildStrictPrompt(vr), `Variant ${vr.id} Strict Prompt copied!`);
+      if (vr) copyText(buildStrictPrompt(vr), `Variant ${vr.id} Pro Prompt copied!`);
     });
   });
   document.querySelectorAll('.bridge-var-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const [target, vid] = btn.getAttribute('data-bridge-var').split(':');
       const vr = state.thumbLab.variants.find(x => x.id === vid);
       if (!vr) return;
       const fullP = buildStrictPrompt(vr);
-      const imgs = [];
-      if (state.thumbLab.hostPhoto) imgs.push(state.thumbLab.hostPhoto);
-      if (state.thumbLab.opponentPhoto) imgs.push(state.thumbLab.opponentPhoto);
+      const imgs = await collectAttachedThumbImages(vr);
+      copyText(fullP, `Variant ${vr.id} Prompt + Photos ready for ${target === 'gemini' ? 'Gemini' : 'ChatGPT'}!`);
+
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+      if (isMobile && navigator.share) {
+        try {
+          const files = imgs.map((dUrl, i) => {
+            const [meta, b64] = dUrl.split(',');
+            const mime = (meta?.match(/data:(.*?);/) || [])[1] || 'image/jpeg';
+            const bin = atob(b64); const arr = new Uint8Array(bin.length);
+            for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+            return new File([arr], `ssiro_ref_${i + 1}.${mime.includes('png') ? 'png' : 'jpg'}`, { type: mime });
+          });
+          if (files.length && (!navigator.canShare || navigator.canShare({ files }))) {
+            await navigator.share({ files, text: fullP, title: `SSIRO Thumbnail ${vr.id}` });
+            return;
+          }
+        } catch (e) {}
+      }
       sendToChromeBridgeExtension(target, fullP, imgs);
-      copyText(fullP, `Variant ${vr.id} Strict Prompt copied! Paste in ${target === 'gemini' ? 'Gemini' : 'ChatGPT'}`);
       window.open(target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/', '_blank', 'noopener,noreferrer');
     });
   });
