@@ -4057,6 +4057,9 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   } else if (tl.hostPhoto && intent.id === 'tribute') {
     personRelLock = `\n• HOST + TRIBUTE LOCK: Frame Creator (IMAGE #1) respectfully presenting/gesturing toward the revered heritage site or artifact under warm golden spotlight (zero adversarial clash).`;
   }
+  if (tl.personSceneContext?.secondPersonName) {
+    personRelLock += `\n• AI SCENE CONTEXT (${tl.personSceneContext.mode}): ${tl.personSceneContext.secondPersonName} — ${tl.personSceneContext.poseGuidance || 'Frame clearly with authentic historical/editorial contrast'}`;
+  }
 
   const refCount = (tl.selectedWikiUrls || []).length + (tl.opponentPhoto ? 1 : 0);
   const manifestLines = [];
@@ -4317,6 +4320,189 @@ Return STRICT JSON ONLY:
   return video.thumbAudit;
 }
 
+async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQuery = '') {
+  const titleStr = String(rawTitle || '').trim();
+  const fullMat = String(rawDetails || '').trim().slice(0, 1400);
+  if (!titleStr && !fullMat && !explicitQuery) return [];
+
+  let queries = [];
+  let bookQuery = '';
+  tl.personSceneContext = null;
+
+  if (explicitQuery && explicitQuery.trim() && explicitQuery.trim() !== titleStr) {
+    queries = [explicitQuery.trim()];
+  } else if (getActiveProviders().length > 0) {
+    try {
+      const res = await runMasterAI({
+        taskType: 'reasoning',
+        systemPrompt: 'Analyze the Hindi/English YouTube video topic and return STRICT JSON ONLY: {"scene_mode":"reply_two_person | support_two_person | mahapurush_tribute | single_host_evidence","second_person_name":"","second_person_role":"modern_critic | supporting_creator | mahapurush_sage | historical_king | deity_sculpture | none","pose_guidance":"1 crisp sentence describing pose & framing","queries":["exact English Wikipedia/Commons photo query 1","query 2","query 3"],"book_query":"specific ancient book or manuscript if mentioned"}. If second_person_name exists, Query 1 MUST be their exact English name (e.g. "Emperor Ashoka", "Devdutt Pattanaik", "Adi Shankaracharya statue").',
+        userPrompt: `Video Title: "${titleStr}"\nMaterial: "${fullMat}"`,
+        demoFallbackFn: () => '{}'
+      });
+      const kwRes = extractJsonFromAI(res.text);
+      if (kwRes && typeof kwRes === 'object') {
+        if (Array.isArray(kwRes.queries)) queries = kwRes.queries.map(q => String(q || '').trim()).filter(Boolean).slice(0, 3);
+        if (kwRes.book_query) bookQuery = String(kwRes.book_query).trim();
+        const spName = String(kwRes.second_person_name || '').trim();
+        tl.personSceneContext = {
+          mode: kwRes.scene_mode || 'single_host_evidence',
+          secondPersonName: spName,
+          secondPersonRole: String(kwRes.second_person_role || 'none').trim(),
+          poseGuidance: String(kwRes.pose_guidance || '').trim()
+        };
+        if (spName && !queries.some(q => q.toLowerCase().includes(spName.toLowerCase()))) {
+          queries = [spName, ...queries].slice(0, 3);
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (!queries.length) {
+    queries = [extractWikiSearchKeywords(`${titleStr} ${fullMat.slice(0, 220)}`, tl.photoCategory || 'all')];
+  }
+  tl.wikiQuery = queries[0];
+
+  const candidates = [];
+  const seenUrls = new Set();
+  const addCand = (url, title, source) => {
+    if (!url || seenUrls.has(url)) return;
+    if (!isValidPhotoMimeOrExt(url)) return;
+    seenUrls.add(url);
+    candidates.push({ url, thumb: url, title: String(title || '').slice(0, 48), source });
+  };
+
+  await Promise.all([
+    ...queries.map(async (q) => {
+      try {
+        const wmUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q)}&gsrlimit=6&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=800&format=json&origin=*`;
+        const r = await fetch(wmUrl);
+        if (r.ok) {
+          const d = await r.json();
+          Object.values(d?.query?.pages || {}).forEach(p => {
+            const ii = p?.imageinfo?.[0];
+            if (!ii || !ii.thumburl || (ii.width || 0) < 280 || (ii.height || 0) < 200) return;
+            if (!isValidPhotoMimeOrExt(ii.thumburl, ii.mime)) return;
+            addCand(ii.thumburl, (p.title || '').replace(/^File:/, ''), 'Wikimedia');
+          });
+        }
+      } catch (e) {}
+      try {
+        const wpUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=4&prop=pageimages&pithumbsize=800&format=json&origin=*`;
+        const r2 = await fetch(wpUrl);
+        if (r2.ok) {
+          const d2 = await r2.json();
+          Object.values(d2?.query?.pages || {}).forEach(p => {
+            if (p?.thumbnail?.source && (p.thumbnail.width || 0) >= 260) addCand(p.thumbnail.source, p.title, 'Wikipedia');
+          });
+        }
+      } catch (e) {}
+      try {
+        const hwpUrl = `https://hi.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=3&prop=pageimages&pithumbsize=800&format=json&origin=*`;
+        const r3 = await fetch(hwpUrl);
+        if (r3.ok) {
+          const d3 = await r3.json();
+          Object.values(d3?.query?.pages || {}).forEach(p => {
+            if (p?.thumbnail?.source && (p.thumbnail.width || 0) >= 260) addCand(p.thumbnail.source, p.title, 'Hindi Wiki');
+          });
+        }
+      } catch (e) {}
+    }),
+    (async () => {
+      const bq = bookQuery || queries[0];
+      if (!bq) return;
+      try {
+        const r4 = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(bq)}&limit=4`);
+        if (r4.ok) {
+          const d4 = await r4.json();
+          (d4.docs || []).forEach(doc => {
+            if (doc.cover_i) addCand(`https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`, doc.title || 'Book Cover', 'Book Cover');
+          });
+        }
+      } catch (e) {}
+    })()
+  ]);
+
+  if (!candidates.length) {
+    const fallbackRes = await fetchFreeInternetPhotos(queries[0], { category: tl.photoCategory || 'all', allowAi: false }).catch(() => []);
+    tl.wikiImages = fallbackRes;
+    return fallbackRes;
+  }
+
+  // White-scan filter (0 tokens) + DataURL pre-cache for 1-click Chrome Bridge
+  const loaded = [];
+  if (!tl.wikiDataUrlCache) tl.wikiDataUrlCache = {};
+  for (const c of candidates.slice(0, 8)) {
+    try {
+      const dataUrl = await urlToCompressedDataUrl(c.url, 900);
+      if (!dataUrl) { loaded.push(c); continue; }
+      const img = await new Promise((res, rej) => {
+        const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = dataUrl;
+      });
+      if (img.width < 200 || img.height < 160) continue;
+      const tc = document.createElement('canvas'); tc.width = 160; tc.height = 120;
+      const tctx = tc.getContext('2d'); tctx.drawImage(img, 0, 0, 160, 120);
+      const px = tctx.getImageData(0, 0, 160, 120).data;
+      let whiteCount = 0;
+      for (let i = 0; i < px.length; i += 4) if (px[i] > 235 && px[i + 1] > 235 && px[i + 2] > 235) whiteCount++;
+      if (whiteCount / (160 * 120) > 0.85) continue;
+      tl.wikiDataUrlCache[c.url] = dataUrl;
+      loaded.push({ ...c, img, dataUrl });
+    } catch (e) { loaded.push(c); }
+  }
+
+  const finalList = loaded.length ? loaded : candidates.slice(0, 8);
+  let pickedIndices = finalList.slice(0, 3).map((_, idx) => idx);
+
+  // Batched Gemini Vision Contact Sheet pick
+  const gemKey = state.providers.find(p => p.id === 'gemini' && p.apiKey)?.apiKey || '';
+  const withImg = finalList.filter(x => x.img);
+  if (gemKey && withImg.length > 1) {
+    try {
+      const cols = Math.min(4, withImg.length);
+      const rows = Math.ceil(withImg.length / cols);
+      const sheet = document.createElement('canvas');
+      sheet.width = cols * 320; sheet.height = rows * 240;
+      const sctx = sheet.getContext('2d');
+      sctx.fillStyle = '#090b10'; sctx.fillRect(0, 0, sheet.width, sheet.height);
+      withImg.forEach((item, idx) => {
+        const x = (idx % cols) * 320, y = Math.floor(idx / cols) * 240;
+        sctx.drawImage(item.img, x + 4, y + 4, 312, 232);
+        sctx.fillStyle = '#FFD700'; sctx.fillRect(x + 8, y + 8, 28, 24);
+        sctx.fillStyle = '#000'; sctx.font = 'bold 16px sans-serif'; sctx.fillText(String(idx + 1), x + 16, y + 26);
+      });
+      const sheetB64 = sheet.toDataURL('image/jpeg', 0.82).split(',')[1];
+      const spHint = tl.personSceneContext?.secondPersonName
+        ? `Prioritize clear portrait/statue of "${tl.personSceneContext.secondPersonName}" (${tl.personSceneContext.mode}) first, plus authentic book/monument.`
+        : 'Pick ONLY sharp, authentic statues, historical portraits, temples, artifacts, or book covers.';
+      const vr = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(gemKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ inlineData: { mimeType: 'image/jpeg', data: sheetB64 } }, { text: `Select authentic non-copyright reference photos for YouTube thumbnail "${titleStr}". ${spHint} Inspect 1 to ${withImg.length}. Return strict JSON: {"pick":[1,2]}` }] }],
+          generationConfig: { responseMimeType: 'application/json' }
+        })
+      });
+      if (vr.ok) {
+        const vd = await vr.json();
+        const pj = extractJsonFromAI(vd?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+        if (Array.isArray(pj.pick) && pj.pick.length) {
+          const valid = pj.pick.map(n => Number(n) - 1).filter(n => n >= 0 && n < withImg.length);
+          if (valid.length) pickedIndices = valid.slice(0, 3);
+        }
+      }
+    } catch (e) {}
+  }
+
+  tl.wikiImages = finalList.map(x => ({ url: x.url, thumb: x.dataUrl || x.thumb, title: x.title, source: x.source }));
+  if (!Array.isArray(tl.selectedWikiUrls)) tl.selectedWikiUrls = [];
+  pickedIndices.forEach(i => {
+    const u = tl.wikiImages[i]?.url;
+    if (u && !tl.selectedWikiUrls.includes(u) && tl.selectedWikiUrls.length < 4) tl.selectedWikiUrls.push(u);
+  });
+  tl.photoSearchStatus = `${queries.join(' | ')} • ${tl.wikiImages.length} photos (${tl.selectedWikiUrls.length} AI picked)`;
+  return tl.wikiImages;
+}
+
 async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl, counterHint = '' }) {
   const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
   const activeSub = fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0];
@@ -4324,14 +4510,14 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   const rawPhotoInput = `${topicTitle} ${sourceFacts.slice(0, 400)}`.trim();
   const fallbackQuery = extractWikiSearchKeywords(rawPhotoInput, tl.photoCategory || 'all');
 
-  // Step 1: Let AI sense the Title + Description/Transcript FIRST to decide the exact visual figures & essence
-  const aiRes = await runMasterAI({
-    taskType: 'reasoning',
-    systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
+  // Run 6-Concept/Hook AI + Smart Non-Copyright Photo Fetcher in parallel
+  const [aiRes] = await Promise.all([
+    runMasterAI({
+      taskType: 'reasoning',
+      systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
 {
   "curiosityQuestion": "sharp viewer hook question",
   "bestVisualAnchor": "strongest foreground visual proof + person",
-  "searchQueries": ["exact English Wikipedia/Commons photo query for the main king/person/monument/artifact", "secondary visual query", "atmospheric scene query"],
   "hooks": [
     {"hindi":"2-4 words Line 1 | Line 2","hinglish":"2-4w","english":"2-4w","score":9.3},
     {"hindi":"2-4 words question","hinglish":"...","english":"...","score":9.0},
@@ -4342,26 +4528,22 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   ]
 }
 STRICT RULES:
-1. "searchQueries" MUST name the SPECIFIC historical king, person, monument, inscription, or object discussed in the Title + Description (e.g. "Emperor Ashoka Sarnath Pillar", "King Porus painting", "Nalanda ruins"). Never return generic words.
-2. "concepts" MUST have EXACTLY 6 distinct items covering diverse ${fmtObj.name} angles (${fmtObj.subStyles.slice(0, 6).map(s => s.name).join(', ')}).
-3. "hooks" MUST be **2–4 words TOTAL** (e.g. "4500 साल | DNA सच!" or "1 सवाल | जवाब गायब!"). NEVER use clichés like "असली सच", "सबसे बड़ा रहस्य", "99% लोग", "पूरा विश्लेषण".`,
-    userPrompt: `Title: ${topicTitle}\nFormat: ${fmtObj.name} (${activeSub.name})\nIntent: ${intentObj.label} (${intentObj.rule})\nNiche: ${cls.niche}\n${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sourceFacts.slice(0, 2800)}`,
-    demoFallbackFn: () => JSON.stringify({
-      curiosityQuestion: `${topicTitle} का असली प्रमाण क्या है?`,
-      bestVisualAnchor: activeSub.blueprint,
-      searchQueries: [fallbackQuery],
-      hooks: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj).slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: Number((9.3 - idx * 0.3).toFixed(1)) })),
-      concepts: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj)
-    })
-  });
+1. "concepts" MUST have EXACTLY 6 distinct items covering diverse ${fmtObj.name} angles (${fmtObj.subStyles.slice(0, 6).map(s => s.name).join(', ')}).
+2. "hooks" MUST be **2–4 words TOTAL** (e.g. "4500 साल | DNA सच!" or "1 सवाल | जवाब गायब!"). NEVER use clichés like "असली सच", "सबसे बड़ा रहस्य", "99% लोग", "पूरा विश्लेषण".`,
+      userPrompt: `Title: ${topicTitle}\nFormat: ${fmtObj.name} (${activeSub.name})\nIntent: ${intentObj.label} (${intentObj.rule})\nNiche: ${cls.niche}\n${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sourceFacts.slice(0, 2800)}`,
+      demoFallbackFn: () => JSON.stringify({
+        curiosityQuestion: `${topicTitle} का असली प्रमाण क्या है?`,
+        bestVisualAnchor: activeSub.blueprint,
+        hooks: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj).slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: Number((9.3 - idx * 0.3).toFixed(1)) })),
+        concepts: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj)
+      })
+    }),
+    smartAutoFetchBestWebPhotos(topicTitle, sourceFacts, tl).catch(() => [])
+  ]);
 
-  let aiQueries = [];
   const bannedCliche = /(क्या है असली सच|असली सच\?|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;
   try {
     const parsed = extractJsonFromAI(aiRes.text);
-    if (Array.isArray(parsed.searchQueries)) {
-      aiQueries = parsed.searchQueries.map(q => String(q || '').trim()).filter(Boolean).slice(0, 3);
-    }
     const rawConcepts = Array.isArray(parsed.concepts) && parsed.concepts.length ? parsed.concepts : buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj);
     tl.concepts = rawConcepts.slice(0, 6).map((c, i) => ({
       num: i + 1,
@@ -4393,24 +4575,6 @@ STRICT RULES:
     tl.hooksPreview = tl.concepts.slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.2 - idx * 0.2 }));
     tl.detected = { ...cls, aiGenerated: false };
   }
-
-  // Step 2: Fetch photos using AI-sensed entity queries first (falling back to keyword extractor)
-  const primarySearchQ = aiQueries[0] || fallbackQuery;
-  tl.wikiQuery = primarySearchQ;
-  const searchBatches = await Promise.all(
-    (aiQueries.length ? aiQueries.slice(0, 2) : [fallbackQuery]).map(q =>
-      fetchFreeInternetPhotos(q, { category: tl.photoCategory || 'all', allowAi: true }).catch(() => [])
-    )
-  );
-  const mergedWiki = [];
-  const seenUrls = new Set();
-  searchBatches.flat().forEach(item => {
-    if (item?.url && !seenUrls.has(item.url)) {
-      seenUrls.add(item.url);
-      mergedWiki.push(item);
-    }
-  });
-  if (mergedWiki.length) tl.wikiImages = mergedWiki.slice(0, 12);
 
   tl.selectedConceptIdx = 0;
   tl.generatedImages = {};
@@ -8177,9 +8341,14 @@ function renderThumbnailView() {
           <button data-tl-mode="doc" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'doc' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">2. PDF / Word</button>
           <button data-tl-mode="video" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'video' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">3. Channel Video</button>
         </div>
-        <button id="runAgentThumbPipelineBtn" class="w-full sm:w-auto justify-center px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
-          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Build 6 Concepts + A/B/C
-        </button>
+        <div class="flex flex-wrap gap-1.5 w-full sm:w-auto">
+          <button id="runAgentThumbPipelineBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Build 6 Concepts
+          </button>
+          <button id="runThumbAutoPilotBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-xl text-xs font-bold bg-ink hover:bg-zinc-800 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
+            🚀 Auto-Pilot
+          </button>
+        </div>
       </div>
 
       ${tl.inputMode === 'video' ? `
@@ -8266,6 +8435,7 @@ function renderThumbnailView() {
       </div>
 
       ${tl.photoSearchStatus ? `<div class="text-[10px] text-emerald-700 font-semibold">🔎 Query: ${escapeHtml(tl.photoSearchStatus)}</div>` : ''}
+      ${tl.personSceneContext?.secondPersonName ? `<div class="text-[10px] font-bold text-ink bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg inline-block">🎯 Scene: ${escapeHtml(tl.personSceneContext.mode.replace(/_/g, ' '))} — ${escapeHtml(tl.personSceneContext.secondPersonName)}</div>` : ''}
 
       ${(tl.hostPhoto || tl.opponentPhoto || tl.selectedWikiUrls.length) ? `
         <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
@@ -10982,6 +11152,30 @@ function bindViewEvents() {
     renderAll();
   }));
 
+  // Auto-Pilot (Research + Auto-Lock Best Hook + Smart Non-Copyright Photos + Variants)
+  const autoPilotBtn = document.getElementById('runThumbAutoPilotBtn');
+  if (autoPilotBtn) autoPilotBtn.addEventListener('click', () => withButtonLoading(autoPilotBtn, 'Auto-Pilot...', async () => {
+    const { tl, topicTitle, sourceFacts, cls } = getActiveThumbContext();
+    if (!topicTitle && !sourceFacts) {
+      showToast('पहले अपना वीडियो टाइटल लिखें या PDF/Word फ़ाइल डालें!', 'error');
+      return;
+    }
+    const provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl });
+    if (Array.isArray(tl.hooksPreview) && tl.hooksPreview.length) {
+      let bestIdx = 0, bestScore = -1;
+      tl.hooksPreview.forEach((h, i) => {
+        const sc = Number(h?.score || 0);
+        if (sc > bestScore) { bestScore = sc; bestIdx = i; }
+      });
+      tl.lockedHookIdx = bestIdx;
+      tl.customLockedHook = '';
+      rebuildThumbVariantsIfReady();
+    }
+    saveState();
+    showToast(`🚀 Auto-Pilot Ready! Best Hook + ${tl.selectedWikiUrls.length} Photos locked (${provUsed}) — अब ChatGPT / Gemini आइकन दबाएँ!`);
+    renderAll();
+  }));
+
   // Live Editable Line 1 / Line 2 -> live-update 2D Canvas & Prompt
   document.querySelectorAll('.edit-hook-in').forEach(inp => {
     inp.addEventListener('input', () => {
@@ -11027,13 +11221,12 @@ function bindViewEvents() {
   if (wikiBtn) wikiBtn.addEventListener('click', () => withButtonLoading(wikiBtn, 'Searching...', async () => {
     const tl = state.thumbLab;
     const modeFallback = tl.inputMode === 'title' ? tl.manualTitle : (tl.inputMode === 'doc' ? (tl.docName || tl.docText.slice(0, 120)) : v.title);
-    const q = (document.getElementById('wikiSearchInput')?.value || tl.wikiQuery || modeFallback || 'ancient Indian sculpture').trim();
-    tl.wikiQuery = q;
+    const typedQ = (document.getElementById('wikiSearchInput')?.value || '').trim();
     try {
-      const imgs = await fetchFreeInternetPhotos(q, { category: tl.photoCategory || 'all', allowAi: true });
-      tl.wikiImages = imgs;
+      const imgs = await smartAutoFetchBestWebPhotos(modeFallback || typedQ, tl.docText || v.description || v.transcript || '', tl, typedQ);
       saveState();
-      showToast(imgs.length ? `✅ Found ${imgs.length} free photos across internet domains!` : 'No photos found — try broader English/Hindi keywords', imgs.length ? 'success' : 'info');
+      rebuildThumbVariantsIfReady();
+      showToast(imgs.length ? `✅ Found ${imgs.length} photos (${tl.selectedWikiUrls.length} AI picked)!` : 'No photos found — try broader English/Hindi keywords', imgs.length ? 'success' : 'info');
       renderAll();
     } catch (err) {
       showToast(`Photo search error: ${err.message}`, 'error');
