@@ -175,7 +175,8 @@
       to { opacity: 1; transform: translateX(0); }
     }
     .ssiro-slide-in { animation: ssiroSlideIn 0.35s ease-out; }
-  </style>
+    button, a, label, summary, select, [role=button] { touch-action: manipulation; }
+</style>
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -1505,7 +1506,8 @@ function upgradeNativeSelectsToPremium(scopeRoot = document) {
     portal.dataset.bound = '1';
     document.getElementById('ssiroSelectBackdrop')?.addEventListener('click', closeSsiroSelectPortal);
     window.addEventListener('keydown', e => { if (e.key === 'Escape') closeSsiroSelectPortal(); });
-    window.addEventListener('resize', closeSsiroSelectPortal);
+    let lastW = window.innerWidth;
+    window.addEventListener('resize', () => { if (Math.abs(window.innerWidth - lastW) > 40) { lastW = window.innerWidth; closeSsiroSelectPortal(); } });
   }
 
   scopeRoot.querySelectorAll('select').forEach(sel => {
@@ -1533,7 +1535,7 @@ function upgradeNativeSelectsToPremium(scopeRoot = document) {
       e.stopPropagation();
       const opts = Array.from(sel.options).map((o, idx) => ({ value: o.value, label: o.textContent.trim(), selected: idx === sel.selectedIndex }));
       const isMob = window.innerWidth < 640;
-      const showSearch = opts.length > 7;
+      const showSearch = opts.length > 12 && !isMob;
       const renderItems = (q = '') => {
         const ql = q.trim().toLowerCase();
         const filtered = ql ? opts.filter(o => o.label.toLowerCase().includes(ql)) : opts;
@@ -2446,6 +2448,95 @@ window.addEventListener('message', (event) => {
     }
   }
 });
+
+// ---------------------------------------------------------------------------
+// MOBILE SEND SHEET: phones have no Chrome extension -> full prompt to clipboard
+// + photos/typography image through the phone's share menu into the ChatGPT / Gemini app
+// ---------------------------------------------------------------------------
+function dataUrlToFile(dUrl, name) {
+  const comma = dUrl.indexOf(',');
+  const mime = (dUrl.slice(5, comma).split(';')[0]) || 'image/jpeg';
+  const bin = atob(dUrl.slice(comma + 1));
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new File([arr], `${name}.${mime.includes('png') ? 'png' : 'jpg'}`, { type: mime });
+}
+function collectThumbSendPack(vr, buildPrompt) {
+  const tl = state.thumbLab;
+  const fullP = buildPrompt(vr);
+  const fontFam = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
+  const aiText = (tl.textMode || 'overlay') === 'ai';
+  const hp = getThumbHostPick(tl);
+  const wiki = (tl.selectedWikiUrls || []).slice(0, 3).map(u => tl.wikiDataUrlCache?.[u]).filter(Boolean);
+  const items = [
+    [hp.photo, 'ssiro_1_my_face'],
+    [hp.chart, 'ssiro_2_expression_chart'],
+    [aiText ? renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line') : null, 'ssiro_3_typography'],
+    [tl.opponentPhoto, 'ssiro_4_opponent'],
+    ...wiki.map((w, i) => [w, `ssiro_${5 + i}_evidence`])
+  ].filter(([d]) => d && String(d).startsWith('data:image/'));
+  const missingWiki = (tl.selectedWikiUrls || []).slice(0, 3).length - wiki.length;
+  return { fullP, aiText, items, missingWiki };
+}
+function openMobileAiSendSheet(target, vr, buildPrompt) {
+  const label = target === 'gemini' ? 'Gemini' : 'ChatGPT';
+  const pack = collectThumbSendPack(vr, buildPrompt);
+  copyText(pack.fullP, 'पूरा Prompt कॉपी हो गया!');
+  const appUrl = target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/';
+  openModal(`📱 ${label} में भेजें (मोबाइल)`, `
+    <div class="space-y-3 text-xs">
+      <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">✅ पूरा Prompt (${pack.fullP.length} अक्षर) कॉपी हो चुका है।</div>
+      <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
+        <div class="font-bold text-ink">थंबनेल पर टेक्स्ट कौन लिखे?</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button type="button" data-msend-mode="overlay" class="msend-mode-btn py-2 rounded-lg font-bold ${pack.aiText ? 'bg-white border border-warmborder text-ink' : 'bg-ink text-white'}">🔤 ऐप (असली फ़ॉन्ट)</button>
+          <button type="button" data-msend-mode="ai" class="msend-mode-btn py-2 rounded-lg font-bold ${pack.aiText ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">🤖 ${label} (फ़ॉन्ट इमेज साथ)</button>
+        </div>
+        <p class="text-[10px] text-muted leading-snug">${pack.aiText ? `Typography इमेज साथ जाएगी — ${label} उसी स्टाइल में हिंदी लिखेगा (मात्राओं में गलती संभव)।` : `${label} बिना टेक्स्ट वाली इमेज बनाएगा; फिर Arena में 🔤 Real Font दबाकर असली फ़ॉन्ट लगेगा (100% सही हिंदी)।`}</p>
+      </div>
+      <ol class="list-decimal pl-5 space-y-1 text-ink">
+        <li>नीचे <b>"📤 फ़ोटो शेयर करें"</b> दबाएँ → लिस्ट में <b>${label}</b> ऐप चुनें (${pack.items.length} फ़ोटो अटैच होंगी)।</li>
+        <li>${label} के चैट बॉक्स में <b>लंबा दबाकर Paste</b> करें और भेजें।</li>
+        <li>बनी इमेज सेव करके यहाँ Arena में <b>+ Attach</b> करें।</li>
+      </ol>
+      ${pack.missingWiki > 0 ? `<div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">⚠️ ${pack.missingWiki} चुनी हुई फ़ोटो अभी डाउनलोड नहीं हुई — कुछ सेकंड बाद दोबारा खोलें या दूसरी फ़ोटो चुनें।</div>` : ''}
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" id="msendShareBtn" class="py-2.5 rounded-xl bg-crimson text-white font-bold ${pack.items.length ? '' : 'opacity-50'}">📤 फ़ोटो शेयर करें (${pack.items.length})</button>
+        <a href="${appUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-ink text-white font-bold text-center">↗ ${label} खोलें</a>
+        <button type="button" id="msendCopyBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold">📋 Prompt फिर कॉपी</button>
+        <button type="button" id="msendSaveBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold ${pack.items.length ? '' : 'opacity-50'}">⬇ फ़ोटो सेव करें</button>
+      </div>
+      ${pack.items.length ? `<div class="grid grid-cols-4 gap-1.5">${pack.items.map(([d, n]) => `<div class="rounded-lg overflow-hidden border border-warmborder bg-stone-100"><img src="${dataUrlToBlobUrl(d)}" class="w-full h-14 object-cover" /><div class="text-[8px] text-muted px-1 truncate">${escapeHtml(n.replace(/^ssiro_\d_/, ''))}</div></div>`).join('')}</div>` : '<p class="text-[11px] text-muted">कोई फ़ोटो नहीं चुनी — सिर्फ़ prompt जाएगा।</p>'}
+    </div>
+  `);
+  document.querySelectorAll('.msend-mode-btn').forEach(b => b.addEventListener('click', () => {
+    state.thumbLab.textMode = b.getAttribute('data-msend-mode');
+    saveState();
+    openMobileAiSendSheet(target, vr, buildPrompt);
+    if (state.activeTab === 'thumbnail') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); }
+  }));
+  document.getElementById('msendCopyBtn')?.addEventListener('click', () => copyText(pack.fullP, 'Prompt कॉपी हो गया!'));
+  document.getElementById('msendShareBtn')?.addEventListener('click', async () => {
+    if (!pack.items.length) { showToast('कोई फ़ोटो नहीं — सीधे ऐप खोलकर prompt paste करें।', 'info'); return; }
+    const files = pack.items.map(([d, n]) => dataUrlToFile(d, n));
+    try {
+      if (!navigator.share || (navigator.canShare && !navigator.canShare({ files }))) throw new Error('nosupport');
+      await navigator.share({ files, title: 'SSIRO Thumbnail' });
+      showToast(`अब ${label} में prompt Paste करके भेजें।`);
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+      showToast('यह ब्राउज़र फ़ोटो शेयर नहीं करता — "⬇ फ़ोटो सेव करें" दबाकर गैलरी से अटैच करें।', 'error');
+    }
+  });
+  document.getElementById('msendSaveBtn')?.addEventListener('click', () => {
+    pack.items.forEach(([d, n], i) => setTimeout(() => {
+      const a = document.createElement('a');
+      a.href = dataUrlToBlobUrl(d); a.download = dataUrlToFile(d, n).name;
+      document.body.appendChild(a); a.click(); a.remove();
+    }, i * 350));
+    showToast(`${pack.items.length} फ़ोटो सेव हो रही हैं।`);
+  });
+}
 
 function launchPaidBridge(target, video = getSelectedVideo(), purpose = 'Full Diagnosis & SEO Fix') {
   const prompt = buildBridgePrompt(video, purpose);
@@ -8963,9 +9054,9 @@ function renderThumbnailView() {
             const isSel = tl.selectedWikiUrls.includes(img.url);
             return `
               <button type="button" data-wiki-toggle="${i}" class="wiki-pick-btn relative rounded-xl overflow-hidden border-2 ${isSel ? 'border-emeraldpro ring-2 ring-emerald-200' : 'border-warmborder'} h-20 bg-stone-100 group" title="${escapeHtml(img.title)} (${escapeHtml(img.source || 'Free')})">
-                <img src="${escapeHtml(img.thumb)}" alt="${escapeHtml(img.title)}" loading="lazy" class="w-full h-full object-cover" />
-                <span class="absolute bottom-0 inset-x-0 px-1 py-0.5 bg-black/65 text-[8px] font-bold text-white truncate text-left">${escapeHtml(img.source || 'Free')} • ${escapeHtml(img.title.slice(0, 18))}</span>
-                <span class="absolute top-1 right-1 w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center ${isSel ? 'bg-emeraldpro text-white' : 'bg-black/60 text-white'}">${isSel ? '✓' : '+'}</span>
+                <img src="${escapeHtml(img.thumb)}" alt="${escapeHtml(img.title)}" loading="lazy" class="w-full h-full object-cover pointer-events-none" />
+                <span class="absolute bottom-0 inset-x-0 px-1 py-0.5 bg-black/65 pointer-events-none text-[8px] font-bold text-white truncate text-left">${escapeHtml(img.source || 'Free')} • ${escapeHtml(img.title.slice(0, 18))}</span>
+                ${isSel ? '<span class="absolute inset-0 bg-emerald-600/35 pointer-events-none"></span>' : ''}<span class="absolute top-1 right-1 px-1.5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center pointer-events-none ${isSel ? 'bg-emeraldpro text-white' : 'bg-black/60 text-white'}">${isSel ? '✓ चुनी' : '+ चुनें'}</span>
               </button>
             `;
           }).join('')}
@@ -9108,18 +9199,18 @@ function renderThumbnailView() {
               <button type="button" data-var-lang="${vr.id}:${lk}" class="var-lang-btn px-2.5 py-1 rounded-lg text-[10px] font-bold ${(vr.activeLang || 'hindi') === lk ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">${ll}</button>
             `).join('')}
           </div>
-          <div class="grid grid-cols-4 gap-1.5 w-full sm:w-64">
-            <button type="button" data-copy-var="${vr.id}" title="Copy Prompt" aria-label="Copy Prompt" class="copy-var-btn flex items-center justify-center h-9 rounded-xl bg-ink text-white hover:bg-zinc-800 transition">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+          <div class="grid grid-cols-4 gap-1.5 w-full sm:w-80">
+            <button type="button" data-copy-var="${vr.id}" title="Copy Prompt" aria-label="Copy Prompt" class="copy-var-btn flex items-center justify-center gap-1 h-9 rounded-xl text-[10px] font-bold bg-ink text-white hover:bg-zinc-800 transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><span>Copy</span>
             </button>
-            <button type="button" data-gen-img="${vr.id}" title="Generate 8K Image" aria-label="Generate 8K Image" class="gen-img-var-btn flex items-center justify-center h-9 rounded-xl bg-crimson text-white hover:bg-red-600 transition">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+            <button type="button" data-gen-img="${vr.id}" title="Generate 8K Image" aria-label="Generate 8K Image" class="gen-img-var-btn flex items-center justify-center gap-1 h-9 rounded-xl text-[10px] font-bold bg-crimson text-white hover:bg-red-600 transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg><span>Image</span>
             </button>
-            <button type="button" data-bridge-var="gemini:${vr.id}" title="Send to Gemini" aria-label="Send to Gemini" class="bridge-var-btn flex items-center justify-center h-9 rounded-xl bg-blue-50 border border-blue-200 hover:bg-blue-100 transition">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none"><path d="M12 2C12 7.52285 16.4772 12 22 12C16.4772 12 12 16.4772 12 22C12 16.4772 7.52285 12 2 12C7.52285 12 12 7.52285 12 2Z" fill="url(#gemGrad_${vr.id})"/><defs><linearGradient id="gemGrad_${vr.id}" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop stop-color="#4285F4"/><stop offset="0.5" stop-color="#9B72CB"/><stop offset="1" stop-color="#D96570"/></linearGradient></defs></svg>
+            <button type="button" data-bridge-var="gemini:${vr.id}" title="Send to Gemini" aria-label="Send to Gemini" class="bridge-var-btn flex items-center justify-center gap-1 h-9 rounded-xl text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none"><path d="M12 2C12 7.52285 16.4772 12 22 12C16.4772 12 12 16.4772 12 22C12 16.4772 7.52285 12 2 12C7.52285 12 12 7.52285 12 2Z" fill="url(#gemGrad_${vr.id})"/><defs><linearGradient id="gemGrad_${vr.id}" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop stop-color="#4285F4"/><stop offset="0.5" stop-color="#9B72CB"/><stop offset="1" stop-color="#D96570"/></linearGradient></defs></svg><span>Gemini</span>
             </button>
-            <button type="button" data-bridge-var="chatgpt:${vr.id}" title="Send to ChatGPT" aria-label="Send to ChatGPT" class="bridge-var-btn flex items-center justify-center h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-[#10A37F] hover:bg-emerald-100 transition">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg>
+            <button type="button" data-bridge-var="chatgpt:${vr.id}" title="Send to ChatGPT" aria-label="Send to ChatGPT" class="bridge-var-btn flex items-center justify-center gap-1 h-9 rounded-xl text-[10px] font-bold bg-emerald-50 border border-emerald-200 text-[#10A37F] hover:bg-emerald-100 transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg><span>ChatGPT</span>
             </button>
           </div>
         </div>
@@ -10256,6 +10347,26 @@ function renderAutopilotView() {
 // ============================================================================
 // MAIN RENDER & EVENT BINDING
 // ============================================================================
+const __blobUrlCache = new Map();
+function dataUrlToBlobUrl(dUrl) {
+  let u = __blobUrlCache.get(dUrl);
+  if (u) return u;
+  try {
+    const comma = dUrl.indexOf(',');
+    const mime = (dUrl.slice(5, comma).split(';')[0]) || 'image/jpeg';
+    const bin = atob(dUrl.slice(comma + 1));
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    u = URL.createObjectURL(new Blob([arr], { type: mime }));
+  } catch (e) { return dUrl; }
+  if (__blobUrlCache.size > 80) { const [k, v] = __blobUrlCache.entries().next().value; URL.revokeObjectURL(v); __blobUrlCache.delete(k); }
+  __blobUrlCache.set(dUrl, u);
+  return u;
+}
+function lightenInlineImages(html) {
+  return html.replace(/src="(data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]{20000,})"/g, (m, d) => `src="${dataUrlToBlobUrl(d)}"`);
+}
+
 function renderAll() {
   destroyCharts();
   renderSidebarNav();
@@ -10279,7 +10390,7 @@ function renderAll() {
     chat: renderChatView,
     autopilot: renderAutopilotView
   };
-  main.innerHTML = (views[state.activeTab] || renderDashboardView)();
+  main.innerHTML = lightenInlineImages((views[state.activeTab] || renderDashboardView)());
   document.querySelectorAll('input, textarea').forEach(el => el.setAttribute('autocomplete', 'off'));
   if (window.lucide) lucide.createIcons();
   bindViewEvents();
@@ -12205,10 +12316,15 @@ function bindViewEvents() {
       if (!Array.isArray(state.thumbLab.selectedWikiUrls)) state.thumbLab.selectedWikiUrls = [];
       const arr = state.thumbLab.selectedWikiUrls;
       const pos = arr.indexOf(img.url);
-      if (pos >= 0) arr.splice(pos, 1);
+      if (pos >= 0) { arr.splice(pos, 1); showToast(`फ़ोटो हटाई (${arr.length} चुनी हुई)`, 'info'); }
       else {
+        if (arr.length >= 3) { showToast('अधिकतम 3 फ़ोटो भेजी जाती हैं — पहले कोई एक हटाएँ।', 'error'); return; }
         arr.push(img.url);
-        urlToCompressedDataUrl(img.url, 900).catch(() => {});
+        showToast(`✓ फ़ोटो चुनी (${arr.length}/3) — तैयार कर रहे हैं...`, 'info');
+        urlToCompressedDataUrl(img.url, 900).then(d => {
+          if (d) { state.thumbLab.wikiDataUrlCache = { ...(state.thumbLab.wikiDataUrlCache || {}), [img.url]: d }; showToast(`✓ फ़ोटो ${arr.length}/3 ChatGPT/Gemini के लिए तैयार`); }
+          else showToast('यह फ़ोटो सर्वर से डाउनलोड नहीं हो पाई — कोई दूसरी चुनें।', 'error');
+        }).catch(() => showToast('यह फ़ोटो डाउनलोड नहीं हो पाई — कोई दूसरी चुनें।', 'error'));
       }
       saveState();
       rebuildThumbVariantsIfReady();
@@ -12483,21 +12599,10 @@ function bindViewEvents() {
         ? 'https://gemini.google.com/app'
         : `https://chatgpt.com/?q=${encodeURIComponent(fullP.slice(0, 3200))}`;
 
-      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-      if (isMobile && navigator.share) {
-        try {
-          const files = imgs.map((dUrl, i) => {
-            const [meta, b64] = dUrl.split(',');
-            const mime = (meta?.match(/data:(.*?);/) || [])[1] || 'image/jpeg';
-            const bin = atob(b64); const arr = new Uint8Array(bin.length);
-            for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
-            return new File([arr], `ssiro_ref_${i + 1}.${mime.includes('png') ? 'png' : 'jpg'}`, { type: mime });
-          });
-          if (files.length && (!navigator.canShare || navigator.canShare({ files }))) {
-            await navigator.share({ files, text: fullP, title: `SSIRO Thumbnail` });
-            return;
-          }
-        } catch (e) {}
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.matchMedia?.('(pointer: coarse)').matches && window.innerWidth < 900);
+      if (isMobile && document.documentElement.dataset.ssiroBridge !== '1') {
+        openMobileAiSendSheet(target, vr, buildStrictPrompt);
+        return;
       }
 
       // Send prompt + DataURL images to Chrome Bridge BEFORE opening tab
@@ -13858,13 +13963,14 @@ async function sendGlobalFloatingChat(customText) {
     }
   };
 
-  fab.addEventListener('mousedown', (e) => { e.preventDefault(); onDown(e.clientX, e.clientY); });
+  let lastTouch = 0;
+  fab.addEventListener('mousedown', (e) => { if (Date.now() - lastTouch < 800) return; e.preventDefault(); onDown(e.clientX, e.clientY); });
   window.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
   window.addEventListener('mouseup', onUp);
 
-  fab.addEventListener('touchstart', (e) => { const t = e.touches[0]; if (t) onDown(t.clientX, t.clientY); }, { passive: true });
+  fab.addEventListener('touchstart', (e) => { lastTouch = Date.now(); const t = e.touches[0]; if (t) onDown(t.clientX, t.clientY); }, { passive: true });
   window.addEventListener('touchmove', (e) => { if (!dragging) return; const t = e.touches[0]; if (t) onMove(t.clientX, t.clientY); }, { passive: true });
-  window.addEventListener('touchend', onUp);
+  window.addEventListener('touchend', () => { lastTouch = Date.now(); onUp(); });
 })();
 document.getElementById('closeFloatChatBtn').addEventListener('click', () => {
   const dr = document.getElementById('floatingChatDrawer');
@@ -13961,7 +14067,15 @@ document.getElementById('installPwaBtn').addEventListener('click', async () => {
     </div>
   `);
 });
-window.addEventListener('resize', () => { renderSidebarNav(); if (window.lucide) lucide.createIcons(); });
+(() => {
+  let w = window.innerWidth, t = null;
+  window.addEventListener('resize', () => {
+    if (window.innerWidth === w) return;
+    w = window.innerWidth;
+    clearTimeout(t);
+    t = setTimeout(() => { renderSidebarNav(); if (window.lucide) lucide.createIcons(); }, 150);
+  });
+})();
 // One-step Ctrl+V clipboard image paste into Test Arena Slots (B -> C -> A)
 document.addEventListener('paste', (ev) => {
   if (state.activeTab !== 'thumbnail') return;
