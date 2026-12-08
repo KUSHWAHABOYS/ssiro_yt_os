@@ -130,12 +130,16 @@
       border-color: var(--border-warm) !important;
     }
     body.dark-mode #floatingChatDrawer, body.dark-mode #modalBox, body.dark-mode #ssiroSelectCard { background-color: var(--bg-surface) !important; color: var(--text-ink) !important; border-color: var(--border-warm) !important; }
-    body.dark-mode .bg-white\/90, body.dark-mode .bg-white\/95 { background-color: rgba(20, 24, 36, 0.95) !important; }
+    body.dark-mode .bg-white\/70, body.dark-mode .bg-white\/80, body.dark-mode .bg-white\/90, body.dark-mode .bg-white\/95 { background-color: rgba(20, 24, 36, 0.95) !important; }
     body.dark-mode .bg-stone-200 { background-color: #262D40 !important; color: var(--text-ink) !important; }
     body.dark-mode .bg-gradient-to-br:not(.thumb-art-card), body.dark-mode .bg-gradient-to-r { background-image: none !important; background-color: var(--bg-surface) !important; }
     body.dark-mode button.bg-ink, body.dark-mode .bg-ink { background-color: #F4F4F5 !important; color: #18181B !important; }
     body.dark-mode button.bg-ink:hover, body.dark-mode .bg-ink:hover { background-color: #D4D4D8 !important; color: #18181B !important; }
     body.dark-mode .hover\:bg-stone-100:hover, body.dark-mode .hover\:bg-stone-200:hover, body.dark-mode .hover\:bg-stone-50:hover { background-color: var(--bg-hover) !important; }
+    body.dark-mode .thumb-step-nav { background-color: rgba(11, 13, 20, .92) !important; border-color: var(--border-warm) !important; }
+    body.dark-mode .thumb-step-chip.bg-white { background-color: var(--bg-surface) !important; color: var(--text-muted) !important; border-color: var(--border-warm) !important; }
+    body.dark-mode .thumb-step-chip.bg-emerald-50 { background-color: rgba(16, 185, 129, .16) !important; color: #6EE7B7 !important; border-color: rgba(16, 185, 129, .45) !important; }
+    body.dark-mode .thumb-step-chip.bg-ink { background-color: #F4F4F5 !important; color: #18181B !important; }
     body.dark-mode .bg-emerald-50, body.dark-mode .bg-emerald-50\/40, body.dark-mode .bg-emerald-50\/50, body.dark-mode .bg-emerald-50\/60, body.dark-mode .bg-emerald-50\/70, body.dark-mode .bg-emerald-100 { background-color: rgba(16, 185, 129, 0.18) !important; border-color: rgba(16, 185, 129, 0.42) !important; }
     body.dark-mode .text-emerald-700, body.dark-mode .text-emerald-800, body.dark-mode .text-emerald-900, body.dark-mode .text-emerald-950 { color: #6EE7B7 !important; }
     body.dark-mode .bg-amber-50, body.dark-mode .bg-amber-50\/40, body.dark-mode .bg-amber-50\/50, body.dark-mode .bg-amber-50\/60, body.dark-mode .bg-amber-50\/70, body.dark-mode .bg-amber-100, body.dark-mode .bg-yellow-50 { background-color: rgba(245, 158, 11, 0.18) !important; border-color: rgba(245, 158, 11, 0.42) !important; }
@@ -9841,7 +9845,7 @@ function renderThumbStepNav(activeTitle) {
   ];
   const next = steps.findIndex(x => !x[2]);
   return `
-    <nav class="sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-[#FBFAF7]/95 backdrop-blur border-b border-warmborder">
+    <nav class="thumb-step-nav sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-[#FBFAF7]/95 backdrop-blur border-b border-warmborder">
       <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
         ${steps.map(([id, label, done], i) => `
           <a href="#${id}" class="thumb-step-chip shrink-0 flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold border ${done ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : i === next ? 'bg-ink text-white border-ink' : 'bg-white border-warmborder text-muted'}">
