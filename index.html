@@ -3280,6 +3280,66 @@ function renderSeoRevenueChart(canvasId, videos, activeVideoId, nicheKey, curren
 // ============================================================================
 // 2D VISUAL CONCEPT MOCKUP CANVAS + WIKIMEDIA FREE PHOTO FINDER
 // ============================================================================
+function inferLayoutSpecFromPrompt(promptText = '', fmtId = 'documentary', intentId = 'auto', sc = 'A', customSpec = null) {
+  if (customSpec && customSpec.mode) return customSpec;
+  const p = String(promptText || '').toLowerCase();
+  const isTribute = intentId === 'tribute';
+  const isExposing = intentId === 'exposing' || /\b(exposing|exposed|fake|scam|lie|myth|पर्दाफाश|झूठ)\b/i.test(p);
+  const isPodcast = fmtId === 'podcast' || /\b(podcast|mic|microphone|interview|host.*guest|studio)\b/i.test(p);
+  const isExplainer = fmtId === 'explainer' || /\b(explainer|diagram|timeline|map|infographic|breakdown|chart|step)\b/i.test(p);
+  const isDebate = fmtId === 'debate' || intentId === 'debate' || /\b(split|diagonal|vs\b|face-off|opposing|clash)\b/i.test(p);
+
+  let mode = sc === 'B' ? 'split_diagonal' : (sc === 'C' ? 'imax_depth' : 'spotlight_hero');
+  if (isPodcast) mode = 'podcast_desk';
+  else if (isExplainer) mode = 'explainer_diagram';
+  else if (isExposing) mode = 'exposing_red_alert';
+  else if (isDebate) mode = 'split_diagonal';
+
+  const textSide = /\b(text on right|right-aligned text|headline right)\b/i.test(p) ? 'right'
+    : /\b(bottom scrim|text at bottom|lower third)\b/i.test(p) ? 'bottom'
+    : /\b(top headline|upper text)\b/i.test(p) ? 'top' : 'left';
+  const subjectSide = textSide === 'right' ? 'left' : (mode === 'split_diagonal' || mode === 'podcast_desk' ? 'dual' : 'right');
+
+  const bgPalette = isTribute ? ['#1c1405', '#3b2808']
+    : isExposing ? ['#1a0509', '#2b0912']
+    : isPodcast ? ['#0b0f19', '#1f162e']
+    : isExplainer ? ['#061622', '#0e2d3f']
+    : ['#071020', '#12223d'];
+
+  const accent = isTribute ? '#FFD700' : isExposing ? '#EF4444' : isPodcast ? '#F59E0B' : isExplainer ? '#00D4FF' : '#FFD700';
+  const badge = isExposing ? 'EXPOSED' : isPodcast ? 'PODCAST' : isDebate ? 'VS' : isExplainer ? 'EXPLAINER' : (sc === 'C' ? 'IMAX 3D' : '');
+
+  return { mode, textSide, subjectSide, bgPalette, accent, depth3d: true, badge };
+}
+
+function draw3DPerspectiveCard(ctx, img, x, y, w, h, tilt = 0, accent = '#FFD700') {
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2);
+  if (tilt) ctx.transform(1, tilt, 0, 1, 0, 0);
+  // 3D depth shadow
+  ctx.shadowColor = 'rgba(0,0,0,0.75)';
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetX = 8;
+  ctx.shadowOffsetY = 12;
+  ctx.fillStyle = '#0b1220';
+  ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 14); ctx.fill();
+  ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
+  if (img) {
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 14); ctx.clip();
+    const scF = Math.max(w / img.width, h / img.height);
+    ctx.drawImage(img, (-img.width * scF) / 2, (-img.height * scF) / 2, img.width * scF, img.height * scF);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 14); ctx.fill();
+  }
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 14); ctx.stroke();
+  ctx.restore();
+}
+
 function drawVariant2DCanvas(vr, tl) {
   const canvas = document.getElementById(`var2dCanvas_${vr.id}`);
   if (!canvas) return;
@@ -3287,123 +3347,120 @@ function drawVariant2DCanvas(vr, tl) {
   const W = canvas.width, H = canvas.height;
   const fontFam = (tl.detected?.font || (tl.selectedFont && tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '').split('/')[0].trim();
   const intent = getEffectiveThumbIntent(tl.manualTitle || '', tl.docText || '', tl);
-  const isTribute = intent.id === 'tribute';
   const sc = (vr.shortCode || vr.id || 'A').toUpperCase();
+  const spec = inferLayoutSpecFromPrompt(vr.prompt || vr.angle, tl.formatId, intent.id, sc, vr.layoutSpec);
 
   const drawScene = async (img1, img2) => {
     try { if (document.fonts?.ready) await document.fonts.ready; } catch (e) {}
     ctx.clearRect(0, 0, W, H);
     const isVert = H > W;
 
-    if (sc === 'A') {
-      const g = ctx.createLinearGradient(0, 0, W, H);
-      g.addColorStop(0, '#071020');
-      g.addColorStop(1, '#12223d');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
+    // 3D Atmospheric Background + Volumetric Depth Grid
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, spec.bgPalette[0]);
+    g.addColorStop(1, spec.bgPalette[1]);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
 
-      const ix = isVert ? 22 : Math.round(W * 0.47);
-      const iy = isVert ? Math.round(H * 0.20) : 22;
-      const iw = isVert ? W - 44 : Math.round(W * 0.49);
-      const ih = isVert ? Math.round(H * 0.34) : Math.round(H * 0.78);
-      if (img1) {
-        ctx.save();
-        ctx.beginPath(); ctx.roundRect(ix, iy, iw, ih, 14); ctx.clip();
-        const scF = Math.max(iw / img1.width, ih / img1.height);
-        ctx.drawImage(img1, ix + (iw - img1.width * scF) / 2, iy + (ih - img1.height * scF) / 2, img1.width * scF, img1.height * scF);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = 'rgba(255,255,255,0.06)';
-        ctx.fillRect(ix, iy, iw, ih);
-      }
-      ctx.strokeStyle = isTribute ? '#FFD700' : '#EF4444';
-      ctx.lineWidth = isTribute ? 3.5 : 5;
-      ctx.beginPath(); ctx.arc(ix + iw / 2, iy + ih / 2, Math.min(iw, ih) * 0.22, 0, Math.PI * 2); ctx.stroke();
+    // Subtle 3D perspective floor grid / volumetric glow
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 6; i++) {
+      const y = H * 0.55 + i * (H * 0.08);
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+    const rad = ctx.createRadialGradient(W * 0.65, H * 0.42, 18, W * 0.65, H * 0.42, W * 0.6);
+    rad.addColorStop(0, `${spec.accent}33`);
+    rad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
 
-      const textY1 = isVert ? Math.round(H * 0.62) : Math.round(H * 0.40);
-      const textY2 = isVert ? Math.round(H * 0.70) : Math.round(H * 0.56);
-      ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 12;
-      ctx.fillStyle = '#FFD700';
-      ctx.font = `bold ${isVert ? 30 : 40}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-      ctx.fillText(String(vr.hook1 || '').slice(0, 18), 24, textY1);
-      if (vr.hook2) {
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold ${isVert ? 28 : 36}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-        ctx.fillText(String(vr.hook2 || '').slice(0, 18), 24, textY2);
-      }
-      ctx.shadowBlur = 0;
-
-    } else if (sc === 'B') {
-      ctx.fillStyle = '#071020'; ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#0a2e26';
+    if (spec.mode === 'split_diagonal' || spec.mode === 'exposing_red_alert') {
+      ctx.fillStyle = spec.mode === 'exposing_red_alert' ? 'rgba(239,68,68,0.16)' : 'rgba(16,185,129,0.14)';
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(W * 0.54, 0); ctx.lineTo(W * 0.44, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = isTribute ? '#2b2007' : '#3d0e14';
-      ctx.beginPath(); ctx.moveTo(W * 0.54, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H); ctx.lineTo(W * 0.44, H); ctx.closePath(); ctx.fill();
-      if (img1) {
-        ctx.save(); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(W * 0.53, 0); ctx.lineTo(W * 0.43, H); ctx.lineTo(0, H); ctx.closePath(); ctx.clip();
-        const scF = Math.max((W * 0.52) / img1.width, H / img1.height);
-        ctx.drawImage(img1, ((W * 0.5) - img1.width * scF) / 2, (H - img1.height * scF) / 2, img1.width * scF, img1.height * scF);
-        ctx.restore();
-      }
-      if (img2) {
-        ctx.save(); ctx.beginPath(); ctx.moveTo(W * 0.55, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H); ctx.lineTo(W * 0.45, H); ctx.closePath(); ctx.clip();
-        const scF = Math.max((W * 0.52) / img2.width, H / img2.height);
-        ctx.drawImage(img2, W * 0.5 + ((W * 0.5) - img2.width * scF) / 2, (H - img2.height * scF) / 2, img2.width * scF, img2.height * scF);
-        ctx.restore();
-      }
-      ctx.strokeStyle = '#FFD700'; ctx.lineWidth = 6;
+      if (img1) draw3DPerspectiveCard(ctx, img1, 16, 20, Math.round(W * 0.42), isVert ? Math.round(H * 0.34) : Math.round(H * 0.66), -0.02, spec.accent);
+      if (img2 || img1) draw3DPerspectiveCard(ctx, img2 || img1, Math.round(W * 0.53), 20, Math.round(W * 0.42), isVert ? Math.round(H * 0.34) : Math.round(H * 0.66), 0.02, '#FFFFFF');
+      ctx.strokeStyle = spec.accent; ctx.lineWidth = 5;
       ctx.beginPath(); ctx.moveTo(W * 0.54, 0); ctx.lineTo(W * 0.44, H); ctx.stroke();
-      if (tl.formatId === 'debate' || intent.id === 'debate' || intent.id === 'exposing') {
-        ctx.fillStyle = '#E63946'; ctx.beginPath(); ctx.arc(W * 0.49, H * 0.44, 24, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 18px Inter, sans-serif'; ctx.fillText('VS', W * 0.49 - 13, H * 0.44 + 6);
+      if (spec.badge) {
+        ctx.fillStyle = '#E63946'; ctx.beginPath(); ctx.roundRect(W * 0.49 - 38, H * 0.36, 76, 28, 14); ctx.fill();
+        ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 12px Inter, sans-serif';
+        ctx.fillText(spec.badge, W * 0.49 - (spec.badge.length * 3.5), H * 0.36 + 18);
       }
-      const scrimY = isVert ? Math.round(H * 0.54) : H - 96;
-      const scrimH = isVert ? Math.round(H * 0.22) : 96;
-      ctx.fillStyle = 'rgba(7,12,24,0.86)'; ctx.fillRect(0, scrimY, W, scrimH);
+      const scrimY = isVert ? Math.round(H * 0.56) : H - 94;
+      ctx.fillStyle = 'rgba(7,12,24,0.88)'; ctx.fillRect(0, scrimY, W, 94);
+      ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 10;
       ctx.fillStyle = '#FFD700'; ctx.font = `bold ${isVert ? 26 : 32}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
       ctx.fillText(String(vr.hook1 || '').slice(0, 22), 20, scrimY + 38);
       if (vr.hook2) {
-        ctx.fillStyle = '#FFFFFF'; ctx.font = `bold ${isVert ? 24 : 30}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-        ctx.fillText(String(vr.hook2 || '').slice(0, 22), 20, scrimY + 76);
+        ctx.fillStyle = '#FFFFFF'; ctx.font = `bold ${isVert ? 24 : 28}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+        ctx.fillText(String(vr.hook2 || '').slice(0, 22), 20, scrimY + 74);
       }
-
+      ctx.shadowBlur = 0;
+    } else if (spec.mode === 'podcast_desk') {
+      // 3D Podcast Studio Framing (Host + Guest + Mic silhouettes + Top/Bottom Hook)
+      draw3DPerspectiveCard(ctx, img1, 18, isVert ? Math.round(H * 0.24) : 44, Math.round(W * 0.44), isVert ? Math.round(H * 0.32) : Math.round(H * 0.62), -0.015, '#F59E0B');
+      draw3DPerspectiveCard(ctx, img2 || img1, Math.round(W * 0.53), isVert ? Math.round(H * 0.24) : 44, Math.round(W * 0.44), isVert ? Math.round(H * 0.32) : Math.round(H * 0.62), 0.015, '#00D4FF');
+      // Studio Mic indicators
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath(); ctx.roundRect(W * 0.24 - 8, H - 56, 16, 26, 8); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(W * 0.75 - 8, H - 56, 16, 26, 8); ctx.fill();
+      ctx.fillStyle = 'rgba(7,10,18,0.86)'; ctx.fillRect(0, H - 82, W, 82);
+      ctx.fillStyle = '#FFD700'; ctx.font = `bold ${isVert ? 26 : 32}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+      ctx.fillText(String(vr.hook1 || '').slice(0, 22), 20, H - 46);
+      if (vr.hook2) {
+        ctx.fillStyle = '#FFFFFF'; ctx.font = `bold ${isVert ? 22 : 27}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+        ctx.fillText(String(vr.hook2 || '').slice(0, 22), 20, H - 16);
+      }
+    } else if (spec.mode === 'explainer_diagram') {
+      // 3D Explainer Floating Board + Evidence Arrow
+      const cardX = spec.textSide === 'right' ? 20 : Math.round(W * 0.48);
+      draw3DPerspectiveCard(ctx, img1, cardX, isVert ? Math.round(H * 0.18) : 34, isVert ? W - 40 : Math.round(W * 0.48), isVert ? Math.round(H * 0.34) : Math.round(H * 0.74), -0.025, '#00D4FF');
+      if (img2) draw3DPerspectiveCard(ctx, img2, cardX + 18, isVert ? Math.round(H * 0.40) : Math.round(H * 0.56), Math.round(W * 0.20), Math.round(H * 0.28), 0.03, '#FFD700');
+      const tx = spec.textSide === 'right' ? Math.round(W * 0.54) : 24;
+      ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 12;
+      ctx.fillStyle = '#00D4FF'; ctx.font = 'bold 11px Inter, sans-serif';
+      ctx.fillText('3D EXPLAINER BLUEPRINT', tx, isVert ? Math.round(H * 0.58) : Math.round(H * 0.28));
+      ctx.fillStyle = '#FFD700'; ctx.font = `bold ${isVert ? 28 : 38}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+      ctx.fillText(String(vr.hook1 || '').slice(0, 17), tx, isVert ? Math.round(H * 0.67) : Math.round(H * 0.46));
+      if (vr.hook2) {
+        ctx.fillStyle = '#FFFFFF'; ctx.font = `bold ${isVert ? 26 : 34}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+        ctx.fillText(String(vr.hook2 || '').slice(0, 17), tx, isVert ? Math.round(H * 0.76) : Math.round(H * 0.62));
+      }
+      ctx.shadowBlur = 0;
     } else {
-      const g = ctx.createRadialGradient(W * 0.72, H * 0.48, 35, W * 0.5, H * 0.5, Math.max(W, H) * 0.75);
-      g.addColorStop(0, '#1e293b'); g.addColorStop(1, '#05070c');
-      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-      const ix = isVert ? 32 : Math.round(W * 0.56);
-      const iy = isVert ? Math.round(H * 0.19) : 20;
-      const iw = isVert ? W - 64 : Math.round(W * 0.41);
-      const ih = isVert ? Math.round(H * 0.34) : Math.round(H * 0.88);
-      if (img1) {
-        ctx.save(); ctx.beginPath(); ctx.roundRect(ix, iy, iw, ih, 18); ctx.clip();
-        const scF = Math.max(iw / img1.width, ih / img1.height);
-        ctx.drawImage(img1, ix + (iw - img1.width * scF) / 2, iy + (ih - img1.height * scF) / 2, img1.width * scF, img1.height * scF);
-        ctx.restore();
-      }
+      // Spotlight Hero / IMAX 3D Depth
+      const ix = spec.textSide === 'right' ? 22 : Math.round(W * 0.48);
+      const iw = isVert ? W - 44 : Math.round(W * 0.48);
+      const ih = isVert ? Math.round(H * 0.34) : Math.round(H * 0.80);
+      draw3DPerspectiveCard(ctx, img1, ix, isVert ? Math.round(H * 0.19) : 24, iw, ih, spec.mode === 'imax_depth' ? 0.02 : -0.02, spec.accent);
+      if (img2) draw3DPerspectiveCard(ctx, img2, ix - 14, Math.round(H * 0.56), Math.round(W * 0.20), Math.round(H * 0.28), -0.03, '#FFFFFF');
+      const tx = spec.textSide === 'right' ? Math.round(W * 0.54) : 24;
       const textY1 = isVert ? Math.round(H * 0.62) : Math.round(H * 0.42);
-      const textY2 = isVert ? Math.round(H * 0.70) : Math.round(H * 0.59);
+      const textY2 = isVert ? Math.round(H * 0.71) : Math.round(H * 0.58);
       ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 12;
       ctx.fillStyle = '#FFD700';
-      ctx.font = `bold ${isVert ? 30 : 42}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-      ctx.fillText(String(vr.hook1 || '').slice(0, 16), 24, textY1);
+      ctx.font = `bold ${isVert ? 30 : 40}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+      ctx.fillText(String(vr.hook1 || '').slice(0, 18), tx, textY1);
       if (vr.hook2) {
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold ${isVert ? 28 : 38}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-        ctx.fillText(String(vr.hook2 || '').slice(0, 16), 24, textY2);
+        ctx.font = `bold ${isVert ? 28 : 36}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+        ctx.fillText(String(vr.hook2 || '').slice(0, 18), tx, textY2);
       }
       ctx.shadowBlur = 0;
     }
 
-    ctx.fillStyle = 'rgba(7,16,32,0.88)'; ctx.fillRect(14, 12, 170, 22);
-    ctx.fillStyle = '#FFD700'; ctx.font = 'bold 10px Inter, sans-serif';
-    ctx.fillText(`VAR ${sc} • ${fontFam.toUpperCase()} (${tl.sizeRatio || '16:9'})`, 20, 27);
+    ctx.fillStyle = 'rgba(7,16,32,0.88)'; ctx.fillRect(14, 12, 210, 22);
+    ctx.fillStyle = spec.accent; ctx.font = 'bold 10px Inter, sans-serif';
+    ctx.fillText(`VAR ${sc} • ${spec.mode.replace(/_/g, ' ').toUpperCase()}`, 20, 27);
     ctx.fillStyle = 'rgba(0,0,0,0.88)'; ctx.fillRect(W - 82, H - 32, 68, 20);
     ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 11px monospace'; ctx.fillText('18:42', W - 64, H - 18);
   };
 
-  const rawSrc1 = sc === 'B' ? (tl.hostPhoto || tl.selectedWikiUrls[0]) : (tl.selectedWikiUrls[0] || tl.hostPhoto);
-  const rawSrc2 = sc === 'B' ? (tl.opponentPhoto || tl.selectedWikiUrls[1] || tl.selectedWikiUrls[0]) : null;
+  const rawSrc1 = (spec.subjectSide === 'dual') ? (tl.hostPhoto || tl.selectedWikiUrls[0]) : (tl.selectedWikiUrls[0] || tl.hostPhoto);
+  const rawSrc2 = (spec.subjectSide === 'dual') ? (tl.opponentPhoto || tl.selectedWikiUrls[1] || tl.selectedWikiUrls[0]) : (tl.selectedWikiUrls[1] || null);
   const loadSafeImg = async (src) => {
     if (!src) return null;
     const cached = String(src).startsWith('data:image/') ? src : (tl.wikiDataUrlCache?.[src] || await urlToCompressedDataUrl(src, 800));
@@ -4033,7 +4090,7 @@ Create a DSLR-authentic, ultra-detailed ${sz.ratio} (${sz.resolution}px, ${sz.or
 === STEP 1 — DSLR REALISM & MANDATORY PHOTO CHECK ===
 • Check if Creator Portrait (IMAGE #1) is attached. If NOT uploaded yet and no 'skip' instruction, briefly invite upload first; once attached, preserve 99% biometric identity.
 • ${getThumbCategoryColorSpec(cls?.niche || '')}
-• MAX 3 ELEMENTS RULE: (1) Expressive Creator Portrait, (2) ONE large Primary Proof/Artifact, (3) ONE clean deep atmospheric scene. NO crowds or tiny background faces. Keep bottom-right clear for timestamp.${personRelLock}
+• CREATIVE ART DIRECTION FREEDOM: Place elements dynamically based on this ${fmtObj.name} (${intent.label}) concept — use 3D perspective depth, volumetric rim lighting, and clean negative space so Gemini/ChatGPT can compose the highest-CTR framing (keep bottom-right clear for timestamp).${personRelLock}
 • ${getThumbForensicCueSpec(intent.id, hasExtraImgs)}
 
 === STEP 2 — VARIANT ${sc} COMPOSITION & POSE ===
@@ -8172,7 +8229,7 @@ function renderThumbnailView() {
           ${tl.wikiImages.map((img, i) => {
             const isSel = tl.selectedWikiUrls.includes(img.url);
             return `
-              <button data-wiki-toggle="${i}" class="wiki-pick-btn relative rounded-xl overflow-hidden border-2 ${isSel ? 'border-emeraldpro ring-2 ring-emerald-200' : 'border-warmborder'} h-20 bg-stone-100 group" title="${escapeHtml(img.title)} (${escapeHtml(img.source || 'Free')})">
+              <button type="button" data-wiki-toggle="${i}" class="wiki-pick-btn relative rounded-xl overflow-hidden border-2 ${isSel ? 'border-emeraldpro ring-2 ring-emerald-200' : 'border-warmborder'} h-20 bg-stone-100 group" title="${escapeHtml(img.title)} (${escapeHtml(img.source || 'Free')})">
                 <img src="${escapeHtml(img.thumb)}" alt="${escapeHtml(img.title)}" loading="lazy" class="w-full h-full object-cover" />
                 <span class="absolute bottom-0 inset-x-0 px-1 py-0.5 bg-black/65 text-[8px] font-bold text-white truncate text-left">${escapeHtml(img.source || 'Free')} • ${escapeHtml(img.title.slice(0, 18))}</span>
                 <span class="absolute top-1 right-1 w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center ${isSel ? 'bg-emeraldpro text-white' : 'bg-black/60 text-white'}">${isSel ? '✓' : '+'}</span>
@@ -10605,18 +10662,20 @@ function bindViewEvents() {
     btn.addEventListener('click', () => {
       const fId = btn.getAttribute('data-thumb-fmt');
       if (!YT_THUMB_FORMATS_DB[fId]) return;
+      const y = window.scrollY;
       state.thumbLab.formatId = fId;
       state.thumbLab.subStyleId = YT_THUMB_FORMATS_DB[fId].subStyles[0]?.id || '';
       state.thumbLab.overrideFormat = fId === 'debate' ? 'debate' : 'auto';
-      if (state.thumbLab.concepts?.length) {
-        const { topicTitle, sourceFacts, cls } = getActiveThumbContext();
-        const intentObj = getEffectiveThumbIntent(topicTitle, sourceFacts, state.thumbLab);
-        if (!state.thumbLab.detected?.aiGenerated) {
-          state.thumbLab.concepts = buildFallbackSixConcepts(topicTitle, sourceFacts, cls, YT_THUMB_FORMATS_DB[fId], intentObj);
-        }
+      const { topicTitle, sourceFacts, cls } = getActiveThumbContext();
+      const intentObj = getEffectiveThumbIntent(topicTitle, sourceFacts, state.thumbLab);
+      if (state.thumbLab.concepts?.length && !state.thumbLab.detected?.aiGenerated) {
+        state.thumbLab.concepts = buildFallbackSixConcepts(topicTitle, sourceFacts, cls, YT_THUMB_FORMATS_DB[fId], intentObj);
       }
+      if (!state.thumbLab.variants?.length) state.thumbLab.detected = { ...(state.thumbLab.detected || {}), ...cls };
       rebuildThumbVariantsIfReady();
+      saveState();
       renderAll();
+      window.scrollTo(0, y);
     });
   });
   document.getElementById('thumbSubStyleSel')?.addEventListener('change', e => {
@@ -10633,23 +10692,36 @@ function bindViewEvents() {
   });
   document.querySelectorAll('.tl-intent-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      const y = window.scrollY;
       state.thumbLab.intent = btn.getAttribute('data-tl-intent') || 'auto';
+      if (!state.thumbLab.variants?.length) {
+        const { cls } = getActiveThumbContext();
+        state.thumbLab.detected = { ...(state.thumbLab.detected || {}), ...cls };
+      }
       rebuildThumbVariantsIfReady();
+      saveState();
       renderAll();
+      window.scrollTo(0, y);
     });
   });
   document.querySelectorAll('.tl-mood-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      const y = window.scrollY;
       state.thumbLab.mood = btn.getAttribute('data-tl-mood') || 'auto';
       rebuildThumbVariantsIfReady();
+      saveState();
       renderAll();
+      window.scrollTo(0, y);
     });
   });
   document.querySelectorAll('.tl-pattern-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      const y = window.scrollY;
       state.thumbLab.patternOverride = btn.getAttribute('data-tl-pattern') || 'auto';
       rebuildThumbVariantsIfReady();
+      saveState();
       renderAll();
+      window.scrollTo(0, y);
     });
   });
   document.getElementById('dlFontSpecBtn')?.addEventListener('click', () => {
@@ -10884,9 +10956,11 @@ function bindViewEvents() {
   }));
   document.querySelectorAll('.wiki-pick-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      const y = window.scrollY;
       const idx = Number(btn.getAttribute('data-wiki-toggle'));
-      const img = state.thumbLab.wikiImages[idx];
+      const img = state.thumbLab.wikiImages?.[idx];
       if (!img) return;
+      if (!Array.isArray(state.thumbLab.selectedWikiUrls)) state.thumbLab.selectedWikiUrls = [];
       const arr = state.thumbLab.selectedWikiUrls;
       const pos = arr.indexOf(img.url);
       if (pos >= 0) arr.splice(pos, 1);
@@ -10897,6 +10971,7 @@ function bindViewEvents() {
       saveState();
       rebuildThumbVariantsIfReady();
       renderAll();
+      window.scrollTo(0, y);
     });
   });
   const lockCb = document.getElementById('strictPhotoLockCb');
