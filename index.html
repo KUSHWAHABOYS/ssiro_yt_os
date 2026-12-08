@@ -922,7 +922,21 @@ function normalizeCachedVideos(videos = [], channelTypeVersion = 0) {
       if (dur.seconds > 0 && dur.seconds <= 60) fixedType = 'Short';
       else if (dur.seconds > 0 && dur.seconds <= 180 && /#shorts?\b/i.test(titleDesc)) fixedType = 'Short';
     }
-    return { ...vid, duration: dur.formatted, type: fixedType, isLive: fixedType === 'Live' };
+    const isDemoVid = String(vid.id || '').startsWith('vid_');
+    const cleanRetentionCurve = isDemoVid ? vid.retentionCurve : (vid.retentionCurveReal && Array.isArray(vid.retentionCurve) ? vid.retentionCurve : []);
+    const cleanRetentionLabels = isDemoVid ? vid.retentionLabels : (vid.retentionCurveReal && Array.isArray(vid.retentionLabels) ? vid.retentionLabels : []);
+    const cleanCtr = (!isDemoVid && vid.ctrEstimated && Number(vid.ctr) === 4.5) ? 0 : (vid.ctr || 0);
+    const cleanAvgRet = (!isDemoVid && !vid.retentionReal && Number(vid.avgRetention) === 45) ? 0 : (vid.avgRetention || 0);
+    return {
+      ...vid,
+      duration: dur.formatted,
+      type: fixedType,
+      isLive: fixedType === 'Live',
+      ctr: cleanCtr,
+      avgRetention: cleanAvgRet,
+      retentionCurve: cleanRetentionCurve,
+      retentionLabels: cleanRetentionLabels
+    };
   });
   return typeof hydrateVideosWithFixHistory === 'function' ? hydrateVideosWithFixHistory(mapped) : mapped;
 }
@@ -1099,6 +1113,8 @@ function buildCompactVideoForStorage(vid, descLimit = 420) {
     ctr: vid.ctr,
     ctrEstimated: vid.ctrEstimated,
     avgRetention: vid.avgRetention,
+    retentionReal: Boolean(vid.retentionReal),
+    retentionCurveReal: Boolean(vid.retentionCurveReal),
     publishedAt: vid.publishedAt,
     duration: vid.duration,
     type: vid.type,
@@ -1109,6 +1125,10 @@ function buildCompactVideoForStorage(vid, descLimit = 420) {
     lastEditedAt: vid.lastEditedAt
   };
   if (!sameOptDesc) out.optimizedDescription = String(vid.optimizedDescription).slice(0, descLimit);
+  if (vid.retentionCurveReal && Array.isArray(vid.retentionCurve) && vid.retentionCurve.length) {
+    out.retentionCurve = vid.retentionCurve;
+    out.retentionLabels = vid.retentionLabels || [];
+  }
   if (vid.transcript && vid.transcript !== defTx) out.transcript = String(vid.transcript).slice(0, 1200);
   return out;
 }
@@ -1420,13 +1440,13 @@ function getActiveProviders() {
 const FIX_COOLDOWN_DAYS = 14;
 
 function computeVideoPerformanceScore(v = {}) {
-  const ctr = Number(v.ctr || 0);
-  const ret = Number(v.avgRetention || 0);
+  const ctr = !v.ctrEstimated ? Number(v.ctr || 0) : 0;
+  const ret = v.retentionReal ? Number(v.avgRetention || 0) : Number(v.avgRetention || 0);
   const health = Number(v.healthScore || 0);
   const views = Number(v.views || 0);
   const viewPts = views <= 0 ? 0 : Math.min(25, Math.round(Math.log10(views + 1) * 5));
-  const ctrPts = ctr > 0 ? Math.min(30, Math.round(ctr * 3.8)) : 10;
-  const retPts = Math.min(25, Math.round((ret / 65) * 25));
+  const ctrPts = ctr > 0 ? Math.min(30, Math.round(ctr * 3.8)) : 12;
+  const retPts = ret > 0 ? Math.min(25, Math.round((ret / 65) * 25)) : 12;
   const healthPts = Math.min(20, Math.round((health / 100) * 20));
   return Math.max(0, Math.min(100, viewPts + ctrPts + retPts + healthPts));
 }
@@ -2507,14 +2527,47 @@ function destroyCharts() {
 
 function renderRetentionChart(canvasId, video) {
   const ctx = document.getElementById(canvasId);
-  if (!ctx || !window.Chart) return;
+  if (!ctx) return;
+  const parent = ctx.parentElement;
+  const oldEmpty = parent?.querySelector('.retention-empty-overlay');
+  if (oldEmpty) oldEmpty.remove();
+
+  const curve = Array.isArray(video?.retentionCurve) ? video.retentionCurve : [];
+  if (!curve.length) {
+    if (parent) {
+      const hasToken = Boolean(state.oauth?.connected && state.oauth?.accessToken);
+      const isFetching = Boolean(video?._retentionFetching);
+      const msg = isFetching
+        ? '⏳ YouTube Analytics से असली Retention Curve लोड हो रहा है...'
+        : hasToken
+          ? '📊 YouTube Analytics पर इस वीडियो का Retention Curve डेटा अभी उपलब्ध नहीं है (नए वीडियो में 24–48 घंटे लगते हैं)।'
+          : '🔒 असली Retention Curve देखने के लिए ऊपर OAuth से चैनल Connect / Reconnect करें।';
+      const overlay = document.createElement('div');
+      overlay.className = 'retention-empty-overlay absolute inset-0 flex flex-col items-center justify-center text-center p-4 rounded-xl bg-[#F7F6F2] border border-dashed border-warmborder gap-2';
+      overlay.innerHTML = `
+        <div class="text-xs font-semibold text-ink max-w-xs leading-relaxed">${msg}</div>
+        ${hasToken && !isFetching ? `<button type="button" class="retry-retention-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition">Retry YouTube Analytics</button>` : ''}
+      `;
+      parent.appendChild(overlay);
+      const retryBtn = overlay.querySelector('.retry-retention-btn');
+      if (retryBtn && video) {
+        retryBtn.addEventListener('click', () => {
+          video._retentionChecked = false;
+          ensureVideoRealRetentionCurve(video, canvasId);
+        });
+      }
+    }
+    return;
+  }
+
+  if (!window.Chart) return;
   const chart = new Chart(ctx, {
     type: 'line',
     data: {
-      labels: video.retentionLabels,
+      labels: video.retentionLabels || curve.map((_, i) => `${Math.round((i / Math.max(1, curve.length - 1)) * 100)}%`),
       datasets: [{
         label: 'Audience Retention (%)',
-        data: video.retentionCurve,
+        data: curve,
         borderColor: '#18181B',
         borderWidth: 2.2,
         tension: 0.42,
@@ -2529,7 +2582,7 @@ function renderRetentionChart(canvasId, video) {
           return grad;
         },
         pointRadius: 3,
-        pointBackgroundColor: video.retentionCurve.map(v => v >= 60 ? '#10B981' : v <= 35 ? '#E63946' : '#D97706'),
+        pointBackgroundColor: curve.map(v => v >= 60 ? '#10B981' : v <= 35 ? '#E63946' : '#D97706'),
         pointBorderColor: '#FFFFFF',
         pointBorderWidth: 1.5
       }]
@@ -2547,12 +2600,70 @@ function renderRetentionChart(canvasId, video) {
         }
       },
       scales: {
-        y: { min: 0, max: 100, grid: { color: '#EFECE5' }, ticks: { font: { size: 10 }, color: '#64625D', callback: v => v + '%' } },
+        y: { min: 0, max: Math.max(100, ...curve), grid: { color: '#EFECE5' }, ticks: { font: { size: 10 }, color: '#64625D', callback: v => v + '%' } },
         x: { grid: { display: false }, ticks: { font: { size: 10 }, color: '#64625D', maxTicksLimit: 6 } }
       }
     }
   });
   activeCharts.push(chart);
+}
+
+async function fetchRealVideoRetentionCurve(videoId, token, publishedAt = '') {
+  if (!videoId || !token || String(videoId).startsWith('vid_')) return null;
+  try {
+    const endD = new Date().toISOString().slice(0, 10);
+    const pubMs = publishedAt ? new Date(publishedAt).getTime() : 0;
+    const fallbackStart = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+    const startD = pubMs && !Number.isNaN(pubMs) ? new Date(pubMs).toISOString().slice(0, 10) : fallbackStart;
+    const url = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=audienceWatchRatio&dimensions=elapsedVideoTimeRatio&filters=video==${encodeURIComponent(videoId)}`;
+    const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const rows = (data.rows || []).slice().sort((a, b) => Number(a[0]) - Number(b[0]));
+    if (!rows.length) return { retentionCurve: [], retentionLabels: [], retentionCurveReal: false };
+    const maxPts = 16;
+    let sampled = rows;
+    if (rows.length > maxPts) {
+      sampled = [];
+      for (let i = 0; i < maxPts; i++) {
+        const idx = Math.round((i / (maxPts - 1)) * (rows.length - 1));
+        sampled.push(rows[idx]);
+      }
+    }
+    const retentionCurve = sampled.map(r => Math.max(0, Math.min(120, Math.round(Number(r[1]) * 1000) / 10)));
+    const retentionLabels = sampled.map(r => `${Math.round(Number(r[0]) * 100)}%`);
+    return { retentionCurve, retentionLabels, retentionCurveReal: true };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function ensureVideoRealRetentionCurve(video, canvasId = '') {
+  if (!video || String(video.id || '').startsWith('vid_')) return false;
+  if (video.retentionCurveReal || video._retentionFetching || video._retentionChecked) return false;
+  const token = state.oauth?.accessToken;
+  if (!token) return false;
+  video._retentionFetching = true;
+  if (canvasId) renderRetentionChart(canvasId, video);
+  const res = await fetchRealVideoRetentionCurve(video.id, token, video.publishedAt);
+  video._retentionFetching = false;
+  video._retentionChecked = true;
+  if (res && res.retentionCurveReal && res.retentionCurve.length) {
+    video.retentionCurve = res.retentionCurve;
+    video.retentionLabels = res.retentionLabels;
+    video.retentionCurveReal = true;
+    const ch = state.savedChannels.find(x => x.id === state.selectedChannel);
+    if (ch && Array.isArray(ch.videos)) {
+      const idx = ch.videos.findIndex(x => x.id === video.id);
+      if (idx >= 0) ch.videos[idx] = video;
+    }
+    saveState();
+  }
+  if (canvasId && document.getElementById(canvasId) && state.selectedVideoId === video.id) {
+    destroyCharts();
+    renderRetentionChart(canvasId, video);
+  }
+  return Boolean(video.retentionCurveReal);
 }
 
 function renderAuditAnalyticsChart(canvasId, dailyRows = []) {
@@ -4368,18 +4479,20 @@ function mapYtApiItemToVideo(item, chId, shortsSet, liveSet, retentionMap = {}, 
     views,
     likes,
     commentCount,
-    ctr: 4.5,
+    ctr: 0,
     ctrEstimated: true,
     predictedCtr: 8.2,
-    avgRetention: retentionMap[item.id] || 45,
+    avgRetention: retentionMap[item.id] ?? 0,
+    retentionReal: retentionMap[item.id] !== undefined,
     publishedAt: item.snippet?.publishedAt || '',
     duration: dur.formatted,
     type: vidType,
     healthScore: score,
     status: score >= 70 ? 'healthy' : 'critical',
     issues: score >= 70 ? ['Healthy Metadata'] : ['Needs SEO Optimization', tags.length < 5 ? 'Low Tags' : 'Review Hook'],
-    retentionCurve: [100, 78, 66, 60, 56, 52, 48, 45, 42, 40, 38, 35, 32, 29, 25],
-    retentionLabels: ['0%','7%','14%','21%','28%','35%','42%','50%','57%','64%','71%','78%','85%','92%','100%'],
+    retentionCurve: [],
+    retentionLabels: [],
+    retentionCurveReal: false,
     thumbBg: 'from-zinc-900 via-stone-800 to-neutral-900',
     thumbTextOld: (item.snippet?.title || '').slice(0, 28),
     thumbTextNew: 'Click AI Re-Optimize',
@@ -4513,19 +4626,33 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
         allItems.push(...(vd.items || []));
       }
     }
-    const ids = allIds.slice(0, 50);
     let retentionMap = {};
     try {
       const endD = new Date().toISOString().slice(0, 10);
-      const startD = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
-      const aUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=averageViewPercentage&dimensions=video&filters=video==${ids.join(',')}`;
-      const aRes = await fetch(aUrl, { headers: authHdr });
-      if (aRes.ok) {
-        const aData = await aRes.json();
-        (aData.rows || []).forEach(r => { retentionMap[r[0]] = Math.round(Number(r[1]) || 45); });
+      const startD = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+      for (let i = 0; i < allIds.length; i += 50) {
+        const chunk = allIds.slice(i, i + 50);
+        const aUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=averageViewPercentage&dimensions=video&filters=video==${chunk.join(',')}`;
+        const aRes = await fetch(aUrl, { headers: authHdr });
+        if (aRes.ok) {
+          const aData = await aRes.json();
+          (aData.rows || []).forEach(r => {
+            if (r[1] !== undefined && r[1] !== null) retentionMap[r[0]] = Number(Number(r[1]).toFixed(1));
+          });
+        }
       }
     } catch (e) { /* Analytics optional fallback */ }
     state.videos = hydrateVideosWithFixHistory(allItems.map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, retentionMap, videosSet)));
+    // Fetch real per-second audienceWatchRatio curves for the latest 3 videos via YouTube Analytics API
+    await Promise.all(state.videos.slice(0, 3).map(async (vid) => {
+      const rc = await fetchRealVideoRetentionCurve(vid.id, token, vid.publishedAt);
+      vid._retentionChecked = true;
+      if (rc && rc.retentionCurveReal && rc.retentionCurve.length) {
+        vid.retentionCurve = rc.retentionCurve;
+        vid.retentionLabels = rc.retentionLabels;
+        vid.retentionCurveReal = true;
+      }
+    }));
     const chId = chItem.id;
     const chTitle = chItem.snippet?.title || 'My Channel';
     const existingIdx = state.savedChannels.findIndex(x => x.id === chId);
@@ -5162,7 +5289,8 @@ function renderDashboardView() {
 
   const realCtrVids = state.videos.filter(x => !x.ctrEstimated && x.ctr > 0);
   const avgCtr = realCtrVids.length ? `${(realCtrVids.reduce((s, x) => s + x.ctr, 0) / realCtrVids.length).toFixed(1)}%` : 'CSV Needed';
-  const avgRet = Math.round(state.videos.reduce((s, x) => s + x.avgRetention, 0) / state.videos.length);
+  const realRetVids = state.videos.filter(x => (x.retentionReal || String(x.id || '').startsWith('vid_')) && x.avgRetention > 0);
+  const avgRet = realRetVids.length ? `${Math.round(realRetVids.reduce((s, x) => s + x.avgRetention, 0) / realRetVids.length)}%` : 'OAuth Sync';
   const fixQueue = getAutoFixQueueVideos(state.videos);
   const cooldownSummary = getCooldownWaitingSummary(state.videos);
   const pendingFixes = fixQueue.length;
@@ -5270,7 +5398,7 @@ function renderDashboardView() {
       <div class="bento-card p-4">
         <div class="text-[11px] font-medium text-muted">Avg Retention</div>
         <div class="mt-1 flex items-baseline gap-2">
-          <span class="text-2xl font-extrabold text-ink">${avgRet}%</span>
+          <span class="text-2xl font-extrabold text-ink">${avgRet}</span>
         </div>
       </div>
       <div class="bento-card p-4">
@@ -5403,11 +5531,11 @@ function renderDashboardView() {
             </div>
             <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
               <div class="text-[10px] text-muted">CTR</div>
-              <div class="text-xs sm:text-sm font-extrabold text-ink">${v.ctr || 0}%</div>
+              <div class="text-xs sm:text-sm font-extrabold text-ink">${!v.ctrEstimated && v.ctr > 0 ? `${v.ctr}%` : 'CSV Needed'}</div>
             </div>
             <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
               <div class="text-[10px] text-muted">Retention</div>
-              <div class="text-xs sm:text-sm font-extrabold text-ink">${v.avgRetention || 0}%</div>
+              <div class="text-xs sm:text-sm font-extrabold text-ink">${(v.retentionReal || String(v.id || '').startsWith('vid_')) && v.avgRetention > 0 ? `${v.avgRetention}%` : 'N/A'}</div>
             </div>
             <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
               <div class="text-[10px] text-muted">Score</div>
@@ -6041,7 +6169,7 @@ function renderDoctorView() {
         <div class="font-bold text-ink">Diagnostic Summary:</div>
         <ul class="list-disc pl-4 space-y-1 text-muted">
           <li><strong>Packaging Verdict:</strong> ${v.ctrEstimated ? 'CTR अभी अनुमानित है (असली CTR देखने के लिए ऊपर <strong>Import Studio CSV</strong> अपलोड करें)।' : `CTR is <strong>${v.ctr}%</strong> (${v.ctr < 5 ? 'Below healthy 6%+ benchmark — Title & Thumbnail need immediate upgrade' : 'Strong packaging performance'}).`}</li>
-          <li><strong>Retention Verdict:</strong> Average retention is <strong>${v.avgRetention}%</strong>. Biggest viewer drop happens in the opening intro segment.</li>
+          <li><strong>Retention Verdict:</strong> ${(v.retentionReal || String(v.id || '').startsWith('vid_')) && v.avgRetention > 0 ? `Average retention is <strong>${v.avgRetention}%</strong>.` : 'Real retention data is not available yet (connect OAuth or wait 24–48h for new videos).'}</li>
           <li><strong>Recommended Action:</strong> Apply SEO Surgeon fix + cut dead-air segments via Live Clipper.</li>
         </ul>
       </div>
@@ -8104,7 +8232,10 @@ function bindViewEvents() {
   // Dashboard events
   const dashPicker = document.getElementById('dashVideoPicker');
   if (dashPicker) dashPicker.addEventListener('change', e => { state.selectedVideoId = e.target.value; renderAll(); });
-  if (document.getElementById('dashRetentionCanvas') && v.retentionCurve) renderRetentionChart('dashRetentionCanvas', v);
+  if (document.getElementById('dashRetentionCanvas')) {
+    renderRetentionChart('dashRetentionCanvas', v);
+    ensureVideoRealRetentionCurve(v, 'dashRetentionCanvas');
+  }
 
   const dashApply = document.getElementById('dashApplyFixBtn');
   if (dashApply) dashApply.addEventListener('click', () => applyFixToYouTube(v.id));
@@ -8349,7 +8480,10 @@ function bindViewEvents() {
       openVideoStatusModal(picked);
     });
   });
-  if (document.getElementById('doctorRetentionCanvas')) renderRetentionChart('doctorRetentionCanvas', v);
+  if (document.getElementById('doctorRetentionCanvas')) {
+    renderRetentionChart('doctorRetentionCanvas', v);
+    ensureVideoRealRetentionCurve(v, 'doctorRetentionCanvas');
+  }
 
   const parseCsvRow = (line) => {
     const cols = [];
@@ -9170,8 +9304,9 @@ function bindViewEvents() {
       healthScore: 70,
       status: 'healthy',
       issues: ['Loaded via YouTube URL'],
-      retentionCurve: [100, 80, 70, 65, 60, 55, 50],
-      retentionLabels: ['0%','15%','30%','45%','60%','80%','100%'],
+      retentionCurve: [],
+      retentionLabels: [],
+      retentionCurveReal: false,
       thumbBg: 'from-zinc-900 to-stone-800',
       thumbTextOld: vidTitle.slice(0, 26),
       thumbTextNew: 'URL Clipping',
