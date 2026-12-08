@@ -61,8 +61,11 @@
       max-width: 100%;
       overflow-x: hidden;
     }
-    .ssiro-hdr-row2 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.375rem; width: 100%; }
-    .ssiro-hdr-ch-sel { min-width: 120px; flex: 1 1 120px; max-width: 100%; }
+    .ssiro-hdr-row2 { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0.375rem; width: 100%; }
+    .hdr-icon-btn { width: 34px; height: 34px; padding: 0 !important; justify-content: center; }
+    @media (max-width: 1023px) { #installPwaBtn { width: 34px; height: 34px; padding: 0; justify-content: center; } #runAuditBtn, .ssiro-hdr-ch-sel { height: 34px; } }
+    @media (display-mode: standalone) { #installPwaBtn { display: none !important; } }
+    .ssiro-hdr-ch-sel { min-width: 0; flex: 1 1 auto; max-width: 100%; }
     @media (min-width: 1024px) {
       .ssiro-hdr-row2 { flex-wrap: nowrap; justify-content: flex-end; gap: 0.5rem; width: auto; }
       .ssiro-hdr-ch-sel { flex: 0 0 auto; max-width: 190px; }
@@ -266,10 +269,9 @@
 
         <button id="authHeaderBtn" class="hidden lg:inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border transition whitespace-nowrap shrink-0 bg-crimson text-white border-crimson hover:bg-red-600" title="YouTube Login / Logout">🔑 Login</button>
 
-        <button id="installPwaBtn" class="inline-flex items-center gap-1 text-[11px] sm:text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 sm:px-2.5 py-1.5 rounded-xl hover:bg-emerald-100 transition whitespace-nowrap shrink-0" title="Install as Mobile / PC App">
+        <button id="installPwaBtn" title="Install app" class="inline-flex items-center gap-1 text-[11px] sm:text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 sm:px-2.5 py-1.5 rounded-xl hover:bg-emerald-100 transition whitespace-nowrap shrink-0" title="Install as Mobile / PC App">
           <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
-          <span class="hidden sm:inline">Install App</span>
-          <span class="sm:hidden">App</span>
+          <span class="hidden lg:inline">Install App</span>
         </button>
 
         <button id="runAuditBtn" class="inline-flex items-center gap-1 text-[11px] sm:text-xs font-semibold bg-ink text-white px-2.5 sm:px-3 py-1.5 rounded-xl hover:bg-zinc-800 transition whitespace-nowrap shrink-0">
@@ -7893,18 +7895,17 @@ function renderHeaderAndPoolStatus() {
   const isAuthLive = Boolean(state.oauth.connected && state.oauth.accessToken);
   const authDeskBtn = document.getElementById('authHeaderBtn');
   const authMobBtn = document.getElementById('authHeaderBtnMobile');
-  if (authDeskBtn) {
-    authDeskBtn.textContent = isAuthLive ? '● Logged In • Logout' : (state.savedChannels.length ? '🔑 Login / Reconnect' : '🔑 Login');
-    authDeskBtn.className = isAuthLive
-      ? 'hidden lg:inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border transition whitespace-nowrap shrink-0 bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-red-50 hover:text-crimson hover:border-red-200'
-      : 'hidden lg:inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border transition whitespace-nowrap shrink-0 bg-crimson text-white border-crimson hover:bg-red-600';
-  }
-  if (authMobBtn) {
-    authMobBtn.textContent = isAuthLive ? 'Logout' : '🔑 Login';
-    authMobBtn.className = isAuthLive
-      ? 'lg:hidden inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl whitespace-nowrap border transition shrink-0 bg-emerald-50 text-emerald-800 border-emerald-200'
-      : 'lg:hidden inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl whitespace-nowrap border transition shrink-0 bg-crimson text-white border-crimson';
-  }
+  const authIcon = isAuthLive
+    ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>'
+    : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>';
+  const authCls = `inline-flex items-center hdr-icon-btn rounded-xl border transition shrink-0 ${isAuthLive ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-red-50 hover:text-crimson hover:border-red-200' : 'bg-crimson text-white border-crimson hover:bg-red-600'}`;
+  [[authDeskBtn, 'hidden lg:'], [authMobBtn, 'lg:hidden ']].forEach(([btn, vis]) => {
+    if (!btn) return;
+    btn.innerHTML = authIcon;
+    btn.title = isAuthLive ? 'Logged in — tap to log out' : 'Log in with YouTube';
+    btn.setAttribute('aria-label', btn.title);
+    btn.className = `${vis === 'hidden lg:' ? 'hidden lg:inline-flex' : 'lg:hidden inline-flex'} ${authCls.replace('inline-flex ', '')}`;
+  });
   document.body.classList.toggle('dark-mode', state.theme === 'dark');
   const mtc = document.getElementById('metaThemeColor');
   if (mtc) mtc.setAttribute('content', state.theme === 'dark' ? '#0B0D14' : '#F7F6F2');
@@ -8041,12 +8042,6 @@ function renderDashboardView() {
   const countLive = state.videos.filter(x => x.type === 'Live' || x.type === 'Live Stream').length;
 
   return `
-    ${moduleHeader('dashboard', `
-      <select id="dashVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 w-full sm:w-auto sm:max-w-[260px] truncate">
-        ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
-      </select>
-    `)}
-
     <!-- VIDIQ-STYLE LIVE CONNECTED CHANNEL BANNER -->
     <div class="bento-card p-4 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3 min-w-0">
@@ -8081,6 +8076,10 @@ function renderDashboardView() {
         <button id="dashOpenConnectModalBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">+ Connect / Manage YT</button>
       </div>
     </div>
+
+    <select id="dashVideoPicker" aria-label="Pick a video" class="w-full text-[13px] font-medium bg-white border border-warmborder rounded-xl px-3 py-2.5 truncate focus:outline-none focus:border-ink">
+      ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
+    </select>
 
     ${state.savedChannels.length >= 2 ? `
       <div class="bento-card p-4 space-y-3">
