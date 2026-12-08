@@ -4251,6 +4251,15 @@ const THUMB_NICHE_PALETTES = [
   [/finance|business|money|stock/i, 'charcoal + emerald green + gold'],
   [/science|space|physics/i, 'deep space navy + cyan + warm amber']
 ];
+// Topic-driven expression for the creator's face (identity stays fixed; only expression/pose changes)
+const THUMB_EXPRESSION_BY_INTENT = {
+  shock: 'SHOCKED: eyebrows raised high, eyes wide open, mouth slightly open, head pulled back a little, one hand near the face or pointing at the proof.',
+  exposing: 'CONFIDENT CHALLENGE: one eyebrow slightly raised, firm closed-mouth half-smile, direct eye contact with the viewer, index finger pointing at the proof.',
+  debate: 'CONFIDENT CHALLENGE: chin slightly up, steady direct gaze, firm mouth, open-palm or pointing gesture toward the other side.',
+  tribute: 'PROUD & RESPECTFUL: warm gentle smile, soft eyes, calm upright posture, hand presenting the heritage subject.',
+  documentary: 'INTRIGUED DISCOVERY: eyes wide with curiosity, slight lean toward the proof, mouth slightly open as if saying "look at this".'
+};
+
 const THUMB_SENSITIVITY_RULES = 'Respect every community, religion, caste, region and person: no mocking or caricature of real people, no insulting depiction of deities or sacred symbols, no gore or violence, no party flags or political logos unless they are in the attached evidence, no fake quotes.';
 
 const THUMB_PALETTES = {
@@ -4285,7 +4294,7 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const formatRule = (assetCase === 'full' ? play.full : assetCase === 'host' ? play.host : play.none) + (!hasHost && hasOpp ? ' The attached person photo is the second subject; do not invent the creator.' : '');
 
   const imgLines = [];
-  if (hasHost) imgLines.push('- The FIRST attached image is the CREATOR (channel host). He must appear with his exact same face, glasses, beard, skin tone and hairstyle — same identity, only lighting and expression may change.');
+  if (hasHost) imgLines.push('- The FIRST attached image is the CREATOR (channel host). IDENTITY LOCK: keep exactly the same face shape, eyes, nose, lips, jawline, skin tone, age, beard/moustache, hairstyle, glasses and body build. Do not beautify, slim, de-age or retouch him into a different person. Only expression, head angle, hand gesture, clothing light and background may change.');
   if (!overlayText) imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (${fontName} Bold). Never place the sheet itself in the thumbnail.`);
   if (hasOpp) imgLines.push('- One attached image is a SECOND PERSON portrait (the person/claim being answered). Keep his exact identity; place him on the opposite side of the creator.');
   if (evidenceCount) imgLines.push(`- The other attached image(s) are REAL EVIDENCE photos (artifact / inscription / monument / book). Use the most powerful one as the proof element. Keep it authentic — never redraw, re-letter or invent its inscription, script or details.`);
@@ -4324,7 +4333,7 @@ ${imgLines.join('\n')}
 - Rule of thirds. ${overlayText ? 'Leave the headline area (about 45% of the width on the side away from the main face) clean and darker, with low detail.' : 'Put the headline in the cleanest, darkest area.'} Keep 5% margin on all edges${isVertical ? ' and keep the top 12% and bottom 20% free of important content (Shorts UI)' : ' and keep the bottom-right corner (18% wide × 12% high) empty for the YouTube timestamp'}.
 - Depth: sharp subject in front, background darker by ~1.5 stops with soft natural blur (f/2.8 look), subtle rim light separating subject from background.
 - Colour: choose the ONE palette below that best matches the evidence photo and the emotion (do not default to blue-and-gold every time): ${palettes.join(' | ')}. Two dominant colours + one accent; the accent is used for headline line 1 and one highlight only.
-- Face: genuine expression matching the emotion, eyes sharp with catchlights, looking toward the proof or the viewer.
+- Face: ${hasHost || hasOpp ? (tl.expressionOverride && tl.expressionOverride !== 'auto' && THUMB_EXPRESSION_BY_INTENT[tl.expressionOverride] ? THUMB_EXPRESSION_BY_INTENT[tl.expressionOverride] : (THUMB_EXPRESSION_BY_INTENT[intent.id] || THUMB_EXPRESSION_BY_INTENT.documentary)) + ' Strong, readable emotion at phone size but natural (no cartoon exaggeration, no distortion); eyes sharp with catchlights. If the attached photo already shows this emotion, keep that photo\'s expression instead of redrawing it.' : 'no people; the emotion comes from light, contrast and the reveal of the evidence.'}${hasOpp ? ' The second person keeps a neutral, dignified expression.' : ''}
 - ${respect}${heritage}
 - ${THUMB_SENSITIVITY_RULES}
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ssiro-yt-os-v25';
+const CACHE_NAME = 'ssiro-yt-os-v26';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   './vendor/tailwind.min.css', './vendor/chart.umd.min.js', './vendor/lucide.min.js', './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/mammoth.browser.min.js'];
 
