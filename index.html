@@ -2496,28 +2496,24 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
   const appUrl = target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/';
   openModal(`📱 ${label} में भेजें (मोबाइल)`, `
     <div class="space-y-3 text-xs">
-      <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">✅ पूरा Prompt (${pack.fullP.length} अक्षर) कॉपी हो चुका है।</div>
+      <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">✅ Prompt copied · ${pack.fullP.length} chars</div>
       <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
-        <div class="font-bold text-ink">थंबनेल पर टेक्स्ट कौन लिखे?</div>
+        <div class="font-bold text-ink">Headline text</div>
         <div class="grid grid-cols-2 gap-1.5">
-          <button type="button" data-msend-mode="overlay" class="msend-mode-btn py-2 rounded-lg font-bold ${pack.aiText ? 'bg-white border border-warmborder text-ink' : 'bg-ink text-white'}">🔤 ऐप (असली फ़ॉन्ट)</button>
-          <button type="button" data-msend-mode="ai" class="msend-mode-btn py-2 rounded-lg font-bold ${pack.aiText ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">🤖 ${label} (फ़ॉन्ट इमेज साथ)</button>
+          <button type="button" data-msend-mode="overlay" class="msend-mode-btn py-2 rounded-lg font-bold ${pack.aiText ? 'bg-white border border-warmborder text-ink' : 'bg-ink text-white'}">🔤 Real Font</button>
+          <button type="button" data-msend-mode="ai" class="msend-mode-btn py-2 rounded-lg font-bold ${pack.aiText ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">🤖 AI + Typography</button>
         </div>
         <p class="text-[10px] text-muted leading-snug">${pack.aiText ? `Typography इमेज साथ जाएगी — ${label} उसी स्टाइल में हिंदी लिखेगा (मात्राओं में गलती संभव)।` : `${label} बिना टेक्स्ट वाली इमेज बनाएगा; फिर Arena में 🔤 Real Font दबाकर असली फ़ॉन्ट लगेगा (100% सही हिंदी)।`}</p>
       </div>
-      <ol class="list-decimal pl-5 space-y-1 text-ink">
-        <li>नीचे <b>"📤 फ़ोटो शेयर करें"</b> दबाएँ → लिस्ट में <b>${label}</b> ऐप चुनें (${pack.items.length} फ़ोटो अटैच होंगी)।</li>
-        <li>${label} के चैट बॉक्स में <b>लंबा दबाकर Paste</b> करें और भेजें।</li>
-        <li>बनी इमेज सेव करके यहाँ Arena में <b>+ Attach</b> करें।</li>
-      </ol>
+      ${infoToggle(`1. 📤 Share → ${label} ऐप चुनें (${pack.items.length} फ़ोटो)<br>2. चैट में लंबा दबाकर Paste करें<br>3. बनी इमेज Arena में + Attach करें`, 'Steps')}
       ${pack.missingWiki > 0 ? `<div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">⚠️ ${pack.missingWiki} चुनी हुई फ़ोटो अभी डाउनलोड नहीं हुई — कुछ सेकंड बाद दोबारा खोलें या दूसरी फ़ोटो चुनें।</div>` : ''}
       <div class="grid grid-cols-2 gap-2">
-        <button type="button" id="msendShareBtn" class="py-2.5 rounded-xl bg-crimson text-white font-bold ${pack.items.length ? '' : 'opacity-50'}">📤 फ़ोटो शेयर करें (${pack.items.length})</button>
-        <a href="${appUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-ink text-white font-bold text-center">↗ ${label} खोलें</a>
-        <button type="button" id="msendCopyBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold">📋 Prompt फिर कॉपी</button>
-        <button type="button" id="msendSaveBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold ${pack.items.length ? '' : 'opacity-50'}">⬇ फ़ोटो सेव करें</button>
+        <button type="button" id="msendShareBtn" class="py-2.5 rounded-xl bg-crimson text-white font-bold ${pack.items.length ? '' : 'opacity-50'}">📤 Share (${pack.items.length})</button>
+        <a href="${appUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-ink text-white font-bold text-center">↗ Open ${label}</a>
+        <button type="button" id="msendCopyBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold">📋 Copy</button>
+        <button type="button" id="msendSaveBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold ${pack.items.length ? '' : 'opacity-50'}">⬇ Save Photos</button>
       </div>
-      ${pack.items.length ? `<div class="grid grid-cols-4 gap-1.5">${pack.items.map(([d, n]) => `<div class="rounded-lg overflow-hidden border border-warmborder bg-stone-100"><img src="${dataUrlToBlobUrl(d)}" class="w-full h-14 object-cover" /><div class="text-[8px] text-muted px-1 truncate">${escapeHtml(n.replace(/^ssiro_\d_/, ''))}</div></div>`).join('')}</div>` : '<p class="text-[11px] text-muted">कोई फ़ोटो नहीं चुनी — सिर्फ़ prompt जाएगा।</p>'}
+      ${pack.items.length ? `<div class="grid grid-cols-4 gap-1.5">${pack.items.map(([d, n]) => `<div class="rounded-lg overflow-hidden border border-warmborder bg-stone-100"><img src="${dataUrlToBlobUrl(d)}" class="w-full h-14 object-cover" /><div class="text-[8px] text-muted px-1 truncate">${escapeHtml(n.replace(/^ssiro_\d_/, ''))}</div></div>`).join('')}</div>` : '<p class="text-[11px] text-muted">No photos — prompt only.</p>'}
     </div>
   `);
   document.querySelectorAll('.msend-mode-btn').forEach(b => b.addEventListener('click', () => {
@@ -2679,34 +2675,48 @@ function renderCleanCard(scope) {
       <div class="flex items-center gap-3 flex-1 min-w-0">
         <div class="w-11 h-11 shrink-0 rounded-2xl flex items-center justify-center text-xl ${done ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-200' : 'bg-white border border-warmborder'}">${done ? '✅' : '🧹'}</div>
         <div class="min-w-0">
-          <div class="text-xs font-extrabold text-ink">${done ? (isThumb ? 'थंबनेल YouTube पर पहुँच गया!' : 'SEO YouTube पर लग चुका है!') : 'काम पूरा हो गया?'}</div>
-          <div class="text-[11px] text-muted leading-snug">${done ? 'अब इसका ड्राफ़्ट डेटा हटाकर ऐप हल्का करें। YouTube का डेटा सुरक्षित रहेगा।' : `YouTube पर अपलोड होने के बाद ${isThumb ? 'थंबनेल' : 'SEO'} का बचा डेटा एक टैप में हटाएँ।`}
+          <div class="text-xs font-extrabold text-ink">${done ? 'Live on YouTube' : 'Work done?'}</div>
+          <div class="text-[11px] text-muted leading-snug">${isThumb ? 'Thumbnail' : 'SEO'} drafts
             <span class="inline-block ml-1 px-1.5 py-0.5 rounded-md bg-white border border-warmborder text-[10px] font-bold text-ink">📦 ${hasWork ? fmtBytes(bytes) : 'खाली'}</span></div>
         </div>
       </div>
-      <button type="button" data-clean-scope="${scope}" class="clean-open-btn shrink-0 px-4 py-2.5 rounded-xl text-xs font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 shadow-md shadow-emerald-200/60 active:scale-95 transition ${hasWork ? '' : 'opacity-50 pointer-events-none'}">✨ काम पूरा — साफ़ करें</button>
+      <button type="button" data-clean-scope="${scope}" class="clean-open-btn shrink-0 px-4 py-2.5 rounded-xl text-xs font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 shadow-md shadow-emerald-200/60 active:scale-95 transition ${hasWork ? '' : 'opacity-50 pointer-events-none'}">✨ Clean Up</button>
     </div>`;
 }
 function renderAppHealthCard() {
-  const parts = [['🖼️ थंबनेल ड्राफ़्ट', measureWork('thumbnail')], ['🔎 SEO ड्राफ़्ट', measureWork('seo')], ['📝 स्क्रिप्ट/ट्रेंड/चैट/लॉग', measureWork('other')]];
+  const parts = [['🖼️ Thumbnail', measureWork('thumbnail')], ['🔎 SEO', measureWork('seo')], ['📝 Script · Trends · Logs', measureWork('other')]];
   const yt = cleanBytes(state.savedChannels) + cleanBytes(state.videos);
   const work = parts.reduce((n, p) => n + p[1], 0);
   return `
     <div class="bento-card p-5 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-sm font-bold text-ink">✨ App Health — Clean Engine</h2>
-        <label class="flex items-center gap-2 text-[11px] font-bold text-ink cursor-pointer"><input type="checkbox" id="autoCleanCb" ${state.autoClean !== false ? 'checked' : ''} class="rounded"> Auto-Clean (काम पूरा होते ही)</label>
+        <h2 class="text-sm font-bold text-ink">✨ App Health</h2>
+        <label class="flex items-center gap-2 text-[11px] font-bold text-ink cursor-pointer"><input type="checkbox" id="autoCleanCb" ${state.autoClean !== false ? 'checked' : ''} class="rounded"> Auto-Clean</label>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
         ${parts.map(([l, b]) => `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-muted">${l}</div><div class="text-sm font-extrabold text-ink">${fmtBytes(b)}</div></div>`).join('')}
-        <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-emerald-700">🔒 YouTube डेटा (सुरक्षित)</div><div class="text-sm font-extrabold text-emerald-800">${fmtBytes(yt)}</div></div>
+        <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-emerald-700">🔒 YouTube data</div><div class="text-sm font-extrabold text-emerald-800">${fmtBytes(yt)}</div></div>
       </div>
-      <p class="text-[11px] text-muted leading-snug">Auto-Clean अपने-आप हटाता है: YouTube पर लग चुका SEO ड्राफ़्ट, अपलोड हो चुके थंबनेल का ड्राफ़्ट (30 मिनट बाद), 7 दिन पुराना थंबनेल ड्राफ़्ट, बिना चुनी फ़ोटो का cache। आख़िरी सफ़ाई: ${state.lastAutoCleanAt ? new Date(state.lastAutoCleanAt).toLocaleString() : '—'}</p>
+      ${infoToggle(`Auto-Clean हटाता है: YouTube पर लग चुका SEO ड्राफ़्ट, अपलोड थंबनेल का ड्राफ़्ट (30 मिनट बाद), 7 दिन पुराना थंबनेल ड्राफ़्ट, बिना चुनी फ़ोटो का cache। YouTube डेटा, keys, लॉगिन और Expression Bank कभी नहीं हटते। Last run: ${state.lastAutoCleanAt ? new Date(state.lastAutoCleanAt).toLocaleString() : '—'}`)}
       <div class="flex flex-col sm:flex-row gap-2">
-        <button type="button" id="runAutoCleanNowBtn" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🧹 अभी Smart Clean चलाएँ</button>
-        <button type="button" data-clean-scope="fresh" class="clean-open-btn flex-1 py-2.5 rounded-xl text-xs font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 shadow-md shadow-emerald-200/60">✨ पूरा ऐप फ्रेश करें (${fmtBytes(work)})</button>
+        <button type="button" id="runAutoCleanNowBtn" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🧹 Smart Clean</button>
+        <button type="button" data-clean-scope="fresh" class="clean-open-btn flex-1 py-2.5 rounded-xl text-xs font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 shadow-md shadow-emerald-200/60">✨ Fresh Start · ${fmtBytes(work)}</button>
       </div>
     </div>`;
+}
+
+const AI_ICONS = {
+  claude: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.6 6.2L19.8 6l-4.3 4.7L22 12l-6.5 1.3 4.3 4.7-6.2-2.2L12 22l-1.6-6.2L4.2 18l4.3-4.7L2 12l6.5-1.3L4.2 6l6.2 2.2z"/></svg>',
+  chatgpt: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5l7.4 4.25v8.5L12 20.5l-7.4-4.25v-8.5z"/><path d="M12 8v8M8.5 10l7 4M15.5 10l-7 4"/></svg>',
+  gemini: '<svg class="w-4 h-4" viewBox="0 0 24 24"><defs><linearGradient id="aiGemG" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop stop-color="#4285F4"/><stop offset=".5" stop-color="#9B72CB"/><stop offset="1" stop-color="#D96570"/></linearGradient></defs><path d="M12 2c0 5.5 4.5 10 10 10-5.5 0-10 4.5-10 10 0-5.5-4.5-10-10-10 5.5 0 10-4.5 10-10z" fill="url(#aiGemG)"/></svg>',
+  copy: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>'
+};
+function aiSendButtons(cls, attr, disabled = false) {
+  const b = [['claude', 'Claude', 'bg-[#D97757] text-white border-[#D97757]'], ['chatgpt', 'ChatGPT', 'bg-white text-ink border-warmborder'], ['gemini', 'Gemini', 'bg-white text-ink border-warmborder'], ['copy', 'Copy', 'bg-ink text-white border-ink']];
+  return `<div class="grid grid-cols-4 gap-1.5">${b.map(([id, l, c]) => `<button type="button" ${attr}="${id}" class="${cls} flex flex-col sm:flex-row items-center justify-center gap-1 py-2 rounded-xl border text-[11px] font-bold ${c} ${disabled ? 'opacity-40 pointer-events-none' : ''}">${AI_ICONS[id]}<span>${l}</span></button>`).join('')}</div>`;
+}
+function infoToggle(html, label = 'Help') {
+  return `<details class="text-[11px] text-muted"><summary class="cursor-pointer select-none font-semibold text-muted">ℹ️ ${label}</summary><div class="mt-1.5 leading-relaxed">${html}</div></details>`;
 }
 
 function launchPaidBridge(target, video = getSelectedVideo(), purpose = 'Full Diagnosis & SEO Fix') {
@@ -9689,13 +9699,13 @@ function renderXrayHtml(v, x) {
   return `
     <div class="space-y-3 text-xs">
       <div class="p-2 rounded-lg ${x.mode === 'watched' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'} font-semibold">${escapeHtml(x.provider || '')}</div>
-      <div><b>📄 सार:</b> ${escapeHtml(x.summaryHindi || '')}</div>
-      <div><b>🎯 इन्होंने क्या सही किया:</b> ${escapeHtml(x.whatWorkedForThem || '')}</div>
-      <div><b>❗ ग़लतियाँ / कमज़ोर बिंदु:</b><ul class="list-disc pl-5 space-y-1 mt-1">${li(x.issues, it => `<li><b>${escapeHtml(it.time || '')}</b> [${escapeHtml(it.type || '')}] ${escapeHtml(it.detailHindi || '')}${it.checkWith ? ` <span class="text-muted">(जाँचें: ${escapeHtml(it.checkWith)})</span>` : ''}</li>`)}</ul></div>
-      <div><b>🎬 आपके Reply वीडियो के Angle:</b><ul class="list-disc pl-5 space-y-1 mt-1">${li(x.replyAngles, a => `<li><b>${escapeHtml(a.titleHindi || '')}</b><br><span class="text-muted">Hook: ${escapeHtml(a.hookHindi || '')}</span></li>`)}</ul></div>
-      ${x.caution ? `<div class="p-2 rounded-lg bg-[#F7F6F2] border border-warmborder"><b>⚠️ पहले जाँचें:</b> ${escapeHtml(x.caution)}</div>` : ''}
-      <p class="text-[10px] text-muted">AI से ग़लती हो सकती है — reply बनाने से पहले हर बिंदु मूल स्रोत से जाँच लें।</p>
-      <button type="button" data-xray-script="${escapeHtml(v.id)}" class="xray-to-script-btn w-full py-2 rounded-xl text-xs font-bold bg-crimson text-white">📝 इस पर Reply Script Blueprint बनाएँ</button>
+      <div><b>Summary:</b> ${escapeHtml(x.summaryHindi || '')}</div>
+      <div><b>What worked:</b> ${escapeHtml(x.whatWorkedForThem || '')}</div>
+      <div><b>❗ Issues</b><ul class="list-disc pl-5 space-y-1 mt-1">${li(x.issues, it => `<li><b>${escapeHtml(it.time || '')}</b> [${escapeHtml(it.type || '')}] ${escapeHtml(it.detailHindi || '')}${it.checkWith ? ` <span class="text-muted">· ${escapeHtml(it.checkWith)}</span>` : ''}</li>`)}</ul></div>
+      <div><b>🎬 Reply angles</b><ul class="list-disc pl-5 space-y-1 mt-1">${li(x.replyAngles, a => `<li><b>${escapeHtml(a.titleHindi || '')}</b><br><span class="text-muted">Hook: ${escapeHtml(a.hookHindi || '')}</span></li>`)}</ul></div>
+      ${x.caution ? `<div class="p-2 rounded-lg bg-[#F7F6F2] border border-warmborder"><b>⚠️ Verify:</b> ${escapeHtml(x.caution)}</div>` : ''}
+      ${infoToggle('AI से ग़लती हो सकती है — reply से पहले हर बिंदु मूल स्रोत से जाँचें।', 'Note')}
+      <button type="button" data-xray-script="${escapeHtml(v.id)}" class="xray-to-script-btn w-full py-2 rounded-xl text-xs font-bold bg-crimson text-white">📝 Reply Blueprint</button>
     </div>`;
 }
 
@@ -9706,36 +9716,36 @@ function renderRadarView() {
   const kindBadge = { reply: ['bg-red-50 text-red-700', '↩ Reply'], inspired: ['bg-emerald-50 text-emerald-700', '✨ Inspired'], new: ['bg-sky-50 text-sky-700', '🆕 New'] };
   return `
     ${moduleHeader('radar')}
-    ${!hasYtAccess() ? `<div class="bento-card p-3 text-xs text-amber-800 bg-amber-50 border border-amber-200">YouTube का असली डेटा (ट्रेंड, कॉम्पिटिटर) के लिए YouTube से जुड़ें या YouTube API Key डालें। बिना इसके सिर्फ़ AI सुझाव मिलेंगे।</div>` : ''}
+    ${!hasYtAccess() ? `<div class="bento-card p-3 text-xs text-amber-800 bg-amber-50 border border-amber-200">⚠️ Connect YouTube or add an API key for live data.</div>` : ''}
     <div class="bento-card p-5 space-y-3">
-      <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-bold text-ink">👥 Competitor Watch (${comps.length}/8)</h2>
-        ${comps.length ? `<button id="scanCompBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white">↻ नए व वायरल वीडियो देखें</button>` : ''}</div>
+      <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-bold text-ink">👥 Competitors · ${comps.length}/8</h2>
+        ${comps.length ? `<button id="scanCompBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white">↻ Scan</button>` : ''}</div>
       <div class="flex flex-col sm:flex-row gap-2">
-        <input id="compAddInput" type="text" placeholder="कॉम्पिटिटर चैनल का लिंक या @handle (जैसे @ChannelName)" class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs" />
-        <button id="compAddBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white shrink-0">+ जोड़ें</button>
+        <input id="compAddInput" type="text" placeholder="Channel link or @handle" class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs" />
+        <button id="compAddBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white shrink-0">+ Add</button>
       </div>
       ${comps.length ? `<div class="flex flex-wrap gap-2">${comps.map(c => `
         <span class="inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full bg-[#F7F6F2] border border-warmborder text-[11px] font-semibold">
           ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-5 h-5 rounded-full" />` : ''}${escapeHtml(c.title)} <span class="text-muted">${fmtCount(c.subs)}</span>
           <button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn text-muted hover:text-crimson">✕</button></span>`).join('')}</div>` : ''}
       ${cvids.length ? `
-        <div class="text-[10px] text-muted">आख़िरी स्कैन: ${state.compScannedAt ? new Date(state.compScannedAt).toLocaleString() : '—'} • 🔥 = चैनल के औसत से 2x+ व्यूज़</div>
+        <div class="text-[10px] text-muted">Scanned ${state.compScannedAt ? new Date(state.compScannedAt).toLocaleString() : '—'} · 🔥 2x+ channel average</div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-96 overflow-y-auto scrollbar-thin">${cvids.map(v => `
           <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex gap-2.5">
             ${v.thumb ? `<img src="${escapeHtml(v.thumb)}" class="w-28 h-16 object-cover rounded-lg shrink-0" />` : ''}
             <div class="min-w-0 flex-1 space-y-1">
               <a href="https://www.youtube.com/watch?v=${escapeHtml(v.id)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-ink leading-snug line-clamp-2 hover:underline">${escapeHtml(v.title)}</a>
               <div class="text-[10px] text-muted">${escapeHtml(v.channel)} • ${fmtCount(v.views)} views • ${v.ageDays}d ${v.isViral ? `• <b class="text-crimson">🔥 ${v.outlier}x</b>` : ''}${v.isRecent ? ' • 🆕' : ''}</div>
-              <button data-xray-vid="${escapeHtml(v.id)}" class="xray-btn px-2 py-0.5 rounded-lg text-[10px] font-bold ${state.videoXray?.[v.id] ? 'bg-emeraldpro text-white' : 'bg-white border border-warmborder text-ink'}">${state.videoXray?.[v.id] ? '✅ X-Ray देखें' : '🔍 X-Ray (देखो-सुनो-जाँचो)'}</button>
+              <button data-xray-vid="${escapeHtml(v.id)}" class="xray-btn px-2 py-0.5 rounded-lg text-[10px] font-bold ${state.videoXray?.[v.id] ? 'bg-emeraldpro text-white' : 'bg-white border border-warmborder text-ink'}">${state.videoXray?.[v.id] ? '✅ X-Ray' : '🔍 X-Ray'}</button>
             </div>
-          </div>`).join('')}</div>` : (comps.length ? '<p class="text-[11px] text-muted">"नए व वायरल वीडियो देखें" दबाएँ।</p>' : '<p class="text-[11px] text-muted">अपने niche के 2-5 चैनल जोड़ें — ऐप उनके नए और वायरल वीडियो पर नज़र रखेगा।</p>')}
+          </div>`).join('')}</div>` : (comps.length ? '<p class="text-[11px] text-muted">Tap Scan.</p>' : '<p class="text-[11px] text-muted">Add 2–5 channels from your niche.</p>')}
     </div>
 
     <div class="bento-card p-5 space-y-4">
-      <h2 class="text-sm font-bold text-ink">📈 Trend Reader — आपके niche के 10-15 मौके</h2>
+      <h2 class="text-sm font-bold text-ink">📈 Trend Reader</h2>
       <div class="flex flex-col sm:flex-row gap-2">
         <input id="radarNicheInput" type="text" placeholder="${escapeHtml(MY_NICHE_DEFAULT)} (कॉमा से अलग करें)" value="${escapeHtml(state.radarQuery || '')}" class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs" />
-        <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">ट्रेंड स्कैन करें</button>
+        <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Scan Trends</button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
         ${ideas.map((it, i) => {
@@ -9746,11 +9756,11 @@ function renderRadarView() {
               <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${kb[0]}">${kb[1]}</span>
               <div class="text-xs font-bold text-ink leading-snug">${escapeHtml(it.topic || '')}</div>
               ${it.angle ? `<p class="text-[11px] text-ink/80">${escapeHtml(it.angle)}</p>` : ''}
-              ${it.ref ? `<a href="https://www.youtube.com/watch?v=${escapeHtml(it.ref.id)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-muted hover:underline">प्रेरणा: "${escapeHtml(String(it.ref.title || '').slice(0, 70))}" — ${escapeHtml(it.ref.channel || '')} • ${fmtCount(it.ref.views)} views • ${it.ref.vph}/घंटा</a>` : ''}
+              ${it.ref ? `<a href="https://www.youtube.com/watch?v=${escapeHtml(it.ref.id)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-muted hover:underline">↗ "${escapeHtml(String(it.ref.title || '').slice(0, 70))}" — ${escapeHtml(it.ref.channel || '')} • ${fmtCount(it.ref.views)} views · ${it.ref.vph}/hr</a>` : ''}
               ${it.why ? `<p class="text-[10px] text-emerald-700">${escapeHtml(it.why)}</p>` : ''}
             </div>
             <div class="flex gap-1.5">
-              <button data-idea-script="${i}" class="idea-script-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white">📝 Script Blueprint</button>
+              <button data-idea-script="${i}" class="idea-script-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white">📝 Blueprint</button>
               ${it.ref ? `<button data-xray-vid="${escapeHtml(it.ref.id)}" class="xray-btn px-2 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-ink">🔍 X-Ray</button>` : ''}
             </div>
           </div>`;
@@ -9833,47 +9843,39 @@ function renderScriptView() {
   const prompt = topic ? buildScriptMasterPrompt({ ...bp, topic }) : '';
   const fmtOpts = Object.entries(SCRIPT_FORMATS).map(([k, f]) => `<option value="${k}" ${(bp.format || 'documentary') === k ? 'selected' : ''}>${f.label}</option>`).join('');
   const langOpts = ['Hindi (Devanagari)', 'Hinglish', 'English'].map(l => `<option ${(bp.lang || 'Hindi (Devanagari)') === l ? 'selected' : ''}>${l}</option>`).join('');
+  const lbl = (t) => `<label class="text-[11px] font-bold text-muted uppercase tracking-wide block mb-1">${t}</label>`;
   return `
     ${moduleHeader('script')}
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
       <div class="lg:col-span-5 bento-card p-5 space-y-3">
-        <div>
-          <label class="text-xs font-bold block mb-1">वीडियो विषय / टाइटल</label>
-          <input id="bpTopicIn" type="text" value="${escapeHtml(topic)}" placeholder="जैसे: अशोक स्तंभ के शिलालेख में क्या लिखा है?" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-        </div>
-        ${bp.refTitle ? `<div class="p-2 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-800">↩ Reply/प्रेरणा: "${escapeHtml(bp.refTitle)}" — ${escapeHtml(bp.refChannel || '')}${state.videoXray?.[bp.refVideoId] ? ' • X-Ray के बिंदु prompt में जुड़ेंगे' : ''} <button id="bpClearRefBtn" class="underline ml-1">हटाएँ</button></div>` : ''}
+        <div>${lbl('Topic')}<input id="bpTopicIn" type="text" value="${escapeHtml(topic)}" placeholder="अशोक स्तंभ के शिलालेख में क्या लिखा है?" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" /></div>
+        ${bp.refTitle ? `<div class="flex items-center gap-2 p-2 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-800"><span class="truncate flex-1">↩ ${escapeHtml(bp.refTitle)}${state.videoXray?.[bp.refVideoId] ? ' · X-Ray' : ''}</span><button id="bpClearRefBtn" class="font-bold shrink-0">✕</button></div>` : ''}
         <div class="grid grid-cols-3 gap-2">
-          <div class="col-span-2"><label class="text-xs font-bold block mb-1">प्रारूप</label><select id="bpFormatSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${fmtOpts}</select></div>
-          <div><label class="text-xs font-bold block mb-1">मिनट</label><input id="bpMinutesIn" type="number" min="1" max="60" value="${escapeHtml(String(bp.minutes || (SCRIPT_FORMATS[bp.format || 'documentary'] || {}).min || 10))}" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs" /></div>
+          <div class="col-span-2">${lbl('Format')}<select id="bpFormatSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${fmtOpts}</select></div>
+          <div>${lbl('Minutes')}<input id="bpMinutesIn" type="number" min="1" max="60" value="${escapeHtml(String(bp.minutes || (SCRIPT_FORMATS[bp.format || 'documentary'] || {}).min || 10))}" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs" /></div>
         </div>
-        <div><label class="text-xs font-bold block mb-1">भाषा</label><select id="bpLangSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${langOpts}</select></div>
-        <div><label class="text-xs font-bold block mb-1">आपका नज़रिया / पक्ष (वैकल्पिक)</label><textarea id="bpAngleIn" rows="2" placeholder="जैसे: शिलालेख के मूल पाठ से दिखाना है कि…" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(bp.angle || '')}</textarea></div>
-        <div><label class="text-xs font-bold block mb-1">आपके प्रमाण / रिसर्च नोट्स (वैकल्पिक)</label><textarea id="bpNotesIn" rows="4" placeholder="किताब, पेज नंबर, शिलालेख, रिपोर्ट…" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(bp.notes || '')}</textarea></div>
-        <button id="bpGuideBtn" class="w-full py-2.5 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white">🧭 ब्लूप्रिंट बनाएँ (क्या-क्या और कैसे लिखना है)</button>
-        <p class="text-[10px] text-muted">ऐप ख़ुद स्क्रिप्ट नहीं लिखता — वह ढाँचा बताता है और एक पक्का prompt बनाता है जो Claude / ChatGPT / Gemini में स्क्रिप्ट + सीन-बाय-सीन एडिट प्लान लिखवाएगा।</p>
+        <div>${lbl('Language')}<select id="bpLangSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${langOpts}</select></div>
+        <div>${lbl('Angle')}<textarea id="bpAngleIn" rows="2" placeholder="Optional" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(bp.angle || '')}</textarea></div>
+        <div>${lbl('Sources & Notes')}<textarea id="bpNotesIn" rows="4" placeholder="Optional — book, page, inscription, report" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(bp.notes || '')}</textarea></div>
+        <button id="bpGuideBtn" class="w-full py-2.5 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white">🧭 Build Blueprint</button>
+        ${infoToggle('ऐप ख़ुद स्क्रिप्ट नहीं लिखता। Blueprint ढाँचा बताता है; Master Prompt को Claude / ChatGPT / Gemini में भेजने पर वहाँ recording script, scene-by-scene edit plan, Editor JSON और proof checklist बनेगी।', 'How it works')}
       </div>
       <div class="lg:col-span-7 space-y-4">
         ${g ? `<div class="bento-card p-5 space-y-2 text-xs">
-          <h2 class="text-sm font-bold text-ink">🧭 ब्लूप्रिंट <span class="text-[10px] text-muted font-normal">(${escapeHtml(bp.guideProvider || '')})</span></h2>
-          <div><b>मुख्य सवाल:</b> ${escapeHtml(g.coreQuestion || '')}</div>
-          <div><b>दर्शक से वादा:</b> ${escapeHtml(g.audiencePromise || '')}</div>
-          <div><b>Hook विकल्प:</b><ol class="list-decimal pl-5">${(g.hookOptions || []).map(h => `<li>${escapeHtml(h)}</li>`).join('')}</ol></div>
-          <div><b>कहानी का क्रम:</b><ol class="list-decimal pl-5 space-y-1">${(g.beats || []).map(b => `<li><b>${escapeHtml(b.title || '')}</b> — ${escapeHtml(b.whatToSay || '')}<br><span class="text-muted">दिखाएँ: ${escapeHtml(b.evidenceToShow || '')} • भाव: ${escapeHtml(b.emotion || '')}</span></li>`).join('')}</ol></div>
-          ${(g.mustCite || []).length ? `<div><b>ज़रूरी स्रोत:</b> ${escapeHtml(g.mustCite.join('; '))}</div>` : ''}
-          ${(g.avoid || []).length ? `<div><b>बचें:</b> ${escapeHtml(g.avoid.join('; '))}</div>` : ''}
-          ${g.ctaIdea ? `<div><b>अंत / CTA:</b> ${escapeHtml(g.ctaIdea)}</div>` : ''}
+          <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-bold text-ink">Blueprint</h2><span class="text-[10px] text-muted truncate">${escapeHtml(bp.guideProvider || '')}</span></div>
+          <div><b>Question:</b> ${escapeHtml(g.coreQuestion || '')}</div>
+          <div><b>Promise:</b> ${escapeHtml(g.audiencePromise || '')}</div>
+          <div><b>Hooks</b><ol class="list-decimal pl-5">${(g.hookOptions || []).map(h => `<li>${escapeHtml(h)}</li>`).join('')}</ol></div>
+          <div><b>Beats</b><ol class="list-decimal pl-5 space-y-1">${(g.beats || []).map(b => `<li><b>${escapeHtml(b.title || '')}</b> — ${escapeHtml(b.whatToSay || '')}<br><span class="text-muted">🖼 ${escapeHtml(b.evidenceToShow || '')} · ${escapeHtml(b.emotion || '')}</span></li>`).join('')}</ol></div>
+          ${(g.mustCite || []).length ? `<div><b>Sources:</b> ${escapeHtml(g.mustCite.join('; '))}</div>` : ''}
+          ${(g.avoid || []).length ? `<div><b>Avoid:</b> ${escapeHtml(g.avoid.join('; '))}</div>` : ''}
+          ${g.ctaIdea ? `<div><b>CTA:</b> ${escapeHtml(g.ctaIdea)}</div>` : ''}
         </div>` : ''}
         <div class="bento-card p-5 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-sm font-bold text-ink">🚀 Master Prompt (स्क्रिप्ट + सीन प्लान + Editor JSON)</h2>
-            <div class="flex flex-wrap gap-1.5">
-              <button data-send-prompt="claude" class="send-prompt-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-[#D97757] text-white" ${prompt ? '' : 'disabled'}>Claude में भेजें</button>
-              <button data-send-prompt="chatgpt" class="send-prompt-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white" ${prompt ? '' : 'disabled'}>ChatGPT</button>
-              <button data-send-prompt="gemini" class="send-prompt-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-sky-600 text-white" ${prompt ? '' : 'disabled'}>Gemini</button>
-              <button data-send-prompt="copy" class="send-prompt-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 text-ink" ${prompt ? '' : 'disabled'}>📋 Copy</button>
-            </div>
-          </div>
-          <pre id="bpPromptPre" class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] leading-relaxed max-h-96 overflow-y-auto scrollbar-thin whitespace-pre-wrap">${escapeHtml(prompt || 'बाईं ओर विषय लिखें — prompt यहाँ अपने-आप बनेगा।')}</pre>
+          <h2 class="text-sm font-bold text-ink">🚀 Master Prompt</h2>
+          ${aiSendButtons('send-prompt-btn', 'data-send-prompt', !prompt)}
+          <pre id="bpPromptPre" class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] leading-relaxed max-h-96 overflow-y-auto scrollbar-thin whitespace-pre-wrap">${escapeHtml(prompt || 'Enter a topic to generate the prompt.')}</pre>
+          ${infoToggle('लंबा prompt हो तो Claude / ChatGPT खुलने पर चैट बॉक्स में Paste करें (prompt पहले से कॉपी रहता है)। Gemini में Chrome extension अपने-आप भर देता है।')}
         </div>
       </div>
     </div>
