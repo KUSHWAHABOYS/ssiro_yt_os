@@ -8,11 +8,14 @@
   <title>SSIRO YT OS — SSIRO YT Solution (24/7 AI Studio)</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     .no-scrollbar { scrollbar-width: none; } .no-scrollbar::-webkit-scrollbar { display: none; }
+    @font-face { font-family: 'Mukta'; src: url('fonts/mukta-devanagari-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }
+    @font-face { font-family: 'Mukta'; src: url('fonts/mukta-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+    @font-face { font-family: 'Mukta'; src: url('fonts/mukta-devanagari-500-normal.woff2') format('woff2'); font-weight: 500; font-display: swap; unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }
+    @font-face { font-family: 'Mukta'; src: url('fonts/mukta-latin-500-normal.woff2') format('woff2'); font-weight: 500; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+    @font-face { font-family: 'Mukta'; src: url('fonts/mukta-devanagari-600-normal.woff2') format('woff2'); font-weight: 600; font-display: swap; unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }
+    @font-face { font-family: 'Mukta'; src: url('fonts/mukta-latin-600-normal.woff2') format('woff2'); font-weight: 600; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
     @font-face { font-family: 'Khand'; src: url('fonts/Khand-Bold.ttf') format('truetype'); font-weight: 500 900; font-display: swap; }
     @font-face { font-family: 'Teko'; src: url('fonts/Teko-Bold.ttf') format('truetype'); font-weight: 500 900; font-display: swap; }
     @font-face { font-family: 'Rozha One'; src: url('fonts/RozhaOne-Regular.ttf') format('truetype'); font-weight: 400 900; font-display: swap; }
@@ -52,7 +55,7 @@
     }
     * { box-sizing: border-box; }
     body, button, input, select, textarea {
-      font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: 'Mukta', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     }
     html, body {
       max-width: 100%;
@@ -76,10 +79,24 @@
       transition: background-color 0.2s ease, color 0.2s ease;
     }
     /* Balanced unified typography scale across all sections */
-    .text-\[8px\], .text-\[9px\] { font-size: 10.5px !important; line-height: 1.35 !important; }
-    .text-\[10px\] { font-size: 11px !important; line-height: 1.4 !important; }
-    .text-\[11px\] { font-size: 11.5px !important; line-height: 1.42 !important; }
-    h1.text-xl, h1.text-2xl { font-size: 1.15rem !important; line-height: 1.3 !important; }
+    /* ── One typography system (Mukta: Hindi + English) ── */
+    body { font-size: 14px; font-weight: 400; letter-spacing: 0; }
+    :where(.text-\[8px\], .text-\[9px\], .text-\[10px\]):not([style*="font-size"]) { font-size: 12px !important; line-height: 1.4 !important; }
+    :where(.text-\[11px\], .text-xs):not([style*="font-size"]) { font-size: 13px !important; line-height: 1.45 !important; }
+    :where(.text-\[13px\], .text-sm):not([style*="font-size"]) { font-size: 14px !important; line-height: 1.5 !important; }
+    .text-base:not([style*="font-size"]) { font-size: 15px !important; line-height: 1.5 !important; }
+    :where(.text-lg, .text-xl):not([style*="font-size"]) { font-size: 16px !important; line-height: 1.4 !important; }
+    h1, h1.text-xl, h1.text-2xl { font-size: 18px !important; line-height: 1.3 !important; font-weight: 600 !important; }
+    h2:not([style*="font-size"]), h3:not([style*="font-size"]) { font-size: 15px !important; line-height: 1.4 !important; }
+    :where(.text-2xl, .text-3xl):not(h1):not([style*="font-size"]) { font-size: 22px !important; line-height: 1.2 !important; }
+    :where(.font-semibold, .font-medium):not([style*="font-weight"]) { font-weight: 500 !important; }
+    :where(.font-bold, .font-extrabold, .font-black):not([style*="font-weight"]) { font-weight: 600 !important; }
+    p, li, label, td { font-weight: 400; }
+    button { line-height: 1.25; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    button.wrap-ok, button.text-left, button:has(div, p, br, .block) { white-space: normal; }
+    input, select, textarea { font-size: 13px; font-weight: 400 !important; }
+    textarea { line-height: 1.55; }
+    .uppercase { letter-spacing: .04em; }
     .bento-card {
       background: var(--bg-surface);
       border: 1px solid var(--border-warm);
@@ -132,7 +149,7 @@
     body.dark-mode .bg-blue-50, body.dark-mode .bg-blue-50\/50 { background-color: rgba(59, 130, 246, 0.18) !important; border-color: rgba(59, 130, 246, 0.42) !important; }
     body.dark-mode .text-blue-700, body.dark-mode .text-blue-800, body.dark-mode .text-blue-900 { color: #93C5FD !important; }
     body.dark-mode .text-ink\/90, body.dark-mode .text-ink\/80 { color: #F4F4F5 !important; }
-    .font-mono:not(pre):not(code) { font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif !important; }
+    .font-mono:not(pre):not(code) { font-family: 'Mukta', sans-serif !important; }
     .toggle-track {
       transition: background-color 0.2s ease;
     }
@@ -228,7 +245,7 @@
           <button id="themeToggleBtnMobile" class="theme-toggle-btn p-1.5 sm:p-2 rounded-xl bg-white border border-warmborder text-ink shrink-0" title="Light / Dark Mode">
             <i data-lucide="moon" class="w-4 h-4"></i>
           </button>
-          <button id="openHelpBtnMobile" class="p-1.5 sm:p-2 rounded-xl bg-white border border-warmborder text-muted hover:text-ink shrink-0" title="हिंदी गाइड">
+          <button id="openHelpBtnMobile" class="p-1.5 sm:p-2 rounded-xl bg-white border border-warmborder text-muted hover:text-ink shrink-0" title="Help">
             <i data-lucide="help-circle" class="w-4 h-4"></i>
           </button>
         </div>
@@ -270,7 +287,7 @@
           <span id="poolCountBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-stone-100 text-ink">0 Keys</span>
         </button>
 
-        <button id="openHelpBtn" class="hidden lg:inline-flex p-2 rounded-xl bg-white border border-warmborder text-muted hover:text-ink hover:bg-stone-50 shrink-0" title="हिंदी गाइड / Help">
+        <button id="openHelpBtn" class="hidden lg:inline-flex p-2 rounded-xl bg-white border border-warmborder text-muted hover:text-ink hover:bg-stone-50 shrink-0" title="Help">
           <i data-lucide="help-circle" class="w-4 h-4"></i>
         </button>
       </div>
@@ -631,7 +648,7 @@ let state = {
   customLogo: null,
   oauth: { clientId: '', clientSecret: '', refreshToken: '', accessToken: '', tokenExpiresAt: 0, loggedIn: false, connected: false, channelTitle: '', ytApiKey: '', quickHandle: '' },
   chatMessages: [
-    { role: 'assistant', provider: 'SSIRO Master Manager', text: 'नमस्ते! SSIRO YT OS का नया फ़्रेश वर्कस्पेस तैयार है। शुरू करने के लिए अपना YouTube OAuth जोड़ें, Studio CSV अपलोड करें, या Thumbnail Lab / Live Clipper में अपना टाइटल, PDF या ट्रांसक्रिप्ट डालें।' }
+    { role: 'assistant', provider: 'SSIRO', text: 'Hi! Ask anything about your channel, or type "weak videos" / "open seo <name>".' }
   ],
   customThumbPreview: null,
   thumbLab: {
@@ -1615,7 +1632,7 @@ function upgradeNativeSelectsToPremium(scopeRoot = document) {
             <span class="leading-snug break-words">${escapeHtml(o.label)}</span>
             ${o.selected ? '<span class="text-crimson font-extrabold shrink-0">✓</span>' : ''}
           </button>
-        `).join('') : `<div class="text-xs text-muted text-center py-4">कोई विकल्प नहीं मिला</div>`;
+        `).join('') : `<div class="text-xs text-muted text-center py-4">No options</div>`;
       };
 
       card.className = isMob
@@ -2249,9 +2266,9 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
   titleScore = Math.min(98, Math.max(8, titleScore));
 
   const titleIssues = [];
-  if (!sweetLen) titleIssues.push(t.length < 45 ? 'छोटा (45–74 अक्षर बेहतर)' : 'लंबा (74 से कम रखें)');
-  if (!hasHook) titleIssues.push('हुक/नंबर जोड़ें');
-  if (frontKwHits < 1 && d.length > 30) titleIssues.push('मुख्य कीवर्ड आगे रखें');
+  if (!sweetLen) titleIssues.push(t.length < 45 ? 'Too short (45–74 chars)' : 'Too long (keep under 74)');
+  if (!hasHook) titleIssues.push('Add a hook or number');
+  if (frontKwHits < 1 && d.length > 30) titleIssues.push('Put keyword first');
   const titleVerdict = titleScore >= 80 ? '🟢 Strong' : titleScore >= 56 ? '🟡 Average' : '🔴 Weak';
 
   // Genuine Description Score (0-100) — full professional format audit
@@ -2799,7 +2816,7 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
   let out = await runOnce();
   if (out) return out;
   // Every provider was busy (free-tier limit / network). Wait once and try again instead of failing.
-  showToast('AI थोड़ा व्यस्त है — 20 सेकंड में दोबारा कोशिश…', 'info');
+  showToast('AI busy — retrying in 20s…', 'info');
   await new Promise(r => setTimeout(r, 20000));
   chain.forEach(p => { if (PROVIDER_HEALTH[p.id]) PROVIDER_HEALTH[p.id].coolUntil = 0; });
   errors.length = 0;
@@ -2919,7 +2936,7 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
   const pack = collectThumbSendPack(vr, buildPrompt);
   copyText(pack.fullP, 'पूरा Prompt कॉपी हो गया!');
   const appUrl = target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/';
-  openModal(`📱 ${label} में भेजें (मोबाइल)`, `
+  openModal(`📱 Send to ${label}`, `
     <div class="space-y-3 text-xs">
       <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">✅ Prompt copied · ${pack.fullP.length} chars</div>
       <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
@@ -2928,16 +2945,16 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
           <button type="button" data-msend-mode="overlay" class="msend-mode-btn py-2 rounded-lg font-bold ${pack.aiText ? 'bg-white border border-warmborder text-ink' : 'bg-ink text-white'}">🔤 Real Font</button>
           <button type="button" data-msend-mode="ai" class="msend-mode-btn py-2 rounded-lg font-bold ${pack.aiText ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">🤖 AI + Typography</button>
         </div>
-        <p class="text-[10px] text-muted leading-snug">${pack.aiText ? '🔤 Typography साथ' : '🔤 Arena में Real Font'}</p>
+        <p class="text-[10px] text-muted leading-snug">${pack.aiText ? '🔤 With typography' : '🔤 Real font in Arena'}</p>
       </div>
-      ${infoToggle(`1. 📤 Share → ${label} ऐप चुनें (${pack.items.length} फ़ोटो)<br>2. चैट में लंबा दबाकर Paste करें<br>3. बनी इमेज Arena में + Attach करें`, 'Steps')}
-      ${pack.missingWiki > 0 ? `<div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">⚠️ ${pack.missingWiki} चुनी हुई फ़ोटो अभी डाउनलोड नहीं हुई — कुछ सेकंड बाद दोबारा खोलें या दूसरी फ़ोटो चुनें।</div>` : ''}
+      ${infoToggle(`1. 📤 Share → ${label} ऐप चुनें (${pack.items.length} फ़ोटो)<br>2. Long-press in chat → Paste<br>3. बनी इमेज Arena में + Attach करें`, 'Steps')}
+      ${pack.missingWiki > 0 ? `<div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">⚠️ ${pack.missingWiki} photo(s) not downloaded yet — retry or pick another</div>` : ''}
       <div class="grid grid-cols-2 gap-2">
         <button type="button" id="msendShareBtn" class="py-2.5 rounded-xl bg-crimson text-white font-bold ${pack.items.length ? '' : 'opacity-50'}">📤 Share (${pack.items.length})</button>
         <a href="${appUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-ink text-white font-bold text-center">↗ Open ${label}</a>
         <button type="button" id="msendCopyBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold">📋 Copy</button>
         <button type="button" id="msendSaveBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold ${pack.items.length ? '' : 'opacity-50'}">⬇ Save Photos</button>
-        ${target === 'chatgpt' && getBrandKit().enabled && getBrandKit().sendFontFile && pack.aiText ? `<button type="button" id="msendFontBtn" class="col-span-2 py-2 rounded-xl bg-white border border-warmborder text-ink font-bold">⬇ Font file (.ttf) — ChatGPT में 📎 से attach करें</button>` : ''}
+        ${target === 'chatgpt' && getBrandKit().enabled && getBrandKit().sendFontFile && pack.aiText ? `<button type="button" id="msendFontBtn" class="col-span-2 py-2 rounded-xl bg-white border border-warmborder text-ink font-bold">⬇ Font file (.ttf) — attach in ChatGPT</button>` : ''}
       </div>
       ${pack.items.length ? `<div class="grid grid-cols-4 gap-1.5">${pack.items.map(([d, n]) => `<div class="rounded-lg overflow-hidden border border-warmborder bg-stone-100"><img src="${dataUrlToBlobUrl(d)}" class="w-full h-14 object-cover" /><div class="text-[8px] text-muted px-1 truncate">${escapeHtml(n.replace(/^ssiro_\d_/, ''))}</div></div>`).join('')}</div>` : '<p class="text-[11px] text-muted">No photos — prompt only.</p>'}
     </div>
@@ -2952,18 +2969,18 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
   document.getElementById('msendFontBtn')?.addEventListener('click', async () => {
     const files = await getBrandFontFiles();
     files.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = dataUrlToBlobUrl(f.dataUrl); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }, i * 400));
-    if (!files.length) showToast('Font file नहीं मिली', 'error');
+    if (!files.length) showToast('Font file not found', 'error');
   });
   document.getElementById('msendShareBtn')?.addEventListener('click', async () => {
-    if (!pack.items.length) { showToast('कोई फ़ोटो नहीं — सीधे ऐप खोलकर prompt paste करें।', 'info'); return; }
+    if (!pack.items.length) { showToast('No photos — paste the prompt in the app', 'info'); return; }
     const files = pack.items.map(([d, n]) => dataUrlToFile(d, n));
     try {
       if (!navigator.share || (navigator.canShare && !navigator.canShare({ files }))) throw new Error('nosupport');
       await navigator.share({ files, title: 'SSIRO Thumbnail' });
-      showToast(`अब ${label} में prompt Paste करके भेजें।`);
+      showToast(`Paste the prompt in ${label}`);
     } catch (e) {
       if (e?.name === 'AbortError') return;
-      showToast('यह ब्राउज़र फ़ोटो शेयर नहीं करता — "⬇ फ़ोटो सेव करें" दबाकर गैलरी से अटैच करें।', 'error');
+      showToast('Browser cannot share photos — save and attach', 'error');
     }
   });
   document.getElementById('msendSaveBtn')?.addEventListener('click', () => {
@@ -2972,7 +2989,7 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
       a.href = dataUrlToBlobUrl(d); a.download = dataUrlToFile(d, n).name;
       document.body.appendChild(a); a.click(); a.remove();
     }, i * 350));
-    showToast(`${pack.items.length} फ़ोटो सेव हो रही हैं।`);
+    showToast(`Saving ${pack.items.length} photos…`);
   });
 }
 
@@ -3053,18 +3070,18 @@ function autoSenseClean({ silent = false } = {}) {
   let freed = 0; const done = [];
   allVideoLists().flat().forEach(v => { if (String(v.thumbUrl || '').startsWith('data:')) { freed += v.thumbUrl.length; v.thumbUrl = lightThumbUrl(v); } });
   const seo = clearSeoWork('applied');
-  if (seo.videos) { freed += seo.freed; done.push(`${seo.videos} वीडियो का लागू हो चुका SEO ड्राफ़्ट`); }
+  if (seo.videos) { freed += seo.freed; done.push(`${seo.videos} applied SEO drafts`); }
   if (state.seoPushSuccess && Date.now() - new Date(state.seoPushSuccess.at || state.seoPushSuccess.time || 0).getTime() > 86400000) state.seoPushSuccess = null;
   const tl = state.thumbLab;
   const stale = tl.lastWorkAt && Date.now() - tl.lastWorkAt > 7 * 86400000;
-  if ((tl.doneAt && Date.now() - tl.doneAt > 30 * 60000) || stale) { freed += clearThumbWork(); done.push(stale ? '7 दिन पुराना थंबनेल ड्राफ़्ट' : 'YouTube पर पहुँच चुके थंबनेल का ड्राफ़्ट'); }
+  if ((tl.doneAt && Date.now() - tl.doneAt > 30 * 60000) || stale) { freed += clearThumbWork(); done.push(stale ? '7-day-old thumbnail draft' : 'published thumbnail draft'); }
   const sel = new Set(tl.selectedWikiUrls || []);
   Object.keys(tl.wikiDataUrlCache || {}).forEach(k => { if (!sel.has(k)) { freed += tl.wikiDataUrlCache[k].length; delete tl.wikiDataUrlCache[k]; } });
   Object.entries(state.videoXray || {}).forEach(([k, x]) => { if (x?.at && Date.now() - x.at > 30 * 86400000) delete state.videoXray[k]; });
   state.lastAutoCleanAt = Date.now();
   if (freed > 2048 || done.length) {
     saveState();
-    if (!silent && done.length) showToast(`🧹 Auto-Clean: ${done.join(', ')} हटाया (${fmtBytes(freed)} खाली)`);
+    if (!silent && done.length) showToast(`🧹 Auto-clean: ${fmtBytes(freed)} freed`);
     addLog('Clean Engine', `Auto-clean freed ${fmtBytes(freed)}${done.length ? ' — ' + done.join(', ') : ''}`, 'emerald');
   }
   return { freed, done };
@@ -3072,19 +3089,19 @@ function autoSenseClean({ silent = false } = {}) {
 function openCleanConfirm(scope) {
   const v = getSelectedVideo();
   const cfg = {
-    thumbnail: { title: '🧹 थंबनेल का काम साफ़ करें', remove: ['टाइटल/डॉक्यूमेंट, 6 कॉन्सेप्ट, A/B/C वेरिएंट', 'Arena की स्लॉट इमेज और Real Font वाली इमेज', 'इंटरनेट से ढूँढी/चुनी फ़ोटो, विरोधी की फ़ोटो', 'वीडियो रिकॉर्ड में सेव थंबनेल इमेज (YouTube का लिंक रहेगा)'], keep: ['आपका Expression Bank और फ़ॉर्मेट/फ़ॉन्ट सेटिंग', 'YouTube चैनल, वीडियो, आँकड़े', 'API keys और लॉगिन'], extra: `<label class="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" id="cleanFaceCb" class="rounded"> मेरी मुख्य फ़ेस फ़ोटो (IMAGE #1) भी हटाएँ</label>` },
-    seo: { title: '🧹 SEO का काम साफ़ करें', remove: [`${v ? `"${escapeHtml(String(v.title).slice(0, 40))}"` : 'चुने वीडियो'} के नए टाइटल/विवरण/टैग के ड्राफ़्ट`, 'A/B टाइटल, चैप्टर-पिन, पुश रिपोर्ट'], keep: ['YouTube पर लगा असली टाइटल/विवरण/टैग', 'वीडियो के व्यूज़, CTR, आँकड़े', '14-दिन Impact Tracking रिकॉर्ड'], extra: `<label class="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" id="cleanSeoAllCb" class="rounded"> सभी वीडियो के SEO ड्राफ़्ट हटाएँ (सिर्फ़ इस वीडियो के नहीं)</label>` },
+    thumbnail: { title: '🧹 Clear thumbnail work', remove: ['Title/document, concepts, A/B/C variants', 'Arena slot images', 'Web photos', 'Saved thumbnail images (YouTube link kept)'], keep: ['Expression bank & font settings', 'YouTube channel, videos, stats', 'API keys & login'], extra: `<label class="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" id="cleanFaceCb" class="rounded"> Also remove my face photo (IMAGE #1)</label>` },
+    seo: { title: '🧹 Clear SEO work', remove: [`${v ? `"${escapeHtml(String(v.title).slice(0, 40))}"` : 'selected video'} title/description/tag drafts`, 'A/B titles, chapters, push report'], keep: ['Live YouTube title/description/tags', 'Views, CTR, stats', '14-day impact records'], extra: `<label class="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" id="cleanSeoAllCb" class="rounded"> Clear SEO drafts of all videos</label>` },
     fresh: { title: '✨ पूरा ऐप फ्रेश करें', remove: ['थंबनेल और सभी वीडियो के SEO ड्राफ़्ट', 'स्क्रिप्ट ब्लूप्रिंट, ट्रेंड, X-Ray, कॉम्पिटिटर वीडियो लिस्ट', 'चैट हिस्ट्री, लॉग, Clipper/Live-Mod के पुराने लॉग', 'पुराना ऐप cache और 60 दिन से पुराना Impact रिकॉर्ड'], keep: ['YouTube चैनल, सारे वीडियो, आँकड़े, Analytics', 'API keys, लॉगिन, सभी सेटिंग', 'Expression Bank, कॉम्पिटिटर चैनल लिस्ट'], extra: '' }
   }[scope];
   openModal(cfg.title, `
     <div class="space-y-3 text-xs">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <div class="p-3 rounded-xl bg-red-50 border border-red-200"><div class="font-extrabold text-crimson mb-1">🗑️ हटेगा</div><ul class="list-disc pl-4 space-y-0.5 text-ink">${cfg.remove.map(x => `<li>${x}</li>`).join('')}</ul></div>
-        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div class="font-extrabold text-emerald-700 mb-1">🔒 सुरक्षित रहेगा</div><ul class="list-disc pl-4 space-y-0.5 text-ink">${cfg.keep.map(x => `<li>${x}</li>`).join('')}</ul></div>
+        <div class="p-3 rounded-xl bg-red-50 border border-red-200"><div class="font-extrabold text-crimson mb-1">🗑️ Removed</div><ul class="list-disc pl-4 space-y-0.5 text-ink">${cfg.remove.map(x => `<li>${x}</li>`).join('')}</ul></div>
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div class="font-extrabold text-emerald-700 mb-1">🔒 Kept</div><ul class="list-disc pl-4 space-y-0.5 text-ink">${cfg.keep.map(x => `<li>${x}</li>`).join('')}</ul></div>
       </div>
       ${cfg.extra}
-      <p class="text-[10px] text-muted">यह वापस नहीं आएगा। ज़रूरी चीज़ें YouTube पर पहले से मौजूद हैं।</p>
-      <button type="button" id="cleanGoBtn" class="w-full py-2.5 rounded-xl font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600">${scope === 'fresh' ? '✨ हाँ, ऐप फ्रेश करें' : '✅ हाँ, साफ़ करें'}</button>
+      <p class="text-[10px] text-muted">This can't be undone.</p>
+      <button type="button" id="cleanGoBtn" class="w-full py-2.5 rounded-xl font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600">${scope === 'fresh' ? '✨ Fresh start' : '✅ Clear'}</button>
     </div>`);
   document.getElementById('cleanGoBtn')?.addEventListener('click', async () => {
     let freed = 0;
@@ -3097,9 +3114,9 @@ function openCleanConfirm(scope) {
     }
     saveState();
     closeModal();
-    if (scope === 'fresh') { showToast(`✨ ${fmtBytes(freed)} खाली — ऐप फ्रेश होकर दोबारा खुल रहा है...`); setTimeout(() => location.reload(), 900); return; }
+    if (scope === 'fresh') { showToast(`✨ ${fmtBytes(freed)} freed — reloading…`); setTimeout(() => location.reload(), 900); return; }
     renderAll();
-    showToast(`🧹 साफ़! ${fmtBytes(freed)} खाली हुआ`);
+    showToast(`🧹 Cleaned — ${fmtBytes(freed)} freed`);
   });
 }
 function renderCleanCard(scope) {
@@ -3216,11 +3233,11 @@ async function applyFixToYouTube(videoId, opts = {}) {
 
   const isRealVideo = Boolean(v.id && !v.id.startsWith('vid_') && !v.id.startsWith('studio_') && !v.id.startsWith('custom'));
   const pushLock = getVideoFixLock(v);
-  if (pushLock.locked && !(opts.newThumbnailDataUrl && pushLock.st?.inCooldown && !state.fixHistory?.[v.id]?.thumbFixed) && !opts.allowLocked) { showToast(`${pushLock.reason} — 14 दिन का नतीजा आने तक बदलाव नहीं`, 'info'); return false; }
+  if (pushLock.locked && !(opts.newThumbnailDataUrl && pushLock.st?.inCooldown && !state.fixHistory?.[v.id]?.thumbFixed) && !opts.allowLocked) { showToast(`${pushLock.reason} — locked for 14 days`, 'info'); return false; }
   const isLivePush = Boolean(state.oauth.connected && state.oauth.accessToken && isRealVideo);
 
   if (!isLivePush) {
-    showToast('⚠️ YouTube OAuth Live नहीं है! बिना असली YouTube लॉगिन के बदलाव नहीं भेजा जाएगा (कोई फेक रिकॉर्ड नहीं बनेगा)।', 'error');
+    showToast('⚠️ Sign in to YouTube to push changes', 'error');
     openChannelConnectModal();
     return false;
   }
@@ -3230,7 +3247,7 @@ async function applyFixToYouTube(videoId, opts = {}) {
   const hasSeoChange = safeTitle !== String(v.title || '').trim() || safeDesc !== String(v.description || '').trim() || nextTagsNorm !== prevTagsNorm;
   const hasNewThumb = Boolean(opts.newThumbnailDataUrl && sanitizeImageUrl(opts.newThumbnailDataUrl));
   if (!hasSeoChange && !hasNewThumb && !opts.pinnedComment) {
-    showToast('⚠️ कोई नया बदलाव नहीं मिला — पहले नया Title, Description, Tags या Thumbnail चुनें!', 'info');
+    showToast('⚠️ No changes to push', 'info');
     openFixReviewModal(v.id);
     return false;
   }
@@ -3290,7 +3307,7 @@ async function applyFixToYouTube(videoId, opts = {}) {
       state.thumbLab.doneAt = Date.now();
       v.thumbAudit = { ...(v.thumbAudit || {}), score: 90, verdict: 'strong', badgeHindi: '✅ नया थंबनेल YouTube पर अपलोड हो गया' };
     } catch (terr) {
-      showToast(`SEO तो अपडेट हुआ, पर Thumbnail अपलोड एरर: ${terr.message}`, 'error');
+      showToast(`SEO updated; thumbnail failed: ${terr.message}`, 'error');
     }
   }
 
@@ -3329,7 +3346,7 @@ async function applyFixToYouTube(videoId, opts = {}) {
     v.status = 'healthy';
     v.lastEditedAt = new Date().toISOString();
     v.issues = [`Live ${fixLabel} ✓`, `SEO ${v.healthScore}/100`];
-    showToast(`✅ YouTube पर ${fixLabel} अपडेट — 14 दिन tracking शुरू${thumbPassed ? '' : ' (Thumbnail भी कमजोर है — चाहें तो 14 दिन के अंदर बदल सकते हैं)'}`);
+    showToast(`✅ ${fixLabel} updated — 14-day tracking started${thumbPassed ? '' : ' (thumbnail is weak)'}`);
   }
   state.seoPushSuccess = {
     videoId: v.id,
@@ -3338,7 +3355,7 @@ async function applyFixToYouTube(videoId, opts = {}) {
     ytUrl: v.type === 'Short' ? `https://www.youtube.com/shorts/${v.id}` : `https://www.youtube.com/watch?v=${v.id}`,
     message: liveChanged
       ? `✅ Live Fix Verified! SEO${thumbUpdatedNow ? ' + Thumbnail' : ''}${commentPosted ? ' + Comment' : ''} YouTube पर अपडेट होकर 14-दिन मॉनिटरिंग में जुड़ गया।`
-      : `✅ Comment YouTube पर पोस्ट हो गया।`,
+      : `✅ Comment posted`,
     time: new Date().toLocaleTimeString(),
     at: Date.now()
   };
@@ -3352,7 +3369,7 @@ async function openFixReviewModal(videoId) {
   const v = state.videos.find(x => x.id === videoId);
   if (!v) return;
   const fixLock = getVideoFixLock(v);
-  if (fixLock.locked) { showToast(`${fixLock.reason} — इस video को अभी नहीं छेड़ेंगे`, 'info'); return; }
+  if (fixLock.locked) { showToast(`${fixLock.reason} — skipped`, 'info'); return; }
   state.selectedVideoId = v.id;
   let pendingThumbDataUrl = null;
 
@@ -3365,26 +3382,26 @@ async function openFixReviewModal(videoId) {
   const renderThumbGateHtml = () => {
     const aud = v.thumbAudit;
     if (pendingThumbDataUrl) {
-      return `<span class="text-[11px] font-bold text-emerald-700">✅ नया थंबनेल अटैच — Push करते ही YouTube पर अपडेट होगा!</span>`;
+      return `<span class="text-[11px] font-bold text-emerald-700">✅ New thumbnail attached — goes live on Push</span>`;
     }
     if (!aud) {
-      return `<span class="text-[11px] font-bold text-amber-800">⏳ AI Vision थंबनेल की जांच कर रहा है (अगर कमजोर मिला तो यहीं से नया लगाना होगा)...</span>`;
+      return `<span class="text-[11px] font-bold text-amber-800">⏳ Checking thumbnail…</span>`;
     }
     if (aud.verdict === 'strong') {
-      return `<span class="text-[11px] font-bold text-emerald-700">✅ Thumbnail पहले से मजबूत है (${aud.score}/100) — बदलने की ज़रूरत नहीं।</span>`;
+      return `<span class="text-[11px] font-bold text-emerald-700">✅ Thumbnail strong (${aud.score}/100)</span>`;
     }
-    return `<span class="text-[11px] font-bold text-crimson">⚠️ Thumbnail कमजोर है (${aud.score}/100): ${escapeHtml((aud.weaknesses || [])[0] || 'कम CTR')} — पूरा फिक्स करने के लिए नया थंबनेल चुनें!</span>`;
+    return `<span class="text-[11px] font-bold text-crimson">⚠️ Weak thumbnail (${aud.score}/100): ${escapeHtml((aud.weaknesses || [])[0] || 'Low CTR')}</span>`;
   };
 
   openModal(`Complete Fix Review & Approval — ${v.title.slice(0, 38)}`, `
     <div class="space-y-3 text-xs">
       <div class="p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${isOAuthLive ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-red-50 border-red-200 text-crimson'}">
-        <span class="font-bold">${isOAuthLive ? '🟢 YouTube OAuth Live — आपके Confirm दबाने पर ही सब कुछ YouTube पर अपडेट होगा' : '🔴 YouTube OAuth Connected नहीं है — पहले Connect करें'}</span>
+        <span class="font-bold">${isOAuthLive ? '🟢 Connected — changes go live on Confirm' : '🔴 Not connected'}</span>
         ${!isOAuthLive ? `<button type="button" id="revConnectOauthBtn" class="px-2.5 py-1 rounded-lg bg-crimson text-white text-[11px] font-bold shrink-0">⚡ Connect OAuth</button>` : ''}
       </div>
 
       <div id="revAiStatusBar" class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap items-center justify-between gap-2">
-        <span id="revAiStatusText" class="text-[11px] font-semibold text-ink">${needGenerate ? (hasAiKeys ? '⏳ AI आपके वीडियो के लिए नया Title, Description, Tags और Comment तैयार कर रहा है...' : '⚠️ AI Pool में कोई API Key नहीं जुड़ी — नीचे मैनुअल एडिट करें या Key जोड़ें।') : '✨ तैयार बदलाव नीचे देखें — आप एडिट कर सकते हैं।'}</span>
+        <span id="revAiStatusText" class="text-[11px] font-semibold text-ink">${needGenerate ? (hasAiKeys ? '⏳ Generating drafts…' : '⚠️ No AI key — edit manually') : '✨ Review changes below'}</span>
         <button type="button" id="revRegenFixBtn" class="px-2.5 py-1 rounded-lg bg-ink text-white text-[10px] font-bold shrink-0">✨ AI Generate Fix</button>
       </div>
 
@@ -3522,10 +3539,10 @@ async function openFixReviewModal(videoId) {
   const runAiDraftInModal = async () => {
     const stTxt = document.getElementById('revAiStatusText');
     if (!getActiveProviders().length) {
-      if (stTxt) stTxt.textContent = '⚠️ AI Key नहीं मिली — AI Pool में Gemini/Groq Key जोड़ें या नीचे मैनुअल एडिट करें।';
+      if (stTxt) stTxt.textContent = '⚠️ No AI key — add one in AI Pool or edit manually';
       return;
     }
-    if (stTxt) stTxt.textContent = '⏳ AI नया Title, पूरा Description (Sources, Links, Disclaimer), Tags और Comment बना रहा है...';
+    if (stTxt) stTxt.textContent = '⏳ Generating title, description, tags & comment…';
     const curT = document.getElementById('revNewTitleIn')?.value || v.title || '';
     const curD = document.getElementById('revNewDescIn')?.value || v.description || '';
     const curTg = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -3550,10 +3567,10 @@ async function openFixReviewModal(videoId) {
       if (parsed.comment && document.getElementById('revCommentIn')) {
         document.getElementById('revCommentIn').value = String(parsed.comment).replace(/\*{2,}/g, '').trim();
       }
-      if (stTxt) stTxt.textContent = `✅ AI Draft Ready (${res.providerUsed}) — पहले जांचें, फिर नीचे Confirm दबाएँ!`;
+      if (stTxt) stTxt.textContent = `✅ Draft ready (${res.providerUsed}) — review, then Confirm`;
       refreshReviewBadges();
     } catch (e) {
-      if (stTxt) stTxt.textContent = `⚠️ AI JSON parse issue (${res.providerUsed}) — कृपया Re-Generate दबाएँ या एडिट करें।`;
+      if (stTxt) stTxt.textContent = `⚠️ Incomplete AI reply (${res.providerUsed}) — regenerate`;
     }
   };
 
@@ -3567,7 +3584,7 @@ async function openFixReviewModal(videoId) {
     const pushBtn = document.getElementById('revConfirmPushBtn');
     withButtonLoading(pushBtn, 'Pushing to YT...', async () => {
       if (v.thumbAudit?.verdict === 'weak' && !pendingThumbDataUrl) {
-        showToast('⚠️ इस वीडियो का Thumbnail कमजोर है — पूरा फिक्स करने के लिए ऊपर "+ Attach New Thumbnail" चुनें या Thumbnail Lab से बदलें!', 'error');
+        showToast('⚠️ Weak thumbnail — attach a new one', 'error');
         return;
       }
       v.optimizedTitle = (document.getElementById('revNewTitleIn')?.value || '').trim() || v.title;
@@ -3940,10 +3957,10 @@ function renderRetentionChart(canvasId, video) {
       const hasToken = Boolean(state.oauth?.connected && state.oauth?.accessToken);
       const isFetching = Boolean(video?._retentionFetching);
       const msg = isFetching
-        ? '⏳ YouTube Analytics से असली Retention Curve लोड हो रहा है...'
+        ? '⏳ Loading retention curve…'
         : hasToken
-          ? '📊 YouTube Analytics पर इस वीडियो का Retention Curve डेटा अभी उपलब्ध नहीं है (नए वीडियो में 24–48 घंटे लगते हैं)।'
-          : '🔒 असली Retention Curve देखने के लिए ऊपर OAuth से चैनल Connect / Reconnect करें।';
+          ? '📊 Retention data not available yet'
+          : '🔒 Sign in to see the retention curve';
       const overlay = document.createElement('div');
       overlay.className = 'retention-empty-overlay absolute inset-0 flex flex-col items-center justify-center text-center p-4 rounded-xl bg-[#F7F6F2] border border-dashed border-warmborder gap-2';
       overlay.innerHTML = `
@@ -5282,9 +5299,9 @@ async function resolveThumbForVision(rawUrl, label = 'Thumbnail') {
 
 async function inspectVideoThumbnailWithVision(video, onStepUpdate = () => {}) {
   if (!video) return null;
-  onStepUpdate(1, 'थंबनेल इमेज लोड हो रही है...');
+  onStepUpdate(1, 'Loading thumbnail…');
   const imgObj = await resolveThumbForVision(video.thumbUrl, 'Current Video Thumbnail');
-  onStepUpdate(2, imgObj.pixelReadable ? 'AI Vision थंबनेल को देखकर CTR जाँच रहा है...' : 'AI मेटाडेटा व विज़ुअल सिग्नल जाँच रहा है...');
+  onStepUpdate(2, imgObj.pixelReadable ? 'Checking thumbnail…' : 'Checking metadata…');
 
   const visionPrompt = `You are a VidIQ/MrBeast-level YouTube Thumbnail CTR Vision Auditor.
 Analyze the attached thumbnail image (if visible) together with its Video Title "${video.title || ''}", Views: ${video.views || 0}, Retention: ${video.avgRetention || 0}%, CTR: ${video.ctrEstimated ? 'Unverified' : `${video.ctr}%`}.
@@ -5318,9 +5335,9 @@ Return STRICT JSON ONLY:
       });
     }
   });
-  onStepUpdate(3, 'रिपोर्ट तैयार हो रही है...');
+  onStepUpdate(3, 'Preparing report…');
   if (/^(Demo|API Error)/.test(res.providerUsed || '')) {
-    showToast('AI Vision उपलब्ध नहीं — थंबनेल की असली जाँच नहीं हो सकी।', 'error');
+    showToast('AI Vision unavailable', 'error');
     return null;
   }
   try {
@@ -5656,7 +5673,7 @@ async function handoffVideoToThumbnailLab(video) {
   tl.intent = 'auto';
   tl.handoffProgress = {
     active: true, step: 1, videoTitle: video.title,
-    msg: '1/3: वीडियो डेटा व पुराना थंबनेल Slot A में लोड हो गया — अब AI Vision कमियों को काउंटर करने की रणनीति बना रहा है...'
+    msg: '1/3: Analyzing current thumbnail…'
   };
   tl.handoffBanner = '';
   state.activeTab = 'thumbnail';
@@ -5674,7 +5691,7 @@ async function handoffVideoToThumbnailLab(video) {
   };
 
   try {
-    updateProgressUi(2, '2/3: AI पुराने थंबनेल के काउंटर में 6 नए कॉन्सेप्ट, 2–4 शब्द हुक्स व रेफ़रेंस फ़ोटो ढूँढ रहा है...');
+    updateProgressUi(2, '2/3: Building concepts & hooks…');
     const cls = autoClassifyTopicClient(`${video.title} ${tl.docText.slice(0, 500)}`, tl.formatId === 'debate' ? 'debate' : 'auto', tl.selectedFont);
     const weaknesses = (video.thumbAudit?.weaknesses || []).join('; ');
     const counterHint = weaknesses
@@ -5685,13 +5702,13 @@ async function handoffVideoToThumbnailLab(video) {
       sourceFacts: tl.docText || video.title,
       cls, tl, counterHint
     });
-    updateProgressUi(3, '3/3: विस्तृत DSLR प्रॉम्प्ट्स (Variants A, B, C) तैयार — अब नया थंबनेल बनाकर Slot B/C में जोड़ें!');
+    updateProgressUi(3, '3/3: Prompts ready');
     tl.handoffProgress = null;
     tl.handoffBanner = weaknesses
       ? `पुराने थंबनेल की कमियों (${weaknesses.slice(0, 120)}) को काउंटर करने के लिए 6 नए कॉन्सेप्ट व प्रॉम्प्ट तैयार हैं (${provUsed})।`
       : `वीडियो डेटा व पुराना थंबनेल (Slot A) लोड हो गया — नीचे किसी वैरिएंट से ChatGPT/Gemini में नया बनाकर Slot B/C में लगाएँ!`;
     addLog('Thumbnail Lab', `Loaded "${video.title.slice(0, 32)}" (Old Thumb → Slot A) & built 6 counter concepts`, 'emerald');
-    showToast('✅ Counter Strategy & Pro Prompts तैयार! ChatGPT/Gemini से नया बनाकर Slot B/C में अटैच करें।');
+    showToast('✅ Strategy & prompts ready');
   } catch (err) {
     tl.handoffProgress = null;
     showToast(`Handoff note: ${err.message}`, 'info');
@@ -5710,12 +5727,12 @@ async function compareArenaThumbnailsWithVision(onProgress = () => {}) {
   })).filter(s => s.src);
 
   if (loaded.length < 2) {
-    showToast('तुलना करने के लिए कम से कम 2 थंबनेल (जैसे Slot A पुराना + Slot B नया) लगाएँ!', 'info');
+    showToast('Add at least 2 thumbnails', 'info');
     return null;
   }
-  onProgress('तस्वीरें AI Vision के लिए तैयार हो रही हैं...');
+  onProgress('Preparing images…');
   const imgs = await Promise.all(loaded.map(s => resolveThumbForVision(s.src, s.role)));
-  onProgress(`AI Vision सभी ${loaded.length} थंबनेल एक साथ देखकर तुलना कर रहा है...`);
+  onProgress(`Comparing ${loaded.length} thumbnails…`);
 
   const res = await runMasterAI({
     taskType: 'vision',
@@ -5746,7 +5763,7 @@ Return STRICT JSON ONLY:
   });
 
   if (/^(Demo|API Error)/.test(res.providerUsed || '')) {
-    showToast('AI Vision उपलब्ध नहीं — असली तुलना नहीं हो सकी (Gemini key जोड़ें / 1 मिनट बाद कोशिश करें)।', 'error');
+    showToast('AI Vision unavailable — add a Gemini key', 'error');
     return null;
   }
   try {
@@ -5868,10 +5885,10 @@ function analyzeChannelDnaAndSkill(ch, videos = []) {
   const avgHealth = list.length ? Math.round(list.reduce((s, x) => s + (x.healthScore || 0), 0) / list.length) : 0;
   const avgSeo = list.length ? Math.round(list.reduce((s, x) => s + auditSeoMetadata(x.optimizedTitle || x.title, x.optimizedDescription || x.description, x.optimizedTags || x.tags).overall, 0) / list.length) : 0;
   const weakAreas = [];
-  if (avgSeo < 70) weakAreas.push(`Avg SEO ${avgSeo}/100 (Titles/Chapters/Tags सुधारें)`);
+  if (avgSeo < 70) weakAreas.push(`Avg SEO ${avgSeo}/100`);
   const lowRetCount = longs.filter(x => (x.avgRetention || 0) < 40).length;
-  if (lowRetCount > 0) weakAreas.push(`${lowRetCount} Videos में Intro Retention <40%`);
-  if (shorts.length === 0 && longs.length >= 5) weakAreas.push('Long से Shorts Funnel खाली है');
+  if (lowRetCount > 0) weakAreas.push(`${lowRetCount} videos: intro retention <40%`);
+  if (shorts.length === 0 && longs.length >= 5) weakAreas.push('No Shorts funnel');
 
   return {
     learnedAt: new Date().toISOString(),
@@ -6085,7 +6102,7 @@ Return STRICT JSON array ONLY: [{"id":"...","category":"question|criticism|prais
       userPrompt: `Creator Identity: ${brainHint}\nEngaging Comments:\n${JSON.stringify(payload)}`,
       demoFallbackFn: () => ''
     });
-    if (!aiOk(res)) { showToast('AI उपलब्ध नहीं — जवाब खुद लिखें या थोड़ी देर बाद दोबारा', 'info'); return commentsBatch; }
+    if (!aiOk(res)) { showToast('AI unavailable — try later', 'info'); return commentsBatch; }
     const m = res.text.match(/\[[\s\S]*\]/);
     const arr = JSON.parse(m ? m[0] : res.text);
     if (Array.isArray(arr)) {
@@ -6106,7 +6123,7 @@ Return STRICT JSON array ONLY: [{"id":"...","category":"question|criticism|prais
       });
     }
   } catch (e) {
-    showToast('AI जवाब पढ़ा नहीं जा सका — दोबारा कोशिश करें', 'info');
+    showToast('Could not read AI reply — retry', 'info');
   }
   return commentsBatch;
 }
@@ -6205,15 +6222,15 @@ function buildRuleBasedAudit(ch, brain, sum, dg) {
   const top = [...dg.by.growing, ...dg.by.stable].sort((a, b) => (b.a28?.v28 || 0) - (a.a28?.v28 || 0)).slice(0, 2);
   const trend = dg.real && dg.prev28 ? Math.round((dg.tot28 - dg.prev28) / Math.max(1, dg.prev28) * 100) : null;
   const strengths = [];
-  if (top.length) strengths.push(`सबसे मज़बूत: "${top[0].title.slice(0, 60)}"${top[0].a28 ? ` — ${fmtCount(top[0].a28.v28)} views/28d` : ''}`);
-  if (n(dg.by.growing)) strengths.push(`${n(dg.by.growing)} videos अभी बढ़ रहे हैं — इन्हें न छेड़ें`);
-  if (dg.ctr != null && dg.ctr >= 5) strengths.push(`Channel CTR ${dg.ctr}% — packaging अच्छी है`);
-  if (sum?.avgRetentionPct >= 40) strengths.push(`Avg viewed ${sum.avgRetentionPct}% — दर्शक content पसंद कर रहे हैं`);
+  if (top.length) strengths.push(`Top: "${top[0].title.slice(0, 60)}"${top[0].a28 ? ` — ${fmtCount(top[0].a28.v28)} views/28d` : ''}`);
+  if (n(dg.by.growing)) strengths.push(`${n(dg.by.growing)} videos growing — leave them`);
+  if (dg.ctr != null && dg.ctr >= 5) strengths.push(`Channel CTR ${dg.ctr}% — good packaging`);
+  if (sum?.avgRetentionPct >= 40) strengths.push(`Avg viewed ${sum.avgRetentionPct}% — strong content`);
   const weaknesses = [];
-  if (n(dg.by.dead)) weaknesses.push(`${n(dg.by.dead)} videos लगभग dead (28 दिन में बहुत कम views)`);
-  if (n(dg.by.slowing)) weaknesses.push(`${n(dg.by.slowing)} videos धीमे पड़ रहे हैं`);
-  Object.entries(dg.tagCount).sort((a, b) => b[1] - a[1]).slice(0, 2).forEach(([t, c]) => weaknesses.push(`${c} कमजोर videos में मुख्य कारण: ${t}`));
-  if (n(dg.contentOnly)) weaknesses.push(`${n(dg.contentOnly)} videos में दर्शक जल्दी छोड़ रहे — content/hook issue`);
+  if (n(dg.by.dead)) weaknesses.push(`${n(dg.by.dead)} videos nearly dead (28d)`);
+  if (n(dg.by.slowing)) weaknesses.push(`${n(dg.by.slowing)} videos slowing`);
+  Object.entries(dg.tagCount).sort((a, b) => b[1] - a[1]).slice(0, 2).forEach(([t, c]) => weaknesses.push(`${c} weak videos: ${t}`));
+  if (n(dg.contentOnly)) weaknesses.push(`${n(dg.contentOnly)} videos: early drop-off (hook)`);
   const fixes = [];
   if (dg.tagCount['Low CTR'] || dg.tagCount['Weak Thumbnail']) fixes.push({ title: 'Packaging fix', impact: 'CTR', action: `${(dg.tagCount['Low CTR'] || 0) + (dg.tagCount['Weak Thumbnail'] || 0)} videos: Thumbnail Lab में नया thumbnail + curiosity वाला title` });
   if (dg.tagCount['Low Impressions'] || dg.tagCount['Weak SEO']) fixes.push({ title: 'Discovery fix', impact: 'Impressions', action: `${(dg.tagCount['Low Impressions'] || 0) + (dg.tagCount['Weak SEO'] || 0)} videos: SEO Surgeon से searchable title, description की पहली 2 lines, tags` });
@@ -6256,8 +6273,8 @@ function renderAuditHealthSection(dg) {
             </div>`).join('')}
           ${dg.queue.length > rows.length ? `<button type="button" data-quick-go="dashboard" class="quick-go-btn text-[11px] font-bold text-crimson">+${dg.queue.length - rows.length} more → Command Home</button>` : ''}
         </div>
-      ` : `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-bold text-emerald-800">✅ सब ठीक — कोई video fix की ज़रूरत में नहीं${dg.tracking ? ` · ${dg.tracking} tracking में` : ''}</div>`}
-      ${dg.contentOnly.length ? `<div class="text-[11px] text-muted">${dg.contentOnly.length} videos: दर्शक जल्दी छोड़ रहे — hook सुधारें</div>` : ''}
+      ` : `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-bold text-emerald-800">✅ All good — no fixes needed${dg.tracking ? ` · ${dg.tracking} tracking में` : ''}</div>`}
+      ${dg.contentOnly.length ? `<div class="text-[11px] text-muted">${dg.contentOnly.length} videos: early drop-off — fix hook</div>` : ''}
     </div>`;
 }
 
@@ -6299,11 +6316,11 @@ function renderFullAuditReportHtml(rawReport) {
       ${(strengths.length || weaknesses.length) ? `
         <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
           <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5">
-            <div class="text-[11px] font-extrabold text-emerald-900">🟢 चैनल की मज़बूती (Strengths)</div>
+            <div class="text-[11px] font-extrabold text-emerald-900">🟢 Strengths</div>
             ${strengths.map(s => `<div class="flex items-start gap-1.5 text-[11px] text-emerald-950 leading-snug"><span class="font-bold shrink-0">✓</span><span>${formatAiInlineRich(escapeHtml(String(s)))}</span></div>`).join('')}
           </div>
           <div class="p-3 rounded-xl bg-red-50/70 border border-red-200 space-y-1.5">
-            <div class="text-[11px] font-extrabold text-crimson">🔴 सुधार की ज़रूरत (Weaknesses)</div>
+            <div class="text-[11px] font-extrabold text-crimson">🔴 Weaknesses</div>
             ${weaknesses.map(w => `<div class="flex items-start gap-1.5 text-[11px] text-ink leading-snug"><span class="text-crimson font-bold shrink-0">•</span><span>${formatAiInlineRich(escapeHtml(String(w)))}</span></div>`).join('')}
           </div>
         </div>
@@ -6311,7 +6328,7 @@ function renderFullAuditReportHtml(rawReport) {
 
       ${fixes.length ? `
         <div class="space-y-2">
-          <div class="text-[11px] font-extrabold text-ink uppercase tracking-wider">⚡ अगले 48 घंटे के ठोस सुधार (Immediate Fixes)</div>
+          <div class="text-[11px] font-extrabold text-ink uppercase tracking-wider">⚡ Next 48h fixes</div>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
             ${fixes.slice(0, 4).map((f, idx) => {
               const title = typeof f === 'string' ? f : (f.title || `Fix ${idx + 1}`);
@@ -6334,7 +6351,7 @@ function renderFullAuditReportHtml(rawReport) {
 
       ${plans.length ? `
         <div class="space-y-2">
-          <div class="text-[11px] font-extrabold text-ink uppercase tracking-wider">🎬 अगले 14 दिन का कंटेंट रोडमैप</div>
+          <div class="text-[11px] font-extrabold text-ink uppercase tracking-wider">🎬 14-day content plan</div>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
             ${plans.slice(0, 6).map((p) => {
               const fmt = typeof p === 'string' ? 'Video' : (p.format || 'Video');
@@ -6699,7 +6716,7 @@ function renderThumbnailArt(video, useNew = false, compact = false) {
         ${useNew ? `<span class="absolute top-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-md bg-emeraldpro text-white shadow-sm">SEO Fixed ✓</span>` : ''}
         <span class="absolute bottom-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-md bg-black/85 text-white font-mono">${escapeHtml(video.duration || badge)}</span>
         <span class="opacity-0 group-hover:opacity-100 transition-opacity absolute inset-0 bg-black/35 flex items-center justify-center">
-          <span class="text-[11px] font-bold px-3 py-1.5 rounded-full bg-white text-ink shadow-lg">🔍 पूरा स्टेटस देखें</span>
+          <span class="text-[11px] font-bold px-3 py-1.5 rounded-full bg-white text-ink shadow-lg">🔍 Full status</span>
         </span>
       </div>
     `;
@@ -6716,14 +6733,14 @@ function renderThumbnailArt(video, useNew = false, compact = false) {
 }
 
 function showOAuthSetupGuideModal() {
-  openModal('Google OAuth Client ID बनाने का 3-मिनट आसान गाइड', `
-    <ol class="list-decimal pl-4 space-y-2 text-xs leading-relaxed">
-      <li><strong>console.cloud.google.com</strong> पर जाकर अपने Gmail से लॉगिन करें और नया प्रोजेक्ट (जैसे <em>SSIRO-YT-OS</em>) बनाएँ।</li>
-      <li><strong>APIs &amp; Services → Library</strong> में जाकर <strong>YouTube Data API v3</strong> और <strong>YouTube Analytics API</strong> को <strong>Enable</strong> करें।</li>
-      <li><strong>OAuth consent screen</strong> में External चुनकर अपना Gmail Test User में जोड़ें (या Publish करें)।</li>
-      <li><strong>Credentials → Create Credentials → OAuth Client ID → Web application</strong> चुनें।</li>
-      <li><strong>Authorized JavaScript origins</strong> में ठीक यह URL डालें: <code class="bg-stone-100 px-1.5 py-0.5 rounded font-bold">${escapeHtml(location.origin || 'https://kushwahaboys.github.io')}</code></li>
-      <li>जो <strong>Client ID</strong> मिले, उसे यहाँ पेस्ट करें और <strong>Google Auth</strong> दबाएँ—बस, आपका चैनल जुड़ जाएगा!</li>
+  openModal('Google OAuth Client ID — Setup', `
+    <ol class="list-decimal pl-4 space-y-1.5 text-xs">
+      <li>console.cloud.google.com → New project</li>
+      <li>Enable <b>YouTube Data API v3</b> + <b>YouTube Analytics API</b></li>
+      <li>OAuth consent screen → External → <b>Publish</b></li>
+      <li>Credentials → OAuth Client ID → Web application</li>
+      <li>JavaScript origin: <code class="bg-stone-100 px-1.5 py-0.5 rounded">${escapeHtml(location.origin || 'https://kushwahaboys.github.io')}</code></li>
+      <li>Paste Client ID here → Google Auth</li>
     </ol>
   `);
 }
@@ -6826,7 +6843,7 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
     state.videos = vids;
     const ex = state.savedChannels.findIndex(x => x.id === chItem.id);
     if (ex < 0 && state.savedChannels.length >= MAX_CONNECTED_CHANNELS) {
-      showToast(`अधिकतम ${MAX_CONNECTED_CHANNELS} चैनल ही जोड़े जा सकते हैं — पहले किसी पुराने चैनल को Remove करें।`, 'error');
+      showToast(`Max ${MAX_CONNECTED_CHANNELS} channels — remove one first`, 'error');
       return false;
     }
     const prev = ex >= 0 ? state.savedChannels[ex] : null;
@@ -6937,7 +6954,7 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
     const chTitle = chItem.snippet?.title || 'My Channel';
     const existingIdx = state.savedChannels.findIndex(x => x.id === chId);
     if (existingIdx < 0 && state.savedChannels.length >= MAX_CONNECTED_CHANNELS) {
-      showToast(`अधिकतम ${MAX_CONNECTED_CHANNELS} चैनल ही जोड़े जा सकते हैं — पहले Connect Modal से कोई चैनल हटाएँ।`, 'error');
+      showToast(`Max ${MAX_CONNECTED_CHANNELS} channels — remove one first`, 'error');
       return false;
     }
     const chAvatar = chItem.snippet?.thumbnails?.default?.url || '';
@@ -7011,7 +7028,7 @@ function refreshAccessTokenNow() {
       }
       if (j.error === 'invalid_grant') { // revoked or expired by Google — ask once to log in again
         state.oauth.refreshToken = ''; state.oauth.connected = false; saveState();
-        showToast('Google login फिर से करें (permission हट गई थी)', 'info');
+        showToast('Sign in to Google again', 'info');
         try { renderAll(); } catch (e) {}
       }
       return false;
@@ -7046,7 +7063,7 @@ function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false } = {}) {
     client_id: o.clientId, scope: YT_OAUTH_SCOPES, ux_mode: 'popup', select_account: true,
     ...(curCh?.email ? { login_hint: curCh.email } : {}),
     callback: async (resp) => {
-      if (!resp?.code) { showToast('Google Sign-In रद्द या विफल हुआ', 'error'); return; }
+      if (!resp?.code) { showToast('Google sign-in cancelled', 'error'); return; }
       try {
         const r = await __origFetch('https://oauth2.googleapis.com/token', {
           method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -7056,12 +7073,12 @@ function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false } = {}) {
         if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
         if (j.refresh_token) state.oauth.refreshToken = j.refresh_token;
         applyFreshAccessToken(j.access_token, j.expires_in);
-        if (!state.oauth.refreshToken) showToast('Google ने permanent key नहीं दी — myaccount.google.com/permissions में इस app को हटाकर फिर login करें', 'info');
-        else showToast('✅ हमेशा के लिए login — logout तक नहीं हटेगा');
+        if (!state.oauth.refreshToken) showToast('No refresh token — remove app at myaccount.google.com/permissions and sign in again', 'info');
+        else showToast('✅ Signed in permanently');
         if (autoSync || state.videos.length === 0) await syncChannelWithToken(j.access_token, { keepCurrentTab });
         else { closeModal(); renderAll(); }
       } catch (e) {
-        showToast(`❌ Login: ${e.message || e} — Client Secret जाँचें`, 'error');
+        showToast(`❌ Login: ${e.message || e} — check Client Secret`, 'error');
       }
     }
   });
@@ -7070,14 +7087,14 @@ function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false } = {}) {
 function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, clientIdOverride = '', keepCurrentTab = false } = {}) {
   const cid = (clientIdOverride || state.oauth.clientId || '').trim();
   if (!cid) {
-    showToast('पहले Google OAuth Client ID डालें — यहीं Dashboard में जोड़ सकते हैं', 'info');
+    showToast('Add Google OAuth Client ID first', 'info');
     openChannelConnectModal();
     return false;
   }
   state.oauth.clientId = cid;
   saveState();
   if (!window.google?.accounts?.oauth2) {
-    showToast('Google Sign-In library loading — कृपया 2 सेकंड बाद फिर दबाएँ', 'info');
+    showToast('Google Sign-In loading — try again', 'info');
     return false;
   }
   if (state.oauth.clientSecret) { startCodeFlowLogin({ autoSync, keepCurrentTab }); return true; }
@@ -7102,16 +7119,16 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
         if (mTokIn) mTokIn.value = resp.access_token;
         saveState();
         if (autoSync || state.videos.length === 0 || needsAccurateResync) {
-          showToast('Google Auth सफल! चैनल की Shorts/Video/Live कैटेगरी अपडेट हो रही हैं...');
+          showToast('Signed in — syncing channel…');
           await syncChannelWithToken(resp.access_token, { keepCurrentTab });
         } else {
           closeModal();
           renderAll();
           addLog('YouTube OAuth', `1-Click Reconnected (${activeCh?.title || state.oauth.channelTitle || 'Channel'}) — Quota Saved`, 'emerald');
-          showToast('✅ OAuth Live Login हो गया (रिफ़्रेश पर भी सेव रहेगा)!');
+          showToast('✅ Signed in');
         }
       } else {
-        showToast('Google Sign-In रद्द या विफल हुआ', 'error');
+        showToast('Google sign-in cancelled', 'error');
       }
     }
   };
@@ -7137,7 +7154,7 @@ function logoutYouTubeAccount() {
   (state.savedChannels || []).forEach(ch => { ch.accessToken = ''; ch.tokenExpiresAt = 0; });
   saveState();
   addLog('Security', 'Logged out from YouTube OAuth session (API keys & data kept safe).', 'amber');
-  showToast('👋 YouTube से Logout हो गए! (आपका डेटा व API Keys सुरक्षित हैं)');
+  showToast('👋 Signed out (data & keys kept)');
   renderAll();
 }
 
@@ -7220,7 +7237,7 @@ function openChannelConnectModal() {
           <div class="font-bold ${isLive ? 'text-emerald-800' : 'text-amber-900'}">
             ${isLive ? '● OAuth Live (Read/Write Active)' : (state.savedChannels.length ? '● Read-Only Cache (Reconnect Needed)' : '● Not Connected')}
           </div>
-          <div class="text-[11px] opacity-80 truncate">${curCh ? `${escapeHtml(curCh.title)}${curCh.email ? ` • ${escapeHtml(curCh.email)}` : ''}` : 'Google OAuth से अपना YouTube चैनल जोड़ें'}</div>
+          <div class="text-[11px] opacity-80 truncate">${curCh ? `${escapeHtml(curCh.title)}${curCh.email ? ` • ${escapeHtml(curCh.email)}` : ''}` : 'Connect your YouTube channel'}</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           ${isLive ? `<button id="modalLogoutBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-red-600 text-white hover:bg-red-700 transition">Logout</button>` : (state.oauth.clientId && state.savedChannels.length ? `<button id="modalFastReconnectBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition">🔑 Login / Reconnect</button>` : '')}
@@ -7257,8 +7274,8 @@ function openChannelConnectModal() {
         <div class="flex items-center justify-between gap-2">
           <label class="text-[11px] font-bold text-ink">Google OAuth Client ID</label>
         </div>
-        <input id="modalOauthSecretIn" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (हमेशा login)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
-        ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 हमेशा login चालू</div>' : ''}
+        <input id="modalOauthSecretIn" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (stay signed in)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
+        ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 Stay signed in</div>' : ''}
         <input id="modalOauthClientIdIn" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white focus:outline-none focus:border-ink" />
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <button id="modalGoogleSignInBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth (Connect / Add)</button>
@@ -7304,7 +7321,7 @@ function openChannelConnectModal() {
     const mTok = (document.getElementById('modalOauthTokenIn')?.value || '').trim();
     if (mTok) { state.oauth.accessToken = mTok; state.oauth.connected = true; }
     saveState();
-    showToast('Google OAuth Client ID सेव हो गया!');
+    showToast('Client ID saved');
     renderAll();
     openChannelConnectModal();
   });
@@ -7357,7 +7374,7 @@ function openVideoStatusModal(video) {
         <div class="space-y-2">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-bold text-ink">👁️ AI Vision Thumbnail Inspection</span>
-            <span data-mva-step class="text-[10px] font-bold text-crimson">1/3 थंबनेल लोड हो रहा है...</span>
+            <span data-mva-step class="text-[10px] font-bold text-crimson">Loading 1/3…</span>
           </div>
           <div class="w-full h-1.5 rounded-full bg-stone-200 overflow-hidden">
             <div data-mva-bar class="h-full bg-crimson transition-all duration-300" style="width:28%"></div>
@@ -7377,15 +7394,15 @@ function openVideoStatusModal(video) {
         <p class="text-[11px] text-ink leading-snug">${escapeHtml(audit.summaryHindi || '')}</p>
         ${(audit.weaknesses && audit.weaknesses.length) ? `
           <div class="space-y-0.5 pt-0.5">
-            ${audit.weaknesses.map(w => `<div class="text-[10px] text-crimson font-semibold">• कमी: ${escapeHtml(w)}</div>`).join('')}
+            ${audit.weaknesses.map(w => `<div class="text-[10px] text-crimson font-semibold">• ${escapeHtml(w)}</div>`).join('')}
           </div>
         ` : (audit.strengths && audit.strengths.length) ? `
           <div class="space-y-0.5 pt-0.5">
-            ${audit.strengths.map(s => `<div class="text-[10px] text-emerald-700 font-semibold">✓ मज़बूती: ${escapeHtml(s)}</div>`).join('')}
+            ${audit.strengths.map(s => `<div class="text-[10px] text-emerald-700 font-semibold">✓ ${escapeHtml(s)}</div>`).join('')}
           </div>
         ` : ''}
         <div class="pt-1 flex flex-wrap items-center justify-between gap-2">
-          <span class="text-[10px] text-muted">${escapeHtml(audit.counterSuggestion || (isStrong ? 'थंबनेल बढ़िया है—चाहें तो A/B टेस्ट करें।' : 'इसे ठीक करने के लिए Thumbnail Lab में नया डिज़ाइन बनाएँ।'))}</span>
+          <span class="text-[10px] text-muted">${escapeHtml(audit.counterSuggestion || (isStrong ? 'Strong — A/B test optional' : 'Redesign in Thumbnail Lab'))}</span>
           <button type="button" id="modalCounterRedesignBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold ${isStrong ? 'bg-ink text-white' : 'bg-crimson text-white shadow-xs'} hover:opacity-90 shrink-0">
             ${isStrong ? '✨ Optional A/B in Lab →' : '⚡ Counter & Redesign in Thumbnail Lab →'}
           </button>
@@ -7656,9 +7673,7 @@ function moduleHeader(modId, extraRightHtml = '') {
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <h1 class="text-base sm:text-lg font-bold tracking-tight text-ink truncate">${m.label}</h1>
-            <button data-info-hindi="${escapeHtml(m.hindi)}" data-info-title="${escapeHtml(m.label)}" class="hindi-info-btn text-muted hover:text-crimson shrink-0" title="हिंदी जानकारी">
-              <i data-lucide="info" class="w-3.5 h-3.5"></i>
-            </button>
+            
           </div>
           <p class="text-xs text-muted truncate">${m.sub}</p>
         </div>
@@ -7758,7 +7773,7 @@ function renderDashboardView() {
           <div class="flex items-center gap-2 flex-wrap">
             <span class="text-sm font-bold text-ink truncate">${escapeHtml((state.savedChannels.find(x => x.id === state.selectedChannel)?.title) || state.oauth.channelTitle || 'Connected Channel')}</span>
             <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${(state.oauth.connected && state.oauth.accessToken) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${(state.oauth.connected && state.oauth.accessToken) ? '● OAuth Live' : (state.savedChannels.length ? '● Reconnect OAuth (Read-Only)' : '● Synced')}</span>
-            ${!(state.oauth.connected && state.oauth.accessToken) ? `<button id="dashQuickReconnectBtn" title="बिना पेज बदले 1-क्लिक में OAuth Live रीकनेक्ट करें" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-crimson text-white hover:bg-red-600 transition shadow-sm">⚡ Reconnect</button>` : ''}
+            ${!(state.oauth.connected && state.oauth.accessToken) ? `<button id="dashQuickReconnectBtn" title="Reconnect OAuth" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-crimson text-white hover:bg-red-600 transition shadow-sm">⚡ Reconnect</button>` : ''}
           </div>
           <div class="text-[11px] text-muted mt-0.5">
             ${(() => {
@@ -7773,7 +7788,7 @@ function renderDashboardView() {
         ${state.savedChannels.map(ch => `
           <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill px-2.5 py-1 rounded-xl text-[11px] font-bold transition ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">${escapeHtml(ch.title)}</button>
         `).join('')}
-        <button id="dashQuickSyncBtn" title="चैनल की ताज़ा वीडियोज़ और स्टैट्स रिफ्रेश करें" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-stone-100 text-ink hover:bg-stone-200 transition">↻ Sync</button>
+        <button id="dashQuickSyncBtn" title="Refresh videos & stats" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-stone-100 text-ink hover:bg-stone-200 transition">↻ Sync</button>
         <button data-quick-go="full_audit" class="quick-go-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition">📊 Full Audit</button>
         <button id="dashOpenConnectModalBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">+ Connect / Manage YT</button>
       </div>
@@ -7868,7 +7883,7 @@ function renderDashboardView() {
             <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg shrink-0 ${v.healthScore >= 75 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-red-50 text-crimson border border-red-200/70'}">Health ${v.healthScore}/100</span>
           </div>
           <div class="space-y-2.5">
-            <div id="dashThumbInspectBtn" class="cursor-pointer rounded-2xl overflow-hidden hover:ring-2 hover:ring-crimson transition" title="क्लिक करके पूरा थंबनेल और VidIQ स्टेटस देखें">
+            <div id="dashThumbInspectBtn" class="cursor-pointer rounded-2xl overflow-hidden hover:ring-2 hover:ring-crimson transition" title="Open thumbnail & status">
               ${renderThumbnailArt(v, v.applied, false)}
             </div>
             <div class="flex flex-wrap gap-1.5 content-start">
@@ -7941,10 +7956,10 @@ function renderDashboardView() {
           })()}
         </div>
         <div class="flex items-center justify-between gap-1 pt-1">
-          <div class="flex items-center gap-1 min-w-0">
-            <button id="dashApplyFixBtn" class="py-1.5 px-2 sm:px-2.5 rounded-xl text-[10px] sm:text-[11px] font-bold whitespace-nowrap ${v.applied ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">${v.applied ? 'Applied ✓' : 'Apply to YT'}</button>
+          <div class="flex flex-wrap items-center gap-1 min-w-0">
+            <button id="dashApplyFixBtn" class="py-1.5 px-2 sm:px-2.5 rounded-xl text-[10px] sm:text-[11px] font-bold whitespace-nowrap ${v.applied ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">${v.applied ? 'Applied ✓' : 'Apply'}</button>
             <button id="dashRegenSeoBtn" class="py-1.5 px-2 sm:px-2.5 rounded-xl text-[10px] sm:text-[11px] font-semibold whitespace-nowrap bg-stone-100 hover:bg-stone-200 text-ink transition">Re-Scan</button>
-            <button id="dashPasteBtn" class="py-1.5 px-2 sm:px-2.5 rounded-xl text-[10px] sm:text-[11px] font-semibold whitespace-nowrap bg-white border border-warmborder hover:bg-stone-50 text-ink transition">Paste AI</button>
+            <button id="dashPasteBtn" class="py-1.5 px-2 sm:px-2.5 rounded-xl text-[10px] sm:text-[11px] font-semibold whitespace-nowrap bg-white border border-warmborder hover:bg-stone-50 text-ink transition">Paste</button>
           </div>
           <div class="flex items-center gap-1 shrink-0">
             <button type="button" data-select-vid-tab="${escapeHtml(v.id)}|seo" class="dash-quick-vid-btn py-1.5 px-2 sm:px-2.5 rounded-xl text-[10px] sm:text-[11px] font-semibold whitespace-nowrap bg-white border border-warmborder hover:border-ink text-ink transition">SEO</button>
@@ -8085,7 +8100,7 @@ function renderDashboardView() {
             </div>
           ` : `
             <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5 text-xs">
-              <div class="font-bold text-emerald-800">✅ सब ठीक — कोई video fix की ज़रूरत में नहीं</div>
+              <div class="font-bold text-emerald-800">✅ All good — no fixes needed</div>
               <div class="text-[11px] text-emerald-800 leading-relaxed">
                 ${healthCounts.real ? 'Title, description, tags और thumbnail से जुड़ी कोई कमी नहीं मिली — जो चल रहा है उसे छेड़ने की ज़रूरत नहीं।' : 'Metadata में कोई बड़ी कमी नहीं मिली। असली views/CTR जांच के लिए Google login से YouTube Analytics जोड़ें।'}
                 ${cooldownSummary.count ? ` ${cooldownSummary.count} fixed video tracking में हैं (अगला फ़ैसला ${cooldownSummary.minDaysLeft} दिन में).` : ''}
@@ -8170,13 +8185,13 @@ function openAutoFixQueueModal() {
 // ============================================================================
 async function runImpactLedgerAnalysis() {
   const entries = Object.values(state.fixHistory || {}).filter(r => r && r.liveVerified === true);
-  if (!entries.length) { showToast('अभी कोई live fix ट्रैक नहीं हो रहा।', 'info'); return; }
-  if (!state.oauth.accessToken && !state.oauth.ytApiKey) { showToast('Tracking के लिए YouTube connect करें', 'info'); openChannelConnectModal(); return; }
+  if (!entries.length) { showToast('No live fixes tracked', 'info'); return; }
+  if (!state.oauth.accessToken && !state.oauth.ytApiKey) { showToast('Connect YouTube for tracking', 'info'); openChannelConnectModal(); return; }
   const res = await autoTrackFixImpacts({ force: true });
   const anyAnalytics = entries.some(r => r.impact?.source === 'analytics');
-  if (!analyticsTokenReady()) showToast('Analytics के लिए Google login ज़रूरी — अभी सिर्फ़ views snapshot (approx) अपडेट हुआ', 'info');
-  else if (res?.errors && !res?.tracked) showToast('YouTube Analytics ने data नहीं दिया — थोड़ी देर बाद फिर कोशिश करें', 'error');
-  else showToast(`✅ ${res?.tracked || 0} videos का असली data अपडेट`);
+  if (!analyticsTokenReady()) showToast('Sign in for analytics — views snapshot updated', 'info');
+  else if (res?.errors && !res?.tracked) showToast('No analytics data yet — try later', 'error');
+  else showToast(`✅ ${res?.tracked || 0} videos updated`);
   // Short AI read-out only on finished windows with real numbers; otherwise the rule verdict is shown as-is.
   const done = entries.filter(r => { const lv = state.videos.find(x => x.id === r.videoId); const st = getVideoFixStatus(lv, r); return !st.inCooldown && r.impact?.before && r.impact?.after && !r.aiAnalysis; }).slice(0, 8);
   if (anyAnalytics && done.length && getActiveProviders().length) {
@@ -8268,8 +8283,8 @@ function renderImpactView() {
 
     ${!enriched.length ? `
       <div class="bento-card p-8 text-center space-y-1.5">
-        <div class="text-sm font-bold text-ink">${enrichedAll.length ? 'इस filter में कुछ नहीं' : 'अभी कोई live fix नहीं'}</div>
-        <p class="text-xs text-muted max-w-md mx-auto">${enrichedAll.length ? 'दूसरा tab चुनें।' : 'अभी कोई fix track नहीं हो रहा।'}</p>
+        <div class="text-sm font-bold text-ink">${enrichedAll.length ? 'Nothing in this filter' : 'No live fixes'}</div>
+        <p class="text-xs text-muted max-w-md mx-auto">${enrichedAll.length ? '' : ''}</p>
       </div>
     ` : `
       <div class="space-y-3">
@@ -8313,14 +8328,14 @@ function renderImpactView() {
                   ${impactMetricTile('CTR', b?.ctr, a?.ctr, '%', 2)}
                   ${impactMetricTile('Avg viewed', b?.avp, a?.avp, '%')}
                 </div>
-                <div class="text-[10px] text-muted">Before: ${b ? `${b.from} → ${b.to} (${b.days}d)` : '—'} · After: ${a ? `${a.from} → ${a.to} (${a.days}d)` : 'data 2-3 दिन में'}${im?.hasImpr === false ? ' · Impressions/CTR इस report में उपलब्ध नहीं' : ''}</div>
+                <div class="text-[10px] text-muted">Before: ${b ? `${b.from} → ${b.to} (${b.days}d)` : '—'} · After: ${a ? `${a.from} → ${a.to} (${a.days}d)` : 'Data in 2–3 days'}${im?.hasImpr === false ? ' · No impressions/CTR' : ''}</div>
                 ${impactSparkHtml(im?.daily || [])}
               ` : `
                 <div class="grid grid-cols-2 gap-2">
                   ${impactMetricTile('Total views (snapshot)', rec.beforeViews, st.curViews, '', 0)}
                   ${impactMetricTile('Likes', rec.beforeLikes, rec.afterLikes ?? liveVid?.likes, '', 0)}
                 </div>
-                <div class="text-[10px] text-muted">${analyticsTokenReady() ? 'data अगले refresh में' : 'Approx · Google login करें'}${rec.impactError ? ` · ${escapeHtml(rec.impactError)}` : ''}</div>
+                <div class="text-[10px] text-muted">${analyticsTokenReady() ? 'Data on next refresh' : 'Approx · sign in'}${rec.impactError ? ` · ${escapeHtml(rec.impactError)}` : ''}</div>
               `}
 
               ${(iv.reasons || []).length && !st.inCooldown ? `<div class="text-[11px] text-ink">${escapeHtml(iv.reasons.join(' · '))}${iv.approx ? ' <span class="text-muted">(approx)</span>' : ''}</div>` : ''}
@@ -8354,7 +8369,7 @@ function renderFullAuditView() {
       ${moduleHeader('full_audit')}
       <div class="bento-card p-6 text-center space-y-3">
         <div class="text-sm font-bold text-ink">No Channel Synced Yet</div>
-        <p class="text-xs text-muted">पहले YouTube login करें।</p>
+        <p class="text-xs text-muted">Sign in to YouTube first</p>
         <button id="auditEmptyConnectBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Connect YouTube Channel</button>
       </div>
     `;
@@ -8389,7 +8404,7 @@ function renderFullAuditView() {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-bold text-ink">Real YouTube Analytics (Last 28 Days)</h2>
-          <p class="text-[10px] text-muted">${sum ? `Live API Data • ${escapeHtml(ra.fetchedAt.slice(0, 10))}` : 'OAuth Live करें → "↻ Real Analytics" दबाएँ'}</p>
+          <p class="text-[10px] text-muted">${sum ? `Live API Data • ${escapeHtml(ra.fetchedAt.slice(0, 10))}` : 'Sign in → ↻ Real Analytics'}</p>
         </div>
         <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${sum ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${sum ? '● Real API Live' : '● OAuth Needed'}</span>
       </div>
@@ -8420,7 +8435,7 @@ function renderFullAuditView() {
         ${(ra.dailyRows && ra.dailyRows.length) ? `<div class="relative h-40 w-full"><canvas id="auditAnalyticsChartCanvas"></canvas></div>` : ''}
       ` : `
         <div class="p-3.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span class="text-muted">असली Watch Hours व Retention के लिए OAuth कनेक्ट करें।</span>
+          <span class="text-muted">Connect OAuth for watch hours & retention</span>
           <button id="auditReconnectQuickBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">⚡ Connect</button>
         </div>
       `}
@@ -8445,11 +8460,11 @@ function renderFullAuditView() {
         </div>
         <div class="p-3 rounded-xl bg-red-50/40 border border-red-200 space-y-1">
           <div class="text-[10px] font-bold uppercase text-crimson">Bottlenecks Detected</div>
-          <div class="text-[11px] text-ink">${brain.weakAreas.length ? escapeHtml(brain.weakAreas.join(' • ')) : 'कोई बड़ा लीक नहीं — ग्रोथ स्टेबल है'}</div>
+          <div class="text-[11px] text-ink">${brain.weakAreas.length ? escapeHtml(brain.weakAreas.join(' • ')) : 'No major leaks'}</div>
         </div>
       </div>
       <div class="flex flex-col sm:flex-row gap-2 pt-1">
-        <input id="auditBrainNotesIn" type="text" value="${escapeHtml(brain.customNotes || '')}" placeholder="चैनल का मुख्य लक्ष्य / नियम लिखें (जैसे: केवल प्रमाणित ऐतिहासिक वीडियो, हफ्ते में 2 Long + 4 Shorts)..." class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
+        <input id="auditBrainNotesIn" type="text" value="${escapeHtml(brain.customNotes || '')}" placeholder="Channel goal / rules…" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
         <button id="saveBrainNoteBtn" class="px-3.5 py-2 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Train Brain</button>
       </div>
     </div>
@@ -8511,10 +8526,10 @@ function renderDoctorDiagnosisHtml(v) {
   const h = v.health || {};
   const lock = getVideoFixLock(v);
   const nextStep = lock.locked ? lock.reason
-    : h.fixable ? `Fix करें: ${(h.levers || []).includes('packaging') ? 'Thumbnail + Title' : ''}${(h.levers || []).includes('packaging') && ((h.levers || []).includes('discovery') || (h.levers || []).includes('metadata')) ? ' और ' : ''}${(h.levers || []).includes('discovery') || (h.levers || []).includes('metadata') ? 'SEO (title, description, tags)' : ''}`
+    : h.fixable ? `Fix: ${(h.levers || []).includes('packaging') ? 'Thumbnail + Title' : ''}${(h.levers || []).includes('packaging') && ((h.levers || []).includes('discovery') || (h.levers || []).includes('metadata')) ? ' और ' : ''}${(h.levers || []).includes('discovery') || (h.levers || []).includes('metadata') ? 'SEO (title, description, tags)' : ''}`
     : h.contentOnly ? 'Metadata ठीक है — अगली videos में hook/शुरुआत सुधारें'
-    : h.code === 'new' ? 'अभी इंतज़ार करें — YouTube test कर रहा है'
-    : 'कुछ बदलने की ज़रूरत नहीं';
+    : h.code === 'new' ? 'Wait — YouTube is testing'
+    : 'No change needed';
   return `
     <div class="flex flex-wrap items-center gap-2"><span class="font-bold text-ink">${escapeHtml(h.label || 'Status')}</span><span class="text-[10px] text-muted">${h.real ? 'YouTube Analytics · 28d' : 'Approx'}</span></div>
     <div class="text-[11px] text-muted">${escapeHtml(doctorMetricsLine(v))}</div>
@@ -8535,7 +8550,7 @@ function renderDoctorView() {
       `)}
       <div class="bento-card p-6 text-center space-y-2">
         <div class="text-sm font-bold text-ink">No Channel Videos Synced Yet</div>
-        <p class="text-xs text-muted">पहले YouTube connect करें।</p>
+        <p class="text-xs text-muted">Connect YouTube first</p>
       </div>
     `;
   }
@@ -8555,7 +8570,7 @@ function renderDoctorView() {
 
     ${needsResyncNotice ? `
       <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span class="text-amber-900 font-semibold">🔄 सटीक YouTube <strong>Shorts / Video / Live</strong> कैटेगरी अपडेट करने के लिए एक बार चैनल को रिफ्रेश करें।</span>
+        <span class="text-amber-900 font-semibold">🔄 Refresh channel <strong>Shorts / Video / Live</strong> to update categories.</span>
         <button id="docVerifySyncBtn" class="px-3 py-1.5 rounded-xl bg-crimson text-white font-bold text-[11px] hover:bg-red-600 transition shrink-0">↻ 1-Click Sync &amp; Separate</button>
       </div>
     ` : ''}
@@ -8565,8 +8580,8 @@ function renderDoctorView() {
     </div>
     ${filteredDocVideos.length === 0 ? `
       <div class="bento-card p-6 text-center space-y-1.5">
-        <div class="text-sm font-bold text-ink">${activeDocFilter === 'Live' ? '📺 कोई Live Stream नहीं (0 Live)' : `No ${escapeHtml(activeDocFilter)} Found`}</div>
-        <p class="text-xs text-muted">${activeDocFilter === 'Live' ? 'कोई लाइव स्ट्रीम नहीं' : 'इस श्रेणी में कोई वीडियो नहीं मिला।'}</p>
+        <div class="text-sm font-bold text-ink">${activeDocFilter === 'Live' ? '📺 No live streams' : `No ${escapeHtml(activeDocFilter)} Found`}</div>
+        <p class="text-xs text-muted">${activeDocFilter === 'Live' ? '' : ''}</p>
       </div>
     ` : `
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -8642,7 +8657,7 @@ function renderSeoView() {
       ${moduleHeader('seo')}
       <div class="bento-card p-6 text-center space-y-2">
         <div class="text-sm font-bold text-ink">No Video Loaded for SEO Surgeon</div>
-        <p class="text-xs text-muted">पहले YouTube connect करें।</p>
+        <p class="text-xs text-muted">Connect YouTube first</p>
       </div>
     `;
   }
@@ -8791,7 +8806,7 @@ function renderSeoView() {
             <span id="seoTagStatsBadge" class="text-[10px] font-bold ${afterAudit.tagChars > 500 ? 'text-crimson' : 'text-muted'}">${tagsChanged ? `${displayNewTags.length} New • ${displayNewTags.join(', ').length}/500` : 'Click Fix to generate'}</span>
           </button>
           <div class="${tg.afterTags ? 'mt-1.5' : 'hidden'}">
-            <textarea id="seoTagsInput" rows="${tagLinesCount}" placeholder="Fix दबाने पर नए टैग्स यहाँ दिखेंगे (या खुद लिखें)..." class="seo-autogrow w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(displayNewTags.join(', '))}</textarea>
+            <textarea id="seoTagsInput" rows="${tagLinesCount}" placeholder="Tags…" class="seo-autogrow w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(displayNewTags.join(', '))}</textarea>
           </div>
         </div>
 
@@ -8865,7 +8880,7 @@ function renderSeoView() {
         </div>
         <div class="flex flex-wrap items-center justify-between gap-1 text-[10px] text-muted">
           <span>🔴 Current • 🟢 Video • 🟡 Short</span>
-          <span>Shorts व Long Video RPM अलग</span>
+          <span>Shorts & long RPM separate</span>
         </div>
       </div>
 
@@ -8873,7 +8888,7 @@ function renderSeoView() {
         <div class="flex items-center justify-between gap-2">
           <div>
             <h2 class="text-sm font-bold text-ink">A/B Title Lab</h2>
-            <p class="text-[10px] text-muted">3 CTR विकल्प व स्कोर</p>
+            <p class="text-[10px] text-muted">3 options with score</p>
           </div>
           <button id="genAbTitlesBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">3 Titles</button>
         </div>
@@ -8894,7 +8909,7 @@ function renderSeoView() {
               </div>
             `;}).join('')}
           </div>
-        ` : `<div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted"><strong>3 Titles</strong> दबाएँ — स्कोर के साथ विकल्प दिखेंगे।</div>`}
+        ` : `<div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted"><strong>3 Titles</strong> </div>`}
       </div>
     </div>
 
@@ -8903,7 +8918,7 @@ function renderSeoView() {
       <div class="flex items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-bold text-ink">Chapters &amp; Pinned Comment</h2>
-          <p class="text-[10px] text-muted">टाइमस्टैम्प व पिन कमेंट</p>
+          <p class="text-[10px] text-muted">Timestamps & pin comment</p>
         </div>
         <button id="genChapterPinBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">Chapters + Pin</button>
       </div>
@@ -8921,7 +8936,7 @@ function renderSeoView() {
               <span class="text-xs font-bold text-ink">📌 Pinned Comment</span>
               <div class="flex items-center gap-1.5">
                 <button id="copyPinBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder hover:border-ink">Copy</button>
-                <button id="postPinYtBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600" title="Comment post होगा — pin YouTube Studio में करें">💬 Post</button>
+                <button id="postPinYtBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600" title="Posts comment — pin it in YouTube Studio">💬 Post</button>
               </div>
             </div>
             <textarea id="pinCommentDraftIn" rows="3" class="w-full p-2 rounded-xl border border-warmborder text-xs bg-white">${escapeHtml(cp.pinnedComment)}</textarea>
@@ -9035,7 +9050,7 @@ function renderClipperView() {
         <input id="pcEngineUrlIn" type="url" value="${escapeHtml(state.pcEngine.url)}" placeholder="http://127.0.0.1:5050" class="sm:col-span-5 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
         <input id="pcEnginePinIn" type="password" value="${escapeHtml(state.pcEngine.pin)}" placeholder="6-Digit PIN (studio_config.json)" class="sm:col-span-3 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
         <button id="pcEngineConnectBtn" class="sm:col-span-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">Connect PC</button>
-        <button id="pcEngineAnalyzeBtn" class="sm:col-span-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600">Fetch Subtitles</button>
+        <button id="pcEngineAnalyzeBtn" class="sm:col-span-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600">Subtitles</button>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button id="pcEngineExtractBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Cut on PC</button>
@@ -9068,7 +9083,7 @@ function renderClipperView() {
           <textarea id="clipStudioTsIn" rows="2" placeholder="04:15-27:30 | Debate_Part1&#10;04:15-05:27 | Viral_Short1" class="w-full px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-[#F7F6F2] focus:outline-none focus:border-ink">${escapeHtml(cl.studioTimestamps)}</textarea>
         </div>
         <div class="md:col-span-5 flex flex-col justify-between gap-2">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div class="grid grid-cols-2 md:grid-cols-1 gap-2">
             <div>
               <label class="text-[10px] font-bold uppercase text-muted block mb-1">Format</label>
               <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder">
@@ -9196,7 +9211,7 @@ function renderClipperView() {
               ${c.kind !== 'cut' ? `
                 <!-- CLIP SUMMARY & RE-UPLOAD VALUE CHART -->
                 <div class="p-2.5 rounded-xl bg-white/90 border border-warmborder space-y-2">
-                  <div class="text-[11px] text-ink leading-snug"><strong>Summary:</strong> ${escapeHtml(c.summary || 'उच्च रिटेंशन और स्पष्ट तर्क वाला हिस्सा—री-अपलोड के लिए उपयुक्त।')}</div>
+                  <div class="text-[11px] text-ink leading-snug"><strong>Summary:</strong> ${escapeHtml(c.summary || 'High-retention segment')}</div>
                   <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-center">
                     <div class="p-1.5 rounded-lg bg-[#F7F6F2]"><div class="text-[9px] text-muted">Hook</div><div class="text-[11px] font-extrabold text-ink">${m.hook}%</div></div>
                     <div class="p-1.5 rounded-lg bg-[#F7F6F2]"><div class="text-[9px] text-muted">Info</div><div class="text-[11px] font-extrabold text-ink">${m.info}%</div></div>
@@ -9215,7 +9230,7 @@ function renderClipperView() {
                 </div>
               ` : ''}
             </div>
-          `;}).join('') : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted text-center">अभी कोई क्लिप नहीं बनी है — ऊपर PC Studio Engine से <strong>Fetch Subtitles</strong> दबाएँ या नीचे ट्रांसक्रिप्ट पेस्ट करके <strong>AI Re-Scan Transcript</strong> चलाएँ।</div>`}
+          `;}).join('') : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted text-center">No clips yet — use PC Engine <strong>Fetch Subtitles</strong> or paste a transcript and <strong>AI Re-Scan Transcript</strong> run.</div>`}
         </div>
 
         <div class="pt-2">
@@ -9247,7 +9262,7 @@ function renderClipperView() {
           </button>
           <div class="grid grid-cols-2 gap-2">
             <button id="copyFfmpegCmdBtn" class="py-2 px-3 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink transition">Copy FFmpeg</button>
-            <button id="downloadCleanupBatBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">1-Click Clean (.bat)</button>
+            <button id="downloadCleanupBatBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Clean .bat</button>
           </div>
           <button id="clearPreviewMemBtn" class="w-full py-1.5 px-3 rounded-xl text-[11px] font-semibold text-crimson hover:bg-red-50 transition">Clear App Preview &amp; Refresh Session</button>
         </div>
@@ -9556,7 +9571,8 @@ function warmBrandFonts() {
 // IndexedDB 'ssiro_refs': store 'refs' (meta + small preview), store 'refImg' (full image)
 // Nothing here is ever deleted automatically.
 // ============================================================================
-const REF_NICHES_DEFAULT = ['इतिहास / पुरातत्व', 'बहस / Debate', 'Fact-check', 'Documentary', 'धर्म / संस्कृति'];
+const REF_NICHES_DEFAULT = ['History', 'Debate', 'Fact-check', 'Documentary', 'Culture'];
+const REF_NM = { 'इतिहास / पुरातत्व': 'History', 'बहस / Debate': 'Debate', 'धर्म / संस्कृति': 'Culture' };
 const REF_STATE = { loaded: false, loading: null, list: [], full: {}, busy: '', analyzing: false };
 function refDb() {
   return new Promise((res, rej) => {
@@ -9578,7 +9594,7 @@ async function loadRefLibrary(force = false) {
   if (REF_STATE.loaded && !force) return REF_STATE.list;
   if (REF_STATE.loading) return REF_STATE.loading;
   REF_STATE.loading = refTx(['refs'], 'readonly', tx => idbReq(tx.objectStore('refs').getAll()))
-    .then(list => { REF_STATE.list = (list || []).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)); REF_STATE.loaded = true; return REF_STATE.list; })
+    .then(list => { const NM = REF_NM; (list || []).forEach(r => { if (NM[r.niche]) r.niche = NM[r.niche]; if (r.dna && NM[r.dna.niche]) r.dna.niche = NM[r.dna.niche]; }); REF_STATE.list = (list || []).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)); REF_STATE.loaded = true; return REF_STATE.list; })
     .catch(() => { REF_STATE.loaded = true; return REF_STATE.list; })
     .finally(() => { REF_STATE.loading = null; });
   return REF_STATE.loading;
@@ -9707,7 +9723,7 @@ async function channelOutlierVideos(channelInput, limit = 6) {
 }
 // Auto-Collect: viral thumbnails from your competitor channels + niche search. Adds only; never deletes.
 async function autoCollectRefs({ silent = false } = {}) {
-  if (!hasYtAccess()) { if (!silent) showToast('Auto-Collect के लिए YouTube connect करें या API key डालें', 'info'); return { added: 0 }; }
+  if (!hasYtAccess()) { if (!silent) showToast('Connect YouTube or add API key', 'info'); return { added: 0 }; }
   await loadRefLibrary();
   const dismissed = new Set(state.refDismissed || []);
   const have = new Set(REF_STATE.list.map(r => r.videoId).filter(Boolean));
@@ -9729,7 +9745,7 @@ async function autoCollectRefs({ silent = false } = {}) {
   const res = picks.length ? await addYoutubeRefs(picks.map(v => v.id), { source: 'auto', meta }) : { added: 0, failed: 0 };
   state.refAutoAt = Date.now();
   saveState();
-  if (!silent) showToast(res.added ? `✅ ${res.added} नए viral thumbnails library में जुड़े` : 'कोई नया viral thumbnail नहीं मिला', res.added ? 'success' : 'info');
+  if (!silent) showToast(res.added ? `✅ ${res.added} thumbnails added` : 'No new thumbnails', res.added ? 'success' : 'info');
   if (res.added) analyzePendingRefs({ silent: true });
   return res;
 }
@@ -9739,10 +9755,10 @@ async function analyzePendingRefs({ silent = false, ids = null } = {}) {
   await loadRefLibrary();
   const pending = REF_STATE.list.filter(r => (ids ? ids.includes(r.id) : !r.dna)).slice(0, 12);
   if (!pending.length) return 0;
-  if (!getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id))) { if (!silent) showToast('Design DNA के लिए AI Pool में Gemini key जोड़ें', 'info'); return 0; }
+  if (!getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id))) { if (!silent) showToast('Add a Gemini key for Design DNA', 'info'); return 0; }
   REF_STATE.analyzing = true;
   let done = 0;
-  const niches = state.refNiches?.length ? state.refNiches : REF_NICHES_DEFAULT;
+  const niches = [...new Set((state.refNiches?.length ? state.refNiches : REF_NICHES_DEFAULT).map(n => REF_NM[n] || n))];
   try {
     for (let i = 0; i < pending.length; i += 3) {
       const batch = pending.slice(i, i + 3);
@@ -9769,7 +9785,7 @@ async function analyzePendingRefs({ silent = false, ids = null } = {}) {
       }
     }
   } finally { REF_STATE.analyzing = false; }
-  if (!silent) showToast(done ? `🧠 ${done} references का Design DNA तैयार` : 'AI ने DNA नहीं लौटाया — थोड़ी देर बाद फिर कोशिश करें', done ? 'success' : 'info');
+  if (!silent) showToast(done ? `🧠 Design DNA ready for ${done}` : 'No DNA returned — try later', done ? 'success' : 'info');
   return done;
 }
 // Rank references for the current topic (local, instant — no quota)
@@ -9843,14 +9859,14 @@ function renderBrandKitCard() {
         <div class="flex items-center gap-2 min-w-0">
           ${thumbStepBadge(3, true)}
           <span class="text-xs font-bold text-ink">Brand Font</span>
-          <span class="text-[11px] text-muted truncate"><span style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:15px" class="text-ink">${escapeHtml(bk.hindiFont)} हिंदी</span> + <span style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:15px" class="text-ink">${escapeHtml(bk.englishFont)} English</span></span>
+          <span class="text-[11px] text-muted truncate"><span style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:15px" class="text-ink">${escapeHtml(bk.hindiFont)} Hindi</span> + <span style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:15px" class="text-ink">${escapeHtml(bk.englishFont)} English</span></span>
         </div>
         <button type="button" id="brandEditBtn" class="px-2.5 py-1 rounded-lg bg-[#F7F6F2] border border-warmborder text-[11px] font-bold text-ink">Edit</button>
       </div>`;
   }
   return `
     <div class="bento-card p-4 space-y-3 ${bk.confirmed ? '' : 'ring-2 ring-amber-300'}">
-      <div class="flex items-center gap-2">${thumbStepBadge(3, bk.confirmed)}<h2 class="text-sm font-bold text-ink">Brand Font</h2>${bk.confirmed ? '' : '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">एक बार पक्का करें</span>'}</div>
+      <div class="flex items-center gap-2">${thumbStepBadge(3, bk.confirmed)}<h2 class="text-sm font-bold text-ink">Brand Font</h2>${bk.confirmed ? '' : '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">Confirm</span>'}</div>
       
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <label class="text-[11px] font-bold text-muted">Hindi font
@@ -9864,17 +9880,17 @@ function renderBrandKitCard() {
         <label class="flex items-center gap-1.5">Line 1 <input id="bkLine1Color" type="color" value="${escapeHtml(bk.line1Color)}" class="w-8 h-7 rounded border border-warmborder"></label>
         <label class="flex items-center gap-1.5">Line 2 <input id="bkLine2Color" type="color" value="${escapeHtml(bk.line2Color)}" class="w-8 h-7 rounded border border-warmborder"></label>
         <label class="flex items-center gap-1.5">Outline <input id="bkStrokeColor" type="color" value="${escapeHtml(bk.strokeColor)}" class="w-8 h-7 rounded border border-warmborder"></label>
-        <label class="flex items-center gap-1.5"><input id="bkSendFontFile" type="checkbox" ${bk.sendFontFile ? 'checked' : ''} class="rounded"> Font file (.ttf) भी भेजें</label>
+        <label class="flex items-center gap-1.5"><input id="bkSendFontFile" type="checkbox" ${bk.sendFontFile ? 'checked' : ''} class="rounded"> Also send font file (.ttf)</label>
       </div>
       <div class="rounded-xl bg-[#0b1220] p-3 text-center leading-tight">
         <div style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:34px;color:${escapeHtml(bk.line1Color)};-webkit-text-stroke:1.5px ${escapeHtml(bk.strokeColor)};paint-order:stroke fill">असली प्रमाण</div>
         <div style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:30px;color:${escapeHtml(bk.line2Color)};-webkit-text-stroke:1.5px ${escapeHtml(bk.strokeColor)};paint-order:stroke fill">2300 YEARS OLD PROOF</div>
       </div>
-      ${infoToggle('Font की असली .ttf files app के साथ आती हैं। <b>Desktop (Chrome Bridge):</b> ChatGPT में .ttf अपने-आप attach होती है। <b>Phone:</b> share में सिर्फ़ फ़ोटो जा सकती हैं, इसलिए "⬇ Font" से file save करके ChatGPT में attach करें। Gemini और Claude font file नहीं लेते — उन्हें आपके font में बनी Typography image जाती है।', 'Font file कैसे जाती है')}
+      ${infoToggle('Font की असली .ttf files app के साथ आती हैं। <b>Desktop (Chrome Bridge):</b>  <b>Phone:</b> share में सिर्फ़ फ़ोटो जा सकती हैं, इसलिए "⬇ Font" से file save करके ChatGPT में attach करें। Gemini और Claude font file नहीं लेते — उन्हें आपके font में बनी Typography image जाती है।', 'Font file कैसे जाती है')}
       <div class="flex flex-wrap gap-2">
-        <button type="button" id="brandSaveBtn" class="px-4 py-2 rounded-xl bg-crimson text-white text-xs font-bold">✓ यही मेरा Brand Font</button>
+        <button type="button" id="brandSaveBtn" class="px-4 py-2 rounded-xl bg-crimson text-white text-xs font-bold">✓ Set as brand font</button>
         <button type="button" id="brandDlFontBtn" class="px-3 py-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs font-bold text-ink">⬇ Font files</button>
-        <label class="flex items-center gap-1.5 text-[11px] text-muted"><input id="bkEnabled" type="checkbox" ${bk.enabled ? 'checked' : ''} class="rounded"> Brand font लागू</label>
+        <label class="flex items-center gap-1.5 text-[11px] text-muted"><input id="bkEnabled" type="checkbox" ${bk.enabled ? 'checked' : ''} class="rounded"> Brand font set</label>
       </div>
     </div>`;
 }
@@ -9884,7 +9900,7 @@ function thumbStepBadge(n, done) {
 function renderRefLibraryCard(activeTitle, facts) {
   const tl = state.thumbLab;
   if (!REF_STATE.loaded) { loadRefLibrary().then(() => { if (state.activeTab === 'thumbnail') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); } }); }
-  const niches = state.refNiches?.length ? state.refNiches : REF_NICHES_DEFAULT;
+  const niches = [...new Set((state.refNiches?.length ? state.refNiches : REF_NICHES_DEFAULT).map(n => REF_NM[n] || n))];
   const filt = tl.refNicheFilter || '';
   const list = REF_STATE.list.filter(r => !filt || (r.niche || r.dna?.niche) === filt);
   const ranked = activeTitle && activeTitle !== 'Your Video Title' ? rankRefsForTopic(activeTitle, facts, tl).slice(0, 3) : [];
@@ -9917,29 +9933,29 @@ function renderRefLibraryCard(activeTitle, facts) {
           <div class="w-36 sm:w-44 shrink-0">${card(active, true)}</div>
           <div class="min-w-0 text-[11px] space-y-1">
             <div class="font-bold text-ink">${tl.refId === 'auto' ? 'Auto-matched reference' : 'Selected reference'}${active.title ? ` · <span class="font-normal text-muted">${escapeHtml(active.title.slice(0, 60))}</span>` : ''}</div>
-            ${active.dna ? `<div class="text-ink">${escapeHtml(active.dna.recipe || active.dna.layout)}</div><div class="text-muted">${escapeHtml([active.dna.palette, active.dna.emotion, active.dna.why].filter(Boolean).join(' · '))}</div>` : `<div class="text-amber-800">Design DNA अभी नहीं बना — image फिर भी reference के रूप में जाएगी। <button type="button" id="refAnalyzeOneBtn" data-ref-id="${escapeHtml(active.id)}" class="font-bold underline">Analyze</button></div>`}
+            ${active.dna ? `<div class="text-ink">${escapeHtml(active.dna.recipe || active.dna.layout)}</div><div class="text-muted">${escapeHtml([active.dna.palette, active.dna.emotion, active.dna.why].filter(Boolean).join(' · '))}</div>` : `<div class="text-amber-800">No Design DNA yet <button type="button" id="refAnalyzeOneBtn" data-ref-id="${escapeHtml(active.id)}" class="font-bold underline">Analyze</button></div>`}
             <button type="button" id="refClearBtn" class="text-[10px] font-bold text-crimson">Remove</button>
           </div>
         </div>` : ''}
 
       ${ranked.length ? `
         <div class="space-y-1.5">
-          <div class="flex items-center justify-between gap-2"><span class="text-[11px] font-bold text-muted">इस topic से मेल खाते</span>
+          <div class="flex items-center justify-between gap-2"><span class="text-[11px] font-bold text-muted">Matching this topic</span>
             <button type="button" id="refAutoPickBtn" class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${tl.refId === 'auto' ? 'bg-crimson text-white' : 'bg-[#F7F6F2] border border-warmborder text-ink'}">Auto-match</button></div>
           <div class="grid grid-cols-3 gap-2">${ranked.map(x => card(x.r, true)).join('')}</div>
-        </div>` : REF_STATE.list.length && activeTitle && activeTitle !== 'Your Video Title' ? `<div class="text-[11px] text-muted">इस topic से कोई reference मेल नहीं खाता — Library से खुद चुनें या Skip करें।</div>` : ''}
+        </div>` : REF_STATE.list.length && activeTitle && activeTitle !== 'Your Video Title' ? `<div class="text-[11px] text-muted">No matching reference</div>` : ''}
 
       ${showLib ? `
         <div class="space-y-2.5 pt-2 border-t border-warmborder">
           <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-            <input id="refLinkIn" type="text" placeholder="YouTube video या channel link (कई links एक साथ भी)" class="sm:col-span-7 px-3 py-2 rounded-xl border border-warmborder bg-[#F7F6F2] text-xs" />
+            <input id="refLinkIn" type="text" placeholder="YouTube video or channel links" class="sm:col-span-7 px-3 py-2 rounded-xl border border-warmborder bg-[#F7F6F2] text-xs" />
             <button type="button" id="refAddLinkBtn" class="sm:col-span-2 px-3 py-2 rounded-xl bg-ink text-white text-xs font-bold">+ Add</button>
             <label class="sm:col-span-3 cursor-pointer px-3 py-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs font-bold text-ink text-center">⬆ Upload images<input id="refUploadIn" type="file" accept="image/*" multiple class="hidden" /></label>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <button type="button" id="refAutoCollectBtn" class="px-3 py-1.5 rounded-xl bg-crimson text-white text-[11px] font-bold">✨ Auto-Collect viral</button>
             ${pendingDna ? `<button type="button" id="refAnalyzeBtn" class="px-3 py-1.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] font-bold text-ink">🧠 Design DNA (${pendingDna})</button>` : ''}
-            <label class="flex items-center gap-1 text-[10px] text-muted"><input id="refAutoWeeklyCb" type="checkbox" ${state.refAutoCollect !== false ? 'checked' : ''} class="rounded"> हर हफ़्ते अपने-आप</label>
+            <label class="flex items-center gap-1 text-[10px] text-muted"><input id="refAutoWeeklyCb" type="checkbox" ${state.refAutoCollect !== false ? 'checked' : ''} class="rounded"> Weekly auto</label>
             ${REF_STATE.busy ? `<span class="text-[10px] font-bold text-crimson animate-pulse">${escapeHtml(REF_STATE.busy)}</span>` : ''}
           </div>
           <div class="flex flex-wrap gap-1.5">
@@ -9947,7 +9963,7 @@ function renderRefLibraryCard(activeTitle, facts) {
             <button type="button" id="refAddNicheBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold text-crimson">+ Niche</button>
           </div>
           ${list.length ? `<div class="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 max-h-[420px] overflow-y-auto pr-1">${list.map(r => card(r)).join('')}</div>`
-            : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-dashed border-warmborder text-center text-[11px] text-muted">${REF_STATE.loaded ? 'अभी खाली' : 'Loading…'}</div>`}
+            : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-dashed border-warmborder text-center text-[11px] text-muted">${REF_STATE.loaded ? 'Empty' : 'Loading…'}</div>`}
           ${infoToggle('Auto-Collect आपके Competitor Watch channels के सबसे ज़्यादा चले videos (उनके औसत से 1.5× ऊपर) और आपकी niche के top videos से thumbnails लाता है — YouTube की सबसे बड़ी quality 1280×720 में। हर reference को AI Vision एक बार पढ़कर उसका "Design DNA" (layout, रंग, text कहाँ, क्यों चलता है) save करता है। Topic डालते ही मेल खाते references ऊपर दिखते हैं। कुछ भी अपने-आप delete नहीं होता — ✕ से आप ही हटाते हैं, और हटाया हुआ दोबारा auto-collect नहीं होता।', 'यह कैसे काम करता है')}
         </div>` : ''}
     </div>`;
@@ -9968,10 +9984,10 @@ function bindRefAndBrandEvents() {
   });
   document.getElementById('bkSendFontFile')?.addEventListener('change', (e) => setBk({ sendFontFile: e.target.checked }));
   document.getElementById('bkEnabled')?.addEventListener('change', (e) => { setBk({ enabled: e.target.checked }); rerender(); });
-  document.getElementById('brandSaveBtn')?.addEventListener('click', () => { setBk({ confirmed: true }); tl.brandOpen = false; warmBrandFonts(); showToast('✅ Brand Font save — हर thumbnail में यही रहेगा'); rerender(); });
+  document.getElementById('brandSaveBtn')?.addEventListener('click', () => { setBk({ confirmed: true }); tl.brandOpen = false; warmBrandFonts(); showToast('✅ Brand font saved'); rerender(); });
   document.getElementById('brandDlFontBtn')?.addEventListener('click', async () => {
     const files = await getBrandFontFiles();
-    if (!files.length) { showToast('Font file नहीं मिली (offline?)', 'error'); return; }
+    if (!files.length) { showToast('Font file not found (offline?)', 'error'); return; }
     files.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = f.dataUrl; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }, i * 400));
   });
 
@@ -9983,7 +9999,7 @@ function bindRefAndBrandEvents() {
   document.querySelectorAll('.ref-del-btn').forEach(b => b.addEventListener('click', async (e) => {
     e.stopPropagation();
     await deleteRefs([b.getAttribute('data-ref-del')]);
-    showToast('Reference हटाया गया'); rerender();
+    showToast('Reference removed'); rerender();
   }));
   document.getElementById('refNoneBtn')?.addEventListener('click', () => { tl.refId = tl.refId === 'none' ? '' : 'none'; saveState(); rerender(); });
   document.getElementById('refClearBtn')?.addEventListener('click', () => { tl.refId = ''; saveState(); rerender(); });
@@ -10009,24 +10025,24 @@ function bindRefAndBrandEvents() {
     const txt = document.getElementById('refLinkIn')?.value || '';
     const vids = parseYtVideoIds(txt);
     const chLinks = txt.split(/\s+/).filter(t => /youtube\.com\/(@|channel\/|c\/)|^@\w/.test(t) && !/watch\?v=|shorts\//.test(t));
-    if (!vids.length && !chLinks.length) { showToast('YouTube video या channel link डालें', 'info'); return; }
+    if (!vids.length && !chLinks.length) { showToast('Enter a YouTube link', 'info'); return; }
     refUiRun('Fetching thumbnails…', async () => {
       let added = 0, failed = 0;
       if (vids.length) { const r = await addYoutubeRefs(vids, { niche: tl.refNicheFilter || '' }); added += r.added; failed += r.failed; }
       for (const ch of chLinks.slice(0, 3)) {
-        if (!hasYtAccess()) { showToast('Channel से लाने के लिए YouTube connect/API key चाहिए', 'info'); break; }
+        if (!hasYtAccess()) { showToast('Connect YouTube or add API key', 'info'); break; }
         const top = await channelOutlierVideos(ch, 6);
         const r = await addYoutubeRefs(top.map(v => v.id), { niche: tl.refNicheFilter || '', meta: Object.fromEntries(top.map(v => [v.id, v])) });
         added += r.added; failed += r.failed;
       }
-      showToast(added ? `✅ ${added} thumbnails save${failed ? ` · ${failed} नहीं आए` : ''}` : failed ? 'Thumbnail image नहीं आ पाई — PC Engine चालू करें या image upload करें' : 'पहले से library में है', added ? 'success' : 'info');
+      showToast(added ? `✅ ${added} thumbnails save${failed ? ` · ${failed} failed` : ''}` : failed ? 'Image failed — start PC Engine or upload' : 'Already in library', added ? 'success' : 'info');
       const inp = document.getElementById('refLinkIn'); if (inp) inp.value = '';
       if (added) analyzePendingRefs({ silent: true }).then(() => { if (state.activeTab === 'thumbnail') rerender(); });
     });
   });
   document.getElementById('refAutoCollectBtn')?.addEventListener('click', () => refUiRun('Collecting viral thumbnails…', () => autoCollectRefs()));
-  document.getElementById('refAnalyzeBtn')?.addEventListener('click', () => refUiRun('AI Vision पढ़ रहा है…', () => analyzePendingRefs()));
-  document.getElementById('refAnalyzeOneBtn')?.addEventListener('click', (e) => refUiRun('AI Vision पढ़ रहा है…', () => analyzePendingRefs({ ids: [e.target.getAttribute('data-ref-id')] })));
+  document.getElementById('refAnalyzeBtn')?.addEventListener('click', () => refUiRun('Analyzing…', () => analyzePendingRefs()));
+  document.getElementById('refAnalyzeOneBtn')?.addEventListener('click', (e) => refUiRun('Analyzing…', () => analyzePendingRefs({ ids: [e.target.getAttribute('data-ref-id')] })));
   // Weekly auto-collect (adds only), and keep the selected reference image ready for instant sending
   if (state.refAutoCollect !== false && hasYtAccess() && (state.competitors || []).length && Date.now() - (state.refAutoAt || 0) > 7 * 86400000 && !REF_STATE.busy) {
     state.refAutoAt = Date.now(); saveState();
@@ -10102,10 +10118,10 @@ function renderThumbnailView() {
           <span class="text-[11px] font-extrabold uppercase tracking-wider text-muted">6 Thumbnail Systems (${fmtObj.code}. ${escapeHtml(fmtObj.name)})</span>
           <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${escapeHtml(effectiveIntent.label)}</span>
         </div>
-        <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+        <div class="flex flex-wrap gap-1.5">
           ${Object.values(YT_THUMB_FORMATS_DB).map(f => {
             const act = f.id === fmtObj.id;
-            return `<button type="button" data-thumb-fmt="${f.id}" class="thumb-fmt-pill px-2 py-2 rounded-xl text-[11px] font-bold border transition text-center truncate ${act ? 'bg-ink text-white border-ink shadow-xs' : 'bg-[#F7F6F2] text-ink border-warmborder hover:border-ink'}">${f.icon} ${escapeHtml(f.name.split('/')[0].trim())}</button>`;
+            return `<button type="button" data-thumb-fmt="${f.id}" class="thumb-fmt-pill flex-auto px-3 py-2 rounded-xl text-[11px] font-bold border transition text-center ${act ? 'bg-ink text-white border-ink shadow-xs' : 'bg-[#F7F6F2] text-ink border-warmborder hover:border-ink'}">${f.icon} ${escapeHtml(f.name.split('/')[0].trim())}</button>`;
           }).join('')}
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center pt-0.5">
@@ -10143,8 +10159,8 @@ function renderThumbnailView() {
         </select>
       ` : tl.inputMode === 'title' ? `
         <div class="space-y-2">
-          <input id="tlManualTitleInput" type="text" value="${escapeHtml(tl.manualTitle)}" placeholder="अपना वीडियो टाइटल लिखें (जैसे: 'अशोक के शिलालेख: पाली बनाम संस्कृत का सच' या 'Gautam Buddha vs Fake Claims')..." class="w-full px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
-          <textarea id="tlTopicBriefIn" rows="2" placeholder="वीडियो ब्रीफ / संदर्भ (Build / Auto-Pilot दबाते ही AI अपने-आप टाइटल से लिख देगा, या खुद लिखें)..." class="w-full px-3.5 py-2 rounded-xl border border-warmborder text-[11px] bg-[#F7F6F2] focus:outline-none focus:border-ink">${escapeHtml(tl.docText || '')}</textarea>
+          <input id="tlManualTitleInput" type="text" value="${escapeHtml(tl.manualTitle)}" placeholder="Video title…" class="w-full px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+          <textarea id="tlTopicBriefIn" rows="2" placeholder="Video brief (optional)…" class="w-full px-3.5 py-2 rounded-xl border border-warmborder text-[11px] bg-[#F7F6F2] focus:outline-none focus:border-ink">${escapeHtml(tl.docText || '')}</textarea>
         </div>
       ` : `
         <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
@@ -10153,7 +10169,7 @@ function renderThumbnailView() {
             <div class="text-[10px] text-muted mt-0.5">${tl.docName ? `Loaded: ${escapeHtml(tl.docName)} (${tl.docText.length} chars)` : '100% Free Browser Parsing'}</div>
             <input id="tlDocUploadInput" type="file" accept=".pdf,.pptx,.ppsx,.docx,.txt,.md" class="hidden" />
           </label>
-          <textarea id="tlDocTextPreview" rows="3" placeholder="PDF/Word का सारांश यहाँ दिखेगा (या सीधे स्क्रिप्ट पेस्ट करें)..." class="md:col-span-7 w-full p-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(tl.docText.slice(0, 1200))}</textarea>
+          <textarea id="tlDocTextPreview" rows="3" placeholder="Document summary or script…" class="md:col-span-7 w-full p-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(tl.docText.slice(0, 1200))}</textarea>
         </div>
       `}
 
@@ -10211,7 +10227,7 @@ function renderThumbnailView() {
           ${tl.hostPhoto ? '✓ Face Locked (Change)' : '+ Upload My Face (IMAGE #1)'}
           <input id="tlHostPhotoInput" type="file" accept="image/*" class="hidden" />
         </label>
-        <label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-100 hover:bg-amber-200 text-ink text-center shrink-0" title="अपनी अलग-अलग भाव/एंगल वाली कई फ़ोटो या पूरा फ़ोटो-चार्ट एक साथ डालें">
+        <label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-100 hover:bg-amber-200 text-ink text-center shrink-0" title="Add face photos">
           📸 Expression Bank (${(tl.hostBank || []).length})
           <input id="tlHostBankInput" type="file" accept="image/*" multiple class="hidden" />
         </label>
@@ -10292,7 +10308,7 @@ function renderThumbnailView() {
               <button type="button" data-wiki-toggle="${i}" class="wiki-pick-btn relative rounded-xl overflow-hidden border-2 ${isSel ? 'border-emeraldpro ring-2 ring-emerald-200' : 'border-warmborder'} h-20 bg-stone-100 group" title="${escapeHtml(img.title)} (${escapeHtml(img.source || 'Free')})">
                 <img src="${escapeHtml(img.thumb)}" alt="${escapeHtml(img.title)}" loading="lazy" class="w-full h-full object-cover pointer-events-none" />
                 <span class="absolute bottom-0 inset-x-0 px-1 py-0.5 bg-black/65 pointer-events-none text-[8px] font-bold text-white truncate text-left">${escapeHtml(img.source || 'Free')} • ${escapeHtml(img.title.slice(0, 18))}</span>
-                ${isSel ? '<span class="absolute inset-0 bg-emerald-600/35 pointer-events-none"></span>' : ''}<span class="absolute top-1 right-1 px-1.5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center pointer-events-none ${isSel ? 'bg-emeraldpro text-white' : 'bg-black/60 text-white'}">${isSel ? '✓ चुनी' : '+ चुनें'}</span>
+                ${isSel ? '<span class="absolute inset-0 bg-emerald-600/35 pointer-events-none"></span>' : ''}<span class="absolute top-1 right-1 px-1.5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center pointer-events-none ${isSel ? 'bg-emeraldpro text-white' : 'bg-black/60 text-white'}">${isSel ? '✓ Selected' : '+ Select'}</span>
               </button>
             `;
           }).join('')}
@@ -10350,7 +10366,7 @@ function renderThumbnailView() {
               }).join('')}
             </div>
             <div class="flex gap-2">
-              <input id="customLockedHookIn" type="text" value="${escapeHtml(tl.customLockedHook || '')}" placeholder="कस्टम टाइटल लॉक करें (Line 1 | Line 2 — 2 से 4 शब्द)..." class="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+              <input id="customLockedHookIn" type="text" value="${escapeHtml(tl.customLockedHook || '')}" placeholder="Custom headline (Line 1 | Line 2)…" class="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
               <button type="button" id="lockCustomHookBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-ink text-white shrink-0">Lock Custom</button>
             </div>
           </div>
@@ -10513,7 +10529,7 @@ function renderThumbnailView() {
                   </label>
                   <div class="flex items-center justify-between gap-1 text-[10px]">
                     <span class="${slotSrc ? 'text-emerald-700 font-semibold' : 'text-muted'} truncate">${slotSrc ? '● Loaded' : 'Empty'}</span>
-                    ${slotSrc ? `<button type="button" data-realfont-slot="${idx}" class="realfont-slot-btn px-2 py-0.5 rounded bg-amber-100 border border-amber-300 hover:border-ink text-[10px] font-bold text-ink shrink-0" title="असली फ़ॉन्ट में सही हिंदी हेडलाइन लगाएँ">🔤 Real Font</button>` : ''}
+                    ${slotSrc ? `<button type="button" data-realfont-slot="${idx}" class="realfont-slot-btn px-2 py-0.5 rounded bg-amber-100 border border-amber-300 hover:border-ink text-[10px] font-bold text-ink shrink-0" title="Apply headline in real font">🔤 Real Font</button>` : ''}
                     <button type="button" data-paste-slot="${idx}" class="paste-slot-btn px-2 py-0.5 rounded bg-white border border-warmborder hover:border-ink text-[10px] font-bold text-ink shrink-0">📋 Paste</button>
                   </div>
                 </div>
@@ -10522,10 +10538,10 @@ function renderThumbnailView() {
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <label class="text-[11px] font-bold text-ink flex items-center gap-1.5">हेडलाइन टेक्स्ट:
+            <label class="text-[11px] font-bold text-ink flex items-center gap-1.5">Headline:
               <select id="thumbTextModeSel" class="px-2 py-1 rounded-lg border border-warmborder bg-white text-[11px]">
-                <option value="overlay" ${(tl.textMode || 'ai') === 'overlay' ? 'selected' : ''}>🔤 Real Font (ऐप लगाएगा — 100% सही)</option>
-                <option value="ai" ${(tl.textMode || 'ai') === 'ai' ? 'selected' : ''}>✅ AI लिखे + Typography इमेज साथ जाए</option>
+                <option value="overlay" ${(tl.textMode || 'ai') === 'overlay' ? 'selected' : ''}>🔤 Real font (app)</option>
+                <option value="ai" ${(tl.textMode || 'ai') === 'ai' ? 'selected' : ''}>✅ AI writes + typography image</option>
               </select>
             </label>
             <button type="button" id="compareArenaVisionBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-ink hover:bg-zinc-800 text-white shadow-xs">
@@ -10608,13 +10624,13 @@ function secToTs(n) { n = Math.max(0, Math.round(n)); const h = Math.floor(n / 3
 async function fetchOwnTimedTranscript(v) {
   window.__capCache = window.__capCache || {};
   if (window.__capCache[v.id]) return window.__capCache[v.id];
-  if (!state.oauth.accessToken) throw new Error('YouTube login चाहिए');
+  if (!state.oauth.accessToken) throw new Error('YouTube sign-in required');
   const list = await ytApiGet('captions', { part: 'snippet', videoId: v.id });
   const tracks = list.items || [];
-  if (!tracks.length) throw new Error('इस वीडियो पर कोई caption नहीं');
+  if (!tracks.length) throw new Error('No captions on this video');
   const pick = tracks.find(t => t.snippet?.language?.startsWith('hi') && t.snippet?.trackKind !== 'asr') || tracks.find(t => t.snippet?.language?.startsWith('hi')) || tracks[0];
   const r = await fetchWithTimeout(`https://www.googleapis.com/youtube/v3/captions/${pick.id}?tfmt=srt`, { headers: { Authorization: `Bearer ${state.oauth.accessToken}` } }, 30000);
-  if (!r.ok) throw new Error(r.status === 403 ? 'Caption download की अनुमति नहीं (सिर्फ़ अपने वीडियो)' : `Caption ${r.status}`);
+  if (!r.ok) throw new Error(r.status === 403 ? 'Caption download not allowed (own videos only)' : `Caption ${r.status}`);
   const srt = await r.text();
   const lines = []; let bucket = null;
   for (const blk of srt.split(/\r?\n\r?\n/)) {
@@ -10626,7 +10642,7 @@ async function fetchOwnTimedTranscript(v) {
     if (!bucket || sec - bucket.sec >= 20) { bucket = { sec, txt }; lines.push(bucket); } else bucket.txt += ' ' + txt;
   }
   const out = lines.map(l => `[${secToTs(l.sec)}] ${l.txt}`).join('\n');
-  if (out.length < 100) throw new Error('Caption खाली है');
+  if (out.length < 100) throw new Error('Captions empty');
   window.__capCache[v.id] = out;
   return out;
 }
@@ -10636,7 +10652,7 @@ async function ytApiGet(path, params = {}) {
   const headers = {};
   if (state.oauth.accessToken) headers.Authorization = `Bearer ${state.oauth.accessToken}`;
   else if (state.oauth.ytApiKey) qs.set('key', state.oauth.ytApiKey);
-  else throw new Error('YouTube से जुड़ें (OAuth) या YouTube API Key डालें');
+  else throw new Error('Connect YouTube or add API key');
   const r = await fetchWithTimeout(`https://www.googleapis.com/youtube/v3/${path}?${qs}`, { headers }, 20000);
   if (!r.ok) throw new Error(`YouTube API ${r.status}: ${(await r.text().catch(() => '')).slice(0, 120)}`);
   return r.json();
@@ -10666,7 +10682,7 @@ function mapYtChannel(c) {
 }
 async function resolveCompetitorChannel(input) {
   const raw = String(input || '').trim();
-  if (!raw) throw new Error('चैनल लिंक या @handle डालें');
+  if (!raw) throw new Error('Enter channel link or @handle');
   let m, params = null;
   if ((m = raw.match(/channel\/(UC[\w-]{20,})/)) || (m = raw.match(/^(UC[\w-]{20,})$/))) params = { id: m[1] };
   else if ((m = raw.match(/@([^\s/?#]+)/))) params = { forHandle: '@' + decodeURIComponent(m[1]) };
@@ -10676,7 +10692,7 @@ async function resolveCompetitorChannel(input) {
   }
   const sr = await ytApiGet('search', { part: 'snippet', type: 'channel', maxResults: 1, q: raw.replace(/^https?:\/\/[^/]+\//, '') });
   const cid = sr.items?.[0]?.id?.channelId || sr.items?.[0]?.snippet?.channelId;
-  if (!cid) throw new Error('चैनल नहीं मिला — पूरा चैनल लिंक डालें');
+  if (!cid) throw new Error('Channel not found');
   const d = await ytApiGet('channels', { part: 'snippet,statistics,contentDetails', id: cid });
   return mapYtChannel(d.items[0]);
 }
@@ -10819,7 +10835,7 @@ function renderRadarView() {
     <div class="bento-card p-5 space-y-4">
       <h2 class="text-sm font-bold text-ink">📈 Trend Reader</h2>
       <div class="flex flex-col sm:flex-row gap-2">
-        <input id="radarNicheInput" type="text" placeholder="${escapeHtml(MY_NICHE_DEFAULT)} (कॉमा से अलग करें)" value="${escapeHtml(state.radarQuery || '')}" class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs" />
+        <input id="radarNicheInput" type="text" placeholder="${escapeHtml(MY_NICHE_DEFAULT)} (comma separated)" value="${escapeHtml(state.radarQuery || '')}" class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs" />
         <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Scan Trends</button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -10849,7 +10865,7 @@ function renderRadarView() {
 // VIEW 7: SCRIPT BLUEPRINT ARCHITECT (guides + master prompt; the writing happens in Claude / ChatGPT / Gemini)
 // ============================================================================
 const SCRIPT_FORMATS = {
-  documentary: { label: 'Documentary (8-12 मिनट)', min: 10 },
+  documentary: { label: 'Documentary (8–12 min)', min: 10 },
   explainer: { label: 'Explainer (6-8 मिनट)', min: 7 },
   reply: { label: 'Reply / खंडन वीडियो', min: 10 },
   short: { label: 'YouTube Short (60 सेकंड)', min: 1 },
@@ -10923,7 +10939,7 @@ function renderScriptView() {
     ${moduleHeader('script')}
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
       <div class="lg:col-span-5 bento-card p-5 space-y-3">
-        <div>${lbl('Topic')}<input id="bpTopicIn" type="text" value="${escapeHtml(topic)}" placeholder="अशोक स्तंभ के शिलालेख में क्या लिखा है?" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" /></div>
+        <div>${lbl('Topic')}<input id="bpTopicIn" type="text" value="${escapeHtml(topic)}" placeholder="Ask anything…" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" /></div>
         ${bp.refTitle ? `<div class="flex items-center gap-2 p-2 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-800"><span class="truncate flex-1">↩ ${escapeHtml(bp.refTitle)}${state.videoXray?.[bp.refVideoId] ? ' · X-Ray' : ''}</span><button id="bpClearRefBtn" class="font-bold shrink-0">✕</button></div>` : ''}
         <div class="grid grid-cols-3 gap-2">
           <div class="col-span-2">${lbl('Format')}<select id="bpFormatSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${fmtOpts}</select></div>
@@ -10996,12 +11012,12 @@ function renderCommentsView() {
     ${!allCm.length ? `
       <div class="bento-card p-6 text-center space-y-2">
         <div class="text-sm font-bold text-ink">No Comments Loaded Yet</div>
-        <p class="text-xs text-muted">${v ? `▶ Pull Comments` : 'पहले चैनल सिंक करें।'}</p>
+        <p class="text-xs text-muted">${v ? `▶ Pull Comments` : 'Sync your channel first'}</p>
       </div>
     ` : !visibleList.length ? `
       <div class="bento-card p-6 text-center space-y-1.5">
         <div class="text-sm font-bold text-ink">${filterTab === 'pending' ? '🎉 All Engaging Comments Answered!' : 'Nothing in This Filter'}</div>
-        <p class="text-xs text-muted">${filterTab === 'pending' ? '✅ सब जवाब हो गए' : 'दूसरे फ़िल्टर टैब पर क्लिक करें या Refresh दबाएँ।'}</p>
+        <p class="text-xs text-muted">${filterTab === 'pending' ? '✅ All replied' : 'Nothing here'}</p>
       </div>
     ` : `
       <div class="space-y-3">
@@ -11088,7 +11104,7 @@ function smQuotaAdd(u) {
 }
 async function smPostChat(text) {
   const sm = state.ssiroSmart; const tok = smToken();
-  if (!tok || !sm.liveChatId) { showToast('पहले Live detect करें', 'info'); return false; }
+  if (!tok || !sm.liveChatId) { showToast('Detect live first', 'info'); return false; }
   const r = await fetch('https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet', {
     method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'textMessageEvent', textMessageDetails: { messageText: String(text).slice(0, 195) } } })
@@ -11157,13 +11173,13 @@ ${vid ? `Relevant channel video: "${vid.title}" https://youtu.be/${vid.id}` : ''
 }
 async function smPollOnce() {
   const sm = state.ssiroSmart; const tok = smToken();
-  if (!tok || !sm.liveChatId) { showToast('पहले Live detect करें', 'info'); return 0; }
-  if ((sm.quotaUsed || 0) > 8500) { smStop(); showToast('आज का YouTube quota लगभग खत्म — Live assistant रोका गया', 'error'); return 0; }
+  if (!tok || !sm.liveChatId) { showToast('Detect live first', 'info'); return 0; }
+  if ((sm.quotaUsed || 0) > 8500) { smStop(); showToast('Daily quota nearly used — live assistant stopped', 'error'); return 0; }
   const url = `https://www.googleapis.com/youtube/v3/liveChat/messages?liveChatId=${encodeURIComponent(sm.liveChatId)}&part=snippet,authorDetails&maxResults=200${sm.nextPageToken ? `&pageToken=${encodeURIComponent(sm.nextPageToken)}` : ''}`;
   const r = await fetch(url, { headers: { Authorization: `Bearer ${tok}` } });
   smQuotaAdd(5);
   if (r.status === 401) { smStop(); throw new Error('Login expired — reconnect'); }
-  if (r.status === 403) { smStop(); throw new Error('Live chat बंद है या quota खत्म'); }
+  if (r.status === 403) { smStop(); throw new Error('Live chat closed or quota used'); }
   if (!r.ok) throw new Error(`LiveChat ${r.status}`);
   const data = await r.json();
   sm.nextPageToken = data.nextPageToken || sm.nextPageToken;
@@ -11200,7 +11216,7 @@ function smStop() {
 }
 function smStart() {
   const sm = state.ssiroSmart;
-  if (!sm.liveChatId || !smToken()) { showToast('पहले "Auto-Detect My Live" दबाएँ', 'info'); return; }
+  if (!sm.liveChatId || !smToken()) { showToast('Detect live first', 'info'); return; }
   stopSsiroSmartLoops();
   sm.running = true; sm.skipBacklog = true; sm.nextPageToken = ''; sm.voiceLinks = {};
   smLoop();
@@ -11216,7 +11232,7 @@ function smStart() {
         if (!match || (Date.now() - (sm.voiceLinks[match.id] || 0)) < 15 * 60000) return; // same video at most every 15 min
         sm.voiceLinks[match.id] = Date.now();
         const reply = `📌 संदर्भ वीडियो: "${String(match.title).slice(0, 80)}" 👉 https://youtu.be/${match.id}`;
-        sm.pending = [{ id: `v${Date.now()}`, at: Date.now(), viewer: '🎙 आपकी आवाज़', comment: spoken, kind: 'link', reply }, ...(sm.pending || [])].slice(0, 40);
+        sm.pending = [{ id: `v${Date.now()}`, at: Date.now(), viewer: '🎙 Your voice', comment: spoken, kind: 'link', reply }, ...(sm.pending || [])].slice(0, 40);
         smRerender();
       };
       rec.onend = () => { if (sm.running && sm.voiceListen) { try { rec.start(); } catch (e) {} } };
@@ -11224,7 +11240,7 @@ function smStart() {
       try { rec.start(); } catch (e) {}
     }
   }
-  showToast(sm.mode === 'auto' ? 'Live assistant चालू (Auto)' : 'Live assistant चालू — जवाब आपकी मंज़ूरी से जाएँगे');
+  showToast(sm.mode === 'auto' ? 'Live assistant on (Auto)' : 'Live assistant on — replies need approval');
   smRerender();
 }
 
@@ -11251,8 +11267,8 @@ function renderSsiroSmartView() {
             <input id="smBotNameIn" type="text" value="${escapeHtml(sm.botName)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-bold" />
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button id="smConnectBotBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">${sm.botToken ? '✓ Bot Connected' : 'Connect Bot OAuth'}</button>
-            <button id="smDetectLiveBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink">Auto-Detect My Live</button>
+            <button id="smConnectBotBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">${sm.botToken ? '✓ Bot' : 'Bot Login'}</button>
+            <button id="smDetectLiveBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink">Detect Live</button>
           </div>
           <div>
             <label class="text-[10px] font-bold uppercase text-muted block mb-1">Active Live Video URL / ID (or Live Chat ID)</label>
@@ -11260,7 +11276,7 @@ function renderSsiroSmartView() {
           </div>
           <div>
             <label class="text-[10px] font-bold uppercase text-muted block mb-1">Channel Source Facts / Knowledge Base</label>
-            <textarea id="smKnowledgeIn" rows="3" placeholder="अपने चैनल के मुख्य तथ्य/ग्रंथ संदर्भ यहाँ लिखें (या सिंक वीडियोज़ अपने आप जुड़ेंगे)..." class="w-full p-2.5 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.channelKnowledge)}</textarea>
+            <textarea id="smKnowledgeIn" rows="3" placeholder="Key facts & references for replies…" class="w-full p-2.5 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.channelKnowledge)}</textarea>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
             <label class="flex items-center gap-1.5 text-[11px] font-bold text-ink cursor-pointer">
@@ -11271,7 +11287,7 @@ function renderSsiroSmartView() {
             </label>
           </div>
           <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] font-bold">
-            <button type="button" data-sm-mode="suggest" class="sm-mode-btn py-1.5 rounded-lg ${sm.mode !== 'auto' ? 'bg-ink text-white' : 'text-muted'}">✋ मंज़ूरी से</button>
+            <button type="button" data-sm-mode="suggest" class="sm-mode-btn py-1.5 rounded-lg ${sm.mode !== 'auto' ? 'bg-ink text-white' : 'text-muted'}">✋ Approve</button>
             <button type="button" data-sm-mode="auto" class="sm-mode-btn py-1.5 rounded-lg ${sm.mode === 'auto' ? 'bg-crimson text-white' : 'text-muted'}">⚡ Auto</button>
           </div>
           <button id="smToggleRunBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold ${sm.running ? 'bg-zinc-800 text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">
@@ -11285,25 +11301,25 @@ function renderSsiroSmartView() {
         <div class="space-y-3">
           <div class="flex items-center justify-between">
             <h2 class="text-sm font-bold text-ink">2. Live Chat Feed, Fact-Checks &amp; Auto-Links</h2>
-            <button id="smPollNowBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">Poll Chat Now</button>
+            <button id="smPollNowBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">↻ Poll</button>
           </div>
 
           <!-- Test / Simulate Viewer Message -->
           <div class="flex flex-col sm:flex-row gap-2">
-            <input id="smTestCommentIn" type="text" placeholder="Test viewer comment (e.g. '@viewer पाली वाला वीडियो लिंक दो' or wrong claim or spam)..." class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs" />
+            <input id="smTestCommentIn" type="text" placeholder="Test a viewer message…" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs" />
             <button id="smTestReplyBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600 shrink-0">Test Bot</button>
           </div>
 
           ${(sm.pending || []).length ? `
           <div class="space-y-2">
-            <div class="flex items-center justify-between"><span class="text-[11px] font-bold text-ink">✋ मंज़ूरी बाकी (${sm.pending.length})</span><button type="button" id="smClearPendingBtn" class="text-[10px] font-bold text-muted">सब हटाएँ</button></div>
+            <div class="flex items-center justify-between"><span class="text-[11px] font-bold text-ink">✋ Pending (${sm.pending.length})</span><button type="button" id="smClearPendingBtn" class="text-[10px] font-bold text-muted">Clear all</button></div>
             ${sm.pending.slice(0, 15).map(pd => `
               <div class="p-2.5 rounded-xl border ${pd.kind === 'ban' || pd.kind === 'warn' ? 'border-red-200 bg-red-50/50' : 'border-warmborder bg-white'} text-xs space-y-1.5">
                 <div class="text-muted"><b class="text-ink">${escapeHtml(pd.viewer)}</b>: ${escapeHtml(pd.comment)}</div>
                 ${pd.kind === 'ban' ? '' : `<textarea data-sm-edit="${pd.id}" rows="2" class="w-full p-2 rounded-lg border border-warmborder text-xs">${escapeHtml(pd.reply)}</textarea>`}
                 <div class="flex gap-1.5 justify-end">
                   <button type="button" data-sm-skip="${pd.id}" class="sm-skip-btn px-2.5 py-1 rounded-lg bg-stone-100 text-[11px] font-bold text-ink">✕</button>
-                  <button type="button" data-sm-ok="${pd.id}" class="sm-ok-btn px-3 py-1 rounded-lg ${pd.kind === 'ban' ? 'bg-crimson' : 'bg-emeraldpro'} text-white text-[11px] font-bold">${pd.kind === 'ban' ? escapeHtml(pd.reply) : '✓ भेजें'}</button>
+                  <button type="button" data-sm-ok="${pd.id}" class="sm-ok-btn px-3 py-1 rounded-lg ${pd.kind === 'ban' ? 'bg-crimson' : 'bg-emeraldpro'} text-white text-[11px] font-bold">${pd.kind === 'ban' ? escapeHtml(pd.reply) : '✓ Send'}</button>
                 </div>
               </div>`).join('')}
           </div>` : ''}
@@ -11317,7 +11333,7 @@ function renderSsiroSmartView() {
                 <div class="text-muted">${escapeHtml(lg.comment)}</div>
                 <div class="font-semibold text-ink pt-1 border-t border-warmborder">🤖 ${escapeHtml(sm.botName)}: ${escapeHtml(lg.reply)}</div>
               </div>
-            `).join('') : `<div class="text-xs text-muted text-center py-10">अभी कुछ नहीं</div>`}
+            `).join('') : `<div class="text-xs text-muted text-center py-10">Nothing yet</div>`}
           </div>
         </div>
       </div>
@@ -11678,8 +11694,8 @@ function renderAutopilotView() {
 
         <div class="space-y-2">
           <input id="oauthClientIdInput" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-          <input id="oauthSecretInput" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (हमेशा login)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-          ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 हमेशा login चालू</div>' : ''}
+          <input id="oauthSecretInput" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (stay signed in)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 Stay signed in</div>' : ''}
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button id="googleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth</button>
             <button id="saveOauthBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save ID</button>
@@ -11821,8 +11837,8 @@ function renderAll() {
   upgradeNativeSelectsToPremium(main);
   closeSsiroSelectPortal();
   main.querySelectorAll('.clean-open-btn').forEach(b => b.addEventListener('click', () => openCleanConfirm(b.getAttribute('data-clean-scope'))));
-  document.getElementById('autoCleanCb')?.addEventListener('change', e => { state.autoClean = e.target.checked; saveState(); showToast(e.target.checked ? 'Auto-Clean चालू' : 'Auto-Clean बंद', 'info'); });
-  document.getElementById('runAutoCleanNowBtn')?.addEventListener('click', () => { const wasOff = state.autoClean === false; state.autoClean = true; const r = autoSenseClean(); if (wasOff) state.autoClean = false; renderAll(); if (!r?.done?.length) showToast(`🧹 Smart Clean पूरा — ${fmtBytes(r?.freed || 0)} खाली`); });
+  document.getElementById('autoCleanCb')?.addEventListener('change', e => { state.autoClean = e.target.checked; saveState(); showToast(e.target.checked ? 'Auto-clean on' : 'Auto-clean off', 'info'); });
+  document.getElementById('runAutoCleanNowBtn')?.addEventListener('click', () => { const wasOff = state.autoClean === false; state.autoClean = true; const r = autoSenseClean(); if (wasOff) state.autoClean = false; renderAll(); if (!r?.done?.length) showToast(`🧹 Cleaned — ${fmtBytes(r?.freed || 0)} freed`); });
 }
 
 function stopSsiroSmartLoops() {
@@ -11856,7 +11872,7 @@ function bindViewEvents() {
   // Hindi Info Popups
   document.querySelectorAll('.hindi-info-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      openModal(`${btn.getAttribute('data-info-title')} — हिंदी जानकारी`, `
+      openModal(`${btn.getAttribute('data-info-title')}`, `
         <p class="text-sm leading-relaxed text-ink">${escapeHtml(btn.getAttribute('data-info-hindi'))}</p>
       `);
     });
@@ -11884,12 +11900,12 @@ function bindViewEvents() {
       userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nCurrent title: ${v.title}\nDescription: ${String(v.description || '').slice(0, 500)}`,
       demoFallbackFn: () => ''
     });
-    if (!aiOk(res)) { showToast('AI उपलब्ध नहीं', 'error'); return; }
+    if (!aiOk(res)) { showToast('AI unavailable', 'error'); return; }
     const t = res.text.split('\n').map(x => x.trim()).filter(Boolean)[0].replace(/^["'“”]+|["'“”]+$/g, '').replace(/\*+/g, '').slice(0, 98);
-    if (t.length < 20) { showToast('AI का जवाब अधूरा — दोबारा दबाएँ', 'error'); return; }
+    if (t.length < 20) { showToast('Incomplete AI reply — retry', 'error'); return; }
     v.optimizedTitle = t;
     saveState();
-    showToast(`नया title तैयार (${res.providerUsed})`);
+    showToast(`New title ready (${res.providerUsed})`);
     renderAll();
   }));
 
@@ -12030,7 +12046,7 @@ function bindViewEvents() {
       if (ch && Array.isArray(ch.videos)) ch.videos.forEach(vid => { vid.applied = false; });
       saveState();
       closeModal();
-      showToast('Impact & Fixed हिस्ट्री पूरी तरह साफ़ कर दी गई!');
+      showToast('History cleared');
       renderAll();
     });
   });
@@ -12083,13 +12099,13 @@ function bindViewEvents() {
       return;
     }
     const ra = await fetchRealChannelAnalytics(state.oauth.accessToken, 28);
-    if (!ra) { showToast('Analytics डेटा अभी उपलब्ध नहीं है — OAuth Reconnect चेक करें', 'error'); return; }
+    if (!ra) { showToast('Analytics unavailable — reconnect', 'error'); return; }
     if (curAuditCh) {
       curAuditCh.realAnalytics = ra;
       curAuditCh.channelBrain = analyzeChannelDnaAndSkill(curAuditCh, state.videos);
       saveState();
     }
-    showToast('✅ YouTube Analytics (28d) अपडेट हो गया!');
+    showToast('✅ Analytics (28d) updated');
     renderAll();
   }));
   document.getElementById('saveBrainNoteBtn')?.addEventListener('click', () => {
@@ -12097,7 +12113,7 @@ function bindViewEvents() {
     curAuditCh.channelBrain = curAuditCh.channelBrain || analyzeChannelDnaAndSkill(curAuditCh, state.videos);
     curAuditCh.channelBrain.customNotes = (document.getElementById('auditBrainNotesIn')?.value || '').trim();
     saveState();
-    showToast('🧠 Channel Brain अपडेट हो गया — अब सभी एजेंट्स इसे फॉलो करेंगे!');
+    showToast('🧠 Channel Brain updated');
   });
   const deepAuditBtn = document.getElementById('runDeepFullAuditBtn');
   if (deepAuditBtn) deepAuditBtn.addEventListener('click', () => withButtonLoading(deepAuditBtn, 'Auditing...', async () => {
@@ -12138,7 +12154,7 @@ function bindViewEvents() {
     });
     saveState();
     addLog('Full Audit', `Saved daily audit & trained Channel Brain for ${curAuditCh.title}`, 'emerald');
-    showToast(`✅ डेली ऑडिट सेव हो गया (${todayD})!`);
+    showToast(`✅ Daily audit saved (${todayD})`);
     renderAll();
   }));
 
@@ -12242,7 +12258,7 @@ function bindViewEvents() {
     });
     const out = document.getElementById('doctorAiOutput');
     if (/^(Demo|API Error)/.test(res.providerUsed || '')) {
-      if (out) out.innerHTML = `${renderDoctorDiagnosisHtml(v)}<div class="mt-2 text-[10px] text-muted">AI key नहीं — 24/7 Kit में जोड़ें।</div>`;
+      if (out) out.innerHTML = `${renderDoctorDiagnosisHtml(v)}<div class="mt-2 text-[10px] text-muted">No AI key — add in AI Pool</div>`;
       out?.querySelectorAll('.dash-fix-now-btn').forEach(b => b.addEventListener('click', () => openFixReviewModal(b.getAttribute('data-dash-fix-now'))));
       return;
     }
@@ -12276,7 +12292,7 @@ function bindViewEvents() {
       const pl = state.playlistClusters[idx];
       if (!pl) return;
       if (!state.oauth.connected || !state.oauth.accessToken) {
-        showToast('YouTube पर Playlist बनाने के लिए पहले 1-Click OAuth Reconnect करें', 'info');
+        showToast('Reconnect YouTube to create playlists', 'info');
         openChannelConnectModal();
         return;
       }
@@ -12383,7 +12399,7 @@ function bindViewEvents() {
     v.optimizedTitle = v.aiSuggestedTitle;
     saveState();
     renderAll();
-    showToast('✅ AI Suggested Title लागू हो गया!');
+    showToast('✅ Title applied');
   });
   if (document.getElementById('seoRevenueChartCanvas') && state.videos.length) {
     renderSeoRevenueChart('seoRevenueChartCanvas', state.videos, v.id, state.revenueNiche, state.revenueCurrency);
@@ -12463,7 +12479,7 @@ function bindViewEvents() {
       disclaimer: document.getElementById('kitDisclaimerIn')?.value.trim() || ''
     };
     saveState();
-    showToast('✅ Channel Kit (Links & Disclaimer) सेव हो गया — अब हर नए Description में जुड़ेगा!');
+    showToast('✅ Channel Kit saved');
   });
 
   const runSmartSeoUpdate = async (btnEl, surgicalOnly = false) => {
@@ -12480,7 +12496,7 @@ function bindViewEvents() {
       maxTokens: 2200,
       demoFallbackFn: () => ''
     });
-    if (!aiOk(res)) { showToast('AI उपलब्ध नहीं — AI Pool में key जोड़ें या थोड़ी देर बाद', 'error'); return; }
+    if (!aiOk(res)) { showToast('AI unavailable — add a key or retry', 'error'); return; }
     try {
       const parsed = extractJsonFromAI(res.text);
       if (parsed.title && !(surgicalOnly && curAud.titleScore >= 85)) {
@@ -12495,7 +12511,7 @@ function bindViewEvents() {
         v.optimizedDescription = d;
         state.seoToggles.afterDesc = true;
       } else if (curAud.descPassed) {
-        showToast(`✅ Description पहले से Complete (${curAud.descScore}/100) — सुरक्षित रखा गया!`);
+        showToast(`✅ Description already complete (${curAud.descScore}/100)`);
       }
       if (Array.isArray(parsed.hashtags) && parsed.hashtags.length) {
         v.optimizedHashtags = parsed.hashtags.map(h => `#${String(h).replace(/^#+/, '').replace(/\s+/g, '')}`).filter(h => h.length > 2).slice(0, 3);
@@ -12510,7 +12526,7 @@ function bindViewEvents() {
       renderAll();
       if (!curAud.descPassed) showToast(`${surgicalOnly ? '✨ Weak parts refined' : 'Full SEO refreshed'} via ${res.providerUsed}`);
     } catch (e) {
-      showToast('AI का जवाब अधूरा आया — दोबारा दबाएँ', 'error');
+      showToast('Incomplete AI reply — retry', 'error');
     }
   };
 
@@ -12538,12 +12554,12 @@ Return STRICT JSON array: [{"angle":"Curiosity","title":"..."},{"angle":"Evidenc
       userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nOriginal title: ${v.title}\nDescription: ${(v.description || '').slice(0, 600)}`,
       demoFallbackFn: () => ''
     });
-    if (!aiOk(res)) { showToast('AI उपलब्ध नहीं', 'error'); return; }
+    if (!aiOk(res)) { showToast('AI unavailable', 'error'); return; }
     try {
       const m = res.text.match(/\[[\s\S]*\]/);
       const arr = JSON.parse(m ? m[0] : res.text);
       if (Array.isArray(arr) && arr.length) state.abTitles = arr.slice(0, 3);
-    } catch (e) { showToast('AI का जवाब अधूरा — दोबारा दबाएँ', 'error'); return; }
+    } catch (e) { showToast('Incomplete AI reply — retry', 'error'); return; }
     showToast(`3 A/B Title hooks ready via ${res.providerUsed}`);
     renderAll();
   }));
@@ -12566,7 +12582,7 @@ Return STRICT JSON array: [{"angle":"Curiosity","title":"..."},{"angle":"Evidenc
     let timed = '';
     const tr = realTranscript(v);
     if (/\[?\d{1,2}:\d{2}\]?/.test(tr.slice(0, 400))) timed = tr;
-    else { try { timed = await fetchOwnTimedTranscript(v); } catch (e) { showToast(`Chapters के लिए timestamp वाला transcript चाहिए — ${e.message}`, 'info'); } }
+    else { try { timed = await fetchOwnTimedTranscript(v); } catch (e) { showToast(`Chapters need a timed transcript — ${e.message}`, 'info'); } }
     const durSec = parseIsoDurSec(v.duration) || tsToSec(v.duration) || 0;
     const res = await runMasterAI({
       taskType: 'seo', json: true, maxTokens: 900,
@@ -12576,9 +12592,9 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       userPrompt: `Title: ${v.title}\n${timed ? `Transcript:\n${timed.slice(0, 14000)}` : `Description: ${String(v.description || '').slice(0, 800)}`}`,
       demoFallbackFn: () => ''
     });
-    if (!aiOk(res)) { showToast('AI उपलब्ध नहीं', 'error'); return; }
+    if (!aiOk(res)) { showToast('AI unavailable', 'error'); return; }
     let parsed;
-    try { parsed = extractJsonFromAI(res.text); } catch (e) { showToast('AI का जवाब अधूरा — दोबारा दबाएँ', 'error'); return; }
+    try { parsed = extractJsonFromAI(res.text); } catch (e) { showToast('Incomplete AI reply — retry', 'error'); return; }
     // validate chapters: ascending, ≥10 s apart, starts 00:00, within duration
     let last = -10; const ok = [];
     for (const line of String(parsed.chapters || '').split('\n')) {
@@ -12589,7 +12605,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       ok.push(`${secToTs(sec)} ${m[2].replace(/\*+/g, '').trim()}`); last = sec;
     }
     state.chapterPinResult = { chapters: ok.length >= 3 ? ok.join('\n') : '', pinnedComment: String(parsed.pinnedComment || '').trim() };
-    showToast(ok.length >= 3 ? `Chapters (${ok.length}) + Pin comment तैयार` : 'Pin comment तैयार (chapters के लिए timestamps नहीं मिले)');
+    showToast(ok.length >= 3 ? `Chapters (${ok.length}) + pin comment ready` : 'Pin comment ready (no timestamps for chapters)');
     renderAll();
   }));
   document.getElementById('insertChaptersBtn')?.addEventListener('click', () => {
@@ -12613,7 +12629,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     const txt = (document.getElementById('pinCommentDraftIn')?.value || '').trim();
     if (!txt) { showToast('Write comment text first', 'error'); return; }
     if (!state.oauth.connected || !state.oauth.accessToken) {
-      showToast('कमेंट पोस्ट करने के लिए 1-Click OAuth Reconnect करें', 'info');
+      showToast('Reconnect YouTube to post', 'info');
       openChannelConnectModal();
       return;
     }
@@ -12626,8 +12642,8 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       });
       if (res.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
       if (!res.ok) throw new Error(`YouTube Comment API HTTP ${res.status}`);
-      addLog('Pinned Comment', `Posted comment on "${v.title.slice(0, 40)}" (YouTube Studio से Pin करें)`, 'emerald');
-      showToast('✅ Comment YouTube पर पोस्ट हो गया! (YouTube Studio से 1-क्लिक Pin कर लें)');
+      addLog('Pinned Comment', `Posted comment on "${v.title.slice(0, 40)}" (pin in Studio)`, 'emerald');
+      showToast('✅ Comment posted — pin it in Studio');
     } catch (err) {
       showToast(`Post failed: ${err.message}`, 'error');
     }
@@ -12826,7 +12842,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
         userPrompt: `Clip: ${clip.label} (${clip.start}-${clip.end})\nTranscript of this clip:\n${(part || String(v.transcript || '')).slice(0, 6000)}`,
         demoFallbackFn: () => ''
       });
-      if (!aiOk(res)) { btn.textContent = oldLbl; showToast('AI उपलब्ध नहीं', 'error'); return; }
+      if (!aiOk(res)) { btn.textContent = oldLbl; showToast('AI unavailable', 'error'); return; }
       state.clipperLab.storyboards[cid] = `[AI Storyboard via ${res.providerUsed}]\n${res.text}`;
       showToast('Second-by-second storyboard ready!');
       renderAll();
@@ -12942,7 +12958,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   const expVault = document.getElementById('exportVaultBtn');
   if (expVault) expVault.addEventListener('click', () => {
     openModal('Export Encrypted Vault Backup (AES-256)', `
-      <p class="text-xs text-muted">आपकी API Keys को प्लेन-टेक्स्ट में लीक होने से बचाने के लिए बैकअप फ़ाइल पासवर्ड से एन्क्रिप्ट की जाएगी:</p>
+      <p class="text-xs text-muted">Backup password (encrypts your keys):</p>
       <input id="vaultExportPassIn" type="password" placeholder="Set Backup Encryption Password (min 4 chars)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
       <div class="flex justify-end gap-2 pt-2">
         <button id="confirmExportVaultBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-ink text-white">Download Encrypted Backup</button>
@@ -13008,7 +13024,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       const parsed = JSON.parse(await f.text());
       if (parsed.encrypted && String(parsed.encrypted).startsWith('AESv2:')) {
         openModal('Decrypt Vault Backup', `
-          <p class="text-xs text-muted">इस बैकअप फ़ाइल को अनलॉक करने के लिए पासवर्ड डालें:</p>
+          <p class="text-xs text-muted">Backup password:</p>
           <input id="vaultImportPassIn" type="password" placeholder="Enter Backup Password..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           <div class="flex justify-end gap-2 pt-2">
             <button id="confirmImportVaultBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Unlock &amp; Restore</button>
@@ -13140,7 +13156,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       const clip = v.clips.find(x => x.id === cid);
       const player = document.getElementById('clipPreviewPlayer');
       if (!clip) return;
-      if (!player) { showToast('पहले ऊपर "Load Video for Preview" से अपनी वीडियो फ़ाइल चुनें!', 'info'); return; }
+      if (!player) { showToast('Load a video file first', 'info'); return; }
       const streamFn = player.captureStream || player.mozCaptureStream;
       if (!streamFn || typeof MediaRecorder === 'undefined') {
         showToast('Your browser does not support direct stream cutting — use PC Studio Engine (:5050) or Start_SSIRO_Clipper.bat.', 'error');
@@ -13149,7 +13165,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       const sSec = parseSec(clip.start), eSec = parseSec(clip.end);
       if (eSec <= sSec) { showToast('Invalid clip timestamps', 'error'); return; }
       if (eSec - sSec > 180) {
-        showToast('3+ मिनट के वीडियो के लिए ऊपर PC Studio Engine (:5050) या .py क्लिपर उपयोग करें (Browser cut रियल-टाइम में चलता है)।', 'info');
+        showToast('For 3+ min clips use PC Engine', 'info');
       }
       btn.textContent = 'Recording Clip...';
       btn.disabled = true;
@@ -13230,7 +13246,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     v.transcript = document.getElementById('clipperTranscriptInput').value;
     state.clipperLab.customTranscript = v.transcript;
     const tr = String(v.transcript || '').trim();
-    if (!/\d{1,2}:\d{2}/.test(tr.slice(0, 800))) { showToast('Timestamp वाला transcript चाहिए (जैसे [12:30] ...) — PC Engine से असली subtitles लें', 'error'); return; }
+    if (!/\d{1,2}:\d{2}/.test(tr.slice(0, 800))) { showToast('Needs a timed transcript ([12:30] …)', 'error'); return; }
     const durSec = parseIsoDurSec(v.duration) || tsToSec(v.duration) || 0;
     const big = getActiveProviders().some(p => /gemini/i.test(p.id || p.name || ''));
     const size = big ? 60000 : 12000;
@@ -13240,7 +13256,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (end < tr.length) { const nl = tr.lastIndexOf('\n', end); if (nl > i + size * 0.6) end = nl; }
       chunks.push(tr.slice(i, end)); i = end;
     }
-    if (chunks.length > 8) { showToast('Transcript बहुत लंबा — पहले 8 हिस्से scan होंगे', 'info'); chunks.length = 8; }
+    if (chunks.length > 8) { showToast('Long transcript — scanning first 8 parts', 'info'); chunks.length = 8; }
     const sys = `You find clips in a Hindi debate/documentary transcript. Times in the transcript are the only source of truth.
 Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hindi title","start":"MM:SS or H:MM:SS","end":"MM:SS or H:MM:SS","score":0-100,"reason":"one line"}]
 - short: 30-180 s, one complete idea (hook → evidence → punchline), start and end at sentence boundaries. Up to 5 best per part.
@@ -13251,7 +13267,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     for (let i = 0; i < chunks.length; i++) {
       if (chunks.length > 1) scanTr.textContent = `Scanning ${i + 1}/${chunks.length}`;
       const res = await runMasterAI({ taskType: 'transcript', json: true, maxTokens: 1500, systemPrompt: sys, userPrompt: chunks[i], demoFallbackFn: () => '' });
-      if (!aiOk(res)) { if (!found.length) { showToast('AI उपलब्ध नहीं', 'error'); return; } break; }
+      if (!aiOk(res)) { if (!found.length) { showToast('AI unavailable', 'error'); return; } break; }
       try { const arr = extractJsonFromAI(res.text); if (Array.isArray(arr)) found.push(...arr); } catch (e) {}
     }
     // validate + dedupe
@@ -13265,11 +13281,11 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if (clips.some(x => x.kind === kind && Math.min(en, x._en) - Math.max(st, x._st) > 0.5 * Math.min(len, x._en - x._st))) continue;
       clips.push({ _st: st, _en: en, kind, label: String(c.label || 'Clip').slice(0, 80), start: secToTs(st), end: secToTs(en), score: Math.max(0, Math.min(100, Number(c.score) || 60)), reason: String(c.reason || '').slice(0, 200) });
     }
-    if (!clips.length) { showToast('कोई सही clip नहीं मिली (समय की जाँच में सब गलत निकले)', 'info'); return; }
+    if (!clips.length) { showToast('No valid clips found', 'info'); return; }
     clips.sort((a, b) => a._st - b._st);
     v.clips = clips.map(({ _st, _en, ...c }, idx) => ({ id: `dyn_${idx}`, ...c, bleeps: [] }));
     saveState();
-    showToast(`${v.clips.length} clips मिलीं`);
+    showToast(`${v.clips.length} clips found`);
     addLog('Live Clipper', `Transcript scan: ${v.clips.length} clips`, 'crimson');
     renderAll();
   }));
@@ -13518,7 +13534,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     if (!files.length) return;
     const tl = state.thumbLab;
     tl.hostBank = Array.isArray(tl.hostBank) ? tl.hostBank : [];
-    showToast(`${files.length} फ़ोटो जोड़ी जा रही हैं, AI भाव पहचान रहा है...`, 'info');
+    showToast(`Adding ${files.length} photos…`, 'info');
     const canVision = getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id));
     for (const f of files) {
       try {
@@ -13541,7 +13557,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     tl.hostBank = tl.hostBank.slice(-12);
     if (!tl.hostPhoto) tl.hostPhoto = (tl.hostBank.find(b => b.tag !== 'chart') || {}).dataUrl || null;
     saveState(); renderAll();
-    showToast(canVision ? 'Expression Bank तैयार! भाव गलत लगे तो नीचे बदल दें।' : 'फ़ोटो जुड़ गईं — Gemini key नहीं है, इसलिए हर फ़ोटो का भाव ख़ुद चुनें।');
+    showToast(canVision ? 'Expression bank ready' : 'Photos added — tag expressions manually');
   });
   document.querySelectorAll('.bank-tag-sel').forEach(sel => sel.addEventListener('change', () => {
     const b = (state.thumbLab.hostBank || [])[Number(sel.getAttribute('data-bank-tag'))];
@@ -13636,7 +13652,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   if (runTlBtn) runTlBtn.addEventListener('click', () => withButtonLoading(runTlBtn, 'Building 6 Concepts...', async () => {
     const { tl, topicTitle, sourceFacts, cls } = getActiveThumbContext();
     if (!topicTitle && !sourceFacts) {
-      showToast('पहले अपना वीडियो टाइटल लिखें या PDF/Word फ़ाइल डालें!', 'error');
+      showToast('Enter a title or add a document', 'error');
       return;
     }
     const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
@@ -13647,7 +13663,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl, counterHint: weaknesses });
     tl.handoffBanner = '';
     addLog('Thumbnail Lab', `Built 6 ${fmtObj.name} Concepts + A/B/C (${provUsed})`, 'emerald');
-    showToast(`✅ 6 ${fmtObj.name} Concepts & A/B/C तैयार! (${tl.wikiImages.length} free photos found)`);
+    showToast(`✅ 6 concepts ready (${tl.wikiImages.length} photos)`);
     renderAll();
   }));
 
@@ -13656,7 +13672,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   if (autoPilotBtn) autoPilotBtn.addEventListener('click', () => withButtonLoading(autoPilotBtn, 'Auto-Pilot...', async () => {
     const { tl, topicTitle, sourceFacts, cls } = getActiveThumbContext();
     if (!topicTitle && !sourceFacts) {
-      showToast('पहले अपना वीडियो टाइटल लिखें या PDF/Word फ़ाइल डालें!', 'error');
+      showToast('Enter a title or add a document', 'error');
       return;
     }
     const provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl });
@@ -13671,7 +13687,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       rebuildThumbVariantsIfReady();
     }
     saveState();
-    showToast(`🚀 Auto-Pilot Ready! Best Hook + ${tl.selectedWikiUrls.length} Photos locked (${provUsed}) — ChatGPT पर भेजा जा रहा है!`);
+    showToast(`🚀 Ready — sending to ChatGPT (${tl.selectedWikiUrls.length} photos)`);
     renderAll();
     setTimeout(() => { document.querySelector('[data-bridge-var^="chatgpt:"]')?.click(); }, 180);
   }));
@@ -13743,15 +13759,15 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if (!Array.isArray(state.thumbLab.selectedWikiUrls)) state.thumbLab.selectedWikiUrls = [];
       const arr = state.thumbLab.selectedWikiUrls;
       const pos = arr.indexOf(img.url);
-      if (pos >= 0) { arr.splice(pos, 1); showToast(`फ़ोटो हटाई (${arr.length} चुनी हुई)`, 'info'); }
+      if (pos >= 0) { arr.splice(pos, 1); showToast(`Photo removed (${arr.length} selected)`, 'info'); }
       else {
-        if (arr.length >= 3) { showToast('अधिकतम 3 फ़ोटो भेजी जाती हैं — पहले कोई एक हटाएँ।', 'error'); return; }
+        if (arr.length >= 3) { showToast('Max 3 photos', 'error'); return; }
         arr.push(img.url);
-        showToast(`✓ फ़ोटो चुनी (${arr.length}/3) — तैयार कर रहे हैं...`, 'info');
+        showToast(`✓ Photo selected (${arr.length}/3)`, 'info');
         urlToCompressedDataUrl(img.url, 900).then(d => {
-          if (d) { state.thumbLab.wikiDataUrlCache = { ...(state.thumbLab.wikiDataUrlCache || {}), [img.url]: d }; showToast(`✓ फ़ोटो ${arr.length}/3 ChatGPT/Gemini के लिए तैयार`); }
-          else showToast('यह फ़ोटो सर्वर से डाउनलोड नहीं हो पाई — कोई दूसरी चुनें।', 'error');
-        }).catch(() => showToast('यह फ़ोटो डाउनलोड नहीं हो पाई — कोई दूसरी चुनें।', 'error'));
+          if (d) { state.thumbLab.wikiDataUrlCache = { ...(state.thumbLab.wikiDataUrlCache || {}), [img.url]: d }; showToast(`✓ Photo ${arr.length}/3 ready`); }
+          else showToast('Download failed — pick another', 'error');
+        }).catch(() => showToast('Download failed — pick another', 'error'));
       }
       saveState();
       rebuildThumbVariantsIfReady();
@@ -13824,7 +13840,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const gemKey = state.providers.find(p => p.id === 'gemini' && p.apiKey)?.apiKey || '';
       const orKey = state.providers.find(p => p.id === 'openrouter' && p.apiKey)?.apiKey || '';
       if (!gemKey && !orKey) {
-        showToast('In-App इमेज बनाने के लिए AI Pool में Gemini या OpenRouter Key जोड़ें — या ↗ Gemini / ChatGPT बटन दबाएँ!', 'info');
+        showToast('Add a Gemini/OpenRouter key, or use ↗ Gemini / ChatGPT', 'info');
         return;
       }
       const cleanPrompt = stripPromptGatesForDirectApi(buildStrictPrompt(vr));
@@ -13887,7 +13903,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         showToast(`✅ Variant ${vid} Thumbnail ready! Click "→ Arena Slot ${vid}" to push to YouTube.`);
         renderAll();
       } else {
-        showToast(lastErr ? `Image API: ${lastErr}` : 'API Key पर Image Generation उपलब्ध नहीं मिली — "↗ Gemini" या "↗ ChatGPT" बटन दबाएँ!', 'info');
+        showToast(lastErr ? `Image API: ${lastErr}` : 'Image generation unavailable — use ↗ Gemini / ChatGPT', 'info');
       }
     }));
   });
@@ -13964,19 +13980,19 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
             })));
             const blob = await new Promise(res => c.toBlob(res, 'image/png'));
             await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-            showToast(`✅ ${imgs.length} Photos Clipboard में कॉपी! अब ${label} चैट में Ctrl+V दबाएँ!`);
+            showToast(`✅ ${imgs.length} photos copied — Ctrl+V in ${label}`);
           } catch (e) {
-            showToast('Browser blocked multi-image clipboard — नीचे से Individual Copy या Download करें', 'info');
+            showToast('Clipboard blocked — copy individually', 'info');
           }
         };
       }
       if (!grid) return;
       if (!imgs.length) {
-        grid.innerHTML = `<div class="text-[11px] text-muted">कोई फ़ोटो अटैच नहीं है (केवल Font Blueprint / Prompt भेजा गया)।</div>`;
+        grid.innerHTML = `<div class="text-[11px] text-muted">No photos attached</div>`;
         return;
       }
       grid.innerHTML = `
-        <div class="text-[11px] font-bold text-ink">Attached Photos (${imgs.length}) — Copy या Save करें:</div>
+        <div class="text-[11px] font-bold text-ink">Attached photos (${imgs.length})</div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
           ${imgs.map((dUrl, i) => `
             <div class="p-1.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
@@ -14037,7 +14053,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         if (navigator.share && (!navigator.canShare || navigator.canShare(shareData))) {
           try {
             await navigator.share(shareData);
-            showToast(`✅ ${files.length} फ़ोटो + Prompt भेजे गए — ${target === 'gemini' ? 'Gemini' : 'ChatGPT'} में text न दिखे तो लंबा दबाकर Paste करें (prompt कॉपी है)।`);
+            showToast(`✅ Sent ${files.length} photos + prompt (prompt copied)`);
             return;
           } catch (e) { if (e?.name === 'AbortError') return; }
         }
@@ -14069,14 +14085,14 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
           const blob = await new Promise(res => c.toBlob(res, 'image/png'));
           if (blob) await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
           window.open(targetUrl, '_blank', 'noopener,noreferrer');
-          showToast(`✅ Prompt ChatGPT में गया + ${imgs.length} Photos Clipboard में (चैट में Ctrl+V दबाएँ)!`);
+          showToast(`✅ Prompt sent + ${imgs.length} photos copied`);
           return;
         } catch (e) {}
       }
 
       if (target === 'gemini') copyText(fullP, 'Prompt copied for Gemini!');
       window.open(targetUrl, '_blank', 'noopener,noreferrer');
-      showToast(hasExt ? `✅ Prompt + ${imgs.length} Photos सीधे ${target === 'gemini' ? 'Gemini' : 'ChatGPT'} में भेजे गए!` : `✅ ${target} खुला — Extension लोड होने पर Photos ऑटो-अटैच होंगी।`);
+      showToast(hasExt ? `✅ Sent prompt + ${imgs.length} photos` : `✅ ${target} opened`);
     });
   });
 
@@ -14100,7 +14116,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   document.getElementById('thumbTextModeSel')?.addEventListener('change', (e) => {
     state.thumbLab.textMode = e.target.value;
     saveState();
-    showToast(e.target.value === 'overlay' ? 'AI अब बिना टेक्स्ट इमेज बनाएगा — फिर 🔤 Real Font से असली फ़ॉन्ट लगाएँ।' : 'AI ख़ुद हेडलाइन लिखेगा (हिंदी मात्राओं में गलती संभव)।');
+    showToast(e.target.value === 'overlay' ? 'AI makes image without text — add real font after' : 'AI writes the headline');
   });
   document.querySelectorAll('.realfont-slot-btn').forEach(btn => {
     btn.addEventListener('click', () => withButtonLoading(btn, '...', async () => {
@@ -14112,14 +14128,14 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if (!raw) return;
       const vr = (tl.variants || []).find(x => x.id === ['A', 'B', 'C'][idx]) || (tl.variants || [])[0] || {};
       const hk = splitHookIntoTwoLines(String(tl.customLockedHook || '').trim() || `${vr.hook1 || ''} | ${vr.hook2 || ''}`);
-      if (!hk.line1) { showToast('पहले Thumbnail Lab में हेडलाइन/हुक चुनें।', 'error'); return; }
+      if (!hk.line1) { showToast('Pick a headline first', 'error'); return; }
       const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '').split('/')[0].trim();
       try {
         tl.slotsRaw[idx] = raw; // keep the clean original so text can be re-applied without stacking
         tl.slots[idx] = tl.slotsComposed[idx] = await composeRealFontThumbnail(raw, hk.line1, tl.lineMode === '1line' ? '' : hk.line2, { font: fontFam });
         saveState(); renderAll();
-        showToast(`Slot ${['A', 'B', 'C'][idx]}: असली ${fontFam} फ़ॉन्ट में हेडलाइन लग गई!`);
-      } catch (e) { showToast('टेक्स्ट नहीं लग पाया — इमेज दोबारा लगाएँ।', 'error'); }
+        showToast(`Slot ${['A', 'B', 'C'][idx]}: headline applied`);
+      } catch (e) { showToast('Could not apply text — re-add image', 'error'); }
     }));
   });
   document.querySelectorAll('.paste-slot-btn').forEach(btn => {
@@ -14137,16 +14153,16 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
               state.thumbLab.slots[idx] = ev.target.result;
               state.thumbLab.winnerSlot = idx;
               state.thumbLab.arenaReview = null;
-              showToast(`📋 Slot ${['A', 'B', 'C'][idx]} में इमेज पेस्ट हो गई!`);
+              showToast(`📋 Pasted into Slot ${['A', 'B', 'C'][idx]}`);
               renderAll();
             };
             r.readAsDataURL(blob);
             return;
           }
         }
-        showToast('Clipboard में कोई इमेज नहीं मिली — पहले ChatGPT/Gemini से बनी फोटो Copy करें!', 'info');
+        showToast('No image in clipboard', 'info');
       } catch (err) {
-        showToast('सीधे Ctrl+V दबाएँ या "+ Attach" से फ़ोटो चुनें!', 'info');
+        showToast('Press Ctrl+V or use + Attach', 'info');
       }
     });
   });
@@ -14160,7 +14176,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     document.querySelectorAll('.arena-xray-overlay').forEach(el => el.classList.add('hidden'));
     if (rev) {
       addLog('Thumbnail Arena', `Vision Review picked Slot ${['A', 'B', 'C'][rev.winnerSlot]} (${rev.providerUsed})`, 'emerald');
-      showToast(`🏆 AI Vision X-Ray समीक्षा तैयार! Recommended: Slot ${['A', 'B', 'C'][rev.winnerSlot]}`);
+      showToast(`🏆 Review ready — best: Slot ${['A', 'B', 'C'][rev.winnerSlot]}`);
       renderAll();
     }
   }));
@@ -14199,7 +14215,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       v.thumbUrl = lightThumbUrl(v);
       state.thumbLab.doneAt = Date.now();
       addLog('Thumbnail Lab', `Pushed Slot ${slotLetter} live to YouTube (${v.id})!`, 'emerald');
-      showToast(`✅ Slot ${slotLetter} YouTube पर live — 14 दिन tracking शुरू`);
+      showToast(`✅ Slot ${slotLetter} live — 14-day tracking`);
     } catch (err) {
       showToast(`Thumbnail upload failed: ${err.message}`, 'error');
     }
@@ -14210,21 +14226,21 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   const radarIn = document.getElementById('radarNicheInput');
   if (radarIn) radarIn.addEventListener('input', e => { state.radarQuery = e.target.value; });
   const runRad = document.getElementById('runRadarBtn');
-  if (runRad) runRad.addEventListener('click', () => withButtonLoading(runRad, 'स्कैन हो रहा है...', async () => {
+  if (runRad) runRad.addEventListener('click', () => withButtonLoading(runRad, 'Scanning…', async () => {
     const out = await scanNicheTrends((radarIn?.value || state.radarQuery || '').trim() || MY_NICHE_DEFAULT);
     saveState(); renderAll();
-    showToast(`${out.count} मौके मिले (${out.refs} असली ट्रेंडिंग वीडियो से) • ${out.provider}`);
+    showToast(`${out.count} ideas (${out.refs} trending refs) • ${out.provider}`);
   }));
   const compAdd = document.getElementById('compAddBtn');
   if (compAdd) compAdd.addEventListener('click', () => withButtonLoading(compAdd, '...', async () => {
     try {
       state.competitors = state.competitors || [];
-      if (state.competitors.length >= 8) { showToast('अधिकतम 8 कॉम्पिटिटर।', 'error'); return; }
+      if (state.competitors.length >= 8) { showToast('Max 8 competitors', 'error'); return; }
       const ch = await resolveCompetitorChannel(document.getElementById('compAddInput')?.value);
-      if (state.competitors.some(c => c.id === ch.id)) { showToast('यह चैनल पहले से जुड़ा है।', 'info'); return; }
+      if (state.competitors.some(c => c.id === ch.id)) { showToast('Already added', 'info'); return; }
       state.competitors.push(ch);
       saveState(); renderAll();
-      showToast(`${ch.title} जुड़ गया — अब "नए व वायरल वीडियो देखें" दबाएँ।`);
+      showToast(`${ch.title} added`);
     } catch (e) { showToast(e.message, 'error'); }
   }));
   document.querySelectorAll('.comp-del-btn').forEach(btn => btn.addEventListener('click', () => {
@@ -14234,22 +14250,22 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     saveState(); renderAll();
   }));
   const scanComp = document.getElementById('scanCompBtn');
-  if (scanComp) scanComp.addEventListener('click', () => withButtonLoading(scanComp, 'चैनल पढ़ रहे हैं...', async () => {
+  if (scanComp) scanComp.addEventListener('click', () => withButtonLoading(scanComp, 'Reading…', async () => {
     await scanCompetitors();
     saveState(); renderAll();
-    showToast(`${(state.compVideos || []).length} नए/वायरल वीडियो मिले।`);
+    showToast(`${(state.compVideos || []).length} videos found`);
   }));
   const findVideoById = (id) => (state.compVideos || []).find(v => v.id === id)
     || (() => { const r = (state.radarResults || []).find(it => it.ref?.id === id)?.ref; return r ? { ...r } : null; })();
-  document.querySelectorAll('.xray-btn').forEach(btn => btn.addEventListener('click', () => withButtonLoading(btn, 'देख-सुन रहा है...', async () => {
+  document.querySelectorAll('.xray-btn').forEach(btn => btn.addEventListener('click', () => withButtonLoading(btn, 'Analyzing…', async () => {
     const id = btn.getAttribute('data-xray-vid');
     const v = findVideoById(id);
     if (!v) return;
     let x = state.videoXray?.[id];
     if (!x) {
-      showToast('AI वीडियो देख-सुन रहा है — लंबे वीडियो में 1-2 मिनट लग सकते हैं...', 'info');
+      showToast('Analyzing video…', 'info');
       x = await xrayVideo(v);
-      if (!x) { showToast('X-Ray नहीं हो पाया — Gemini key जाँचें।', 'error'); return; }
+      if (!x) { showToast('X-Ray failed — check Gemini key', 'error'); return; }
       state.videoXray = { ...(state.videoXray || {}), [id]: x };
       saveState();
     }
@@ -14269,7 +14285,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     state.scriptBp = { ...(state.scriptBp || {}), topic: it.topic, format: it.kind === 'reply' ? 'reply' : (state.scriptBp?.format || 'documentary'), angle: it.angle || '', refVideoId: it.ref?.id || null, refTitle: it.ref?.title || '', refChannel: it.ref?.channel || '', guide: null };
     state.activeTab = 'script';
     saveState(); renderAll();
-    showToast('विषय Script Blueprint में भेज दिया!');
+    showToast('Sent to Script Blueprint');
   }));
 
   // Script Blueprint events
@@ -14294,9 +14310,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   }));
   document.getElementById('bpClearRefBtn')?.addEventListener('click', () => { const bp = bpRead(); bp.refVideoId = null; bp.refTitle = ''; bp.refChannel = ''; saveState(); renderAll(); });
   const bpGuide = document.getElementById('bpGuideBtn');
-  if (bpGuide) bpGuide.addEventListener('click', () => withButtonLoading(bpGuide, 'ब्लूप्रिंट बन रहा है...', async () => {
+  if (bpGuide) bpGuide.addEventListener('click', () => withButtonLoading(bpGuide, 'Building…', async () => {
     const bp = bpRead();
-    if (!bp.topic) { showToast('पहले विषय लिखें!', 'error'); return; }
+    if (!bp.topic) { showToast('Enter a topic', 'error'); return; }
     const x = bp.refVideoId ? state.videoXray?.[bp.refVideoId] : null;
     const fmt = SCRIPT_FORMATS[bp.format] || SCRIPT_FORMATS.documentary;
     const res = await runMasterAI({
@@ -14307,12 +14323,12 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
       userPrompt: `Topic: ${bp.topic}\nFormat: ${fmt.label}\nAngle: ${bp.angle || '-'}\nNotes: ${bp.notes || '-'}\n${bp.refTitle ? `Reply/inspiration video: "${bp.refTitle}" (${bp.refChannel})\n` : ''}${x?.issues?.length ? `Its weak points: ${x.issues.map(i => i.detailHindi).join(' | ')}` : ''}`,
       demoFallbackFn: () => '{}'
     });
-    if (/^(Demo|API Error)/.test(res.providerUsed || '')) { showToast('AI उपलब्ध नहीं — Master Prompt फिर भी तैयार है, उसे सीधे भेज सकते हैं।', 'error'); return; }
+    if (/^(Demo|API Error)/.test(res.providerUsed || '')) { showToast('AI unavailable — Master Prompt is ready to send', 'error'); return; }
     const j = extractJsonFromAI(res.text) || {};
-    if (!Array.isArray(j.beats) || !j.beats.length) { showToast('ब्लूप्रिंट अधूरा आया — दोबारा कोशिश करें।', 'error'); return; }
+    if (!Array.isArray(j.beats) || !j.beats.length) { showToast('Incomplete blueprint — retry', 'error'); return; }
     bp.guide = j; bp.guideProvider = res.providerUsed;
     saveState(); renderAll();
-    showToast('ब्लूप्रिंट तैयार — Master Prompt में जुड़ गया!');
+    showToast('Blueprint ready');
   }));
   document.querySelectorAll('.send-prompt-btn').forEach(btn => btn.addEventListener('click', async () => {
     const bp = bpRead();
@@ -14327,7 +14343,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
     else if (target === 'chatgpt') url = short ? `https://chatgpt.com/?q=${encodeURIComponent(prompt)}` : 'https://chatgpt.com/';
     else { url = 'https://gemini.google.com/app'; sendToChromeBridgeExtension('gemini', prompt, []); }
     window.open(url, '_blank', 'noopener,noreferrer');
-    if (!short || target === 'gemini') showToast('खुलने पर चैट बॉक्स में Ctrl+V दबाकर भेजें (Gemini में extension अपने-आप भर देगा)।', 'info');
+    if (!short || target === 'gemini') showToast('Paste with Ctrl+V and send', 'info');
   }));
 
   // Comment Miner events (Human Triage + Anti-Duplicate Memory + Follow-up Conversation)
@@ -14370,7 +14386,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
       const inp = document.querySelector(`[data-reply-input="${id}"]`);
       if (cm && inp) {
         cm.draftReply = inp.value.trim();
-        if (!cm.draftReply) { showToast('पहले रिप्लाई लिखें', 'error'); return; }
+        if (!cm.draftReply) { showToast('Write a reply first', 'error'); return; }
         if (state.oauth.connected && state.oauth.accessToken && cm.topLevelId) {
           fetch('https://www.googleapis.com/youtube/v3/comments?part=snippet', {
             method: 'POST',
@@ -14409,14 +14425,14 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   if (rewriteAllCm) rewriteAllCm.addEventListener('click', () => withButtonLoading(rewriteAllCm, 'Drafting...', async () => {
     const targetCm = state.comments.filter(c => !c.replied && c.threadStatus !== 'answered' && c.needsReply !== false);
     await generateSmartRepliesForComments(targetCm);
-    showToast(`✨ ${targetCm.length} इंगेजिंग कमेंट्स के लिए अलग-अलग ह्यूमन रिप्लाई तैयार!`);
+    showToast(`✨ ${targetCm.length} replies drafted`);
     renderAll();
   }));
 
   const pullCmBtn = document.getElementById('pullLiveCommentsBtn');
   if (pullCmBtn) pullCmBtn.addEventListener('click', () => withButtonLoading(pullCmBtn, 'Pulling...', async () => {
     if (!state.oauth.connected || !state.oauth.accessToken || (!state.videos.length && (!v.id || v.id.startsWith('custom')))) {
-      showToast('पहले Connect YouTube से OAuth Live करें!', 'error');
+      showToast('Connect YouTube first', 'error');
       openChannelConnectModal();
       return;
     }
@@ -14566,13 +14582,13 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
     const pd = (sm.pending || []).find(x => x.id === id); if (!pd) return;
     const text = (document.querySelector(`[data-sm-edit="${id}"]`)?.value || pd.reply).trim();
     const ok = pd.kind === 'ban' ? await smTimeout(pd.channelId) : await smPostChat(text);
-    if (!ok) { showToast('नहीं गया — live चालू है?', 'error'); return; }
+    if (!ok) { showToast('Not sent — is the live on?', 'error'); return; }
     sm.pending = sm.pending.filter(x => x.id !== id);
     sm.modLogs = [{ viewer: pd.viewer, comment: pd.comment, reply: pd.kind === 'ban' ? '⏱ timeout' : text, kind: pd.kind }, ...(sm.modLogs || [])].slice(0, 60);
     smRerender();
   })));
 
-  document.getElementById('smToggleRunBtn')?.addEventListener('click', () => { if (state.ssiroSmart.running) { smStop(); showToast('Live assistant रुका'); } else smStart(); });
+  document.getElementById('smToggleRunBtn')?.addEventListener('click', () => { if (state.ssiroSmart.running) { smStop(); showToast('Live assistant stopped'); } else smStart(); });
 
   // Repurpose / Shorts & Social events (Daily Freshness + Tone + Posted Checklist + Per-Card Regen)
   if (state.activeTab === 'repurpose' && v) {
@@ -14796,7 +14812,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
         window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(vidUrl)}`, '_blank', 'noopener,noreferrer');
       } else if (target === 'instagram') {
         const igTxt = ensureClickablePostUrl(repObj.igFbCaption, vidUrl, { requireUrl: true });
-        copyText(igTxt, 'Caption copied (IG Story Link Sticker में लिंक लगाएँ)!');
+        copyText(igTxt, 'Caption copied');
         setRepPosted('social', true);
         window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
       }
@@ -14845,13 +14861,13 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
     const vids = state.videos || [];
     const weak = vids.map(x => ({ x, sc: computeVideoPerformanceScore(x) })).sort((a, b) => a.sc - b.sc);
     const localReply = (t) => { state.chatMessages.push({ role: 'assistant', provider: 'SSIRO • Local', text: t }); renderAll(); if (chatBtn) { chatBtn.textContent = 'Send'; chatBtn.disabled = false; } };
-    if (vids.length && /(कमज़ोर|कमजोर|weak|खराब|low)\s*(वीडियो|video)/i.test(txt)) {
-      return localReply('सबसे कमज़ोर 5 वीडियो:\n' + weak.slice(0, 5).map((w, i) => `${i + 1}. ${w.x.title} — ${Number(w.x.views || 0).toLocaleString('en-IN')} views, score ${Math.round(w.sc)}`).join('\n') + '\n\n"SEO खोलो <नाम>" लिखें।');
+    if (vids.length && /(कमज़ोर|कमजोर|weak|खराब|low)\s*(वीडियो|videos?)/i.test(txt)) {
+      return localReply('Weakest 5 videos:\n' + weak.slice(0, 5).map((w, i) => `${i + 1}. ${w.x.title} — ${Number(w.x.views || 0).toLocaleString('en-IN')} views, score ${Math.round(w.sc)}`).join('\n') + '\n\nType "open seo <name>".');
     }
-    const openM = txt.match(/^(seo|thumbnail|थंबनेल|clip|क्लिप)\s*(खोलो|open)\s+(.+)$/i);
+    const openM = txt.match(/^(seo|thumbnail|थंबनेल|clip|क्लिप)\s*(?:खोलो|open)\s+(.+)$/i) || txt.match(/^open\s+(seo|thumbnail|clip)\s+(.+)$/i);
     if (vids.length && openM) {
-      const hit = findBestChannelVideoForTopic(openM[3]) || vids.find(x => String(x.title).toLowerCase().includes(openM[3].toLowerCase()));
-      if (!hit) return localReply('वीडियो नहीं मिला — title के 2-3 शब्द लिखें।');
+      const hit = findBestChannelVideoForTopic(openM[2]) || vids.find(x => String(x.title).toLowerCase().includes(openM[2].toLowerCase()));
+      if (!hit) return localReply('Video not found — type 2–3 title words.');
       state.selectedVideoId = hit.id;
       state.activeTab = /seo/i.test(openM[1]) ? 'seo' : /clip|क्लिप/i.test(openM[1]) ? 'clipper' : 'thumbnail';
       saveState(); if (chatBtn) { chatBtn.textContent = 'Send'; chatBtn.disabled = false; } renderAll(); return;
@@ -15079,7 +15095,7 @@ document.getElementById('runAuditBtn').addEventListener('click', () => {
     }
     saveState();
     addLog('Master Manager', `Audited ${state.videos.length} videos — generated ${fixed} AI SEO upgrades.`, 'emerald');
-    showToast(aiDown && !fixed ? 'Audit हुआ — AI उपलब्ध नहीं, SEO सुझाव नहीं बने' : `Audit पूरा: ${fixed} वीडियो के SEO सुझाव तैयार`, aiDown && !fixed ? 'info' : 'success');
+    showToast(aiDown && !fixed ? 'Audit done — AI unavailable, no SEO drafts' : `Audit done: ${fixed} SEO drafts ready`, aiDown && !fixed ? 'info' : 'success');
     renderAll();
   });
 });
@@ -15090,8 +15106,8 @@ const handleHeaderAuthClick = () => {
     openModal('YouTube Account Session', `
       <div class="space-y-3 text-xs">
         <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
-          <div class="font-bold">● अभी आप लॉगिन हैं: ${escapeHtml(state.oauth.channelTitle || 'YouTube Channel')}</div>
-          <div class="text-[11px] opacity-80 mt-0.5">रिफ़्रेश करने पर भी आपका लॉगिन सेव रहता है।</div>
+          <div class="font-bold">● Signed in: ${escapeHtml(state.oauth.channelTitle || 'YouTube Channel')}</div>
+          <div class="text-[11px] opacity-80 mt-0.5">Stays signed in</div>
         </div>
         <div class="flex flex-wrap justify-end gap-2">
           <button type="button" id="hdrManageChBtn" class="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 font-bold text-ink">Manage Channels</button>
@@ -15145,13 +15161,13 @@ document.querySelectorAll('.mobile-tab-btn').forEach(btn => {
 });
 
 document.getElementById('openHelpBtn').addEventListener('click', () => {
-  openModal('SSIRO YT OS (SSIRO YT Solution) — आसान हिंदी गाइड', `
-    <div class="space-y-3 text-xs leading-relaxed">
-      <p><strong>1. यह ऐप है या .exe?</strong> यह एक आधुनिक <strong>Web App (HTML)</strong> है जो बिना इंस्टॉल किए मोबाइल और PC दोनों के ब्राउज़र में चलता है—और GitHub Pages पर ₹0 में लाइव हो जाता है।</p>
-      <p><strong>2. Master Manager (1 से 10 फ़्री APIs):</strong> <strong>AI Pool &amp; 24/7 Kit</strong> में जाकर अपनी फ़्री Gemini, Groq, NVIDIA NIM, GitHub Models या OpenRouter की API Keys डालें। 1 Key हो तो 1 से, ज़्यादा हों तो सबको उनकी स्किल के हिसाब से काम बँटेगा।</p>
-      <p><strong>3. आपका पेड ChatGPT और Gemini:</strong> बाएँ पैनल या SEO/Chat सेक्शन में <strong>My Gemini / My ChatGPT</strong> दबाएँ—पूरे वीडियो का डेटा कॉपी होकर आपका पेड ऐप खुल जाएगा, और जवाब वापस पेस्ट करके 1 क्लिक में लागू कर लें।</p>
-      <p><strong>4. 24x7 बैकग्राउंड वर्कर और PC क्लिपर:</strong> <strong>AI Pool &amp; 24/7 Kit</strong> टैब से <code>workflow.yml</code>, <code>ssiro_yt_agent.py</code> और <code>ssiro_auto_clipper.py</code> सीधे डाउनलोड करें।</p>
-    </div>
+  openModal('SSIRO YT OS — Quick Help', `
+    <ul class="space-y-1.5 text-xs">
+      <li>🔑 <b>AI Pool:</b> add 1–10 free API keys (Gemini, Groq, NVIDIA, GitHub, OpenRouter)</li>
+      <li>▶️ <b>YouTube:</b> sign in once — stays connected</li>
+      <li>↗ <b>Gemini / ChatGPT:</b> send video data to your paid app, paste the reply back</li>
+      <li>🖥️ <b>PC Engine:</b> download from AI Pool for clipping & subtitles</li>
+    </ul>
   `);
 });
 
@@ -15214,7 +15230,7 @@ function startEphemeralVoiceCommand(micBtn, onTranscriptReady) {
   rec.interimResults = false;
   rec.maxAlternatives = 1;
   micBtn.classList.add('bg-crimson', 'text-white');
-  showToast('Listening... बोलिए (Hindi / English)', 'info');
+  showToast('Listening…', 'info');
   rec.onresult = async (ev) => {
     const spoken = ev.results?.[0]?.[0]?.transcript || '';
     micBtn.classList.remove('bg-crimson', 'text-white');
@@ -15340,7 +15356,7 @@ try {
     if (token.startsWith('AESv2:')) {
       setTimeout(() => {
         openModal('Decrypt Sync Link (AES-256)', `
-          <p class="text-xs text-muted">इस Sync Link को अनलॉक करने के लिए Sync Password डालें:</p>
+          <p class="text-xs text-muted">Sync password:</p>
           <input id="hashSyncPassIn" type="password" placeholder="Enter Sync Password..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           <div class="flex justify-end gap-2 pt-2">
             <button id="hashSyncApplyBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Decrypt &amp; Sync</button>
@@ -15374,7 +15390,7 @@ try {
   }
 } catch (e) { /* ignore invalid hash */ }
 renderAll();
-try { if (document.fonts?.load) ['Khand', 'Anton', 'Bebas Neue', 'Montserrat', 'Noto Sans Devanagari', 'Plus Jakarta Sans'].forEach(f => document.fonts.load(`700 48px "${f}"`, 'अआक AB').catch(() => {})); } catch (e) {}
+try { if (document.fonts?.load) ['Khand', 'Anton', 'Bebas Neue', 'Montserrat', 'Noto Sans Devanagari', 'Mukta'].forEach(f => document.fonts.load(`700 48px "${f}"`, 'अआक AB').catch(() => {})); } catch (e) {}
 initVaultKey().then(() => { loadState(); saveState(); try { renderAll(); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
@@ -15395,9 +15411,8 @@ document.getElementById('installPwaBtn').addEventListener('click', async () => {
   }
   openModal('Install SSIRO YT OS (Mobile & PC App / PWA)', `
     <div class="space-y-3 text-xs leading-relaxed">
-      <p><strong>Android / Mobile Chrome:</strong> ऊपर दाएँ <strong>⋮ (3 Dots)</strong> मेन्यू दबाएँ → <strong>Add to Home screen / Install app</strong> चुनें।</p>
-      <p><strong>PC (Chrome / Edge):</strong> ब्राउज़र के एड्रेस बार (URL बॉक्स) के दाईं तरफ़ बने <strong>Install (⊕ / Monitor)</strong> आइकन पर क्लिक करें।</p>
-      <p class="text-muted">इंस्टॉल होने के बाद यह बिना एड्रेस बार के बिल्कुल एक स्वतंत्र ऐप की तरह खुलेगा।</p>
+      <p><b>Android:</b> ⋮ menu → Install app</p>
+      <p><b>PC (Chrome / Edge):</b> Install icon in the address bar</p>
     </div>
   `);
 });
