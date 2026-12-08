@@ -688,6 +688,7 @@ let state = {
   dashFixTickerIdx: 0,
   fullAuditReport: null,
   seoToggles: { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false },
+  channelDescKit: { socialLinks: '', otherChannels: '', disclaimer: '' },
   seoPushSuccess: null,
   radarQuery: '',
   radarResults: [],
@@ -1781,25 +1782,32 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
   if (frontKwHits < 1 && d.length > 30) titleIssues.push('मुख्य कीवर्ड आगे रखें');
   const titleVerdict = titleScore >= 80 ? '🟢 Strong' : titleScore >= 56 ? '🟡 Average' : '🔴 Weak';
 
-  // Genuine Description Score (0-100)
+  // Genuine Description Score (0-100) — full professional format audit
   const firstLine = d.split(/\r?\n/).slice(0, 2).join(' ').toLowerCase();
   const kwMatchesInDesc = tWords.filter(w => w.length >= 3 && !stopW.has(w.toLowerCase()) && firstLine.includes(w.toLowerCase())).length;
   const chapMatches = (d.match(/\b\d{1,2}:\d{2}\b/g) || []).length;
   const hashCount = (d.match(/#[\w\u0900-\u097F]+/g) || []).length;
-  const hasCtaOrLink = /(https?:\/\/|subscribe|follow|join|watch|प्रमाण|लिंक)/i.test(d);
+  const hasSources = /(source|sources|reference|references|citation|book|inscription|स्रोत|संदर्भ|ग्रंथ|पुस्तक|अभिलेख|प्रमाण)/i.test(d);
+  const hasLinks = /(https?:\/\/|instagram\.com|twitter\.com|x\.com|facebook\.com|t\.me|whatsapp|youtube\.com\/@|अन्य चैनल|other channel|connect|follow)/i.test(d);
+  const hasDisclaimer = /(disclaimer|fair use|section 107|copyright|educational purpose|अस्वीकरण)/i.test(d);
   const descScore = Math.min(100,
-    (kwMatchesInDesc >= 2 && firstLine.length >= 70 ? 25 : firstLine.length >= 45 ? 12 : 0)
-    + (d.length >= 320 ? 25 : d.length >= 160 ? 15 : d.length >= 60 ? 7 : 0)
-    + (chapMatches >= 3 ? 25 : chapMatches >= 1 ? 12 : 0)
-    + (hashCount >= 3 && hashCount <= 6 ? 15 : hashCount >= 1 ? 8 : 0)
-    + (hasCtaOrLink ? 10 : 0)
+    (kwMatchesInDesc >= 1 && firstLine.length >= 60 ? 20 : firstLine.length >= 35 ? 10 : 0)
+    + (d.length >= 600 ? 20 : d.length >= 350 ? 14 : d.length >= 150 ? 7 : 0)
+    + (chapMatches >= 3 ? 20 : chapMatches >= 1 ? 10 : 0)
+    + (hasSources ? 15 : 0)
+    + (hasLinks ? 10 : 0)
+    + (hasDisclaimer ? 10 : 0)
+    + (hashCount >= 3 && hashCount <= 6 ? 5 : hashCount >= 1 ? 3 : 0)
   );
   const descMissing = [];
   if (!(kwMatchesInDesc >= 1 && firstLine.length >= 60)) descMissing.push('Hook');
-  if (d.length < 200) descMissing.push('200+ Chars');
+  if (d.length < 400) descMissing.push('Detail');
   if (chapMatches < 2) descMissing.push('Chapters');
+  if (!hasSources) descMissing.push('Sources');
+  if (!hasLinks) descMissing.push('Links');
+  if (!hasDisclaimer) descMissing.push('Disclaimer');
   if (hashCount < 3) descMissing.push('#Tags');
-  const descPassed = descScore >= 78 && descMissing.length === 0;
+  const descPassed = descScore >= 82 && descMissing.length === 0;
   const descVerdict = descPassed ? '🟢 Passed' : descScore >= 52 ? '🟡 Average' : '🔴 Weak';
 
   // Tags & Character Ratio
@@ -1814,6 +1822,109 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
     tagsScore, tagCount: tagList.length, tagChars, rankedTags,
     overall: Math.round(titleScore * 0.35 + descScore * 0.35 + tagsScore * 0.30)
   };
+}
+
+const DEFAULT_CHANNEL_DISCLAIMER = 'Disclaimer: यह वीडियो केवल शैक्षिक, ऐतिहासिक और शोधपरक उद्देश्य से बनाया गया है। इसमें प्रस्तुत तथ्य उपलब्ध ग्रंथों, अभिलेखों और संदर्भों पर आधारित हैं। Copyright Disclaimer under Section 107 of the Copyright Act 1976: allowance is made for fair use for purposes such as criticism, comment, news reporting, scholarship, and research.';
+
+function extractChannelDescriptionKit() {
+  const saved = state.channelDescKit || {};
+  const socialSet = new Set();
+  const channelSet = new Set();
+  let detectedDisclaimer = '';
+  const selfHandle = String(state.channel?.handle || '').toLowerCase().replace(/^@/, '');
+
+  (state.videos || []).forEach(vid => {
+    const lines = String(vid.description || '').split(/\r?\n/);
+    lines.forEach(raw => {
+      const ln = raw.trim();
+      if (!ln) return;
+      if (/https?:\/\/(www\.)?(instagram\.com|facebook\.com|fb\.com|x\.com|twitter\.com|t\.me|telegram\.|chat\.whatsapp|wa\.me|threads\.net|patreon\.com|linkedin\.com)/i.test(ln)) {
+        socialSet.add(ln);
+      } else if (/https?:\/\/(www\.)?(youtube\.com\/(@|c\/|channel\/)|youtu\.be)/i.test(ln)) {
+        if (!selfHandle || !ln.toLowerCase().includes(`@${selfHandle}`)) channelSet.add(ln);
+      }
+      if (!detectedDisclaimer && /(disclaimer|fair use|section 107|अस्वीकरण)/i.test(ln)) {
+        detectedDisclaimer = ln;
+      }
+    });
+  });
+
+  return {
+    socialLinks: String(saved.socialLinks || '').trim() || Array.from(socialSet).slice(0, 6).join('\n'),
+    otherChannels: String(saved.otherChannels || '').trim() || Array.from(channelSet).slice(0, 5).join('\n'),
+    disclaimer: String(saved.disclaimer || '').trim() || detectedDisclaimer || DEFAULT_CHANNEL_DISCLAIMER
+  };
+}
+
+function mergeChannelKitIntoDescription(aiDesc, origDesc = '') {
+  let out = String(aiDesc || '').replace(/\*{2,}/g, '').trim();
+  if (!out) return out;
+  const kit = extractChannelDescriptionKit();
+  const origUrls = Array.from(new Set(String(origDesc || '').match(/https?:\/\/[^\s)]+/g) || []));
+  const missingOrigUrls = origUrls.filter(u => !out.includes(u));
+
+  const appendBlocks = [];
+  if (kit.otherChannels && !/youtube\.com\/(@|c\/|channel\/)/i.test(out)) {
+    appendBlocks.push(`📺 Our Other Channels:\n${kit.otherChannels}`);
+  }
+  if (kit.socialLinks && !/(instagram\.com|facebook\.com|x\.com|twitter\.com|t\.me|whatsapp)/i.test(out)) {
+    appendBlocks.push(`🔗 Connect With Us:\n${kit.socialLinks}`);
+  }
+  if (missingOrigUrls.length) {
+    appendBlocks.push(`📌 Referenced Links:\n${missingOrigUrls.slice(0, 5).join('\n')}`);
+  }
+  if (kit.disclaimer && !/(disclaimer|fair use|section 107|अस्वीकरण)/i.test(out)) {
+    appendBlocks.push(kit.disclaimer);
+  }
+  if (appendBlocks.length) {
+    out = `${out}\n\n${appendBlocks.join('\n\n')}`;
+  }
+  return out.trim();
+}
+
+function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false) {
+  const curAud = auditSeoMetadata(curTitle, curDesc, curTags);
+  const kit = extractChannelDescriptionKit();
+  const kitSummary = [
+    kit.otherChannels ? `Other Channels:\n${kit.otherChannels}` : '',
+    kit.socialLinks ? `Social Links:\n${kit.socialLinks}` : '',
+    `Disclaimer:\n${kit.disclaimer}`
+  ].filter(Boolean).join('\n\n');
+
+  const descRule = curAud.descPassed
+    ? 'Keep the current description structure intact (already complete), only polish clarity if needed.'
+    : (surgicalOnly
+      ? `Upgrade the description while preserving existing valid parts and adding ALL missing sections (${curAud.descMissing.join(', ')}).`
+      : 'Write a COMPLETE, rich, Claude-style professional YouTube description (300–550 words — NO artificial short length cap).');
+
+  const systemPrompt = `You are an elite Hindi/Hinglish YouTube Editorial Strategist (Claude-level clarity, depth, and rhythm).
+Return STRICT JSON ONLY with keys:
+- "title": high-CTR natural Hindi/Hinglish title (45-80 chars, max 1 contextual emoji only if genuinely punchy, ZERO ** markdown)
+- "description": a complete, well-paced, human-written YouTube description with clean blank-line spacing (ZERO ** markdown, ZERO robotic clichés like "आज हम जिस सच को" or "प्रमाणित विश्लेषण") following this exact systematic structure:
+  1. Opening Hook (2-3 crisp, curiosity-driven human sentences above the fold)
+  2. Video Overview (1-2 rich, readable paragraphs explaining the core context & insights)
+  3. Timestamps / Chapters (00:00 format based on video/transcript)
+  4. Sources & References (audit and list actual books, inscriptions, texts, or citations discussed in the transcript/original description; never invent fake URLs)
+  5. Other Channels & Social Links (preserve all existing links + include the Channel Kit below)
+  6. Viewer Question (1 natural CTA) + 3-5 relevant #hashtags
+  7. Disclaimer (include the Channel Kit Disclaimer cleanly at the bottom)
+- "tags": array of 10-14 real-user YouTube search phrases (total <= 450 chars)
+- "comment": 1 engaging Hindi/Hinglish pinned comment question for viewers`;
+
+  const userPrompt = `Channel: ${state.channel?.title || 'YouTube Channel'}
+Video Title: ${v.title}
+Current Edited Title: ${curTitle} (Score: ${curAud.titleScore}/100)
+Description Rule: ${descRule}
+Current Description:
+${String(curDesc || '').slice(0, 3500)}
+Current Tags: ${curTags.join(', ')}
+Transcript / Video Context:
+${String(v.transcript || '').slice(0, 2000)}
+
+Channel Base Kit (ALWAYS preserve & include):
+${kitSummary}`;
+
+  return { curAud, systemPrompt, userPrompt };
 }
 
 function rankSeoTags(tags = [], title = '', desc = '') {
@@ -2537,11 +2648,15 @@ async function openFixReviewModal(videoId) {
       if (stTxt) stTxt.textContent = '⚠️ AI Key नहीं मिली — AI Pool में Gemini/Groq Key जोड़ें या नीचे मैनुअल एडिट करें।';
       return;
     }
-    if (stTxt) stTxt.textContent = '⏳ AI नया Title, Description, Ranked Tags और Comment बना रहा है...';
+    if (stTxt) stTxt.textContent = '⏳ AI नया Title, पूरा Description (Sources, Links, Disclaimer), Tags और Comment बना रहा है...';
+    const curT = document.getElementById('revNewTitleIn')?.value || v.title || '';
+    const curD = document.getElementById('revNewDescIn')?.value || v.description || '';
+    const curTg = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+    const { systemPrompt, userPrompt } = buildProSeoPrompts(v, curT, curD, curTg.length ? curTg : (v.tags || []), false);
     const res = await runMasterAI({
       taskType: 'seo',
-      systemPrompt: 'You are a human YouTube SEO Strategist. Return STRICT JSON ONLY: {"title":"natural high-CTR Hindi/Hinglish title (45-80 chars, max 1 contextual symbol if punchy, ZERO markdown **)","description":"cleanly spaced human description + 00:00 Chapters + 3-4 #hashtags (ZERO **)","tags":["10-14 real user YouTube search phrases"],"comment":"1 engaging Hindi/Hinglish pinned comment question for viewers"}.',
-      userPrompt: `Current Title: ${v.title}\nCurrent Description:\n${String(v.description || '').slice(0, 1800)}\nCurrent Tags: ${(v.tags || []).join(', ')}\nTranscript Hint: ${String(v.transcript || '').slice(0, 900)}`,
+      systemPrompt,
+      userPrompt,
       demoFallbackFn: () => '{}'
     });
     try {
@@ -2550,7 +2665,7 @@ async function openFixReviewModal(videoId) {
         document.getElementById('revNewTitleIn').value = String(parsed.title).replace(/\*{2,}/g, '').trim().slice(0, 98);
       }
       if (parsed.description && document.getElementById('revNewDescIn')) {
-        document.getElementById('revNewDescIn').value = String(parsed.description).replace(/\*{2,}/g, '').trim();
+        document.getElementById('revNewDescIn').value = mergeChannelKitIntoDescription(parsed.description, v.description || curD);
       }
       if (Array.isArray(parsed.tags) && parsed.tags.length && document.getElementById('revNewTagsIn')) {
         document.getElementById('revNewTagsIn').value = trimTagsForYouTube(parsed.tags, 480, 15).join(', ');
@@ -7198,6 +7313,30 @@ function renderSeoView() {
           <button id="seoBridgeGemini" class="px-3 py-2 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink">↗ Gemini</button>
           <button id="seoBridgeChatGPT" class="px-3 py-2 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink">↗ ChatGPT</button>
         </div>
+
+        <details class="pt-1">
+          <summary class="cursor-pointer text-[11px] font-semibold text-muted hover:text-ink select-none">⚙️ Channel Kit (Social Links, Other Channels &amp; Disclaimer)</summary>
+          ${(() => {
+            const kit = extractChannelDescriptionKit();
+            return `
+              <div class="mt-2 p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2 text-xs">
+                <div>
+                  <label class="text-[10px] font-bold uppercase text-muted block mb-1">Social Media Links</label>
+                  <textarea id="kitSocialIn" rows="2" placeholder="Instagram: https://...&#10;Telegram / X: https://..." class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${escapeHtml(kit.socialLinks)}</textarea>
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold uppercase text-muted block mb-1">Other Channels</label>
+                  <textarea id="kitChannelsIn" rows="2" placeholder="Second Channel: https://youtube.com/@..." class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${escapeHtml(kit.otherChannels)}</textarea>
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold uppercase text-muted block mb-1">Disclaimer</label>
+                  <textarea id="kitDisclaimerIn" rows="2" class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${escapeHtml(kit.disclaimer)}</textarea>
+                </div>
+                <button type="button" id="saveChannelKitBtn" class="px-3 py-1.5 rounded-lg bg-ink text-white text-[11px] font-bold hover:bg-zinc-800">Save Kit</button>
+              </div>
+            `;
+          })()}
+        </details>
       </div>
     </div>
     `}
@@ -9640,29 +9779,38 @@ function bindViewEvents() {
     applyFixToYouTube(v.id);
   });
 
+  document.getElementById('saveChannelKitBtn')?.addEventListener('click', () => {
+    state.channelDescKit = {
+      socialLinks: document.getElementById('kitSocialIn')?.value.trim() || '',
+      otherChannels: document.getElementById('kitChannelsIn')?.value.trim() || '',
+      disclaimer: document.getElementById('kitDisclaimerIn')?.value.trim() || ''
+    };
+    saveState();
+    showToast('✅ Channel Kit (Links & Disclaimer) सेव हो गया — अब हर नए Description में जुड़ेगा!');
+  });
+
   const runSmartSeoUpdate = async (btnEl, surgicalOnly = false) => {
     const curTitle = document.getElementById('seoTitleInput')?.value || v.title || '';
     const curDesc = document.getElementById('seoDescInput')?.value || v.description || '';
     const typedCurTags = (document.getElementById('seoTagsInput')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
     const curTags = typedCurTags.length ? typedCurTags : (v.tags || []);
-    const curAud = auditSeoMetadata(curTitle, curDesc, curTags);
-
-    const descInstruction = curAud.descPassed
-      ? 'Keep the current description unchanged (it already passed SEO checks).'
-      : (surgicalOnly
-        ? `Refine ONLY the missing gaps in the description (${curAud.descMissing.join(', ')}) naturally while preserving the creator voice, existing links, credits, and paragraphs intact.`
-        : 'Write a clean, thoughtful, Claude-style humanized YouTube description: start with 2 natural human sentences speaking directly to curious viewers, leave clean blank spacing, add crisp 00:00 Timestamps, a genuine 1-line viewer question, and 3-4 organic #hashtags. ZERO robotic AI phrases, ZERO bullet clutter on every line, ZERO markdown asterisks (**).');
+    const { curAud, systemPrompt, userPrompt } = buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly);
 
     const res = await runMasterAI({
       taskType: 'seo',
-      systemPrompt: 'You are a human YouTube Creator & Editorial Strategist (Claude-style natural clarity — NEVER sound like generic AI). Return STRICT JSON ONLY with keys: title (natural, high-CTR Hindi/Hinglish 45-85 chars written like a human creator; optional max 1 clean symbol ONLY if genuinely punchy such as 🔍, ⚠️, 📜, ⚡ — NEVER laughing smileys or formulaic filler), description (cleanly spaced, calm human narrative + 00:00 chapters + genuine CTA + #hashtags — ZERO markdown **, ZERO robotic clichés like "आज हम जिस सच को" or "प्रमाणित विश्लेषण"), tags (array of 10-14 natural real-user YouTube search phrases <= 450 chars).',
-      userPrompt: `Video Title: ${v.title}\nCurrent Edited Title: ${curTitle} (Score: ${curAud.titleScore}/100)\nDescription Rule: ${descInstruction}\nCurrent Description:\n${curDesc.slice(0, 2200)}\nCurrent Tags: ${curTags.join(', ')}\nTranscript Hint: ${String(v.transcript || '').slice(0, 1200)}`,
+      systemPrompt,
+      userPrompt,
       demoFallbackFn: () => {
+        const kit = extractChannelDescriptionKit();
         let nextDesc = curDesc;
         if (!curAud.descPassed) {
-          const addChap = !/\b\d{1,2}:\d{2}\b/.test(nextDesc) ? `\n\nTimestamps:\n00:00 संदर्भ और मुख्य सवाल\n02:30 ऐतिहासिक साक्ष्य और तुलना\n06:00 मुख्य बात और निष्कर्ष` : '';
-          const addHash = (nextDesc.match(/#[\w\u0900-\u097F]+/g) || []).length < 3 ? `\n\n#History #India #Documentary` : '';
-          nextDesc = (nextDesc.length < 90 ? `${v.title} — इस विषय से जुड़े मूल तथ्य, किताबों के संदर्भ और शांत विश्लेषण इस वीडियो में साझा किए गए हैं।\n\nअगर इस प्रसंग पर आपका कोई सवाल या संदर्भ हो, तो नीचे कमेंट में ज़रूर लिखें।` : nextDesc) + addChap + addHash;
+          const intro = nextDesc.length < 180
+            ? `${v.title}\n\nइस वीडियो में हमने इस विषय के ऐतिहासिक साक्ष्यों, प्रमुख ग्रंथों और मूल संदर्भों को सरल व व्यवस्थित ढंग से समझाया है।`
+            : nextDesc;
+          const addChap = !/\b\d{1,2}:\d{2}\b/.test(intro) ? `\n\nTimestamps:\n00:00 परिचय और मुख्य प्रश्न\n02:30 ऐतिहासिक साक्ष्य व तुलना\n06:00 मुख्य निष्कर्ष` : '';
+          const addSrc = !/(source|sources|reference|स्रोत|संदर्भ|ग्रंथ)/i.test(intro) ? `\n\nSources & References:\n• वीडियो में चर्चित प्राथमिक ऐतिहासिक ग्रंथ व अभिलेख संदर्भ` : '';
+          const addHash = (intro.match(/#[\w\u0900-\u097F]+/g) || []).length < 3 ? `\n\n#History #India #Documentary` : '';
+          nextDesc = mergeChannelKitIntoDescription(`${intro}${addChap}${addSrc}${addHash}`, v.description || curDesc);
         }
         return JSON.stringify({
           title: (curAud.titleScore >= 82 && surgicalOnly) ? curTitle : `${v.title.slice(0, 62)} — मूल तथ्य और पूरा संदर्भ`,
@@ -9680,12 +9828,12 @@ function bindViewEvents() {
       }
       if (!state.seoToggles) state.seoToggles = { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false };
       if (!curAud.descPassed && parsed.description) {
-        const d = String(parsed.description).replace(/\*{2,}/g, '').trim();
+        const d = mergeChannelKitIntoDescription(parsed.description, v.description || curDesc);
         document.getElementById('seoDescInput').value = d;
         v.optimizedDescription = d;
         state.seoToggles.afterDesc = true;
       } else if (curAud.descPassed) {
-        showToast(`✅ Description पहले से Passed (${curAud.descScore}/100) — सुरक्षित रखा गया!`);
+        showToast(`✅ Description पहले से Complete (${curAud.descScore}/100) — सुरक्षित रखा गया!`);
       }
       if (Array.isArray(parsed.tags) && parsed.tags.length) {
         v.optimizedTags = trimTagsForYouTube(parsed.tags.map(x => String(x).trim()).filter(Boolean), 480, 15);
