@@ -7841,6 +7841,22 @@ function extractWikiSearchKeywords(text, category = 'all') {
     [/अशोक|ashok/i, 'Ashoka Pillar Lion Capital Sarnath inscription'],
     [/चाणक्य|कौटिल्य|chanakya|kautilya/i, 'Chanakya statue ancient India Maurya'],
     [/चंद्रगुप्त|chandragupta/i, 'Chandragupta Maurya ancient India coin sculpture'],
+    [/समुद्रगुप्त|samudragupta/i, 'Samudragupta Gupta empire gold coin sculpture'],
+    [/हर्षवर्धन|हर्ष|harshavardhana/i, 'Harshavardhana Kannauj ancient India sculpture'],
+    [/कनिष्क|kanishka/i, 'Kanishka Kushan statue Mathura museum'],
+    [/विक्रमादित्य|vikramaditya/i, 'Vikramaditya ancient India Ujjain coin sculpture'],
+    [/कृष्णदेवराय|krishnadevaraya/i, 'Krishnadevaraya Vijayanagara Hampi statue'],
+    [/पृथ्वीराज|prithviraj/i, 'Prithviraj Chauhan portrait painting statue'],
+    [/अकबर|akbar/i, 'Emperor Akbar Mughal miniature painting portrait'],
+    [/बाबर|babur/i, 'Emperor Babur Mughal miniature portrait'],
+    [/औरंगज़ेब|औरंगजेब|aurangzeb/i, 'Emperor Aurangzeb Mughal portrait painting'],
+    [/शाहजहाँ|शाहजहां|shah jahan/i, 'Emperor Shah Jahan Mughal portrait painting'],
+    [/पोरस|porus/i, 'King Porus Alexander battle Hydaspes painting'],
+    [/सिकंदर|alexander/i, 'Alexander the Great bust statue mosaic'],
+    [/टीपू|tipu sultan/i, 'Tipu Sultan Mysore historical portrait'],
+    [/लक्ष्मीबाई|झांसी|lakshmibai|jhansi/i, 'Rani Lakshmibai of Jhansi historical portrait'],
+    [/चोल|राजराज|राजेंद्र|chola|rajaraja/i, 'Chola bronze sculpture Brihadisvara temple'],
+    [/बिंबिसार|अजातशत्रु|bimbisara|ajatashatru/i, 'Magadha Rajgir ancient India sculpture'],
     [/महाराणा प्रताप|maharana pratap/i, 'Maharana Pratap portrait painting Mewar'],
     [/शिवाजी|shivaji/i, 'Chhatrapati Shivaji Maharaj portrait statue'],
     [/शंकराचार्य|shankaracharya/i, 'Adi Shankaracharya statue sculpture'],
@@ -7878,7 +7894,12 @@ function extractWikiSearchKeywords(text, category = 'all') {
   }
   if (!base) {
     const ascii = raw.replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(w => w.length > 2).slice(0, 5).join(' ');
-    base = ascii || 'ancient Indian monument sculpture';
+    if (ascii) base = ascii;
+    else {
+      // Preserve Hindi subject keywords (e.g. राजा/सम्राट नाम) so hi.wikipedia.org finds exact entity
+      const hiWords = raw.replace(/[^\u0900-\u097F\s]/g, ' ').trim().split(/\s+/).filter(w => w.length >= 2 && !/^(और|का|की|के|में|से|को|पर|है|था|थे|क्यों|कैसे|क्या|जब|तब|एक|यह|वह|सच|झूठ|कहानी|इतिहास|वीडियो)$/.test(w)).slice(0, 4).join(' ');
+      base = hiWords || 'ancient Indian monument sculpture';
+    }
   }
   const catHint = PHOTO_CATEGORY_HINTS[category] || '';
   if (catHint && !base.toLowerCase().includes(category)) {
@@ -8223,6 +8244,40 @@ function renderThumbnailView() {
       </div>
 
       ${tl.photoSearchStatus ? `<div class="text-[10px] text-emerald-700 font-semibold">🔎 Query: ${escapeHtml(tl.photoSearchStatus)}</div>` : ''}
+
+      ${(tl.hostPhoto || tl.opponentPhoto || tl.selectedWikiUrls.length) ? `
+        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
+          <div class="flex items-center justify-between text-[10px] font-bold text-ink">
+            <span>✅ Attached to Prompt &amp; ChatGPT/Gemini (${(tl.hostPhoto ? 1 : 0) + (tl.opponentPhoto ? 1 : 0) + tl.selectedWikiUrls.length} Photos + Font Blueprint)</span>
+            ${tl.selectedWikiUrls.length ? `<button type="button" id="tlClearWikiBtn" class="text-crimson hover:underline">Clear Internet Photos</button>` : ''}
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            ${tl.hostPhoto ? `
+              <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-emeraldpro bg-black shrink-0">
+                <img src="${escapeHtml(tl.hostPhoto)}" class="w-full h-full object-cover" />
+                <span class="absolute bottom-0 inset-x-0 bg-emerald-700/90 text-white text-[8px] font-bold text-center py-0.5">My Face #1</span>
+                <button type="button" id="tlClearHostPhotoBtn" title="Remove Face" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white text-[9px] font-bold flex items-center justify-center">×</button>
+              </div>
+            ` : ''}
+            ${tl.opponentPhoto ? `
+              <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-amber-500 bg-black shrink-0">
+                <img src="${escapeHtml(tl.opponentPhoto)}" class="w-full h-full object-cover" />
+                <span class="absolute bottom-0 inset-x-0 bg-amber-600/90 text-white text-[8px] font-bold text-center py-0.5">2nd Person</span>
+              </div>
+            ` : ''}
+            <div class="px-2.5 py-2 rounded-xl bg-zinc-900 text-amber-300 border border-warmborder text-[10px] font-bold shrink-0">
+              🔤 Font: ${escapeHtml((tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', ''))} (${tl.lineMode === '1line' ? '1-Line' : '2-Line'})
+            </div>
+            ${tl.selectedWikiUrls.map((u, idx) => `
+              <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-ink bg-black shrink-0">
+                <img src="${escapeHtml(u)}" class="w-full h-full object-cover" />
+                <span class="absolute bottom-0 inset-x-0 bg-black/80 text-white text-[8px] font-bold text-center py-0.5">Ref #${idx + 1}</span>
+                <button type="button" data-wiki-remove-url="${idx}" class="wiki-remove-url-btn absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-crimson text-white text-[9px] font-bold flex items-center justify-center">×</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
 
       ${tl.wikiImages.length ? `
         <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
@@ -10979,15 +11034,45 @@ function bindViewEvents() {
   const dlRef = document.getElementById('dlRefSheetBtn');
   if (dlRef) dlRef.addEventListener('click', () => downloadCombinedReferenceSheet(state.thumbLab));
 
+  document.getElementById('tlClearHostPhotoBtn')?.addEventListener('click', () => {
+    const y = window.scrollY;
+    state.thumbLab.hostPhoto = null;
+    saveState();
+    rebuildThumbVariantsIfReady();
+    renderAll();
+    window.scrollTo(0, y);
+  });
+  document.getElementById('tlClearWikiBtn')?.addEventListener('click', () => {
+    const y = window.scrollY;
+    state.thumbLab.selectedWikiUrls = [];
+    saveState();
+    rebuildThumbVariantsIfReady();
+    renderAll();
+    window.scrollTo(0, y);
+  });
+  document.querySelectorAll('.wiki-remove-url-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const y = window.scrollY;
+      const idx = Number(btn.getAttribute('data-wiki-remove-url'));
+      if (Array.isArray(state.thumbLab.selectedWikiUrls)) state.thumbLab.selectedWikiUrls.splice(idx, 1);
+      saveState();
+      rebuildThumbVariantsIfReady();
+      renderAll();
+      window.scrollTo(0, y);
+    });
+  });
+
   // Shared helper to collect real DataURL images (Host + Font Blueprint + Opponent + converted Wiki URLs)
   const buildStrictPrompt = (vr) => {
     const tl = state.thumbLab;
+    const fontFam = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
     const refs = [];
-    if (tl.hostPhoto) refs.push('Host Photo (Attached)');
+    if (tl.hostPhoto) refs.push('IMAGE #1: Creator Face Photo (Attached — keep 99% exact face)');
+    refs.push(`IMAGE #2: Exact "${fontFam}" Typography Blueprint PNG (Attached — match this exact font weight, Devanagari matras, Gold #FFD700 Line-1 & White #FFFFFF Line-2 style)`);
     if (tl.opponentPhoto) refs.push('Opponent Photo (Attached)');
-    tl.selectedWikiUrls.forEach((u, i) => refs.push(`Evidence Photo #${i + 1}: ${u}`));
-    const lockLine = tl.strictPhotoLock && refs.length
-      ? `\n\nSTRICT ATTACHED IMAGE LOCK: Composite ONLY these attached reference photos (${refs.join(' | ')}) as-is with Camera Raw color grading. Never replace them with unrelated subjects.`
+    (tl.selectedWikiUrls || []).forEach((u, i) => refs.push(`Evidence Photo #${i + 1}: ${u}`));
+    const lockLine = refs.length
+      ? `\n\nATTACHED ASSETS & TYPOGRAPHY LOCK:\n${refs.map(r => `• ${r}`).join('\n')}${tl.strictPhotoLock ? '\n• STRICT PHOTO LOCK: Composite ONLY these attached reference photos as-is without replacing subjects.' : ''}`
       : '';
     return vr.prompt + lockLine;
   };
@@ -11198,8 +11283,13 @@ function bindViewEvents() {
       if (!vr) return;
       const fullP = buildStrictPrompt(vr);
 
-      // Copy & open target IMMEDIATELY on user click (before any await) so browsers never block Clipboard or Popup!
+      // Copy & push immediate cached images to Chrome Bridge BEFORE opening tab so extension receives them right away!
       copyText(fullP, `Variant ${vr.id} Prompt copied for ${target === 'gemini' ? 'Gemini' : 'ChatGPT'}!`);
+      const tl = state.thumbLab;
+      const fontFamNow = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
+      const fontPngNow = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFamNow, tl.lineMode || '2line');
+      const immediateImgs = [tl.hostPhoto, fontPngNow, tl.opponentPhoto, ...(tl.selectedWikiUrls || []).map(u => tl.wikiDataUrlCache?.[u])].filter(s => s && String(s).startsWith('data:image/'));
+      sendToChromeBridgeExtension(target, fullP, immediateImgs);
       const imgsPromise = collectAttachedThumbImages(vr);
 
       const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
