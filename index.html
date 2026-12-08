@@ -629,7 +629,7 @@ let state = {
   logs: [],
   providers: AI_PROVIDERS_CATALOG.map(p => ({ ...p, apiKey: '', enabled: true, status: 'idle' })),
   customLogo: null,
-  oauth: { clientId: '', accessToken: '', tokenExpiresAt: 0, loggedIn: false, connected: false, channelTitle: '', ytApiKey: '', quickHandle: '' },
+  oauth: { clientId: '', clientSecret: '', refreshToken: '', accessToken: '', tokenExpiresAt: 0, loggedIn: false, connected: false, channelTitle: '', ytApiKey: '', quickHandle: '' },
   chatMessages: [
     { role: 'assistant', provider: 'SSIRO Master Manager', text: 'नमस्ते! SSIRO YT OS का नया फ़्रेश वर्कस्पेस तैयार है। शुरू करने के लिए अपना YouTube OAuth जोड़ें, Studio CSV अपलोड करें, या Thumbnail Lab / Live Clipper में अपना टाइटल, PDF या ट्रांसक्रिप्ट डालें।' }
   ],
@@ -838,6 +838,18 @@ function vaultDecryptStr(cipher) {
     return new TextDecoder().decode(out);
   } catch (e) { return ''; }
 }
+// A cipher this device cannot read right now (e.g. vault key briefly unavailable) is kept as-is, never overwritten with ''.
+const _lockedCipher = {};
+function vdec(cipher, slot) {
+  const c = String(cipher || '');
+  const d = vaultDecryptStr(c);
+  if (!d && c.startsWith('ENCv2:')) _lockedCipher[slot] = c; else delete _lockedCipher[slot];
+  return d;
+}
+function venc(plain, slot) {
+  if (plain) { delete _lockedCipher[slot]; return vaultEncryptStr(plain); }
+  return _lockedCipher[slot] || '';
+}
 function initVaultKey() {
   const finish = (k) => { VAULT_KEY = k; VAULT_READY = true; };
   const fallback = () => { // IndexedDB unavailable (rare private modes): per-browser key in localStorage
@@ -852,7 +864,11 @@ function initVaultKey() {
       if (typeof indexedDB === 'undefined') { fallback(); resolve(); return; }
       const req = indexedDB.open('ssiro_vault_keys', 1);
       req.onupgradeneeded = () => { try { req.result.createObjectStore('k'); } catch (e) {} };
-      req.onerror = () => { fallback(); resolve(); };
+      req.onerror = () => {
+        const tries = (initVaultKey._tries = (initVaultKey._tries || 0) + 1);
+        if (tries < 4) { setTimeout(() => initVaultKey().then(resolve), 400 * tries); return; }
+        fallback(); resolve();
+      };
       req.onsuccess = () => {
         try {
           const db = req.result, tx = db.transaction('k', 'readwrite'), st = tx.objectStore('k'), g = st.get('device');
@@ -1127,7 +1143,7 @@ function applySavedStateObj(saved) {
       const match = saved.providers.find(x => x.id === cat.id);
       const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash'];
       const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model;
-      const decKey = vaultDecryptStr(match?.apiKey || '');
+      const decKey = vdec(match?.apiKey || '', `prov_${cat.id}`);
       return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? 'ready' : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
     });
   }
@@ -1141,11 +1157,13 @@ function applySavedStateObj(saved) {
     state.oauth = {
       ...state.oauth,
       ...saved.oauth,
-      clientId: vaultDecryptStr(saved.oauth.clientId || ''),
-      ytApiKey: vaultDecryptStr(saved.oauth.ytApiKey || ''),
+      clientId: vdec(saved.oauth.clientId || '', 'oa_cid'),
+      ytApiKey: vdec(saved.oauth.ytApiKey || '', 'oa_ytk'),
+      clientSecret: vdec(saved.oauth.clientSecret || '', 'oa_sec'),
+      refreshToken: vdec(saved.oauth.refreshToken || '', 'oa_rt'),
       accessToken: tokValid ? decTok : '',
       tokenExpiresAt: tokValid ? expAt : 0,
-      loggedIn: Boolean(saved.oauth.loggedIn || tokValid),
+      loggedIn: Boolean(saved.oauth.loggedIn || tokValid || saved.oauth.refreshToken),
       connected: tokValid
     };
   }
@@ -1331,7 +1349,7 @@ function saveState() {
     autopilot: state.autopilot,
     dailySafeCap: state.dailySafeCap,
     scheduleHours: state.scheduleHours,
-    providers: state.providers.map(p => ({ id: p.id, apiKey: vaultEncryptStr(p.apiKey), model: p.model, enabled: p.enabled })),
+    providers: state.providers.map(p => ({ id: p.id, apiKey: venc(p.apiKey, `prov_${p.id}`), model: p.model, enabled: p.enabled })),
     theme: state.theme,
     selectedChannel: state.selectedChannel,
     repurposeMode: state.repurposeMode,
@@ -1382,8 +1400,10 @@ function saveState() {
       cooldownSec: state.ssiroSmart.cooldownSec
     },
     oauth: {
-      clientId: vaultEncryptStr(state.oauth.clientId),
-      ytApiKey: vaultEncryptStr(state.oauth.ytApiKey),
+      clientId: venc(state.oauth.clientId, 'oa_cid'),
+      ytApiKey: venc(state.oauth.ytApiKey, 'oa_ytk'),
+      clientSecret: venc(state.oauth.clientSecret, 'oa_sec'),
+      refreshToken: venc(state.oauth.refreshToken, 'oa_rt'),
       accessToken: vaultEncryptStr(state.oauth.accessToken || ''),
       tokenExpiresAt: Number(state.oauth.tokenExpiresAt || 0),
       loggedIn: Boolean(state.oauth.loggedIn || state.oauth.connected),
@@ -6900,6 +6920,95 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
   }
 }
 
+// ============ STAY LOGGED IN (refresh token, like vidIQ) ============
+const YT_OAUTH_SCOPES = 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email';
+function applyFreshAccessToken(accessToken, expiresIn) {
+  const expMs = Date.now() + (Math.max(300, Number(expiresIn) || 3500) * 1000);
+  state.oauth.accessToken = accessToken;
+  state.oauth.tokenExpiresAt = expMs;
+  state.oauth.loggedIn = true;
+  state.oauth.connected = true;
+  const ch = state.savedChannels.find(x => x.id === state.selectedChannel);
+  if (ch) { ch.accessToken = accessToken; ch.tokenExpiresAt = expMs; }
+  saveState();
+}
+let __rtPromise = null;
+function refreshAccessTokenNow() {
+  const o = state.oauth;
+  if (!o.refreshToken || !o.clientId || !o.clientSecret) return Promise.resolve(false);
+  if (__rtPromise) return __rtPromise;
+  __rtPromise = (async () => {
+    try {
+      const r = await __origFetch('https://oauth2.googleapis.com/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: o.clientId, client_secret: o.clientSecret, refresh_token: o.refreshToken, grant_type: 'refresh_token' })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.access_token) {
+        const wasOff = !state.oauth.connected;
+        applyFreshAccessToken(j.access_token, j.expires_in);
+        if (j.refresh_token) { state.oauth.refreshToken = j.refresh_token; saveState(); }
+        if (wasOff) { try { renderHeaderAndPoolStatus(); } catch (e) {} }
+        return true;
+      }
+      if (j.error === 'invalid_grant') { // revoked or expired by Google — ask once to log in again
+        state.oauth.refreshToken = ''; state.oauth.connected = false; saveState();
+        showToast('Google login फिर से करें (permission हट गई थी)', 'info');
+        try { renderAll(); } catch (e) {}
+      }
+      return false;
+    } catch (e) { return false; } // offline: keep everything, retry later
+    finally { setTimeout(() => { __rtPromise = null; }, 0); }
+  })();
+  return __rtPromise;
+}
+async function ensureFreshToken(force = false) {
+  const o = state.oauth;
+  if (!o.refreshToken) return Boolean(o.accessToken);
+  if (!force && o.accessToken && Date.now() < (o.tokenExpiresAt || 0) - 5 * 60000) return true;
+  return refreshAccessTokenNow();
+}
+// Every Google API call gets a valid token automatically; a 401 refreshes and retries once.
+const __origFetch = window.fetch.bind(window);
+window.fetch = async function (input, init) {
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  if (!state?.oauth?.refreshToken || !/googleapis\.com\//.test(url) || url.includes('oauth2.googleapis.com/token') || !init?.headers) return __origFetch(input, init);
+  const getAuth = (h) => (h instanceof Headers ? h.get('Authorization') : (h.Authorization || h.authorization)) || '';
+  const setAuth = (h, v) => { if (h instanceof Headers) { const n = new Headers(h); n.set('Authorization', v); return n; } const n = { ...h }; delete n.authorization; n.Authorization = v; return n; };
+  if (!/^Bearer ya29\./.test(getAuth(init.headers))) return __origFetch(input, init);
+  await ensureFreshToken();
+  let res = await __origFetch(input, { ...init, headers: setAuth(init.headers, `Bearer ${state.oauth.accessToken}`) });
+  if (res.status === 401 && await ensureFreshToken(true)) res = await __origFetch(input, { ...init, headers: setAuth(init.headers, `Bearer ${state.oauth.accessToken}`) });
+  return res;
+};
+function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false } = {}) {
+  const o = state.oauth;
+  const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+  const client = google.accounts.oauth2.initCodeClient({
+    client_id: o.clientId, scope: YT_OAUTH_SCOPES, ux_mode: 'popup', select_account: true,
+    ...(curCh?.email ? { login_hint: curCh.email } : {}),
+    callback: async (resp) => {
+      if (!resp?.code) { showToast('Google Sign-In रद्द या विफल हुआ', 'error'); return; }
+      try {
+        const r = await __origFetch('https://oauth2.googleapis.com/token', {
+          method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ code: resp.code, client_id: o.clientId, client_secret: o.clientSecret, redirect_uri: 'postmessage', grant_type: 'authorization_code' })
+        });
+        const j = await r.json();
+        if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
+        if (j.refresh_token) state.oauth.refreshToken = j.refresh_token;
+        applyFreshAccessToken(j.access_token, j.expires_in);
+        if (!state.oauth.refreshToken) showToast('Google ने permanent key नहीं दी — myaccount.google.com/permissions में इस app को हटाकर फिर login करें', 'info');
+        else showToast('✅ हमेशा के लिए login — logout तक नहीं हटेगा');
+        if (autoSync || state.videos.length === 0) await syncChannelWithToken(j.access_token, { keepCurrentTab });
+        else { closeModal(); renderAll(); }
+      } catch (e) {
+        showToast(`❌ Login: ${e.message || e} — Client Secret जाँचें`, 'error');
+      }
+    }
+  });
+  client.requestCode();
+}
 function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, clientIdOverride = '', keepCurrentTab = false } = {}) {
   const cid = (clientIdOverride || state.oauth.clientId || '').trim();
   if (!cid) {
@@ -6913,6 +7022,7 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
     showToast('Google Sign-In library loading — कृपया 2 सेकंड बाद फिर दबाएँ', 'info');
     return false;
   }
+  if (state.oauth.clientSecret) { startCodeFlowLogin({ autoSync, keepCurrentTab }); return true; }
   const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
   const needsAccurateResync = !curCh?.typeVerified || curCh.typeVerified < 3;
   const clientConfig = {
@@ -6960,6 +7070,8 @@ function logoutYouTubeAccount() {
       google.accounts.oauth2.revoke(tok, () => {});
     }
   } catch (e) {}
+  try { if (state.oauth.refreshToken) __origFetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(state.oauth.refreshToken)}`, { method: 'POST' }).catch(() => {}); } catch (e) {}
+  state.oauth.refreshToken = '';
   state.oauth.accessToken = '';
   state.oauth.tokenExpiresAt = 0;
   state.oauth.connected = false;
@@ -6972,6 +7084,7 @@ function logoutYouTubeAccount() {
 }
 
 function attemptSilentOAuthRefresh() {
+  if (state.oauth.refreshToken) { ensureFreshToken().then(ok => { if (ok) { try { renderAll(); } catch (e) {} setTimeout(() => runBackgroundTracking(), 1500); } }); return; }
   if (!state.oauth.loggedIn || (state.oauth.connected && state.oauth.accessToken)) return;
   const cid = (state.oauth.clientId || '').trim();
   if (!cid || !window.google?.accounts?.oauth2) return;
@@ -7086,6 +7199,8 @@ function openChannelConnectModal() {
         <div class="flex items-center justify-between gap-2">
           <label class="text-[11px] font-bold text-ink">Google OAuth Client ID</label>
         </div>
+        <input id="modalOauthSecretIn" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (हमेशा login)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
+        ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 हमेशा login चालू</div>' : ''}
         <input id="modalOauthClientIdIn" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white focus:outline-none focus:border-ink" />
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <button id="modalGoogleSignInBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth (Connect / Add)</button>
@@ -7122,10 +7237,12 @@ function openChannelConnectModal() {
   document.getElementById('modalFastReconnectBtn')?.addEventListener('click', () => triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: false }));
   document.getElementById('modalGoogleSignInBtn')?.addEventListener('click', () => {
     const cid = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
+    state.oauth.clientSecret = (document.getElementById('modalOauthSecretIn')?.value || '').trim();
     triggerGoogleOAuthConnect({ fastReconnect: false, autoSync: true, clientIdOverride: cid });
   });
   document.getElementById('modalSaveOauthBtn')?.addEventListener('click', () => {
     state.oauth.clientId = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
+    state.oauth.clientSecret = (document.getElementById('modalOauthSecretIn')?.value || '').trim();
     const mTok = (document.getElementById('modalOauthTokenIn')?.value || '').trim();
     if (mTok) { state.oauth.accessToken = mTok; state.oauth.connected = true; }
     saveState();
@@ -11312,6 +11429,8 @@ function renderAutopilotView() {
 
         <div class="space-y-2">
           <input id="oauthClientIdInput" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          <input id="oauthSecretInput" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (हमेशा login)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 हमेशा login चालू</div>' : ''}
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button id="googleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth</button>
             <button id="saveOauthBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save ID</button>
@@ -14676,6 +14795,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   const saveOauth = document.getElementById('saveOauthBtn');
   if (saveOauth) saveOauth.addEventListener('click', () => {
     state.oauth.clientId = document.getElementById('oauthClientIdInput').value.trim();
+    state.oauth.clientSecret = (document.getElementById('oauthSecretInput')?.value || '').trim();
     state.oauth.accessToken = document.getElementById('oauthTokenInput').value.trim();
     state.oauth.connected = Boolean(state.oauth.accessToken);
     saveState();
@@ -14698,6 +14818,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   const gsiBtn = document.getElementById('googleSignInBtn');
   if (gsiBtn) gsiBtn.addEventListener('click', () => {
     const cid = (document.getElementById('oauthClientIdInput')?.value || state.oauth.clientId || '').trim();
+    state.oauth.clientSecret = (document.getElementById('oauthSecretInput')?.value || state.oauth.clientSecret || '').trim();
     triggerGoogleOAuthConnect({ fastReconnect: false, autoSync: true, clientIdOverride: cid });
   });
 
@@ -15107,6 +15228,9 @@ try { if (document.fonts?.load) ['Khand', 'Anton', 'Bebas Neue', 'Montserrat', '
 initVaultKey().then(() => { loadState(); saveState(); try { renderAll(); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
+setInterval(() => { if (state.oauth.refreshToken) ensureFreshToken(); }, 10 * 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.oauth.refreshToken) ensureFreshToken().then(ok => { if (ok) renderHeaderAndPoolStatus?.(); }); });
+window.addEventListener('online', () => { if (state.oauth.refreshToken) ensureFreshToken(); });
 let deferredPwaPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
