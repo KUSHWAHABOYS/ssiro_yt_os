@@ -493,7 +493,7 @@ const REVENUE_RPM_PRESETS = {
 };
 
 const AGENT_MODULES = [
-  { id: 'dashboard', label: 'Command Home', sub: 'Bento Overview', icon: 'layout-grid', status: 'Live', hindi: 'यहाँ आपके पूरे चैनल की हेल्थ, कमज़ोर वीडियो के फ़िक्स, लाइव स्ट्रीम कट्स और 24/7 एजेंट की रिपोर्ट एक साथ दिखती है।' },
+  { id: 'dashboard', label: 'Command Home', sub: 'Overview', icon: 'layout-grid', status: 'Live', hindi: 'यहाँ आपके पूरे चैनल की हेल्थ, कमज़ोर वीडियो के फ़िक्स, लाइव स्ट्रीम कट्स और 24/7 एजेंट की रिपोर्ट एक साथ दिखती है।' },
   { id: 'impact', label: 'Impact & Fixed', sub: 'CTR, ROI & Wait Log', icon: 'trending-up', status: 'ROI', hindi: 'यहाँ उन सभी वीडियो का स्थायी रिकॉर्ड दिखता है जिन पर सॉफ्टवेयर ने काम किया है — 14-दिन का वेट पीरियड, पहले vs बाद का CTR, व्यूज़ और परफॉर्मेंस स्कोर।' },
   { id: 'full_audit', label: 'Channel Full Audit', sub: 'Analytics, Brain & Plan', icon: 'clipboard-check', status: 'Live', hindi: 'यहाँ YouTube का असली एनालिटिक्स डेटा, चैनल का प्रारूप/स्किल मेमोरी, सभी एजेंट्स की रिपोर्ट और आगे बढ़ने का डेली प्लान मिलता है।' },
   { id: 'doctor', label: 'Channel Doctor', sub: 'Retention X-Ray', icon: 'stethoscope', status: 'Active', hindi: 'हर वीडियो का Health Score, Retention Drop-off और Views Velocity देखकर बताता है कि वीडियो क्यों नहीं चल रहा।' },
@@ -1074,7 +1074,7 @@ function classifyYouTubeVideoType(item, shortsSet = new Set(), liveSet = new Set
 }
 
 function normalizeCachedVideos(videos = [], channelTypeVersion = 0) {
-  const mapped = (videos || []).map(vid => {
+  const mapped = (videos || []).filter(vid => !isPhantomVideo(vid)).map(vid => {
     const dur = parseIsoDuration(vid.duration || '');
     const ver = Number(vid.typeVerified || channelTypeVersion || 0);
     let fixedType = vid.type || 'Video';
@@ -6982,12 +6982,12 @@ function renderXrayScanOverlayHtml(label = '🔬 AI VISION X-RAY SCANNING...') {
 function renderThumbnailArt(video, useNew = false, compact = false) {
   const label = useNew ? video.thumbTextNew : video.thumbTextOld;
   const badge = compact ? (video.duration || (useNew ? 'NEW' : 'VID')) : (useNew ? 'AI' : (video.duration || 'VID'));
-  const safeThumb = sanitizeImageUrl(video.thumbUrl);
+  const safeThumb = sanitizeImageUrl(video.thumbUrl || (/^[\w-]{11}$/.test(String(video.id || '')) ? `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg` : ''));
   const typeColor = video.type === 'Short' ? 'bg-crimson text-white' : video.type === 'Live' ? 'bg-amberpro text-white' : 'bg-black/75 text-white';
   if (safeThumb) {
     return `
       <div class="group relative rounded-xl overflow-hidden bg-zinc-950 aspect-video w-full border border-warmborder flex items-center justify-center">
-        <img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-contain" loading="lazy" />
+        <img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-cover" loading="lazy" />
         <span class="absolute top-2 left-2 text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${typeColor} shadow-sm">${escapeHtml(video.type || 'Video')}</span>
         ${useNew ? `<span class="absolute top-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-md bg-emeraldpro text-white shadow-sm">SEO Fixed ✓</span>` : ''}
         <span class="absolute bottom-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-md bg-black/85 text-white font-mono">${escapeHtml(video.duration || badge)}</span>
@@ -6998,7 +6998,7 @@ function renderThumbnailArt(video, useNew = false, compact = false) {
     `;
   }
   return `
-    <div class="thumb-art-card group relative rounded-xl overflow-hidden bg-gradient-to-br ${video.thumbBg} aspect-video p-3 w-full flex flex-col justify-between text-white select-none border border-black/10">
+    <div class="thumb-art-card group relative rounded-xl overflow-hidden bg-gradient-to-br ${video.thumbBg || 'from-zinc-900 via-stone-800 to-neutral-900'} aspect-video p-3 w-full flex flex-col justify-between text-white select-none border border-black/10">
       <div class="flex items-center justify-between gap-1">
         <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${typeColor} truncate">${escapeHtml(video.type || 'Video')}</span>
         <span class="text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${useNew ? 'bg-emeraldpro text-white' : 'bg-black/75 text-white'} font-mono">${escapeHtml(badge)}</span>
@@ -7021,6 +7021,18 @@ function showOAuthSetupGuideModal() {
   `);
 }
 
+// A scheduled live / premiere that never actually happened (YouTube keeps it in uploads with 0 duration)
+function isPhantomVideo(x) {
+  if (!x) return true;
+  const lbc = String(x.snippet?.liveBroadcastContent || '').toLowerCase();
+  if (lbc === 'upcoming') return true;
+  const ls = x.liveStreamingDetails;
+  if (ls && !ls.actualStartTime && lbc !== 'live') return true;
+  const iso = x.contentDetails?.duration ?? x.duration;
+  const secs = parseIsoDuration(iso || '').seconds;
+  const views = Number(x.statistics?.viewCount ?? x.views ?? 0);
+  return Boolean(iso) && secs === 0 && views === 0 && lbc !== 'live';
+}
 function mapYtApiItemToVideo(item, chId, shortsSet, liveSet, retentionMap = {}, videosSet = new Set()) {
   const views = parseInt(item.statistics?.viewCount || '0', 10);
   const likes = parseInt(item.statistics?.likeCount || '0', 10);
@@ -7115,7 +7127,7 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
       const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${allIds.slice(i, i + 50).join(',')}&key=${encodeURIComponent(apiKey)}`);
       if (vRes.ok) { const vd = await vRes.json(); allItems.push(...(vd.items || [])); }
     }
-    const vids = hydrateVideosWithFixHistory(allItems.map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, {}, videosSet)));
+    const vids = hydrateVideosWithFixHistory(allItems.filter(it => !isPhantomVideo(it)).map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, {}, videosSet)));
     state.videos = vids;
     const ex = state.savedChannels.findIndex(x => x.id === chItem.id);
     if (ex < 0 && state.savedChannels.length >= MAX_CONNECTED_CHANNELS) {
@@ -7215,7 +7227,7 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
         }
       }
     } catch (e) { /* Analytics optional fallback */ }
-    state.videos = hydrateVideosWithFixHistory(allItems.map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, retentionMap, videosSet)));
+    state.videos = hydrateVideosWithFixHistory(allItems.filter(it => !isPhantomVideo(it)).map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, retentionMap, videosSet)));
     // Fetch real per-second audienceWatchRatio curves for the latest 3 videos via YouTube Analytics API
     await Promise.all(state.videos.slice(0, 3).map(async (vid) => {
       const rc = await fetchRealVideoRetentionCurve(vid.id, token, vid.publishedAt);
@@ -7970,7 +7982,7 @@ function renderDashboardView() {
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Channel Avg CTR</div><div class="mt-1 text-2xl font-extrabold text-ink">—</div></div>
         <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Avg Retention</div><div class="mt-1 text-2xl font-extrabold text-ink">—</div></div>
-        <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Monitored Videos</div><div class="mt-1 text-2xl font-extrabold text-ink">0</div></div>
+        <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Videos Tracked</div><div class="mt-1 text-2xl font-extrabold text-ink">0</div></div>
         <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Auto-Fixes Ready</div><div class="mt-1 text-2xl font-extrabold text-emeraldpro">0</div></div>
       </div>
 
@@ -8016,9 +8028,9 @@ function renderDashboardView() {
   }
 
   const realCtrVids = state.videos.filter(x => !x.ctrEstimated && x.ctr > 0);
-  const avgCtr = realCtrVids.length ? `${(realCtrVids.reduce((s, x) => s + x.ctr, 0) / realCtrVids.length).toFixed(1)}%` : 'CSV Needed';
+  const avgCtr = realCtrVids.length ? `${(realCtrVids.reduce((s, x) => s + x.ctr, 0) / realCtrVids.length).toFixed(1)}%` : '—';
   const realRetVids = state.videos.filter(x => (x.retentionReal || String(x.id || '').startsWith('vid_')) && x.avgRetention > 0);
-  const avgRet = realRetVids.length ? `${Math.round(realRetVids.reduce((s, x) => s + x.avgRetention, 0) / realRetVids.length)}%` : 'OAuth Sync';
+  const avgRet = realRetVids.length ? `${Math.round(realRetVids.reduce((s, x) => s + x.avgRetention, 0) / realRetVids.length)}%` : '—';
   const fixQueue = getAutoFixQueueVideos(state.videos);
   const healthCounts = state.videos.reduce((acc, x) => { const c = x.health?.code; if (c) acc[c] = (acc[c] || 0) + 1; if (x.health?.real) acc.real++; if (x.health?.contentOnly) acc.contentOnly++; return acc; }, { real: 0, contentOnly: 0 });
   const cooldownSummary = getCooldownWaitingSummary(state.videos);
@@ -8118,25 +8130,25 @@ function renderDashboardView() {
       <div class="bento-card p-4">
         <div class="text-[11px] font-medium text-muted">Channel Avg CTR</div>
         <div class="mt-1 flex items-baseline gap-2">
-          <span class="text-xl sm:text-2xl font-extrabold text-ink">${avgCtr}</span>
+          <span class="text-2xl font-extrabold text-ink">${avgCtr}</span>${avgCtr === '—' ? '<span class="text-[10px] text-muted">needs Analytics</span>' : ''}
         </div>
       </div>
       <div class="bento-card p-4">
         <div class="text-[11px] font-medium text-muted">Avg Retention</div>
         <div class="mt-1 flex items-baseline gap-2">
-          <span class="text-2xl font-extrabold text-ink">${avgRet}</span>
+          <span class="text-2xl font-extrabold text-ink">${avgRet}</span>${avgRet === '—' ? '<span class="text-[10px] text-muted">needs Analytics</span>' : ''}
         </div>
       </div>
       <div class="bento-card p-4">
-        <div class="text-[11px] font-medium text-muted">Monitored Videos</div>
+        <div class="text-[11px] font-medium text-muted">Videos Tracked</div>
         <div class="mt-1 flex items-baseline gap-2">
           <span class="text-2xl font-extrabold text-ink">${state.videos.length}</span>
         </div>
       </div>
       <button id="dashAutoFixKpiCard" type="button" class="bento-card p-4 text-left hover:border-crimson transition cursor-pointer group">
         <div class="flex items-center justify-between text-[11px] font-medium text-muted">
-          <span>Auto-Fixes Ready</span>
-          <span class="text-[10px] font-bold text-crimson group-hover:underline">View List →</span>
+          <span>Fixes Ready</span>
+          <span class="text-[10px] font-bold text-crimson group-hover:underline">View →</span>
         </div>
         <div class="mt-1 flex items-baseline gap-2 flex-wrap">
           <span class="text-2xl font-extrabold ${pendingFixes > 0 ? 'text-crimson' : 'text-emeraldpro'}">${pendingFixes}</span>
@@ -8153,20 +8165,13 @@ function renderDashboardView() {
           <div class="flex items-center justify-between gap-1.5">
             <h2 class="text-[13px] sm:text-sm font-bold text-ink flex items-center gap-1.5 min-w-0">
               <span class="w-2 h-2 rounded-full bg-crimson shrink-0"></span>
-              <span class="truncate">${state.videos[0]?.id === v.id ? 'Latest Video Diagnosis' : 'Video Diagnosis & Auto-Fix'}</span>
-              ${state.videos[0]?.id === v.id ? '<span class="px-1.5 py-0.5 rounded-full bg-crimson text-white text-[9px] font-extrabold uppercase tracking-wider shrink-0">Latest</span>' : ''}
+              <span class="truncate">${state.videos[0]?.id === v.id ? 'Latest Video' : 'Selected Video'}</span>
             </h2>
-            <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg shrink-0 ${v.healthScore >= 75 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-red-50 text-crimson border border-red-200/70'}">Health ${v.healthScore}/100</span>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg shrink-0 ${(v.healthScore ?? 0) >= 75 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-red-50 text-crimson border border-red-200/70'}">SEO ${Math.round(v.healthScore ?? videoSeoScore(v) ?? 0)}/100</span>
           </div>
           <div class="space-y-2.5">
             <div id="dashThumbInspectBtn" class="cursor-pointer rounded-2xl overflow-hidden hover:ring-2 hover:ring-crimson transition" title="Open thumbnail & status">
               ${renderThumbnailArt(v, v.applied, false)}
-            </div>
-            <div class="flex flex-wrap gap-1.5 content-start">
-              ${v.issues.map(iss => {
-                const isOk = v.applied || iss === 'Healthy Metadata' || iss.startsWith('Updated by');
-                return `<span class="text-[11px] font-semibold px-2.5 py-1 rounded-lg ${isOk ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${escapeHtml(iss)}</span>`;
-              }).join('')}
             </div>
           </div>
           ${(() => {
@@ -8247,8 +8252,8 @@ function renderDashboardView() {
       <div class="lg:col-span-6 flex flex-col gap-4 h-full">
         <div class="bento-card p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
           <div class="flex items-center justify-between gap-2">
-            <div><h2 class="text-sm font-bold text-ink">${v.type === 'Live' || v.type === 'Live Stream' ? 'Live Stream Cut &amp; Viral Shorts' : v.type === 'Short' ? 'Short Retention &amp; Clip Breakdown' : 'Video Retention Curve &amp; Clips'}</h2><p class="text-[11px] text-muted">Audience Retention Curve (${escapeHtml(v.type || 'Video')} • ${escapeHtml(v.duration || '0:00')})</p></div>
-            <button id="dashGoClipperBtn" class="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800 transition shrink-0">FFmpeg Clips</button>
+            <div><h2 class="text-sm font-bold text-ink">${v.type === 'Live' || v.type === 'Live Stream' ? 'Live Cuts' : 'Retention'}</h2><p class="text-[11px] text-muted">${escapeHtml(v.type || 'Video')} · ${escapeHtml(v.duration || '0:00')}</p></div>
+            <button id="dashGoClipperBtn" class="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800 transition shrink-0">✂️ Clips</button>
           </div>
           <div class="grid grid-cols-4 gap-2 text-center">
             <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
@@ -8257,11 +8262,11 @@ function renderDashboardView() {
             </div>
             <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
               <div class="text-[10px] text-muted">CTR</div>
-              <div class="text-xs sm:text-sm font-extrabold text-ink">${!v.ctrEstimated && v.ctr > 0 ? `${v.ctr}%` : 'CSV Needed'}</div>
+              <div class="text-xs sm:text-sm font-extrabold text-ink">${!v.ctrEstimated && v.ctr > 0 ? `${v.ctr}%` : '—'}</div>
             </div>
             <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
               <div class="text-[10px] text-muted">Retention</div>
-              <div class="text-xs sm:text-sm font-extrabold text-ink">${(v.retentionReal || String(v.id || '').startsWith('vid_')) && v.avgRetention > 0 ? `${v.avgRetention}%` : 'N/A'}</div>
+              <div class="text-xs sm:text-sm font-extrabold text-ink">${(v.retentionReal || String(v.id || '').startsWith('vid_')) && v.avgRetention > 0 ? `${v.avgRetention}%` : '—'}</div>
             </div>
             <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
               <div class="text-[10px] text-muted">Score</div>
@@ -8269,10 +8274,6 @@ function renderDashboardView() {
             </div>
           </div>
           <div class="relative flex-1 min-h-[210px] lg:min-h-[260px] w-full"><canvas id="dashRetentionCanvas"></canvas></div>
-        </div>
-        <div class="bento-card p-4 shrink-0 flex items-center justify-between gap-3">
-          <div><div class="text-xs font-bold text-ink">Thumbnail Studio (A/B/C)</div></div>
-          <button id="dashOpenThumbLab" class="px-3 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 shrink-0">Open Thumbnail Lab</button>
         </div>
       </div>
     </div>
@@ -8293,22 +8294,22 @@ function renderDashboardView() {
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-emeraldpro pulse-dot"></span>
-              <h2 class="text-xs sm:text-sm font-bold text-ink">Channel Video Feed</h2>
+              <h2 class="text-xs sm:text-sm font-bold text-ink">Recent Videos</h2>
               <span class="text-[10px] text-muted hidden sm:inline">Auto-sliding (${showIdx + 1}/${sortedRecent.length})</span>
             </div>
             <div class="flex items-center gap-1">
-              <button type="button" id="dashShowcasePrev" class="w-7 h-7 rounded-lg bg-[#F7F6F2] border border-warmborder hover:border-ink text-xs font-bold">‹</button>
-              <button type="button" id="dashShowcaseNext" class="w-7 h-7 rounded-lg bg-[#F7F6F2] border border-warmborder hover:border-ink text-xs font-bold">›</button>
+              <button type="button" id="dashShowcasePrev" class="w-8 h-8 rounded-lg bg-[#F7F6F2] border border-warmborder hover:border-ink text-sm font-bold">‹</button>
+              <button type="button" id="dashShowcaseNext" class="w-8 h-8 rounded-lg bg-[#F7F6F2] border border-warmborder hover:border-ink text-sm font-bold">›</button>
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 ssiro-slide-in">
             ${showcaseSlice.map(sv => {
               const st = getVideoFixStatus(sv);
               return `
-                <div data-pick-dash-vid="${escapeHtml(sv.id)}" class="dash-pick-vid-card cursor-pointer rounded-2xl border ${sv.id === v.id ? 'border-crimson bg-red-50/20' : 'border-warmborder bg-[#F7F6F2] hover:border-ink'} p-2.5 flex gap-3 items-center transition min-w-0">
-                  <img src="${escapeHtml(sv.thumbUrl || `https://i.ytimg.com/vi/${sv.id}/mqdefault.jpg`)}" alt="" class="w-24 aspect-video rounded-xl object-cover shrink-0 border border-warmborder bg-black" />
+                <div data-pick-dash-vid="${escapeHtml(sv.id)}" class="dash-pick-vid-card cursor-pointer rounded-2xl border ${sv.id === v.id ? 'border-crimson bg-red-50/20' : 'border-warmborder bg-[#F7F6F2] hover:border-ink'} p-2.5 flex sm:flex-col gap-3 sm:gap-2 items-center sm:items-stretch transition min-w-0">
+                  <img src="${escapeHtml(sv.thumbUrl || `https://i.ytimg.com/vi/${sv.id}/mqdefault.jpg`)}" alt="" class="w-32 sm:w-full aspect-video rounded-lg object-cover shrink-0 bg-black" />
                   <div class="min-w-0 flex-1 space-y-1">
-                    <div class="text-xs font-bold text-ink line-clamp-2 leading-tight">${escapeHtml(sv.title)}</div>
+                    <div class="text-[13px] font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(sv.title)}</div>
                     <div class="flex flex-wrap items-center gap-1.5 text-[10px] text-muted">
                       <span>${Number(sv.views || 0).toLocaleString()} views</span>
                       <span>• Score ${st.afterScore}</span>
@@ -8331,8 +8332,8 @@ function renderDashboardView() {
             </div>
             <div class="flex items-center gap-1.5">
               ${fixQueue.length > 1 ? `
-                <button type="button" id="dashFixPrev" class="w-6 h-6 rounded-lg bg-[#F7F6F2] border border-warmborder text-xs font-bold">‹</button>
-                <button type="button" id="dashFixNext" class="w-6 h-6 rounded-lg bg-[#F7F6F2] border border-warmborder text-xs font-bold">›</button>
+                <button type="button" id="dashFixPrev" class="w-8 h-8 rounded-lg bg-[#F7F6F2] border border-warmborder text-sm font-bold hover:border-ink">‹</button>
+                <button type="button" id="dashFixNext" class="w-8 h-8 rounded-lg bg-[#F7F6F2] border border-warmborder text-sm font-bold hover:border-ink">›</button>
               ` : ''}
               <button type="button" data-quick-go="impact" class="quick-go-btn px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#F7F6F2] border border-warmborder hover:border-ink text-ink">📈 Impact &amp; Fixed (${fixedTotalCount})</button>
             </div>
@@ -8343,14 +8344,13 @@ function renderDashboardView() {
               ${fixSlice.map(fv => {
                 const lock = getVideoFixLock(fv);
                 const h = fv.health || {};
-                const displayIss = lock.refix ? [lock.reason] : (h.tags && h.tags.length ? h.tags : ['Weak']);
                 const why = lock.refix ? (lock.st?.impact?.reasons || [])[0] || '' : ((h.reasons || [])[h.real && (h.reasons || []).length > 1 ? 1 : 0] || '');
                 return `
                   <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-crimson transition space-y-2 min-w-0">
-                    <div class="flex items-start gap-2.5">
-                      <img src="${escapeHtml(lightThumbUrl(fv) || `https://i.ytimg.com/vi/${fv.id}/mqdefault.jpg`)}" alt="" loading="lazy" class="w-20 aspect-video rounded-lg object-cover shrink-0 bg-black" />
+                    <div class="flex sm:flex-col items-start sm:items-stretch gap-2.5 sm:gap-2">
+                      <img src="${escapeHtml(lightThumbUrl(fv) || `https://i.ytimg.com/vi/${fv.id}/mqdefault.jpg`)}" alt="" loading="lazy" class="w-32 sm:w-full aspect-video rounded-lg object-cover shrink-0 bg-black" />
                       <div class="min-w-0 flex-1">
-                        <div class="text-[11px] font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(fv.title)}</div>
+                        <div class="text-[13px] font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(fv.title)}</div>
                         <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
                           <span class="font-bold ${h.code === 'dead' ? 'text-crimson' : 'text-amber-800'}">${escapeHtml(h.label || 'Weak')}</span>
                           ${fv.a28 ? `<span class="text-muted">${fmtCount(fv.a28.v28)} views/28d</span>` : `<span class="text-muted">${fmtCount(fv.views)} views</span>`}
@@ -8359,13 +8359,10 @@ function renderDashboardView() {
                       </div>
                     </div>
                     ${why ? `<div class="text-[10px] text-ink leading-snug line-clamp-2">${escapeHtml(why)}</div>` : ''}
-                    <div class="flex flex-wrap gap-1">
-                      ${displayIss.slice(0, 3).map(iss => `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-red-50 text-crimson border border-red-200 truncate max-w-[160px]">${escapeHtml(iss)}</span>`).join('')}
-                    </div>
-                    <div class="flex items-center gap-1.5 pt-1 border-t border-warmborder/70">
-                      <button type="button" data-dash-fix-now="${escapeHtml(fv.id)}" class="dash-fix-now-btn flex-1 py-1 px-2 rounded-lg bg-crimson text-white text-[10px] font-bold hover:bg-red-600 transition">Fix Now</button>
-                      <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|seo" class="dash-quick-vid-btn py-1 px-2 rounded-lg bg-white border border-warmborder text-ink text-[10px] font-bold hover:border-ink">SEO</button>
-                      <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|thumbnail" class="dash-quick-vid-btn py-1 px-2 rounded-lg bg-white border border-warmborder text-ink text-[10px] font-bold hover:border-ink">Thumb</button>
+                    <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-warmborder/70">
+                      <button type="button" data-dash-fix-now="${escapeHtml(fv.id)}" class="dash-fix-now-btn py-1.5 rounded-lg bg-crimson text-white text-[11px] font-bold hover:bg-red-600 transition">Fix Now</button>
+                      <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|seo" class="dash-quick-vid-btn py-1.5 rounded-lg bg-white border border-warmborder text-ink text-[11px] font-bold hover:border-ink">SEO</button>
+                      <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|thumbnail" class="dash-quick-vid-btn py-1.5 rounded-lg bg-white border border-warmborder text-ink text-[11px] font-bold hover:border-ink">Thumb</button>
                     </div>
                   </div>
                 `;
@@ -8375,9 +8372,9 @@ function renderDashboardView() {
             <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5 text-xs">
               <div class="font-bold text-emerald-800">✅ All good — no fixes needed</div>
               <div class="text-[11px] text-emerald-800 leading-relaxed">
-                ${healthCounts.real ? 'Title, description, tags और thumbnail से जुड़ी कोई कमी नहीं मिली — जो चल रहा है उसे छेड़ने की ज़रूरत नहीं।' : 'Metadata में कोई बड़ी कमी नहीं मिली। असली views/CTR जांच के लिए Google login से YouTube Analytics जोड़ें।'}
-                ${cooldownSummary.count ? ` ${cooldownSummary.count} fixed video tracking में हैं (अगला फ़ैसला ${cooldownSummary.minDaysLeft} दिन में).` : ''}
-                ${healthCounts.contentOnly ? ` ${healthCounts.contentOnly} videos में दर्शक जल्दी छोड़ रहे हैं — यह content/hook की बात है, metadata बदलने से नहीं सुधरेगी (Doctor में देखें).` : ''}
+                ${healthCounts.real ? 'No weak titles, descriptions, tags or thumbnails found.' : 'No major metadata issues. Connect Analytics for real views/CTR.'}
+                ${cooldownSummary.count ? ` ${cooldownSummary.count} fixed videos in tracking (next check in ${cooldownSummary.minDaysLeft}d).` : ''}
+                ${healthCounts.contentOnly ? ` ${healthCounts.contentOnly} videos lose viewers early — a content/hook issue (see Doctor).` : ''}
               </div>
             </div>
           `}
