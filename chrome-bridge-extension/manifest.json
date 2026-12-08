@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "SSIRO YT OS — ChatGPT & Gemini Bridge",
+  "version": "1.0.0",
+  "description": "Auto-injects SSIRO Thumbnail Prompts and Reference Photos directly into ChatGPT and Gemini tabs.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://chatgpt.com/*",
+    "https://chat.openai.com/*",
+    "https://gemini.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1/*",
+        "http://localhost/*",
+        "https://kushwahaboys.github.io/*",
+        "file:///*"
+      ],
+      "js": ["content_ssiro.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://gemini.google.com/*"
+      ],
+      "js": ["content_ai.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

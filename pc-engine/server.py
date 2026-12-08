@@ -235,6 +235,70 @@ def ts_to_sec(ts):
     return parts[0]
 
 
+def _srt_ts_to_ms(ts_str):
+    h, m, rest = ts_str.strip().split(":")
+    s, ms = rest.replace(".", ",").split(",")
+    return (int(h) * 3600 + int(m) * 60 + int(s)) * 1000 + int(ms)
+
+
+def _ms_to_srt_ts(ms):
+    ms = max(0, int(ms))
+    s, rem_ms = divmod(ms, 1000)
+    m, s = divmod(s, 60)
+    h, m = divmod(m, 60)
+    return f"{h:02d}:{m:02d}:{s:02d},{rem_ms:03d}"
+
+
+def shift_srt_for_clip(src_srt, offset_sec, dst_srt):
+    """Shift SRT subtitle timestamps by -offset_sec so burned captions align with --download-sections clips."""
+    raw = Path(src_srt).read_text(encoding="utf-8", errors="replace")
+    off_ms = int(max(0, offset_sec) * 1000)
+    out_blocks = []
+    idx = 1
+    for blk in re.split(r"\r?\n\s*\r?\n", raw.strip()):
+        ls = [x.strip() for x in blk.splitlines() if x.strip()]
+        if len(ls) >= 3 and "-->" in ls[1]:
+            try:
+                a_str, b_str = [x.strip().split(" ")[0] for x in ls[1].split("-->")]
+                a_ms = _srt_ts_to_ms(a_str) - off_ms
+                b_ms = _srt_ts_to_ms(b_str) - off_ms
+                if b_ms <= 0:
+                    continue
+                a_ms = max(0, a_ms)
+                out_blocks.append(f"{idx}\n{_ms_to_srt_ts(a_ms)} --> {_ms_to_srt_ts(b_ms)}\n" + "\n".join(ls[2:]))
+                idx += 1
+            except Exception:
+                continue
+    Path(dst_srt).write_text("\n\n".join(out_blocks) + "\n", encoding="utf-8")
+    return Path(dst_srt)
+
+
+ALLOWED_IMAGE_PROXY_HOSTS = (
+    "upload.wikimedia.org",
+    "commons.wikimedia.org",
+    "images.metmuseum.org",
+    "www.artic.edu",
+    "live.staticflickr.com",
+    "api.openverse.org",
+    "pixabay.com",
+    "cdn.pixabay.com",
+    "images.pexels.com",
+    "images.unsplash.com",
+    "archive.org",
+)
+
+
+def is_safe_public_image_url(url):
+    try:
+        p = urllib.parse.urlparse(str(url or "").strip())
+        if p.scheme != "https":
+            return False
+        host = (p.hostname or "").lower()
+        return any(host == h or host.endswith("." + h) for h in ALLOWED_IMAGE_PROXY_HOSTS)
+    except Exception:
+        return False
+
+
 def get_duration_sec(media_path):
     try:
         rc, out = run_cmd([
@@ -495,21 +559,28 @@ def worker_extract(jid, url, raw_ts, skill, fmt, trim_gaps, enhance_voice, bleep
             if fmt == "mp3":
                 fcmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)] + (["-af", af] if af else []) + ["-b:a", "192k", str(dst)]
                 frc, fout = run_cmd(fcmd)
-                if frc == 0:
-                    src.unlink(missing_ok=True)
-                else:
+                src.unlink(missing_ok=True)
+                if frc != 0:
                     log_job(jid, f"FFmpeg audio failed for {c['label']}: {fout[-120:]}")
                     continue
             else:
-                vf = build_video_filter(watermark=watermark, fade_edges=fade_edges, sub_path=sub_tmp if burn_captions else None)
+                clip_sub = None
+                if burn_captions and sub_tmp and Path(sub_tmp).exists():
+                    clip_sub = INBOX_DIR / f"__cap_{jid}_{idx}.srt"
+                    try:
+                        shift_srt_for_clip(sub_tmp, ts_to_sec(c["start"]), clip_sub)
+                    except Exception:
+                        clip_sub = sub_tmp
+                vf = build_video_filter(watermark=watermark, fade_edges=fade_edges, sub_path=clip_sub)
                 need_v_reencode = src.suffix.lower() != ".mp4" or trim_gaps or bool(vf)
                 v_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"] if need_v_reencode else ["-c:v", "copy"]
                 if af or need_v_reencode:
                     fcmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)] + (["-vf", vf] if vf else []) + v_args + (["-af", af] if af else []) + ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dst)]
                     frc, fout = run_cmd(fcmd)
-                    if frc == 0:
-                        src.unlink(missing_ok=True)
-                    else:
+                    src.unlink(missing_ok=True)
+                    if clip_sub and clip_sub != sub_tmp:
+                        clip_sub.unlink(missing_ok=True)
+                    if frc != 0:
                         log_job(jid, f"FFmpeg failed for {c['label']}: {fout[-120:]}")
                         continue
                 else:
@@ -531,9 +602,11 @@ def worker_extract(jid, url, raw_ts, skill, fmt, trim_gaps, enhance_voice, bleep
                         "-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps*1.25)}k", "-bufsize", f"{v_kbps*2}k",
                         "-c:a", "aac", "-b:a", f"{a_kbps}k", "-movflags", "+faststart", str(comp_dst)
                     ]
-                    crc, _ = run_cmd(ccmd)
+                    crc, cout = run_cmd(ccmd)
                     if crc == 0:
                         created.append(comp_dst.name)
+                    else:
+                        log_job(jid, f"Compression skipped for {dst.name}: {cout[-100:]}")
 
             created.append(dst.name)
             log_job(jid, f"✓ Synced: {dst.name}")
@@ -786,6 +859,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif parsed.path.startswith("/api/job/"):
             with JOBS_LOCK:
                 self._json(JOBS.get(parsed.path.split("/")[-1], {"status": "error", "error": "Unknown"}))
+        elif parsed.path == "/api/image_proxy":
+            qs = urllib.parse.parse_qs(parsed.query)
+            img_url = (qs.get("url", [""])[0] or "").strip()
+            if not is_safe_public_image_url(img_url):
+                self._json({"error": "Blocked or invalid public image URL"}, 400)
+                return
+            try:
+                req = urllib.request.Request(img_url, headers={"User-Agent": "SSIRO-Studio-OS/4.5"})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    ctype = resp.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
+                    if not ctype.startswith("image/"):
+                        self._json({"error": "Target is not an image"}, 400)
+                        return
+                    data = resp.read(8 * 1024 * 1024)
+                self.send_response(200)
+                self._cors()
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.end_headers()
+                self.wfile.write(data)
+            except Exception as e:
+                self._json({"error": f"Image proxy failed: {e}"}, 502)
         elif parsed.path.startswith("/download/"):
             pts = parsed.path.split("/", 3)
             if len(pts) < 4 or not pts[3]:

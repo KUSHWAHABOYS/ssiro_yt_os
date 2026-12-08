@@ -197,6 +197,7 @@
 
         <!-- Mobile quick right icons + Desktop full right controls -->
         <div class="flex items-center gap-1.5 shrink-0 lg:hidden">
+          <button id="authHeaderBtnMobile" class="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl whitespace-nowrap border transition bg-white border-warmborder text-ink" title="Login / Logout">🔑 Login</button>
           <button id="themeToggleBtnMobile" class="theme-toggle-btn p-2 rounded-xl bg-white border border-warmborder text-ink" title="Light / Dark Mode">
             <i data-lucide="moon" class="w-4 h-4"></i>
           </button>
@@ -216,6 +217,8 @@
           <option value="live">My Channel (Fresh)</option>
           <option value="oauth">+ Connect YouTube OAuth</option>
         </select>
+
+        <button id="authHeaderBtn" class="hidden lg:inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border transition whitespace-nowrap shrink-0 bg-crimson text-white border-crimson hover:bg-red-600" title="YouTube Login / Logout">🔑 Login</button>
 
         <button id="installPwaBtn" class="inline-flex items-center gap-1.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-xl hover:bg-emerald-100 transition whitespace-nowrap shrink-0" title="Install as Mobile / PC App">
           <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
@@ -601,7 +604,7 @@ let state = {
   logs: [],
   providers: AI_PROVIDERS_CATALOG.map(p => ({ ...p, apiKey: '', enabled: true, status: 'idle' })),
   customLogo: null,
-  oauth: { clientId: '', accessToken: '', connected: false, channelTitle: '', ytApiKey: '', quickHandle: '' },
+  oauth: { clientId: '', accessToken: '', tokenExpiresAt: 0, loggedIn: false, connected: false, channelTitle: '', ytApiKey: '', quickHandle: '' },
   chatMessages: [
     { role: 'assistant', provider: 'SSIRO Master Manager', text: 'नमस्ते! SSIRO YT OS का नया फ़्रेश वर्कस्पेस तैयार है। शुरू करने के लिए अपना YouTube OAuth जोड़ें, Studio CSV अपलोड करें, या Thumbnail Lab / Live Clipper में अपना टाइटल, PDF या ट्रांसक्रिप्ट डालें।' }
   ],
@@ -640,8 +643,13 @@ let state = {
     handoffBanner: '',
     arenaReview: null,
     wikiQuery: '',
+    photoCategory: 'all',
+    photoSearchStatus: '',
+    pixabayKey: '',
+    pexelsKey: '',
     wikiImages: [],
     selectedWikiUrls: [],
+    wikiDataUrlCache: {},
     strictPhotoLock: true,
     lineMode: '2line' // '1line' | '2line'
   },
@@ -675,6 +683,7 @@ let state = {
   commentFilter: 'pending',
   repliedComments: {},
   fixHistory: {},
+  impactFilter: 'all',
   dashShowcaseIdx: 0,
   dashFixTickerIdx: 0,
   fullAuditReport: null,
@@ -1007,13 +1016,18 @@ function applySavedStateObj(saved) {
   if (saved.dailySafeCap) state.dailySafeCap = saved.dailySafeCap;
   if (saved.scheduleHours) state.scheduleHours = saved.scheduleHours;
   if (saved.oauth) {
+    const decTok = vaultDecryptStr(saved.oauth.accessToken || '');
+    const expAt = Number(saved.oauth.tokenExpiresAt || 0);
+    const tokValid = Boolean(decTok && (!expAt || Date.now() < expAt - 20000));
     state.oauth = {
       ...state.oauth,
       ...saved.oauth,
       clientId: vaultDecryptStr(saved.oauth.clientId || ''),
       ytApiKey: vaultDecryptStr(saved.oauth.ytApiKey || ''),
-      accessToken: '',
-      connected: false
+      accessToken: tokValid ? decTok : '',
+      tokenExpiresAt: tokValid ? expAt : 0,
+      loggedIn: Boolean(saved.oauth.loggedIn || tokValid),
+      connected: tokValid
     };
   }
   if (saved.theme) state.theme = saved.theme;
@@ -1029,7 +1043,18 @@ function applySavedStateObj(saved) {
   if (typeof saved.repurposeFocus === 'string') state.repurposeFocus = saved.repurposeFocus;
   if (saved.repurposePosted && typeof saved.repurposePosted === 'object') state.repurposePosted = saved.repurposePosted;
   if (saved.repurposeResult) state.repurposeResult = saved.repurposeResult;
-  if (saved.fixHistory && typeof saved.fixHistory === 'object') state.fixHistory = { ...state.fixHistory, ...saved.fixHistory };
+  if (saved.fixHistory && typeof saved.fixHistory === 'object') {
+    const cleanHist = {};
+    Object.entries(saved.fixHistory).forEach(([vidId, rec]) => {
+      if (!rec || rec.liveVerified !== true) return;
+      const isNoOp = String(rec.afterTitle || '').trim() === String(rec.videoTitle || '').trim()
+        && !String(rec.fixType || '').includes('Thumbnail')
+        && Number(rec.beforeHealth || 0) === Number(rec.afterHealth || 0);
+      if (isNoOp) return;
+      cleanHist[vidId] = rec;
+    });
+    state.fixHistory = cleanHist;
+  }
   if (saved.repliedComments && typeof saved.repliedComments === 'object') state.repliedComments = { ...state.repliedComments, ...saved.repliedComments };
   if (saved.commentScope) state.commentScope = saved.commentScope;
   if (saved.revenueNiche) state.revenueNiche = saved.revenueNiche;
@@ -1037,15 +1062,38 @@ function applySavedStateObj(saved) {
   if (saved.clipperLab && typeof saved.clipperLab === 'object') {
     state.clipperLab = { ...state.clipperLab, ...saved.clipperLab, localVideoUrl: null, localVideoName: '', previewRange: null };
   }
+  if (saved.thumbLabMeta && typeof saved.thumbLabMeta === 'object') {
+    state.thumbLab = {
+      ...state.thumbLab,
+      ...saved.thumbLabMeta,
+      pixabayKey: vaultDecryptStr(saved.thumbLabMeta.pixabayKey || ''),
+      pexelsKey: vaultDecryptStr(saved.thumbLabMeta.pexelsKey || ''),
+      wikiDataUrlCache: state.thumbLab.wikiDataUrlCache || {}
+    };
+  }
+  if (saved.ssiroSmartMeta && typeof saved.ssiroSmartMeta === 'object') {
+    state.ssiroSmart = { ...state.ssiroSmart, ...saved.ssiroSmartMeta, running: false, botToken: '' };
+  }
   if (saved.pcEngineUrl) state.pcEngine.url = saved.pcEngineUrl;
   if (Array.isArray(saved.savedChannels) && saved.savedChannels.length) {
-    state.savedChannels = saved.savedChannels;
+    state.savedChannels = saved.savedChannels.map(ch => {
+      const decChTok = vaultDecryptStr(ch.accessToken || '');
+      const chExp = Number(ch.tokenExpiresAt || 0);
+      const chTokValid = Boolean(decChTok && (!chExp || Date.now() < chExp - 20000));
+      return { ...ch, accessToken: chTokValid ? decChTok : '', tokenExpiresAt: chTokValid ? chExp : 0 };
+    });
     state.selectedChannel = saved.selectedChannel || saved.savedChannels[0].id;
     const activeCh = state.savedChannels.find(x => x.id === state.selectedChannel) || state.savedChannels[0];
     if (activeCh) {
-      state.videos = normalizeCachedVideos(activeCh.videos || [], activeCh.typeVerified || 0);
+      state.videos = hydrateVideosWithFixHistory(normalizeCachedVideos(activeCh.videos || [], activeCh.typeVerified || 0));
       state.selectedVideoId = state.videos[0]?.id || null;
       state.oauth.channelTitle = activeCh.title || '';
+      if (activeCh.accessToken && !state.oauth.accessToken) {
+        state.oauth.accessToken = activeCh.accessToken;
+        state.oauth.tokenExpiresAt = activeCh.tokenExpiresAt || 0;
+        state.oauth.connected = true;
+        state.oauth.loggedIn = true;
+      }
     }
   }
 }
@@ -1151,11 +1199,38 @@ function saveState() {
     pcEngineUrl: state.pcEngine.url,
     revenueNiche: state.revenueNiche,
     revenueCurrency: state.revenueCurrency,
+    thumbLabMeta: {
+      inputMode: state.thumbLab.inputMode,
+      manualTitle: (state.thumbLab.manualTitle || '').slice(0, 220),
+      sizeRatio: state.thumbLab.sizeRatio,
+      selectedFont: state.thumbLab.selectedFont,
+      formatId: state.thumbLab.formatId,
+      subStyleId: state.thumbLab.subStyleId,
+      intent: state.thumbLab.intent,
+      mood: state.thumbLab.mood,
+      patternOverride: state.thumbLab.patternOverride,
+      lineMode: state.thumbLab.lineMode,
+      wikiQuery: (state.thumbLab.wikiQuery || '').slice(0, 140),
+      photoCategory: state.thumbLab.photoCategory || 'all',
+      selectedWikiUrls: (state.thumbLab.selectedWikiUrls || []).slice(0, 6),
+      strictPhotoLock: state.thumbLab.strictPhotoLock,
+      pixabayKey: vaultEncryptStr(state.thumbLab.pixabayKey || ''),
+      pexelsKey: vaultEncryptStr(state.thumbLab.pexelsKey || '')
+    },
+    ssiroSmartMeta: {
+      botName: state.ssiroSmart.botName,
+      channelKnowledge: (state.ssiroSmart.channelKnowledge || '').slice(0, 1500),
+      autoBanOnRepeat: state.ssiroSmart.autoBanOnRepeat,
+      cooldownSec: state.ssiroSmart.cooldownSec
+    },
     oauth: {
       clientId: vaultEncryptStr(state.oauth.clientId),
       ytApiKey: vaultEncryptStr(state.oauth.ytApiKey),
+      accessToken: vaultEncryptStr(state.oauth.accessToken || ''),
+      tokenExpiresAt: Number(state.oauth.tokenExpiresAt || 0),
+      loggedIn: Boolean(state.oauth.loggedIn || state.oauth.connected),
       quickHandle: state.oauth.quickHandle,
-      connected: false,
+      connected: Boolean(state.oauth.connected && state.oauth.accessToken),
       channelTitle: state.oauth.channelTitle
     }
   };
@@ -1166,6 +1241,8 @@ function saveState() {
     avatar: ch.avatar || '',
     subs: ch.subs || '',
     typeVerified: ch.typeVerified || 0,
+    accessToken: vaultEncryptStr(ch.accessToken || ''),
+    tokenExpiresAt: Number(ch.tokenExpiresAt || 0),
     realAnalytics: ch.realAnalytics || null,
     channelBrain: ch.channelBrain || null,
     auditHistory: (ch.auditHistory || []).slice(-14),
@@ -1451,7 +1528,7 @@ function computeVideoPerformanceScore(v = {}) {
   return Math.max(0, Math.min(100, viewPts + ctrPts + retPts + healthPts));
 }
 
-function recordVideoFixInHistory(v, fixType = 'SEO Fix', beforeSnap = null) {
+function recordVideoFixInHistory(v, fixType = 'SEO Fix', beforeSnap = null, opts = {}) {
   if (!v || !v.id) return null;
   if (!state.fixHistory || typeof state.fixHistory !== 'object') state.fixHistory = {};
   const existing = state.fixHistory[v.id];
@@ -1462,6 +1539,15 @@ function recordVideoFixInHistory(v, fixType = 'SEO Fix', beforeSnap = null) {
   const baseScore = existing?.beforeScore ?? computeVideoPerformanceScore({ ctr: baseCtr, views: baseViews, avgRetention: baseRet, healthScore: baseHealth });
 
   const nowIso = new Date().toISOString();
+  const isLiveVer = opts.liveVerified === true;
+  const seoOk = opts.seoFixed !== undefined ? Boolean(opts.seoFixed) : Boolean(existing?.seoFixed || String(fixType).includes('SEO'));
+  const thumbOk = opts.thumbFixed !== undefined ? Boolean(opts.thumbFixed) : Boolean(existing?.thumbFixed || String(fixType).includes('Thumbnail') || v.thumbAudit?.verdict === 'strong');
+  const allFixed = opts.allFixed !== undefined ? Boolean(opts.allFixed) : (seoOk && thumbOk);
+  const todayStr = nowIso.slice(0, 10);
+  const snaps = Array.isArray(existing?.dailySnapshots) ? [...existing.dailySnapshots] : [];
+  if (!snaps.some(s => s.date === todayStr)) {
+    snaps.push({ date: todayStr, views: Number(v.views || 0), likes: Number(v.likes || 0), ret: Number(v.avgRetention || 0) });
+  }
   const entry = {
     videoId: v.id,
     channelId: v.channelId || state.selectedChannel || 'live',
@@ -1469,20 +1555,27 @@ function recordVideoFixInHistory(v, fixType = 'SEO Fix', beforeSnap = null) {
     afterTitle: String(v.optimizedTitle || v.title || ''),
     thumbUrl: v.thumbUrl || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`,
     fixType: existing ? `${existing.fixType.includes(fixType) ? existing.fixType : `${existing.fixType} + ${fixType}`}` : fixType,
-    fixedAt: nowIso,
+    liveVerified: isLiveVer,
+    seoFixed: seoOk,
+    thumbFixed: thumbOk,
+    allFixed,
+    fixedAt: existing?.fixedAt || nowIso,
     firstFixedAt: existing?.firstFixedAt || nowIso,
     cooldownDays: FIX_COOLDOWN_DAYS,
     beforeCtr: existing?.beforeCtr ?? baseCtr,
     beforeCtrEstimated: existing?.beforeCtrEstimated ?? Boolean(v.ctrEstimated),
     beforeViews: existing?.beforeViews ?? baseViews,
+    beforeLikes: existing?.beforeLikes ?? Number(v.likes || 0),
     beforeRetention: existing?.beforeRetention ?? baseRet,
     beforeHealth: existing?.beforeHealth ?? baseHealth,
     beforeScore: baseScore,
     afterCtr: Number(v.ctr || 0),
     afterViews: Number(v.views || 0),
+    afterLikes: Number(v.likes || 0),
     afterRetention: Number(v.avgRetention || 0),
     afterHealth: Number(v.healthScore || computeVidIqSeoScore(v).total || baseHealth),
     afterScore: computeVideoPerformanceScore(v),
+    dailySnapshots: snaps.slice(-15),
     lastCheckedAt: nowIso,
     forceRecheck: false,
     aiAnalysis: existing?.aiAnalysis || ''
@@ -1579,14 +1672,18 @@ function hydrateVideosWithFixHistory(videos = []) {
   const hist = state.fixHistory || {};
   return (videos || []).map(v => {
     const rec = hist[v.id];
-    if (!rec) return v;
+    if (!rec || rec.liveVerified !== true) return { ...v, applied: false };
     rec.afterCtr = Number(v.ctr || rec.afterCtr || 0);
     rec.afterViews = Number(v.views || rec.afterViews || 0);
+    rec.afterLikes = Number(v.likes || rec.afterLikes || 0);
     rec.afterRetention = Number(v.avgRetention || rec.afterRetention || 0);
     rec.afterHealth = Number(v.healthScore || rec.afterHealth || 0);
     rec.afterScore = computeVideoPerformanceScore(v);
     rec.afterTitle = v.title || rec.afterTitle;
     rec.lastCheckedAt = new Date().toISOString();
+    if (rec.allFixed === false) {
+      return { ...v, applied: false };
+    }
     const st = getVideoFixStatus(v, rec);
     return {
       ...v,
@@ -1600,15 +1697,16 @@ function getAutoFixQueueVideos(videos = state.videos) {
   const avgViews = Math.max(200, Math.round((videos || []).reduce((s, x) => s + (x.views || 0), 0) / Math.max(1, (videos || []).length)));
   return (videos || []).filter(v => {
     const rec = state.fixHistory?.[v.id];
-    const st = getVideoFixStatus(v, rec);
-    if (st.inCooldown) return false;
-    if (rec && !st.needsRecheck) return false;
-    if (v.applied && !st.needsRecheck) return false;
+    if (rec && rec.liveVerified === true && rec.allFixed !== false) {
+      const st = getVideoFixStatus(v, rec);
+      if (st.inCooldown || !st.needsRecheck) return false;
+    }
+    if (v.applied && rec?.liveVerified === true && rec?.allFixed !== false) return false;
     const win = evaluateVideoActionWindow(v, avgViews);
     if (win.code === 'cooldown' || win.code === 'winner' || win.code === 'testing') return false;
-    const realIssues = (v.issues || []).filter(i => i !== 'Healthy Metadata' && !i.startsWith('Updated by') && !i.startsWith('SEO Score'));
-    const hasProblem = v.status === 'critical' || (v.healthScore || 0) < 70 || realIssues.some(i => /low|weak|missing|drop|needs seo|review hook|ctr/i.test(i));
-    return hasProblem || Boolean(st.needsRecheck);
+    const realIssues = (v.issues || []).filter(i => i !== 'Healthy Metadata' && !i.startsWith('Updated by') && !i.startsWith('SEO Score') && !i.startsWith('Live Updated'));
+    const hasProblem = v.status === 'critical' || (v.healthScore || 0) < 72 || v.thumbAudit?.verdict === 'weak' || (rec?.liveVerified && rec?.allFixed === false) || realIssues.some(i => /low|weak|missing|drop|needs seo|review hook|ctr|thumbnail/i.test(i));
+    return hasProblem;
   });
 }
 
@@ -2113,9 +2211,9 @@ function trimTagsForYouTube(tags = [], maxTotalChars = 450, maxCount = 15) {
   return out;
 }
 
-async function applyFixToYouTube(videoId) {
+async function applyFixToYouTube(videoId, opts = {}) {
   const v = state.videos.find(x => x.id === videoId);
-  if (!v) return;
+  if (!v) return false;
   const beforeSnap = {
     title: v.title,
     ctr: v.ctr,
@@ -2126,10 +2224,30 @@ async function applyFixToYouTube(videoId) {
   const safeTitle = String(v.optimizedTitle || v.title || '').trim().slice(0, 100);
   const safeDesc = String(v.optimizedDescription || v.description || '').trim().slice(0, 5000);
   const safeTags = trimTagsForYouTube(v.optimizedTags || v.tags || []);
-  if (!safeTitle) { showToast('Title cannot be empty!', 'error'); return; }
+  if (!safeTitle) { showToast('Title cannot be empty!', 'error'); return false; }
 
-  const isLivePush = Boolean(state.oauth.connected && state.oauth.accessToken && !v.id.startsWith('vid_') && !v.id.startsWith('studio_'));
-  if (isLivePush) {
+  const isRealVideo = Boolean(v.id && !v.id.startsWith('vid_') && !v.id.startsWith('studio_') && !v.id.startsWith('custom'));
+  const isLivePush = Boolean(state.oauth.connected && state.oauth.accessToken && isRealVideo);
+
+  if (!isLivePush) {
+    showToast('⚠️ YouTube OAuth Live नहीं है! बिना असली YouTube लॉगिन के बदलाव नहीं भेजा जाएगा (कोई फेक रिकॉर्ड नहीं बनेगा)।', 'error');
+    openChannelConnectModal();
+    return false;
+  }
+
+  const prevTagsNorm = JSON.stringify((v.tags || []).map(x => String(x).trim()));
+  const nextTagsNorm = JSON.stringify(safeTags.map(x => String(x).trim()));
+  const hasSeoChange = safeTitle !== String(v.title || '').trim() || safeDesc !== String(v.description || '').trim() || nextTagsNorm !== prevTagsNorm;
+  const hasNewThumb = Boolean(opts.newThumbnailDataUrl && sanitizeImageUrl(opts.newThumbnailDataUrl));
+  if (!hasSeoChange && !hasNewThumb && !opts.pinnedComment) {
+    showToast('⚠️ कोई नया बदलाव नहीं मिला — पहले नया Title, Description, Tags या Thumbnail चुनें!', 'info');
+    openFixReviewModal(v.id);
+    return false;
+  }
+
+  let ytSnippet = null;
+  let seoUpdatedNow = false;
+  if (hasSeoChange) {
     try {
       const snippetBody = {
         title: safeTitle,
@@ -2148,44 +2266,328 @@ async function applyFixToYouTube(videoId) {
         state.oauth.connected = false;
         state.oauth.accessToken = '';
         saveState();
-        throw new Error('OAuth token expired (401) — reconnect Google Auth in 24/7 Kit');
+        throw new Error('OAuth token expired (401) — reconnect Google Auth');
       }
-      if (!res.ok) throw new Error(`YouTube API ${res.status}`);
-      showToast('Fix Complete! Updated live on YouTube — you can check now.');
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson?.error?.message || `YouTube API ${res.status}`);
+      }
+      const ytResp = await res.json().catch(() => ({}));
+      ytSnippet = ytResp?.snippet || null;
+      seoUpdatedNow = true;
     } catch (err) {
-      showToast(`OAuth push error (${err.message})`, 'error');
-      renderAll();
-      return;
+      showToast(`❌ YouTube Update Failed: ${err.message}`, 'error');
+      return false;
     }
-  } else {
-    showToast('Fix Saved Locally! Connect Google Auth in 24/7 Kit to push live to YouTube.', 'info');
   }
-  v.title = safeTitle;
-  v.optimizedTitle = safeTitle;
-  v.description = safeDesc;
-  v.optimizedDescription = safeDesc;
-  v.tags = [...safeTags];
-  v.optimizedTags = [...safeTags];
+
+  let thumbUpdatedNow = false;
+  if (hasNewThumb) {
+    try {
+      const blob = await (await fetch(opts.newThumbnailDataUrl)).blob();
+      const tRes = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(v.id)}&uploadType=media`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': blob.type || 'image/png' },
+        body: blob
+      });
+      if (tRes.status === 401) {
+        state.oauth.connected = false; state.oauth.accessToken = ''; saveState();
+        throw new Error('OAuth token expired (401)');
+      }
+      if (!tRes.ok) throw new Error(`Thumbnails API ${tRes.status}`);
+      thumbUpdatedNow = true;
+      v.thumbUrl = opts.newThumbnailDataUrl;
+      v.thumbAudit = { ...(v.thumbAudit || {}), score: 90, verdict: 'strong', badgeHindi: '✅ नया थंबनेल YouTube पर अपलोड हो गया' };
+    } catch (terr) {
+      showToast(`SEO तो अपडेट हुआ, पर Thumbnail अपलोड एरर: ${terr.message}`, 'error');
+    }
+  }
+
+  let commentPosted = false;
+  if (opts.pinnedComment && String(opts.pinnedComment).trim()) {
+    try {
+      const cRes = await fetch('https://www.googleapis.com/youtube/v3/commentThreads?part=snippet', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ snippet: { videoId: v.id, topLevelComment: { snippet: { textOriginal: String(opts.pinnedComment).trim() } } } })
+      });
+      if (cRes.ok) commentPosted = true;
+      else showToast(`Metadata updated on YT, but comment HTTP ${cRes.status}`, 'info');
+    } catch (ce) {}
+  }
+
+  v.title = ytSnippet?.title || safeTitle;
+  v.optimizedTitle = v.title;
+  v.description = ytSnippet?.description ?? safeDesc;
+  v.optimizedDescription = v.description;
+  v.tags = Array.isArray(ytSnippet?.tags) ? [...ytSnippet.tags] : [...safeTags];
+  v.optimizedTags = [...v.tags];
   v.hashtags = [...(v.optimizedHashtags || [])];
-  v.healthScore = computeVidIqSeoScore(v).total;
-  v.status = v.healthScore >= 70 ? 'healthy' : 'critical';
-  v.issues = ['Updated by SSIRO YT OS', `SEO Score ${v.healthScore}/100`];
-  v.applied = true;
-  v.lastEditedAt = new Date().toISOString();
-  recordVideoFixInHistory(v, isLivePush ? 'Live SEO Fix' : 'SEO Fix', beforeSnap);
+  const seoAuditAfter = auditSeoMetadata(v.title, v.description, v.tags);
+  v.healthScore = Math.max(computeVidIqSeoScore(v).total, seoAuditAfter.overall);
+
+  const seoPassed = seoUpdatedNow || seoAuditAfter.overall >= 68;
+  const thumbPassed = thumbUpdatedNow || v.thumbAudit?.verdict === 'strong';
+  const allFixed = Boolean(seoPassed && thumbPassed);
+
+  if (allFixed) {
+    v.status = 'healthy';
+    v.issues = ['All Fixed Live on YouTube ✓', `SEO ${v.healthScore}/100`];
+    v.applied = true;
+    v.lastEditedAt = new Date().toISOString();
+    recordVideoFixInHistory(v, thumbUpdatedNow ? 'Live SEO + Thumbnail Fix' : 'Live SEO Fix', beforeSnap, { liveVerified: true, seoFixed: true, thumbFixed: true, allFixed: true });
+    showToast(`✅ Complete Fix Live on YouTube! 14-Day Real Monitoring शुरू हो गई।`);
+  } else {
+    v.status = 'critical';
+    v.applied = false;
+    v.issues = [!thumbPassed ? 'Thumbnail Fix Pending' : 'SEO Refinement Pending', `SEO ${v.healthScore}/100`];
+    if (seoUpdatedNow) {
+      // Save partial progress without putting unfinished video into Impact & Fixed as "All Fixed"
+      showToast(`✅ SEO YouTube पर अपडेट हुआ! पर Thumbnail अभी कमजोर/अपूर्ण है — पहले Thumbnail ठीक करें तभी Impact & Fixed में जाएगा।`, 'info');
+    }
+  }
   state.seoPushSuccess = {
     videoId: v.id,
-    videoTitle: safeTitle,
-    liveUpdated: isLivePush,
-    ytUrl: isLivePush ? (v.type === 'Short' ? `https://www.youtube.com/shorts/${v.id}` : `https://www.youtube.com/watch?v=${v.id}`) : '',
-    message: isLivePush
-      ? 'Fix Complete! Your updated Title, Description & Tags are now live on YouTube — you can check and verify them right now.'
-      : 'Fix Saved Locally! Connect Google Auth in 24/7 Kit whenever you are ready to push directly to YouTube.',
+    videoTitle: v.title,
+    liveUpdated: true,
+    ytUrl: v.type === 'Short' ? `https://www.youtube.com/shorts/${v.id}` : `https://www.youtube.com/watch?v=${v.id}`,
+    message: allFixed
+      ? `✅ Complete Live Fix Verified! SEO${thumbUpdatedNow ? ' + Thumbnail' : ''}${commentPosted ? ' + Comment' : ''} YouTube पर अपडेट होकर 14-दिन मॉनिटरिंग में जुड़ गया।`
+      : `✅ SEO YouTube पर अपडेट हो गया! अब Thumbnail ठीक करें ताकि पूरा फिक्स लॉक हो सके।`,
     time: new Date().toLocaleTimeString()
   };
   saveState();
-  addLog('SEO Surgeon', `Updated Title, Description & Tags on "${v.title.slice(0, 34)}..."`, 'emerald');
+  addLog('SEO Surgeon', `${allFixed ? 'Complete Live Fix' : 'Partial SEO Fix'} on "${v.title.slice(0, 32)}..."`, 'emerald');
   renderAll();
+  return allFixed;
+}
+
+async function openFixReviewModal(videoId) {
+  const v = state.videos.find(x => x.id === videoId);
+  if (!v) return;
+  state.selectedVideoId = v.id;
+  let pendingThumbDataUrl = null;
+
+  const isOAuthLive = Boolean(state.oauth.connected && state.oauth.accessToken);
+  const hasAiKeys = getActiveProviders().length > 0;
+  const needGenerate = (String(v.optimizedTitle || '').trim() === String(v.title || '').trim())
+    || (String(v.optimizedDescription || '').trim() === String(v.description || '').trim())
+    || ((v.optimizedTags || []).length < 5);
+
+  const renderThumbGateHtml = () => {
+    const aud = v.thumbAudit;
+    if (pendingThumbDataUrl) {
+      return `<span class="text-[11px] font-bold text-emerald-700">✅ नया थंबनेल अटैच — Push करते ही YouTube पर अपडेट होगा!</span>`;
+    }
+    if (!aud) {
+      return `<span class="text-[11px] font-bold text-amber-800">⏳ AI Vision थंबनेल की जांच कर रहा है (अगर कमजोर मिला तो यहीं से नया लगाना होगा)...</span>`;
+    }
+    if (aud.verdict === 'strong') {
+      return `<span class="text-[11px] font-bold text-emerald-700">✅ Thumbnail पहले से मजबूत है (${aud.score}/100) — बदलने की ज़रूरत नहीं।</span>`;
+    }
+    return `<span class="text-[11px] font-bold text-crimson">⚠️ Thumbnail कमजोर है (${aud.score}/100): ${escapeHtml((aud.weaknesses || [])[0] || 'कम CTR')} — पूरा फिक्स करने के लिए नया थंबनेल चुनें!</span>`;
+  };
+
+  openModal(`Complete Fix Review & Approval — ${v.title.slice(0, 38)}`, `
+    <div class="space-y-3 text-xs">
+      <div class="p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${isOAuthLive ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-red-50 border-red-200 text-crimson'}">
+        <span class="font-bold">${isOAuthLive ? '🟢 YouTube OAuth Live — आपके Confirm दबाने पर ही सब कुछ YouTube पर अपडेट होगा' : '🔴 YouTube OAuth Connected नहीं है — पहले Connect करें'}</span>
+        ${!isOAuthLive ? `<button type="button" id="revConnectOauthBtn" class="px-2.5 py-1 rounded-lg bg-crimson text-white text-[11px] font-bold shrink-0">⚡ Connect OAuth</button>` : ''}
+      </div>
+
+      <div id="revAiStatusBar" class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap items-center justify-between gap-2">
+        <span id="revAiStatusText" class="text-[11px] font-semibold text-ink">${needGenerate ? (hasAiKeys ? '⏳ AI आपके वीडियो के लिए नया Title, Description, Tags और Comment तैयार कर रहा है...' : '⚠️ AI Pool में कोई API Key नहीं जुड़ी — नीचे मैनुअल एडिट करें या Key जोड़ें।') : '✨ तैयार बदलाव नीचे देखें — आप एडिट कर सकते हैं।'}</span>
+        <button type="button" id="revRegenFixBtn" class="px-2.5 py-1 rounded-lg bg-ink text-white text-[10px] font-bold shrink-0">✨ AI Generate Fix</button>
+      </div>
+
+      <!-- THUMBNAIL COMPLETE-FIX GATE -->
+      <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold text-ink">1. Thumbnail Status (Complete Fix Gate)</span>
+          <div class="flex gap-1.5">
+            <button type="button" id="revCheckThumbBtn" class="px-2 py-0.5 rounded-lg bg-white border border-warmborder text-[10px] font-bold hover:border-ink">🔬 Re-Check</button>
+            <button type="button" id="revGoThumbLabBtn" class="px-2 py-0.5 rounded-lg bg-ink text-white text-[10px] font-bold">🎨 Thumbnail Lab</button>
+          </div>
+        </div>
+        <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <img id="revThumbPreviewImg" src="${escapeHtml(v.thumbUrl || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`)}" class="w-28 aspect-video rounded-lg object-cover bg-black border border-warmborder shrink-0" />
+          <div class="flex-1 space-y-1.5">
+            <div id="revThumbGateText">${renderThumbGateHtml()}</div>
+            <label class="inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-warmborder hover:border-crimson text-[10px] font-bold text-ink">
+              + Attach New Thumbnail Image (Direct Upload to YT)
+              <input id="revThumbUploadIn" type="file" accept="image/*" class="hidden" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-2.5 rounded-xl bg-stone-50 border border-warmborder space-y-1">
+        <div class="text-[10px] font-bold uppercase text-muted">Old Title on YouTube</div>
+        <div class="text-xs text-muted line-through">${escapeHtml(v.title)}</div>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-[11px] font-bold text-ink">2. New Title Going to YouTube</label>
+          <span id="revTitleBadge" class="text-[10px] font-bold text-emerald-700"></span>
+        </div>
+        <input id="revNewTitleIn" type="text" value="${escapeHtml(v.optimizedTitle || v.title)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-bold focus:outline-none focus:border-ink" />
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-[11px] font-bold text-ink">3. New Description Going to YouTube</label>
+          <span id="revDescBadge" class="text-[10px] font-bold text-emerald-700"></span>
+        </div>
+        <textarea id="revNewDescIn" rows="4" class="w-full p-2.5 rounded-xl border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml(v.optimizedDescription || v.description || '')}</textarea>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-[11px] font-bold text-ink">4. New Tags &amp; Live Tag Ranking</label>
+          <span id="revTagsStats" class="text-[10px] font-bold text-muted"></span>
+        </div>
+        <input id="revNewTagsIn" type="text" value="${escapeHtml((v.optimizedTags || v.tags || []).join(', '))}" placeholder="Comma-separated YouTube search tags..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+        <div id="revRankedTagsGrid" class="flex flex-wrap gap-1.5 mt-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder max-h-28 overflow-y-auto"></div>
+      </div>
+
+      <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
+        <label class="flex items-center gap-2 text-[11px] font-bold text-ink cursor-pointer">
+          <input id="revIncludeCommentCb" type="checkbox" class="rounded" />
+          5. Also Post Engaging Comment on YouTube Video (Optional)
+        </label>
+        <textarea id="revCommentIn" rows="2" placeholder="Optional engaging question / pinned comment draft..." class="w-full p-2 rounded-lg bg-white border border-warmborder text-xs">${escapeHtml(v.proposedComment || '')}</textarea>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-warmborder">
+        <span id="revOverallScoreBadge" class="text-xs font-extrabold text-emerald-700"></span>
+        <div class="flex gap-2">
+          <button type="button" id="revCancelBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200">Cancel</button>
+          <button type="button" id="revConfirmPushBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">✅ Confirm &amp; Push Live to YouTube</button>
+        </div>
+      </div>
+    </div>
+  `);
+
+  const refreshReviewBadges = () => {
+    const tVal = document.getElementById('revNewTitleIn')?.value || '';
+    const dVal = document.getElementById('revNewDescIn')?.value || '';
+    const tagsArr = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+    const aud = auditSeoMetadata(tVal, dVal, tagsArr);
+    const tb = document.getElementById('revTitleBadge');
+    if (tb) tb.textContent = `${aud.titleVerdict} ${aud.titleScore}/100`;
+    const db = document.getElementById('revDescBadge');
+    if (db) db.textContent = aud.descPassed ? `Passed ✓ (${aud.descScore}/100)` : `${aud.descScore}/100 • Missing: ${aud.descMissing.join(', ')}`;
+    const ts = document.getElementById('revTagsStats');
+    if (ts) ts.textContent = `${aud.tagCount} Tags • ${aud.tagChars}/500 chars`;
+    const ob = document.getElementById('revOverallScoreBadge');
+    if (ob) ob.textContent = `Overall SEO Score: ${aud.overall}/100`;
+    const grid = document.getElementById('revRankedTagsGrid');
+    if (grid) {
+      grid.innerHTML = aud.rankedTags.length ? aud.rankedTags.map(rt => renderRankedTagPill(rt, true)).join('') : '<span class="text-[11px] text-muted">No tags yet</span>';
+      grid.querySelectorAll('.drop-seo-tag-btn').forEach(dbtn => {
+        dbtn.addEventListener('click', () => {
+          const dropVal = dbtn.getAttribute('data-drop-seo-tag');
+          const inp = document.getElementById('revNewTagsIn');
+          if (!inp) return;
+          inp.value = inp.value.split(',').map(s => s.trim()).filter(x => x && x !== dropVal).join(', ');
+          refreshReviewBadges();
+        });
+      });
+    }
+  };
+  refreshReviewBadges();
+
+  ['revNewTitleIn', 'revNewDescIn', 'revNewTagsIn'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', refreshReviewBadges);
+  });
+  document.getElementById('revCancelBtn')?.addEventListener('click', closeModal);
+  document.getElementById('revConnectOauthBtn')?.addEventListener('click', () => {
+    triggerGoogleOAuthConnect({ fastReconnect: false, autoSync: false, keepCurrentTab: true });
+  });
+  document.getElementById('revGoThumbLabBtn')?.addEventListener('click', () => handoffVideoToThumbnailLab(v));
+  document.getElementById('revThumbUploadIn')?.addEventListener('change', e => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = ev => {
+      pendingThumbDataUrl = ev.target.result;
+      const pImg = document.getElementById('revThumbPreviewImg');
+      if (pImg) pImg.src = pendingThumbDataUrl;
+      const gateEl = document.getElementById('revThumbGateText');
+      if (gateEl) gateEl.innerHTML = renderThumbGateHtml();
+    };
+    r.readAsDataURL(f);
+  });
+
+  const runThumbAuditInModal = async () => {
+    await inspectVideoThumbnailWithVision(v);
+    const gateEl = document.getElementById('revThumbGateText');
+    if (gateEl) gateEl.innerHTML = renderThumbGateHtml();
+  };
+  document.getElementById('revCheckThumbBtn')?.addEventListener('click', () => {
+    const b = document.getElementById('revCheckThumbBtn');
+    withButtonLoading(b, 'Checking...', runThumbAuditInModal);
+  });
+  if (!v.thumbAudit) runThumbAuditInModal();
+
+  const runAiDraftInModal = async () => {
+    const stTxt = document.getElementById('revAiStatusText');
+    if (!getActiveProviders().length) {
+      if (stTxt) stTxt.textContent = '⚠️ AI Key नहीं मिली — AI Pool में Gemini/Groq Key जोड़ें या नीचे मैनुअल एडिट करें।';
+      return;
+    }
+    if (stTxt) stTxt.textContent = '⏳ AI नया Title, Description, Ranked Tags और Comment बना रहा है...';
+    const res = await runMasterAI({
+      taskType: 'seo',
+      systemPrompt: 'You are a human YouTube SEO Strategist. Return STRICT JSON ONLY: {"title":"natural high-CTR Hindi/Hinglish title (45-80 chars, max 1 contextual symbol if punchy, ZERO markdown **)","description":"cleanly spaced human description + 00:00 Chapters + 3-4 #hashtags (ZERO **)","tags":["10-14 real user YouTube search phrases"],"comment":"1 engaging Hindi/Hinglish pinned comment question for viewers"}.',
+      userPrompt: `Current Title: ${v.title}\nCurrent Description:\n${String(v.description || '').slice(0, 1800)}\nCurrent Tags: ${(v.tags || []).join(', ')}\nTranscript Hint: ${String(v.transcript || '').slice(0, 900)}`,
+      demoFallbackFn: () => '{}'
+    });
+    try {
+      const parsed = extractJsonFromAI(res.text);
+      if (parsed.title && document.getElementById('revNewTitleIn')) {
+        document.getElementById('revNewTitleIn').value = String(parsed.title).replace(/\*{2,}/g, '').trim().slice(0, 98);
+      }
+      if (parsed.description && document.getElementById('revNewDescIn')) {
+        document.getElementById('revNewDescIn').value = String(parsed.description).replace(/\*{2,}/g, '').trim();
+      }
+      if (Array.isArray(parsed.tags) && parsed.tags.length && document.getElementById('revNewTagsIn')) {
+        document.getElementById('revNewTagsIn').value = trimTagsForYouTube(parsed.tags, 480, 15).join(', ');
+      }
+      if (parsed.comment && document.getElementById('revCommentIn')) {
+        document.getElementById('revCommentIn').value = String(parsed.comment).replace(/\*{2,}/g, '').trim();
+      }
+      if (stTxt) stTxt.textContent = `✅ AI Draft Ready (${res.providerUsed}) — पहले जांचें, फिर नीचे Confirm दबाएँ!`;
+      refreshReviewBadges();
+    } catch (e) {
+      if (stTxt) stTxt.textContent = `⚠️ AI JSON parse issue (${res.providerUsed}) — कृपया Re-Generate दबाएँ या एडिट करें।`;
+    }
+  };
+
+  document.getElementById('revRegenFixBtn')?.addEventListener('click', () => {
+    const b = document.getElementById('revRegenFixBtn');
+    withButtonLoading(b, 'Generating...', runAiDraftInModal);
+  });
+  if (needGenerate && hasAiKeys) runAiDraftInModal();
+
+  document.getElementById('revConfirmPushBtn')?.addEventListener('click', () => {
+    const pushBtn = document.getElementById('revConfirmPushBtn');
+    withButtonLoading(pushBtn, 'Pushing to YT...', async () => {
+      if (v.thumbAudit?.verdict === 'weak' && !pendingThumbDataUrl) {
+        showToast('⚠️ इस वीडियो का Thumbnail कमजोर है — पूरा फिक्स करने के लिए ऊपर "+ Attach New Thumbnail" चुनें या Thumbnail Lab से बदलें!', 'error');
+        return;
+      }
+      v.optimizedTitle = (document.getElementById('revNewTitleIn')?.value || '').trim() || v.title;
+      v.optimizedDescription = (document.getElementById('revNewDescIn')?.value || '').trim();
+      v.optimizedTags = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+      const incComment = Boolean(document.getElementById('revIncludeCommentCb')?.checked);
+      const commentTxt = incComment ? (document.getElementById('revCommentIn')?.value || '').trim() : '';
+      v.proposedComment = document.getElementById('revCommentIn')?.value || '';
+      const ok = await applyFixToYouTube(v.id, { pinnedComment: commentTxt, newThumbnailDataUrl: pendingThumbDataUrl });
+      if (ok) closeModal();
+    });
+  });
 }
 
 // ============================================================================
@@ -2207,7 +2609,11 @@ Usage:
   2. Cut from YouTube URL: python ssiro_auto_clipper.py --url "${(state.clipperLab?.sourceUrl || 'https://www.youtube.com/watch?v=VIDEO_ID').replace(/"/g, '')}"
   3. Clean Drive Folder  : python ssiro_auto_clipper.py --clean
 """
-import os, sys, shutil, subprocess
+import os, sys, shutil, subprocess, urllib.parse
+try:
+    import requests
+except Exception:
+    requests = None
 
 OUT_DIR = r"${outDirEsc}"
 TARGET_MAX_MB = 88.0  # Safe margin under Gemini's 100 MB limit
@@ -2275,10 +2681,14 @@ def main():
         sys.exit(1)
     os.makedirs(OUT_DIR, exist_ok=True)
     if sys.argv[1] == "--url" and len(sys.argv) >= 3:
-        yt_url = sys.argv[2]
+        yt_url = sys.argv[2].strip()
+        p = urllib.parse.urlparse(yt_url)
+        if p.scheme not in ("http", "https") or (p.hostname or "").lower() not in {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com"}:
+            print("Invalid YouTube URL")
+            sys.exit(1)
         src = os.path.join(OUT_DIR, "_downloaded_source.mp4")
         print("Downloading video via yt-dlp from:", yt_url)
-        subprocess.run(["yt-dlp", "-f", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best", "-o", src, yt_url], check=True)
+        subprocess.run(["yt-dlp", "-f", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best", "-o", src, "--", yt_url], check=True)
     else:
         src = sys.argv[1]
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -2751,48 +3161,6 @@ function renderSeoRevenueChart(canvasId, videos, activeVideoId, nicheKey, curren
   activeCharts.push(chart);
 }
 
-function renderAuditAnalyticsChart(canvasId, dailyRows = []) {
-  const ctx = document.getElementById(canvasId);
-  if (!ctx || !window.Chart || !dailyRows.length) return;
-  const chart = new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels: dailyRows.map(r => (r.day || '').slice(5)),
-      datasets: [{
-        label: 'Daily Views',
-        data: dailyRows.map(r => r.views || 0),
-        borderColor: '#E63946',
-        backgroundColor: 'rgba(230, 57, 70, 0.10)',
-        borderWidth: 2,
-        tension: 0.35,
-        fill: true,
-        pointRadius: 2.5,
-        pointBackgroundColor: '#E63946'
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          backgroundColor: '#18181B',
-          callbacks: {
-            label: (c) => {
-              const r = dailyRows[c.dataIndex];
-              return `${r.views.toLocaleString()} views • ${Math.round((r.watchMin || 0) / 60)}h watch • +${r.subs || 0} subs`;
-            }
-          }
-        }
-      },
-      scales: {
-        y: { beginAtZero: true, grid: { color: '#EFECE5' }, ticks: { font: { size: 10 }, color: '#64625D' } },
-        x: { grid: { display: false }, ticks: { font: { size: 9 }, color: '#64625D', maxTicksLimit: 7 } }
-      }
-    }
-  });
-  activeCharts.push(chart);
-}
 
 // ============================================================================
 // 2D VISUAL CONCEPT MOCKUP CANVAS + WIKIMEDIA FREE PHOTO FINDER
@@ -2919,82 +3287,337 @@ function drawVariant2DCanvas(vr, tl) {
     ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 11px monospace'; ctx.fillText('18:42', W - 64, H - 18);
   };
 
-  const src1 = sc === 'B' ? (tl.hostPhoto || tl.selectedWikiUrls[0]) : (tl.selectedWikiUrls[0] || tl.hostPhoto);
-  const src2 = sc === 'B' ? (tl.opponentPhoto || tl.selectedWikiUrls[1] || tl.selectedWikiUrls[0]) : null;
-  let img1 = null, img2 = null, pending = (src1 ? 1 : 0) + (src2 ? 1 : 0);
-  if (pending === 0) { drawScene(null, null); return; }
-  const done = () => { pending--; if (pending <= 0) drawScene(img1, img2); };
-  if (src1) { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => { img1 = i; done(); }; i.onerror = done; i.src = src1; }
-  if (src2) { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => { img2 = i; done(); }; i.onerror = done; i.src = src2; }
+  const rawSrc1 = sc === 'B' ? (tl.hostPhoto || tl.selectedWikiUrls[0]) : (tl.selectedWikiUrls[0] || tl.hostPhoto);
+  const rawSrc2 = sc === 'B' ? (tl.opponentPhoto || tl.selectedWikiUrls[1] || tl.selectedWikiUrls[0]) : null;
+  const loadSafeImg = async (src) => {
+    if (!src) return null;
+    const cached = String(src).startsWith('data:image/') ? src : (tl.wikiDataUrlCache?.[src] || await urlToCompressedDataUrl(src, 800));
+    const loadSrc = cached || src;
+    return new Promise((res) => {
+      const i = new Image();
+      if (!String(loadSrc).startsWith('data:')) i.crossOrigin = 'anonymous';
+      i.onload = () => res(i);
+      i.onerror = () => res(null);
+      i.src = loadSrc;
+    });
+  };
+  Promise.all([loadSafeImg(rawSrc1), loadSafeImg(rawSrc2)]).then(([i1, i2]) => drawScene(i1, i2));
+}
+
+const PHOTO_CATEGORY_HINTS = {
+  all: '',
+  sculpture: 'sculpture statue stone carving',
+  portrait: 'portrait historical face statue',
+  monument: 'monument temple ruins architecture',
+  manuscript: 'ancient manuscript inscription artifact',
+  scene: 'cinematic landscape scenery background'
+};
+
+function isValidPhotoMimeOrExt(url = '', mime = '') {
+  const u = String(url || '').toLowerCase();
+  const m = String(mime || '').toLowerCase();
+  if (/(\.svg|\.tif|\.tiff|\.pdf|\.djvu|\.ogg|\.ogv|\.webm|\.mp4)(\?|$)/i.test(u)) return false;
+  if (m && (m.includes('svg') || m.includes('tiff') || m.includes('pdf') || m.includes('djvu'))) return false;
+  return !m || m.startsWith('image/');
+}
+
+async function resolveVisualSearchQueries(rawQuery, category = 'all', allowAi = true) {
+  const raw = String(rawQuery || '').trim();
+  const hasNonAscii = /[^\x00-\x7F]/.test(raw);
+  const catHint = PHOTO_CATEGORY_HINTS[category] || '';
+  const queries = [];
+
+  if (!hasNonAscii && raw) {
+    queries.push(catHint ? `${raw} ${catHint}`.trim() : raw);
+  }
+
+  // Deterministic smart mapping for Hindi / Indian history / personalities / scenes
+  const mapped = extractWikiSearchKeywords(raw, category);
+  if (mapped && !queries.includes(mapped)) queries.push(mapped);
+
+  // Optional fast AI visual query translator when Hindi / complex topic + API key is active
+  if (allowAi && (hasNonAscii || raw.split(/\s+/).length > 5) && getActiveProviders().length > 0) {
+    try {
+      const aiPromise = runMasterAI({
+        taskType: 'seo',
+        systemPrompt: 'Convert the user topic into 2 short, accurate English image-search queries (3-6 words each) suitable for Wikimedia Commons, Wikipedia, Openverse & Pixabay to find real photographs, sculptures, historical portraits, or scenes. Return STRICT JSON array of strings only, e.g. ["Gautama Buddha ancient stone sculpture", "Sarnath Buddha statue museum"].',
+        userPrompt: `Topic: "${raw}" | Category preference: ${category}`,
+        demoFallbackFn: () => '[]'
+      });
+      const res = await Promise.race([aiPromise, new Promise(r => setTimeout(() => r(null), 5500))]);
+      if (res?.text) {
+        const m = res.text.match(/\[[\s\S]*\]/);
+        if (m) {
+          const arr = JSON.parse(m[0]);
+          arr.filter(x => typeof x === 'string' && x.trim().length > 2).slice(0, 2).forEach(q => {
+            const cleanQ = catHint && !q.toLowerCase().includes(category) ? `${q.trim()} ${catHint.split(' ')[0]}` : q.trim();
+            if (!queries.includes(cleanQ)) queries.unshift(cleanQ);
+          });
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (!queries.length) queries.push('ancient Indian sculpture monument');
+  return { primary: queries[0], fallbacks: queries.slice(1), raw };
+}
+
+async function fetchFreeInternetPhotos(query, options = {}) {
+  const category = options.category || state.thumbLab?.photoCategory || 'all';
+  const allowAi = options.allowAi !== false;
+  const resolved = await resolveVisualSearchQueries(query, category, allowAi);
+  const enQ = resolved.primary;
+  const rawQ = resolved.raw || enQ;
+
+  const fetchJsonTimeout = async (url, opts = {}, ms = 6500) => {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const r = await fetch(url, { ...opts, signal: ctrl.signal });
+      if (!r.ok) return null;
+      return await r.json();
+    } catch (e) {
+      return null;
+    } finally {
+      clearTimeout(tid);
+    }
+  };
+
+  // 1. Wikipedia PageImages (English + Hindi fallback — best for Buddha, historical figures, monuments)
+  const fetchWikipediaPics = async (qStr, lang = 'en') => {
+    const data = await fetchJsonTimeout(
+      `https://${lang}.wikipedia.org/w/api.php?origin=*&action=query&generator=search&gsrsearch=${encodeURIComponent(qStr)}&gsrlimit=8&prop=pageimages|description&piprop=thumbnail&pithumbsize=960&format=json`
+    );
+    const pages = Object.values(data?.query?.pages || {});
+    return pages
+      .map(p => {
+        const src = p.thumbnail?.source || '';
+        return {
+          title: p.title || 'Wikipedia Photo',
+          thumb: src,
+          url: src,
+          source: lang === 'hi' ? 'Wiki-HI' : 'Wikipedia',
+          license: 'Public / CC'
+        };
+      })
+      .filter(x => x.thumb && isValidPhotoMimeOrExt(x.url));
+  };
+
+  // 2. Wikimedia Commons (960px raster photos only — skip SVGs/TIFFs/PDFs)
+  const fetchCommonsPics = async (qStr) => {
+    const data = await fetchJsonTimeout(
+      `https://commons.wikimedia.org/w/api.php?origin=*&action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(qStr)}&gsrlimit=12&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&format=json`
+    );
+    const pages = Object.values(data?.query?.pages || {});
+    return pages
+      .map(p => {
+        const info = p.imageinfo?.[0] || {};
+        const thumb = info.thumburl || info.url || '';
+        return {
+          title: (p.title || '').replace(/^File:/i, '').replace(/\.[^.]+$/, ''),
+          thumb,
+          url: info.thumburl || info.url || '',
+          mime: info.mime || '',
+          w: info.width || 0,
+          source: 'Commons',
+          license: 'Free Domain'
+        };
+      })
+      .filter(x => x.thumb && isValidPhotoMimeOrExt(x.url, x.mime) && (!x.w || x.w >= 260));
+  };
+
+  // 3. Openverse Public CC Pool (aggregates Pixabay/Flickr/Wikimedia/Rawpixel/Museums)
+  const fetchOpenversePics = async (qStr) => {
+    const data = await fetchJsonTimeout(
+      `https://api.openverse.org/v1/images/?q=${encodeURIComponent(qStr)}&page_size=12&mature=false`
+    );
+    return (data?.results || [])
+      .map(r => ({
+        title: r.title || 'Openverse CC Photo',
+        thumb: r.thumbnail || r.url,
+        url: r.thumbnail || r.url,
+        source: r.source ? `Openverse (${r.source})` : 'Openverse',
+        license: r.license ? r.license.toUpperCase() : 'CC'
+      }))
+      .filter(x => x.thumb && isValidPhotoMimeOrExt(x.url));
+  };
+
+  // 4. Art Institute of Chicago Open Access (CC0 museum sculptures, paintings, artifacts)
+  const fetchArticPics = async (qStr) => {
+    const data = await fetchJsonTimeout(
+      `https://api.artic.edu/api/v1/artworks/search?q=${encodeURIComponent(qStr)}&fields=id,title,image_id&limit=8`
+    );
+    return (data?.data || [])
+      .filter(a => a.image_id)
+      .map(a => {
+        const u = `https://www.artic.edu/iiif/2/${a.image_id}/full/843,/0/default.jpg`;
+        return { title: a.title || 'Museum Artifact', thumb: u, url: u, source: 'Art Institute CC0', license: 'CC0' };
+      });
+  };
+
+  // 5. Metropolitan Museum Open Access (CC0 sculptures, historical art, relics)
+  const fetchMetPics = async (qStr) => {
+    const sData = await fetchJsonTimeout(
+      `https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&q=${encodeURIComponent(qStr)}`
+    );
+    const ids = (sData?.objectIDs || []).slice(0, 4);
+    if (!ids.length) return [];
+    const objs = await Promise.all(ids.map(id => fetchJsonTimeout(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`, {}, 4500)));
+    return objs
+      .filter(o => o && (o.primaryImageSmall || o.primaryImage))
+      .map(o => ({
+        title: o.title || 'Met Museum CC0',
+        thumb: o.primaryImageSmall || o.primaryImage,
+        url: o.primaryImageSmall || o.primaryImage,
+        source: 'Met Museum CC0',
+        license: 'CC0'
+      }));
+  };
+
+  // 6. Optional Pixabay & Pexels Direct APIs (if user saved free keys)
+  const fetchPixabayPics = async (qStr) => {
+    const key = (state.thumbLab?.pixabayKey || '').trim();
+    if (!key) return [];
+    const data = await fetchJsonTimeout(
+      `https://pixabay.com/api/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(qStr)}&image_type=photo&per_page=10&safesearch=true`
+    );
+    return (data?.hits || []).map(h => ({
+      title: h.tags || 'Pixabay Photo',
+      thumb: h.webformatURL || h.previewURL,
+      url: h.largeImageURL || h.webformatURL,
+      source: 'Pixabay',
+      license: 'Pixabay Free'
+    })).filter(x => x.thumb);
+  };
+
+  const fetchPexelsPics = async (qStr) => {
+    const key = (state.thumbLab?.pexelsKey || '').trim();
+    if (!key) return [];
+    const data = await fetchJsonTimeout(
+      `https://api.pexels.com/v1/search?query=${encodeURIComponent(qStr)}&per_page=10`,
+      { headers: { 'Authorization': key } }
+    );
+    return (data?.photos || []).map(p => ({
+      title: p.alt || 'Pexels Photo',
+      thumb: p.src?.medium || p.src?.large,
+      url: p.src?.large2x || p.src?.large || p.src?.medium,
+      source: 'Pexels',
+      license: 'Pexels Free'
+    })).filter(x => x.thumb);
+  };
+
+  const tasks = [
+    fetchWikipediaPics(enQ, 'en'),
+    fetchCommonsPics(enQ),
+    fetchOpenversePics(enQ),
+    fetchArticPics(enQ),
+    fetchMetPics(enQ),
+    fetchPixabayPics(enQ),
+    fetchPexelsPics(enQ)
+  ];
+  if (rawQ !== enQ && /[^\x00-\x7F]/.test(rawQ)) {
+    tasks.push(fetchWikipediaPics(rawQ, 'hi'));
+  }
+
+  const settled = await Promise.allSettled(tasks);
+  const buckets = settled.map(s => (s.status === 'fulfilled' && Array.isArray(s.value)) ? s.value : []);
+
+  // If primary query returned very few results, retry with first fallback query on Commons + Wikipedia
+  let mergedCount = buckets.reduce((acc, b) => acc + b.length, 0);
+  if (mergedCount < 4 && resolved.fallbacks.length) {
+    const fbQ = resolved.fallbacks[0];
+    const [fbWiki, fbCommons, fbOpen] = await Promise.allSettled([
+      fetchWikipediaPics(fbQ, 'en'),
+      fetchCommonsPics(fbQ),
+      fetchOpenversePics(fbQ)
+    ]);
+    if (fbWiki.status === 'fulfilled') buckets.push(fbWiki.value);
+    if (fbCommons.status === 'fulfilled') buckets.push(fbCommons.value);
+    if (fbOpen.status === 'fulfilled') buckets.push(fbOpen.value);
+  }
+
+  // Round-robin interleave buckets so results show diversity across Wikipedia, Commons, Openverse, Museums, Pixabay
+  const seenUrls = new Set();
+  const combined = [];
+  let round = 0;
+  let added = true;
+  while (added && combined.length < 24) {
+    added = false;
+    for (const b of buckets) {
+      if (round < b.length) {
+        added = true;
+        const item = b[round];
+        const normU = String(item.url || '').split('?')[0];
+        if (normU && !seenUrls.has(normU)) {
+          seenUrls.add(normU);
+          combined.push(item);
+          if (combined.length >= 24) break;
+        }
+      }
+    }
+    round++;
+  }
+
+  state.thumbLab.photoSearchStatus = `${enQ} • ${combined.length} photos (${Array.from(new Set(combined.map(x => x.source))).slice(0, 4).join(', ') || 'No match'})`;
+  return combined;
 }
 
 async function fetchWikimediaFreeImages(query) {
-  const url = `https://commons.wikimedia.org/w/api.php?origin=*&action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(query)}&gsrlimit=8&prop=imageinfo&iiprop=url|mime&iiurlwidth=400&format=json`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Wikimedia HTTP ${res.status}`);
-  const data = await res.json();
-  const pages = Object.values(data?.query?.pages || {});
-  return pages
-    .map(p => ({
-      title: (p.title || '').replace('File:', ''),
-      thumb: p.imageinfo?.[0]?.thumburl || p.imageinfo?.[0]?.url,
-      url: p.imageinfo?.[0]?.url,
-      mime: p.imageinfo?.[0]?.mime || ''
-    }))
-    .filter(x => x.thumb && x.mime.startsWith('image/'));
+  return fetchFreeInternetPhotos(query, { allowAi: true });
 }
 
-function downloadCombinedReferenceSheet(tl) {
+async function downloadCombinedReferenceSheet(tl) {
   const sources = [];
   if (tl.hostPhoto) sources.push({ label: 'HOST (YOU)', src: tl.hostPhoto });
   if (tl.opponentPhoto) sources.push({ label: 'OPPONENT', src: tl.opponentPhoto });
-  tl.selectedWikiUrls.slice(0, 3).forEach((u, i) => sources.push({ label: `REF ${i + 1}`, src: u }));
+  tl.selectedWikiUrls.slice(0, 4).forEach((u, i) => sources.push({ label: `REF ${i + 1}`, src: u }));
   if (!sources.length) { showToast('Select or upload at least 1 photo first!', 'info'); return; }
 
+  showToast('Preparing Reference Sheet...', 'info');
+  const resolvedUrls = await Promise.all(sources.map(s => String(s.src).startsWith('data:image/') ? Promise.resolve(s.src) : urlToCompressedDataUrl(s.src, 900)));
+
   const canvas = document.createElement('canvas');
-  canvas.width = 1200;
-  canvas.height = 420;
+  canvas.width = 1280;
+  canvas.height = 460;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#18181B';
-  ctx.fillRect(0, 0, 1200, 420);
-  const slotW = Math.floor(1140 / sources.length);
-  let finished = 0, succeeded = 0;
-  const finishIfDone = () => {
-    if (finished < sources.length) return;
-    if (succeeded === 0) {
-      showToast('External images blocked canvas export — attach photos individually.', 'error');
-      return;
-    }
-    try {
-      const a = document.createElement('a');
-      a.href = canvas.toDataURL('image/png');
-      a.download = 'ssiro_reference_sheet.png';
-      a.click();
-      showToast(`Downloaded Reference Sheet (${succeeded}/${sources.length} photos)!`);
-    } catch (e) {
-      showToast('Browser security blocked tainted canvas export — attach photos individually.', 'error');
-    }
-  };
-  sources.forEach((item, idx) => {
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const slotW = Math.floor(1220 / sources.length);
+  let succeeded = 0;
+
+  await Promise.all(sources.map((item, idx) => new Promise((resolve) => {
+    const dUrl = resolvedUrls[idx];
+    if (!dUrl) { resolve(); return; }
     const img = new Image();
-    img.crossOrigin = 'anonymous';
     img.onload = () => {
       const x = 20 + idx * (slotW + 10);
-      ctx.drawImage(img, x, 50, slotW - 10, 340);
+      const boxW = slotW - 10, boxH = 380;
+      const sc = Math.min(boxW / img.width, boxH / img.height);
+      const dw = img.width * sc, dh = img.height * sc;
+      ctx.drawImage(img, x + (boxW - dw) / 2, 54 + (boxH - dh) / 2, dw, dh);
       ctx.fillStyle = '#E63946';
-      ctx.fillRect(x, 14, 140, 26);
+      ctx.fillRect(x, 14, Math.min(160, boxW), 26);
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 14px Inter, sans-serif';
+      ctx.font = 'bold 13px Inter, sans-serif';
       ctx.fillText(item.label, x + 8, 32);
-      finished++; succeeded++;
-      finishIfDone();
+      succeeded++;
+      resolve();
     };
-    img.onerror = () => {
-      finished++;
-      finishIfDone();
-    };
-    img.src = item.src;
-  });
+    img.onerror = () => resolve();
+    img.src = dUrl;
+  })));
+
+  if (succeeded === 0) {
+    showToast('External images could not be converted (connect PC Engine for CORS bypass or save image directly).', 'error');
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = canvas.toDataURL('image/png');
+  a.download = 'ssiro_reference_sheet.png';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  showToast(`Downloaded Reference Sheet (${succeeded}/${sources.length} photos)!`);
 }
 
 // ============================================================================
@@ -3355,6 +3978,65 @@ function buildFallbackSixConcepts(topicTitle, factsText, cls, fmtObj, intentObj)
 async function urlToCompressedDataUrl(url, maxDim = 960) {
   if (!url) return '';
   if (String(url).startsWith('data:image/')) return url;
+  if (state.thumbLab?.wikiDataUrlCache?.[url]) return state.thumbLab.wikiDataUrlCache[url];
+
+  const blobToResizedDataUrl = (blob) => new Promise((resolve) => {
+    try {
+      const objUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const sc = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round((img.width || 512) * sc));
+          c.height = Math.max(1, Math.round((img.height || 512) * sc));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          const out = c.toDataURL('image/jpeg', 0.88);
+          URL.revokeObjectURL(objUrl);
+          resolve(out);
+        } catch (e) { URL.revokeObjectURL(objUrl); resolve(''); }
+      };
+      img.onerror = () => { URL.revokeObjectURL(objUrl); resolve(''); };
+      img.src = objUrl;
+    } catch (e) { resolve(''); }
+  });
+
+  // 1. Try fetch() CORS mode first (avoids browser <img> non-CORS cache poisoning)
+  try {
+    const r = await fetch(url, { mode: 'cors' });
+    if (r.ok) {
+      const blob = await r.blob();
+      if (blob && blob.type.startsWith('image/')) {
+        const dUrl = await blobToResizedDataUrl(blob);
+        if (dUrl) {
+          state.thumbLab.wikiDataUrlCache = state.thumbLab.wikiDataUrlCache || {};
+          state.thumbLab.wikiDataUrlCache[url] = dUrl;
+          return dUrl;
+        }
+      }
+    }
+  } catch (e) {}
+
+  // 2. If local PC Engine (:5050) is connected, proxy cleanly without CORS restrictions
+  if (state.pcEngine?.connected && state.pcEngine?.pin) {
+    try {
+      const base = (state.pcEngine.url || 'http://127.0.0.1:5050').replace(/\/+$/, '');
+      const pr = await fetch(`${base}/api/image_proxy?url=${encodeURIComponent(url)}`, {
+        headers: { 'X-SSIRO-PIN': state.pcEngine.pin }
+      });
+      if (pr.ok) {
+        const blob = await pr.blob();
+        const dUrl = await blobToResizedDataUrl(blob);
+        if (dUrl) {
+          state.thumbLab.wikiDataUrlCache = state.thumbLab.wikiDataUrlCache || {};
+          state.thumbLab.wikiDataUrlCache[url] = dUrl;
+          return dUrl;
+        }
+      }
+    } catch (e) {}
+  }
+
+  // 3. Fallback: Image with crossOrigin='anonymous'
   return new Promise((resolve) => {
     try {
       const img = new Image();
@@ -3366,7 +4048,10 @@ async function urlToCompressedDataUrl(url, maxDim = 960) {
           c.width = Math.max(1, Math.round((img.width || 512) * sc));
           c.height = Math.max(1, Math.round((img.height || 512) * sc));
           c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          resolve(c.toDataURL('image/jpeg', 0.88));
+          const out = c.toDataURL('image/jpeg', 0.88);
+          state.thumbLab.wikiDataUrlCache = state.thumbLab.wikiDataUrlCache || {};
+          state.thumbLab.wikiDataUrlCache[url] = out;
+          resolve(out);
         } catch (e) { resolve(''); }
       };
       img.onerror = () => resolve('');
@@ -3464,10 +4149,11 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
   const activeSub = fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0];
   const intentObj = getEffectiveThumbIntent(topicTitle, sourceFacts, tl);
-  tl.wikiQuery = extractWikiSearchKeywords(`${topicTitle} ${sourceFacts.slice(0, 300)}`);
+  const rawPhotoInput = `${topicTitle} ${sourceFacts.slice(0, 220)}`.trim();
+  tl.wikiQuery = extractWikiSearchKeywords(rawPhotoInput, tl.photoCategory || 'all');
 
   const [wikiRes, aiRes] = await Promise.all([
-    fetchWikimediaFreeImages(tl.wikiQuery).catch(() => []),
+    fetchFreeInternetPhotos(rawPhotoInput || tl.wikiQuery, { category: tl.photoCategory || 'all', allowAi: true }).catch(() => []),
     runMasterAI({
       taskType: 'reasoning',
       systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
@@ -4718,10 +5404,13 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
     prompt: fastReconnect ? '' : 'select_account consent',
     callback: async (resp) => {
       if (resp && resp.access_token) {
+        const expMs = Date.now() + (Math.max(300, Number(resp.expires_in) || 3500) * 1000);
         state.oauth.accessToken = resp.access_token;
+        state.oauth.tokenExpiresAt = expMs;
+        state.oauth.loggedIn = true;
         state.oauth.connected = true;
         const activeCh = state.savedChannels.find(x => x.id === state.selectedChannel);
-        if (activeCh) activeCh.accessToken = resp.access_token;
+        if (activeCh) { activeCh.accessToken = resp.access_token; activeCh.tokenExpiresAt = expMs; }
         const tokIn = document.getElementById('oauthTokenInput');
         if (tokIn) tokIn.value = resp.access_token;
         const mTokIn = document.getElementById('modalOauthTokenIn');
@@ -4734,7 +5423,7 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
           closeModal();
           renderAll();
           addLog('YouTube OAuth', `1-Click Reconnected (${activeCh?.title || state.oauth.channelTitle || 'Channel'}) — Quota Saved`, 'emerald');
-          showToast('✅ OAuth Live Reconnect हो गया! (बिना एक्स्ट्रा API कोटा खर्च किए)');
+          showToast('✅ OAuth Live Login हो गया (रिफ़्रेश पर भी सेव रहेगा)!');
         }
       } else {
         showToast('Google Sign-In रद्द या विफल हुआ', 'error');
@@ -4745,6 +5434,51 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
   const client = google.accounts.oauth2.initTokenClient(clientConfig);
   client.requestAccessToken();
   return true;
+}
+
+function logoutYouTubeAccount() {
+  const tok = state.oauth.accessToken;
+  try {
+    if (tok && window.google?.accounts?.oauth2?.revoke) {
+      google.accounts.oauth2.revoke(tok, () => {});
+    }
+  } catch (e) {}
+  state.oauth.accessToken = '';
+  state.oauth.tokenExpiresAt = 0;
+  state.oauth.connected = false;
+  state.oauth.loggedIn = false;
+  (state.savedChannels || []).forEach(ch => { ch.accessToken = ''; ch.tokenExpiresAt = 0; });
+  saveState();
+  addLog('Security', 'Logged out from YouTube OAuth session (API keys & data kept safe).', 'amber');
+  showToast('👋 YouTube से Logout हो गए! (आपका डेटा व API Keys सुरक्षित हैं)');
+  renderAll();
+}
+
+function attemptSilentOAuthRefresh() {
+  if (!state.oauth.loggedIn || (state.oauth.connected && state.oauth.accessToken)) return;
+  const cid = (state.oauth.clientId || '').trim();
+  if (!cid || !window.google?.accounts?.oauth2) return;
+  try {
+    const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: cid,
+      scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email',
+      prompt: 'none',
+      hint: curCh?.email || undefined,
+      callback: (resp) => {
+        if (resp?.access_token) {
+          const expMs = Date.now() + (Math.max(300, Number(resp.expires_in) || 3500) * 1000);
+          state.oauth.accessToken = resp.access_token;
+          state.oauth.tokenExpiresAt = expMs;
+          state.oauth.connected = true;
+          if (curCh) { curCh.accessToken = resp.access_token; curCh.tokenExpiresAt = expMs; }
+          saveState();
+          renderAll();
+        }
+      }
+    });
+    client.requestAccessToken({ prompt: 'none' });
+  } catch (e) {}
 }
 
 function switchToSavedChannel(cid, { closeDialog = false, showSwitchToast = false } = {}) {
@@ -4800,7 +5534,7 @@ function openChannelConnectModal() {
           <div class="text-[11px] opacity-80 truncate">${curCh ? `${escapeHtml(curCh.title)}${curCh.email ? ` • ${escapeHtml(curCh.email)}` : ''}` : 'Google OAuth से अपना YouTube चैनल जोड़ें'}</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          ${(!isLive && state.oauth.clientId && state.savedChannels.length) ? `<button id="modalFastReconnectBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition">⚡ Reconnect</button>` : ''}
+          ${isLive ? `<button id="modalLogoutBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-red-600 text-white hover:bg-red-700 transition">Logout</button>` : (state.oauth.clientId && state.savedChannels.length ? `<button id="modalFastReconnectBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition">🔑 Login / Reconnect</button>` : '')}
           <button id="modalOauthGuideBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white/90 border border-warmborder text-crimson hover:border-crimson transition">Setup Guide</button>
         </div>
       </div>
@@ -4866,13 +5600,14 @@ function openChannelConnectModal() {
       </details>
 
       <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-muted">
-        <span>🔒 Token 1h RAM में रहता है — बार-बार Reconnect से चैनल 100% सेफ है।</span>
+        <span>🔒 OAuth Token एन्क्रिप्टेड सेव रहता है (रिफ़्रेश पर लॉगआउट नहीं होगा, ~1h बाद रिफ्रेश करें)।</span>
         <button id="modalGoAutopilotBtn" class="font-bold text-ink hover:text-crimson underline shrink-0">AI Pool &amp; 24/7 Kit →</button>
       </div>
     </div>
   `);
 
   document.getElementById('modalOauthGuideBtn')?.addEventListener('click', showOAuthSetupGuideModal);
+  document.getElementById('modalLogoutBtn')?.addEventListener('click', () => { closeModal(); logoutYouTubeAccount(); });
   document.getElementById('modalFastReconnectBtn')?.addEventListener('click', () => triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: false }));
   document.getElementById('modalGoogleSignInBtn')?.addEventListener('click', () => {
     const cid = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
@@ -5163,6 +5898,22 @@ function renderHeaderAndPoolStatus() {
   document.getElementById('poolCountBadge').textContent = `${active.length} Key${active.length === 1 ? '' : 's'}`;
   const mobBadge = document.getElementById('poolCountBadgeMobile');
   if (mobBadge) mobBadge.textContent = `${active.length} Key${active.length === 1 ? '' : 's'}`;
+
+  const isAuthLive = Boolean(state.oauth.connected && state.oauth.accessToken);
+  const authDeskBtn = document.getElementById('authHeaderBtn');
+  const authMobBtn = document.getElementById('authHeaderBtnMobile');
+  if (authDeskBtn) {
+    authDeskBtn.textContent = isAuthLive ? '● Logged In • Logout' : (state.savedChannels.length ? '🔑 Login / Reconnect' : '🔑 Login');
+    authDeskBtn.className = isAuthLive
+      ? 'hidden lg:inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border transition whitespace-nowrap shrink-0 bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-red-50 hover:text-crimson hover:border-red-200'
+      : 'hidden lg:inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border transition whitespace-nowrap shrink-0 bg-crimson text-white border-crimson hover:bg-red-600';
+  }
+  if (authMobBtn) {
+    authMobBtn.textContent = isAuthLive ? 'Logout' : '🔑 Login';
+    authMobBtn.className = isAuthLive
+      ? 'inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl whitespace-nowrap border transition bg-emerald-50 text-emerald-800 border-emerald-200'
+      : 'inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl whitespace-nowrap border transition bg-crimson text-white border-crimson';
+  }
   document.body.classList.toggle('dark-mode', state.theme === 'dark');
   const mtc = document.getElementById('metaThemeColor');
   if (mtc) mtc.setAttribute('content', state.theme === 'dark' ? '#0B0D14' : '#F7F6F2');
@@ -5709,10 +6460,10 @@ function openAutoFixQueueModal() {
   `);
 
   document.querySelectorAll('.modal-fix-now-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-modal-fix-id');
       closeModal();
-      await applyFixToYouTube(id);
+      openFixReviewModal(id);
     });
   });
   document.querySelectorAll('.modal-go-seo-btn').forEach(btn => {
@@ -5729,11 +6480,66 @@ function openAutoFixQueueModal() {
 // VIEW 1C: IMPACT & FIXED VIDEOS TRACKER (BEFORE vs AFTER ROI + 14D WAIT)
 // ============================================================================
 async function runImpactLedgerAnalysis() {
-  const entries = Object.values(state.fixHistory || {});
+  const entries = Object.values(state.fixHistory || {}).filter(r => r && r.liveVerified === true);
   if (!entries.length) {
-    showToast('अभी कोई Fixed वीडियो रिकॉर्ड नहीं है।', 'info');
+    showToast('अभी कोई Live Verified Fixed वीडियो रिकॉर्ड नहीं है।', 'info');
     return;
   }
+
+  // 1. Pull real live YouTube Statistics & 14-day Retention for every tracked video!
+  const ids = entries.map(r => r.videoId).filter(id => id && !id.startsWith('vid_') && !id.startsWith('studio_'));
+  if (ids.length && (state.oauth.accessToken || state.oauth.ytApiKey)) {
+    try {
+      const hdr = state.oauth.accessToken ? { 'Authorization': `Bearer ${state.oauth.accessToken}` } : {};
+      const qKey = state.oauth.accessToken ? '' : `&key=${encodeURIComponent(state.oauth.ytApiKey)}`;
+      const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=statistics,snippet&id=${ids.slice(0, 50).join(',')}${qKey}`, { headers: hdr });
+      if (vRes.ok) {
+        const vData = await vRes.json();
+        const todayStr = new Date().toISOString().slice(0, 10);
+        (vData.items || []).forEach(it => {
+          const rec = state.fixHistory[it.id];
+          const liveV = state.videos.find(x => x.id === it.id);
+          const views = parseInt(it.statistics?.viewCount || '0', 10);
+          const likes = parseInt(it.statistics?.likeCount || '0', 10);
+          if (liveV) {
+            liveV.views = views;
+            liveV.likes = likes;
+            if (it.snippet?.title) liveV.title = it.snippet.title;
+          }
+          if (rec) {
+            rec.afterViews = views;
+            rec.afterLikes = likes;
+            rec.afterTitle = it.snippet?.title || rec.afterTitle;
+            rec.lastCheckedAt = new Date().toISOString();
+            const snaps = Array.isArray(rec.dailySnapshots) ? rec.dailySnapshots : [];
+            const exIdx = snaps.findIndex(s => s.date === todayStr);
+            const snapObj = { date: todayStr, views, likes, ret: Number(liveV?.avgRetention || rec.afterRetention || 0) };
+            if (exIdx >= 0) snaps[exIdx] = snapObj; else snaps.push(snapObj);
+            rec.dailySnapshots = snaps.slice(-15);
+          }
+        });
+      }
+      if (state.oauth.accessToken) {
+        const endD = new Date().toISOString().slice(0, 10);
+        const startD = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
+        const aRes = await fetch(`https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=averageViewPercentage,views&dimensions=video&filters=video==${ids.slice(0, 50).join(',')}`, {
+          headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` }
+        });
+        if (aRes.ok) {
+          const aData = await aRes.json();
+          (aData.rows || []).forEach(r => {
+            const vidId = r[0];
+            const retPct = Number(Number(r[1] || 0).toFixed(1));
+            if (state.fixHistory[vidId]) state.fixHistory[vidId].afterRetention = retPct;
+            const liveV = state.videos.find(x => x.id === vidId);
+            if (liveV) { liveV.avgRetention = retPct; liveV.retentionReal = true; }
+          });
+        }
+      }
+      saveState();
+    } catch (e) {}
+  }
+
   const summaryRows = entries.slice(0, 12).map(rec => {
     const live = state.videos.find(x => x.id === rec.videoId);
     const st = getVideoFixStatus(live, rec);
@@ -5743,8 +6549,8 @@ async function runImpactLedgerAnalysis() {
       fixType: rec.fixType,
       daysWaited: Math.floor(st.daysSinceFix),
       cooldownDays: st.cooldownDays,
-      before: { ctr: rec.beforeCtr, views: rec.beforeViews, ret: rec.beforeRetention, score: st.beforeScore },
-      after: { ctr: st.curCtr, views: st.curViews, ret: st.curRet, score: st.afterScore },
+      before: { ctr: rec.beforeCtr, views: rec.beforeViews, likes: rec.beforeLikes || 0, ret: rec.beforeRetention, score: st.beforeScore },
+      after: { ctr: st.curCtr, views: st.curViews, likes: rec.afterLikes || 0, ret: st.curRet, score: st.afterScore },
       verdict: st.verdictLabel
     };
   });
@@ -5787,69 +6593,103 @@ Return STRICT JSON ONLY:
 function renderImpactView() {
   const curChId = state.selectedChannel;
   const allEntries = Object.values(state.fixHistory || {})
+    .filter(rec => rec && rec.liveVerified === true)
     .filter(rec => !curChId || curChId === 'live' || !rec.channelId || rec.channelId === curChId || state.videos.some(v => v.id === rec.videoId))
     .sort((a, b) => new Date(b.fixedAt || 0) - new Date(a.fixedAt || 0));
 
-  const enriched = allEntries.map(rec => {
+  const enrichedAll = allEntries.map(rec => {
     const liveVid = state.videos.find(x => x.id === rec.videoId);
     const st = getVideoFixStatus(liveVid, rec);
-    return { rec, liveVid, st };
+    const daysElapsed = Math.max(0.1, st.daysSinceFix);
+    const viewsPerDay = st.viewsDelta > 0 ? Math.round(st.viewsDelta / Math.max(1, Math.floor(daysElapsed))) : 0;
+    return { rec, liveVid, st, viewsPerDay };
   });
 
-  const waitingCnt = enriched.filter(x => x.st.inCooldown).length;
-  const improvedCnt = enriched.filter(x => x.st.verdict === 'improved').length;
-  const avgLift = enriched.length
-    ? (enriched.reduce((s, x) => s + x.st.scoreDelta, 0) / enriched.length).toFixed(1)
+  const filterMode = state.impactFilter || 'all';
+  const activeList = enrichedAll.filter(x => !x.rec.archived);
+  const archivedList = enrichedAll.filter(x => Boolean(x.rec.archived));
+  const improvedList = enrichedAll.filter(x => x.st.verdict === 'improved');
+  const enriched = filterMode === 'active' ? activeList
+    : filterMode === 'improved' ? improvedList
+    : filterMode === 'archived' ? archivedList
+    : enrichedAll;
+
+  const waitingCnt = activeList.filter(x => x.st.inCooldown).length;
+  const improvedCnt = improvedList.length;
+  const totalViewsGained = enrichedAll.reduce((s, x) => s + Math.max(0, x.st.viewsDelta || 0), 0);
+  const avgLift = enrichedAll.length
+    ? (enrichedAll.reduce((s, x) => s + x.st.scoreDelta, 0) / enrichedAll.length).toFixed(1)
     : '0.0';
 
   return `
     ${moduleHeader('impact', `
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-1.5">
+        ${enrichedAll.length ? `<button id="exportImpactCsvBtn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-warmborder hover:border-ink text-ink transition">⬇ Export CSV</button>` : ''}
+        ${enrichedAll.length ? `<button id="clearAllImpactBtn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-red-50 text-crimson transition">🗑 Clear All</button>` : ''}
         <button id="impactSyncAndAnalyzeBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition flex items-center gap-1.5">
-          <i data-lucide="trending-up" class="w-3.5 h-3.5"></i> Sync &amp; Analyze Impact
+          <i data-lucide="trending-up" class="w-3.5 h-3.5"></i> Sync Live YT &amp; Monitor 14d
         </button>
       </div>
     `)}
 
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
       <div class="bento-card p-4">
-        <div class="text-[11px] font-medium text-muted">Fixed Videos Logged</div>
-        <div class="mt-1 text-2xl font-extrabold text-ink">${enriched.length}</div>
+        <div class="text-[11px] font-medium text-muted">Verified Live Fixes</div>
+        <div class="mt-1 text-2xl font-extrabold text-ink">${enrichedAll.length}</div>
       </div>
       <div class="bento-card p-4">
-        <div class="text-[11px] font-medium text-muted">In ${FIX_COOLDOWN_DAYS}-Day Wait Rule</div>
+        <div class="text-[11px] font-medium text-muted">14-Day Monitoring</div>
         <div class="mt-1 text-2xl font-extrabold text-amberpro">${waitingCnt}</div>
       </div>
       <div class="bento-card p-4">
-        <div class="text-[11px] font-medium text-muted">CTR / Score Improved</div>
-        <div class="mt-1 text-2xl font-extrabold text-emeraldpro">${improvedCnt}</div>
+        <div class="text-[11px] font-medium text-muted">Views Gained Post-Fix</div>
+        <div class="mt-1 text-2xl font-extrabold text-emeraldpro">+${totalViewsGained.toLocaleString()}</div>
       </div>
       <div class="bento-card p-4">
-        <div class="text-[11px] font-medium text-muted">Avg Performance Lift</div>
+        <div class="text-[11px] font-medium text-muted">Avg Score Lift (${improvedCnt} Wins)</div>
         <div class="mt-1 text-2xl font-extrabold ${Number(avgLift) >= 0 ? 'text-emeraldpro' : 'text-crimson'}">${Number(avgLift) >= 0 ? `+${avgLift}` : avgLift} pts</div>
       </div>
     </div>
 
+    ${enrichedAll.length ? `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap gap-1.5">
+          ${[
+            ['all', `All (${enrichedAll.length})`],
+            ['active', `⏳ 14d Active (${activeList.length})`],
+            ['improved', `🚀 Wins (${improvedList.length})`],
+            ['archived', `📦 Archived (${archivedList.length})`]
+          ].map(([fk, fl]) => `
+            <button type="button" data-impact-filter="${fk}" class="impact-filter-pill px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${filterMode === fk ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted hover:text-ink'}">${fl}</button>
+          `).join('')}
+        </div>
+        <span class="text-[10px] text-muted">आप किसी भी कार्ड को <strong>Archive</strong> या <strong>Delete</strong> कर सकते हैं</span>
+      </div>
+    ` : ''}
+
     ${!enriched.length ? `
       <div class="bento-card p-8 text-center space-y-2">
-        <div class="text-sm font-bold text-ink">No Fixed Videos Recorded Yet</div>
-        <p class="text-xs text-muted max-w-md mx-auto">जब भी आप <strong>SEO Surgeon</strong>, <strong>Dashboard Fix Now</strong> या <strong>Thumbnail Lab</strong> से किसी वीडियो को अपडेट करेंगे, उसका Before vs After CTR, Views और ${FIX_COOLDOWN_DAYS}-दिन का वेट रिकॉर्ड यहाँ हमेशा सेव रहेगा।</p>
+        <div class="text-sm font-bold text-ink">${enrichedAll.length ? 'No Records in This Filter' : 'No Verified Live Fixes Yet'}</div>
+        <p class="text-xs text-muted max-w-md mx-auto">${enrichedAll.length ? 'दूसरा फ़िल्टर चुनें।' : `केवल <strong>Live YouTube OAuth</strong> से किए गए पूर्ण फिक्स (SEO + Thumbnail) ही यहाँ 14-दिन की रियल मॉनिटरिंग के लिए दिखेंगे। पुराने बिना-पुष्टि वाले रिकॉर्ड साफ़ कर दिए गए हैं।`}</p>
       </div>
     ` : `
       <div class="space-y-3">
-        ${enriched.map(({ rec, liveVid, st }) => {
+        ${enriched.map(({ rec, liveVid, st, viewsPerDay }) => {
           const pctWait = Math.min(100, Math.round((st.daysSinceFix / st.cooldownDays) * 100));
           const titleDisplay = liveVid?.title || rec.afterTitle || rec.videoTitle;
+          const ytUrl = rec.videoId && !String(rec.videoId).startsWith('vid_') ? `https://www.youtube.com/watch?v=${rec.videoId}` : '';
           return `
-            <div class="bento-card p-4 space-y-3">
+            <div class="bento-card p-4 space-y-3 ${rec.archived ? 'opacity-80' : ''}">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div class="flex items-start gap-3 min-w-0">
                   <img src="${escapeHtml(liveVid?.thumbUrl || rec.thumbUrl)}" alt="" class="w-24 aspect-video rounded-xl object-cover shrink-0 bg-black border border-warmborder" />
                   <div class="min-w-0 space-y-1">
                     <div class="text-xs sm:text-sm font-bold text-ink line-clamp-2">${escapeHtml(titleDisplay)}</div>
                     <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
-                      <span class="px-2 py-0.5 rounded bg-[#F7F6F2] border border-warmborder font-bold text-ink">${escapeHtml(rec.fixType)}</span>
+                      <span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 font-bold text-emerald-800">✓ ${escapeHtml(rec.fixType)}</span>
                       <span class="text-muted">Fixed: ${new Date(rec.fixedAt).toLocaleDateString()}</span>
+                      ${viewsPerDay > 0 ? `<span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-bold">+${viewsPerDay}/day</span>` : ''}
+                      ${rec.archived ? `<span class="px-1.5 py-0.5 rounded bg-stone-200 text-ink font-bold">Archived</span>` : ''}
                     </div>
                   </div>
                 </div>
@@ -5861,8 +6701,8 @@ function renderImpactView() {
               <!-- COOLDOWN RULE PROGRESS BAR -->
               <div class="space-y-1">
                 <div class="flex items-center justify-between text-[10px] font-semibold text-muted">
-                  <span>Algorithm Wait Window (${Math.min(st.cooldownDays, Math.floor(st.daysSinceFix))}/${st.cooldownDays} days)</span>
-                  <span>${st.inCooldown ? `${st.daysLeft}d left before re-touch` : 'Window Complete ✓'}</span>
+                  <span>14-Day Real Monitoring (${Math.min(st.cooldownDays, Math.floor(st.daysSinceFix))}/${st.cooldownDays} days)</span>
+                  <span>${st.inCooldown ? `${st.daysLeft}d left in monitoring window` : '14-Day Window Complete ✓'}</span>
                 </div>
                 <div class="h-1.5 w-full rounded-full bg-stone-200 overflow-hidden">
                   <div class="h-full ${st.inCooldown ? 'bg-amberpro' : 'bg-emeraldpro'} transition-all" style="width:${pctWait}%"></div>
@@ -5872,9 +6712,9 @@ function renderImpactView() {
               <!-- BEFORE vs AFTER METRICS GRID -->
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-                  <div class="text-[10px] text-muted">CTR Before → Now</div>
-                  <div class="font-extrabold text-ink mt-0.5">${rec.beforeCtr}% → ${st.curCtr}%
-                    <span class="text-[10px] ${st.ctrDelta >= 0 ? 'text-emerald-700' : 'text-crimson'}">(${st.ctrDelta >= 0 ? `+${st.ctrDelta}` : st.ctrDelta}%)</span>
+                  <div class="text-[10px] text-muted">Likes Before → Now</div>
+                  <div class="font-extrabold text-ink mt-0.5">${Number(rec.beforeLikes || 0).toLocaleString()} → ${Number(rec.afterLikes ?? liveVid?.likes ?? 0).toLocaleString()}
+                    ${(() => { const ld = Number(rec.afterLikes ?? liveVid?.likes ?? 0) - Number(rec.beforeLikes || 0); return `<span class="text-[10px] ${ld >= 0 ? 'text-emerald-700' : 'text-crimson'}">(${ld >= 0 ? `+${ld}` : ld})</span>`; })()}
                   </div>
                 </div>
                 <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
@@ -5897,17 +6737,30 @@ function renderImpactView() {
                 </div>
               </div>
 
+              ${Array.isArray(rec.dailySnapshots) && rec.dailySnapshots.length ? `
+                <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+                  <div class="text-[10px] font-bold text-muted mb-1">14-Day Real Achievement Log (${rec.dailySnapshots.length} checks):</div>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${rec.dailySnapshots.slice(-7).map(sn => `<span class="text-[10px] px-2 py-0.5 rounded bg-white border border-warmborder text-ink font-mono">${escapeHtml(sn.date.slice(5))}: ${Number(sn.views || 0).toLocaleString()}v • ${sn.ret || 0}%</span>`).join('')}
+                  </div>
+                </div>
+              ` : ''}
               ${rec.aiAnalysis ? `
                 <div class="p-2.5 rounded-xl bg-white border border-warmborder text-xs text-ink leading-relaxed">
                   <span class="font-bold text-crimson">AI Impact Verdict:</span> ${escapeHtml(rec.aiAnalysis)}
                 </div>
               ` : ''}
 
-              ${!st.inCooldown && liveVid ? `
-                <div class="flex flex-wrap items-center justify-end gap-1.5 pt-1">
-                  <button type="button" data-impact-recheck="${escapeHtml(rec.videoId)}" class="impact-recheck-btn px-2.5 py-1 rounded-lg bg-[#F7F6F2] border border-warmborder hover:border-ink text-[10px] font-bold text-ink">Queue for Fresh Fix</button>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-warmborder/60">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  ${ytUrl ? `<a href="${escapeHtml(ytUrl)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-white border border-warmborder hover:border-ink text-[10px] font-bold text-ink">↗ Check on YouTube</a>` : ''}
+                  ${!st.inCooldown && liveVid ? `<button type="button" data-impact-recheck="${escapeHtml(rec.videoId)}" class="impact-recheck-btn px-2.5 py-1 rounded-lg bg-[#F7F6F2] border border-warmborder hover:border-ink text-[10px] font-bold text-ink">🔁 Re-Fix in SEO</button>` : ''}
                 </div>
-              ` : ''}
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-impact-archive="${escapeHtml(rec.videoId)}" class="impact-archive-btn px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-[10px] font-bold text-ink">${rec.archived ? '↩ Unarchive' : '✓ Archive'}</button>
+                  <button type="button" data-impact-delete="${escapeHtml(rec.videoId)}" class="impact-delete-btn px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[10px] font-bold text-crimson">🗑 Delete</button>
+                </div>
+              </div>
             </div>
           `;
         }).join('')}
@@ -6812,28 +7665,63 @@ function renderClipperView() {
 // ============================================================================
 // VIEW 5: AGENTIC 3-SLOT THUMBNAIL STUDIO (3-STEP FLOW, FONT LOCK, EDITABLE A/B/C, FREE PHOTOS)
 // ============================================================================
-function extractWikiSearchKeywords(text) {
-  const map = {
-    'अशोक': 'Ashoka pillar inscription',
-    'शिलालेख': 'ancient stone inscription India',
-    'पाली': 'Pali manuscript palm leaf',
-    'संस्कृत': 'Sanskrit manuscript ancient',
-    'मंदिर': 'ancient Indian temple architecture',
-    'सिंधु': 'Indus Valley civilization Mohenjo',
-    'हड़प्पा': 'Harappa archaeological excavation',
-    'रोबोट': 'mechanical automaton gears',
-    'अंतरिक्ष': 'NASA space galaxy nebula',
-    'चाँद': 'moon surface crater NASA',
-    'ब्राह्मी': 'Brahmi script inscription',
-    'डिबेट': 'microphone studio debate',
-    'इतिहास': 'ancient Indian monument heritage',
-    'विज्ञान': 'science laboratory physics'
-  };
-  for (const [k, v] of Object.entries(map)) {
-    if ((text || '').includes(k)) return v;
+function extractWikiSearchKeywords(text, category = 'all') {
+  const raw = String(text || '');
+  const low = raw.toLowerCase();
+  // Priority ordered specific-to-generic entity/topic dictionary (India + World History + Science + Tech + Scenes)
+  const rules = [
+    [/गौतम बुद्ध|बुद्ध|buddha|bodhisattva|gautam buddha/i, 'Gautama Buddha ancient stone sculpture statue'],
+    [/स्तूप|सांची|sanchi|stupa/i, 'Sanchi Stupa Buddhist monument India'],
+    [/नालंदा|nalanda/i, 'Nalanda Mahavihara ancient ruins'],
+    [/तक्षशिला|takshashila|taxila/i, 'Taxila ancient ruins Gandhara'],
+    [/अजंता|एलोरा|ajanta|ellora/i, 'Ajanta Ellora caves rock cut sculpture'],
+    [/अशोक|ashok/i, 'Ashoka Pillar Lion Capital Sarnath inscription'],
+    [/चाणक्य|कौटिल्य|chanakya|kautilya/i, 'Chanakya statue ancient India Maurya'],
+    [/चंद्रगुप्त|chandragupta/i, 'Chandragupta Maurya ancient India coin sculpture'],
+    [/महाराणा प्रताप|maharana pratap/i, 'Maharana Pratap portrait painting Mewar'],
+    [/शिवाजी|shivaji/i, 'Chhatrapati Shivaji Maharaj portrait statue'],
+    [/शंकराचार्य|shankaracharya/i, 'Adi Shankaracharya statue sculpture'],
+    [/विवेकानंद|vivekananda/i, 'Swami Vivekananda historical portrait'],
+    [/गांधी|gandhi/i, 'Mahatma Gandhi historical portrait'],
+    [/अंबेडकर|ambedkar/i, 'B R Ambedkar historical portrait'],
+    [/भगत सिंह|bhagat singh/i, 'Bhagat Singh historical portrait'],
+    [/सुभाष|नेताजी|subhas|bose/i, 'Subhas Chandra Bose historical portrait'],
+    [/रामायण|राम|ramayana/i, 'Ramayana ancient manuscript painting'],
+    [/महाभारत|गीता|mahabharata|gita|krishna/i, 'Mahabharata ancient manuscript painting'],
+    [/ऋग्वेद|वेद|vedas|vedic/i, 'Rigveda ancient Sanskrit manuscript'],
+    [/सिंधु|हड़प्पा|मोहनजोदड़ो|indus|harappa|mohenjo/i, 'Mohenjo-daro Indus Valley civilization ruins'],
+    [/कोणार्क|konark/i, 'Konark Sun Temple stone sculpture'],
+    [/हम्पी|hampi/i, 'Hampi stone chariot temple ruins'],
+    [/खजुराहो|khajuraho/i, 'Khajuraho stone temple sculpture'],
+    [/काशी|वाराणसी|varanasi|banaras/i, 'Varanasi Ganga ghats ancient temple'],
+    [/ताजमहल|taj mahal/i, 'Taj Mahal Agra heritage monument'],
+    [/शिलालेख|अभिलेख|inscription/i, 'ancient stone inscription India'],
+    [/ब्राह्मी|brahmi/i, 'Brahmi script ancient inscription'],
+    [/पाली|pali/i, 'Pali Buddhist palm leaf manuscript'],
+    [/संस्कृत|sanskrit/i, 'Sanskrit palm leaf manuscript'],
+    [/मंदिर|temple/i, 'ancient Indian stone temple architecture'],
+    [/मूर्ति|स्कल्पचर|sculpture|statue/i, 'ancient Indian stone sculpture museum'],
+    [/युद्ध|संग्राम|battle|war/i, 'historical battle painting India'],
+    [/रोबोट|automaton|robot/i, 'mechanical automaton gears robot'],
+    [/अंतरिक्ष|ब्लैक होल|space|galaxy|nasa/i, 'deep space galaxy nebula NASA'],
+    [/चाँद|चंद्रयान|moon|chandrayaan/i, 'moon surface crater NASA'],
+    [/डिबेट|बहस|podcast|debate|माइक/i, 'studio microphone podcast broadcast'],
+    [/विज्ञान|science|physics/i, 'science physics laboratory'],
+    [/इतिहास|history|प्राचीन|ancient/i, 'ancient Indian historical monument heritage']
+  ];
+  let base = '';
+  for (const [re, eng] of rules) {
+    if (re.test(raw)) { base = eng; break; }
   }
-  const ascii = (text || '').replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(w => w.length > 2).slice(0, 4).join(' ');
-  return ascii || 'ancient history monument';
+  if (!base) {
+    const ascii = raw.replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(w => w.length > 2).slice(0, 5).join(' ');
+    base = ascii || 'ancient Indian monument sculpture';
+  }
+  const catHint = PHOTO_CATEGORY_HINTS[category] || '';
+  if (catHint && !base.toLowerCase().includes(category)) {
+    return `${base} ${catHint.split(' ')[0]}`.trim();
+  }
+  return base;
 }
 
 function autoClassifyTopicClient(text, forceFormat = 'auto', fontOverride = 'auto') {
@@ -7150,7 +8038,7 @@ function renderThumbnailView() {
       </div>
 
       <div class="flex flex-col sm:flex-row gap-2">
-        <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery)}" placeholder="Search free internet photos (e.g. Ashoka Pillar, Nalanda, Ancient Scroll)..." class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+        <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery)}" placeholder="Search free internet photos (e.g. Gautam Buddha sculpture, Ashoka Pillar, Nalanda, Scene)..." class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
         <button id="wikiSearchBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Find Free Photos</button>
         <label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink text-center shrink-0">
           ${tl.hostPhoto ? '✓ Face Locked (Change)' : '+ Upload My Face (IMAGE #1)'}
@@ -7158,13 +8046,32 @@ function renderThumbnailView() {
         </label>
       </div>
 
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1">
+          ${[['all', '🌐 All'], ['sculpture', '🗿 Sculpture'], ['portrait', '👤 Historical Person'], ['monument', '🏛️ Monument'], ['manuscript', '📜 Proof / Text'], ['scene', '🌄 Scene']].map(([ck, clbl]) => `
+            <button type="button" data-photo-cat="${ck}" class="photo-cat-pill px-2 py-1 rounded-lg text-[10px] font-bold transition ${(tl.photoCategory || 'all') === ck ? 'bg-ink text-white' : 'bg-[#F7F6F2] text-muted border border-warmborder hover:text-ink'}">${clbl}</button>
+          `).join('')}
+        </div>
+        <details class="text-[10px]">
+          <summary class="cursor-pointer font-bold text-muted hover:text-ink select-none">+ Pixabay / Pexels Keys (Optional)</summary>
+          <div class="mt-1.5 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap gap-1.5">
+            <input id="tlPixabayKeyIn" type="password" value="${escapeHtml(tl.pixabayKey || '')}" placeholder="Free Pixabay API Key" class="px-2 py-1 rounded-lg border border-warmborder text-[11px] bg-white w-40" />
+            <input id="tlPexelsKeyIn" type="password" value="${escapeHtml(tl.pexelsKey || '')}" placeholder="Free Pexels API Key" class="px-2 py-1 rounded-lg border border-warmborder text-[11px] bg-white w-40" />
+            <button type="button" id="savePhotoKeysBtn" class="px-2.5 py-1 rounded-lg bg-ink text-white font-bold text-[10px]">Save</button>
+          </div>
+        </details>
+      </div>
+
+      ${tl.photoSearchStatus ? `<div class="text-[10px] text-emerald-700 font-semibold">🔎 Query: ${escapeHtml(tl.photoSearchStatus)}</div>` : ''}
+
       ${tl.wikiImages.length ? `
-        <div class="grid grid-cols-4 sm:grid-cols-8 gap-2 pt-1">
+        <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
           ${tl.wikiImages.map((img, i) => {
             const isSel = tl.selectedWikiUrls.includes(img.url);
             return `
-              <button data-wiki-toggle="${i}" class="wiki-pick-btn relative rounded-xl overflow-hidden border-2 ${isSel ? 'border-emeraldpro ring-2 ring-emerald-200' : 'border-warmborder'} h-16 bg-stone-100" title="${escapeHtml(img.title)}">
-                <img src="${escapeHtml(img.thumb)}" alt="${escapeHtml(img.title)}" class="w-full h-full object-cover" />
+              <button data-wiki-toggle="${i}" class="wiki-pick-btn relative rounded-xl overflow-hidden border-2 ${isSel ? 'border-emeraldpro ring-2 ring-emerald-200' : 'border-warmborder'} h-20 bg-stone-100 group" title="${escapeHtml(img.title)} (${escapeHtml(img.source || 'Free')})">
+                <img src="${escapeHtml(img.thumb)}" alt="${escapeHtml(img.title)}" loading="lazy" class="w-full h-full object-cover" />
+                <span class="absolute bottom-0 inset-x-0 px-1 py-0.5 bg-black/65 text-[8px] font-bold text-white truncate text-left">${escapeHtml(img.source || 'Free')} • ${escapeHtml(img.title.slice(0, 18))}</span>
                 <span class="absolute top-1 right-1 w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center ${isSel ? 'bg-emeraldpro text-white' : 'bg-black/60 text-white'}">${isSel ? '✓' : '+'}</span>
               </button>
             `;
@@ -8238,7 +9145,7 @@ function bindViewEvents() {
   }
 
   const dashApply = document.getElementById('dashApplyFixBtn');
-  if (dashApply) dashApply.addEventListener('click', () => applyFixToYouTube(v.id));
+  if (dashApply) dashApply.addEventListener('click', () => openFixReviewModal(v.id));
 
   const dashPaste = document.getElementById('dashPasteBtn');
   if (dashPaste) dashPaste.addEventListener('click', () => openPasteApplyModal(v));
@@ -8309,7 +9216,7 @@ function bindViewEvents() {
   document.querySelectorAll('.dash-fix-now-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-dash-fix-now');
-      if (id) applyFixToYouTube(id);
+      if (id) openFixReviewModal(id);
     });
   });
   document.getElementById('dashShowcasePrev')?.addEventListener('click', () => {
@@ -8348,7 +9255,82 @@ function bindViewEvents() {
     }, 4500);
   }
 
-  // Impact & Fixed Tab events
+  // Impact & Fixed Tab events (Filter, Export CSV, Archive, Delete Individual & Clear All)
+  document.querySelectorAll('.impact-filter-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.impactFilter = btn.getAttribute('data-impact-filter') || 'all';
+      renderAll();
+    });
+  });
+  document.getElementById('exportImpactCsvBtn')?.addEventListener('click', () => {
+    const rows = Object.values(state.fixHistory || {}).filter(r => r && r.liveVerified === true);
+    if (!rows.length) { showToast('No verified records to export', 'info'); return; }
+    const escCsv = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
+    const header = ['Video ID', 'Old Title', 'Current Title', 'Fix Type', 'Fixed Date', 'Views Before', 'Views Now', 'Views Gain', 'Likes Before', 'Likes Now', 'Ret Before %', 'Ret Now %', 'Score Before', 'Score Now', 'Archived'];
+    const lines = [header.join(',')];
+    rows.forEach(r => {
+      const lv = state.videos.find(x => x.id === r.videoId);
+      const st = getVideoFixStatus(lv, r);
+      lines.push([
+        escCsv(r.videoId), escCsv(r.videoTitle), escCsv(lv?.title || r.afterTitle), escCsv(r.fixType),
+        escCsv(String(r.fixedAt || '').slice(0, 10)),
+        r.beforeViews || 0, st.curViews || 0, st.viewsDelta || 0,
+        r.beforeLikes || 0, r.afterLikes ?? lv?.likes ?? 0,
+        r.beforeRetention || 0, st.curRet || 0, st.beforeScore, st.afterScore, Boolean(r.archived)
+      ].join(','));
+    });
+    downloadFile(`ssiro_impact_roi_${new Date().toISOString().slice(0, 10)}.csv`, lines.join('\n'), 'text/csv');
+  });
+  document.getElementById('clearAllImpactBtn')?.addEventListener('click', () => {
+    const keys = Object.keys(state.fixHistory || {});
+    if (!keys.length) return;
+    openModal('Clear Impact & Fixed History', `
+      <div class="space-y-3 text-xs">
+        <p class="text-ink">क्या आप <strong>Impact &amp; Fixed</strong> के सभी <strong>${keys.length}</strong> रिकॉर्ड हटाना चाहते हैं? इसके बाद वे सभी वीडियो दोबारा फ्रेश ऑडिट के लिए अनलॉक हो जाएँगे।</p>
+        <div class="flex justify-end gap-2">
+          <button type="button" id="cancelClrImpBtn" class="px-3.5 py-2 rounded-xl bg-stone-100 font-semibold">Cancel</button>
+          <button type="button" id="confirmClrImpBtn" class="px-4 py-2 rounded-xl bg-crimson text-white font-bold">🗑 Delete All Records</button>
+        </div>
+      </div>
+    `);
+    document.getElementById('cancelClrImpBtn')?.addEventListener('click', closeModal);
+    document.getElementById('confirmClrImpBtn')?.addEventListener('click', () => {
+      state.fixHistory = {};
+      state.videos.forEach(vid => { vid.applied = false; });
+      const ch = state.savedChannels.find(c => c.id === state.selectedChannel);
+      if (ch && Array.isArray(ch.videos)) ch.videos.forEach(vid => { vid.applied = false; });
+      saveState();
+      closeModal();
+      showToast('Impact & Fixed हिस्ट्री पूरी तरह साफ़ कर दी गई!');
+      renderAll();
+    });
+  });
+  document.querySelectorAll('.impact-archive-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-impact-archive');
+      if (id && state.fixHistory?.[id]) {
+        state.fixHistory[id].archived = !state.fixHistory[id].archived;
+        saveState();
+        showToast(state.fixHistory[id].archived ? 'Archived to Completed!' : 'Moved back to Active 14d!');
+        renderAll();
+      }
+    });
+  });
+  document.querySelectorAll('.impact-delete-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-impact-delete');
+      if (!id || !state.fixHistory?.[id]) return;
+      delete state.fixHistory[id];
+      const vidObj = state.videos.find(x => x.id === id);
+      if (vidObj) vidObj.applied = false;
+      const ch = state.savedChannels.find(c => c.id === state.selectedChannel);
+      const chVid = ch?.videos?.find(x => x.id === id);
+      if (chVid) chVid.applied = false;
+      saveState();
+      showToast('Record deleted from Impact & Fixed!');
+      renderAll();
+    });
+  });
   const impBtn = document.getElementById('impactSyncAndAnalyzeBtn');
   if (impBtn) impBtn.addEventListener('click', () => withButtonLoading(impBtn, 'Analyzing...', runImpactLedgerAnalysis));
   document.querySelectorAll('.impact-recheck-btn').forEach(btn => {
@@ -8591,6 +9573,7 @@ function bindViewEvents() {
           headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ snippet: { title: pl.name.slice(0, 140), description: `Auto-organized by SSIRO YT OS (${pl.videoIds.length} videos)` }, status: { privacyStatus: 'public' } })
         });
+        if (res.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
         if (!res.ok) throw new Error(`Playlist API HTTP ${res.status}`);
         const created = await res.json();
         pl.createdId = created.id;
@@ -8864,6 +9847,7 @@ function bindViewEvents() {
         headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ snippet: { videoId: v.id, topLevelComment: { snippet: { textOriginal: txt } } } })
       });
+      if (res.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
       if (!res.ok) throw new Error(`YouTube Comment API HTTP ${res.status}`);
       addLog('Pinned Comment', `Posted comment on "${v.title.slice(0, 40)}" (YouTube Studio से Pin करें)`, 'emerald');
       showToast('✅ Comment YouTube पर पोस्ट हो गया! (YouTube Studio से 1-क्लिक Pin कर लें)');
@@ -9753,19 +10737,39 @@ function bindViewEvents() {
     });
   }
 
-  // Wikimedia Free-Domain Image Search & Selection
+  // Multi-Source Free-Domain Image Search & Selection
   const wikiIn = document.getElementById('wikiSearchInput');
-  if (wikiIn) wikiIn.addEventListener('input', e => { state.thumbLab.wikiQuery = e.target.value; });
+  if (wikiIn) {
+    wikiIn.addEventListener('input', e => { state.thumbLab.wikiQuery = e.target.value; });
+    wikiIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); document.getElementById('wikiSearchBtn')?.click(); } });
+  }
+  document.querySelectorAll('.photo-cat-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.thumbLab.photoCategory = btn.getAttribute('data-photo-cat') || 'all';
+      saveState();
+      renderAll();
+    });
+  });
+  document.getElementById('savePhotoKeysBtn')?.addEventListener('click', () => {
+    state.thumbLab.pixabayKey = (document.getElementById('tlPixabayKeyIn')?.value || '').trim();
+    state.thumbLab.pexelsKey = (document.getElementById('tlPexelsKeyIn')?.value || '').trim();
+    saveState();
+    showToast('Pixabay / Pexels API Keys saved securely!');
+  });
   const wikiBtn = document.getElementById('wikiSearchBtn');
   if (wikiBtn) wikiBtn.addEventListener('click', () => withButtonLoading(wikiBtn, 'Searching...', async () => {
-    const q = (document.getElementById('wikiSearchInput')?.value || state.thumbLab.wikiQuery || v.title).trim();
+    const tl = state.thumbLab;
+    const modeFallback = tl.inputMode === 'title' ? tl.manualTitle : (tl.inputMode === 'doc' ? (tl.docName || tl.docText.slice(0, 120)) : v.title);
+    const q = (document.getElementById('wikiSearchInput')?.value || tl.wikiQuery || modeFallback || 'ancient Indian sculpture').trim();
+    tl.wikiQuery = q;
     try {
-      const imgs = await fetchWikimediaFreeImages(q);
-      state.thumbLab.wikiImages = imgs;
-      showToast(imgs.length ? `Found ${imgs.length} free-domain photos!` : 'No photos found — try English keywords', imgs.length ? 'success' : 'info');
+      const imgs = await fetchFreeInternetPhotos(q, { category: tl.photoCategory || 'all', allowAi: true });
+      tl.wikiImages = imgs;
+      saveState();
+      showToast(imgs.length ? `✅ Found ${imgs.length} free photos across internet domains!` : 'No photos found — try broader English/Hindi keywords', imgs.length ? 'success' : 'info');
       renderAll();
     } catch (err) {
-      showToast(`Wikimedia search error: ${err.message}`, 'error');
+      showToast(`Photo search error: ${err.message}`, 'error');
     }
   }));
   document.querySelectorAll('.wiki-pick-btn').forEach(btn => {
@@ -9776,7 +10780,11 @@ function bindViewEvents() {
       const arr = state.thumbLab.selectedWikiUrls;
       const pos = arr.indexOf(img.url);
       if (pos >= 0) arr.splice(pos, 1);
-      else arr.push(img.url);
+      else {
+        arr.push(img.url);
+        urlToCompressedDataUrl(img.url, 900).catch(() => {});
+      }
+      saveState();
       rebuildThumbVariantsIfReady();
       renderAll();
     });
@@ -9806,7 +10814,7 @@ function bindViewEvents() {
     return [tl.hostPhoto, fontPng, tl.opponentPhoto, ...wikiDataUrls].filter(s => s && String(s).startsWith('data:image/')).slice(0, 6);
   };
 
-  // Direct In-App AI Image Generation (Gemini Image API / OpenRouter fallback)
+  // Direct In-App AI Image Generation (Nano Banana 2.1 / 3.1 / 2.5 + OpenRouter fallback)
   document.querySelectorAll('.gen-img-var-btn').forEach(btn => {
     btn.addEventListener('click', () => withButtonLoading(btn, 'Generating 8K...', async () => {
       const vid = btn.getAttribute('data-gen-img');
@@ -9821,15 +10829,20 @@ function bindViewEvents() {
       const cleanPrompt = stripPromptGatesForDirectApi(buildStrictPrompt(vr));
       const allImgs = await collectAttachedThumbImages(vr);
       let outSrc = '';
+      let lastErr = '';
 
       if (gemKey) {
         const parts = [{ text: cleanPrompt }];
+        const interInput = [{ type: 'text', text: cleanPrompt }];
         allImgs.forEach(dUrl => {
           const [meta, b64] = dUrl.split(',');
           const mime = (meta?.match(/data:(.*?);/) || [])[1] || 'image/jpeg';
-          if (b64) parts.push({ inlineData: { mimeType: mime, data: b64 } });
+          if (b64) {
+            parts.push({ inlineData: { mimeType: mime, data: b64 } });
+            interInput.push({ type: 'image', mime_type: mime, data: b64 });
+          }
         });
-        for (const mName of ['gemini-2.5-flash-image', 'gemini-2.0-flash-exp-image-generation']) {
+        for (const mName of ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']) {
           try {
             const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${mName}:generateContent?key=${encodeURIComponent(gemKey)}`, {
               method: 'POST',
@@ -9839,6 +10852,19 @@ function bindViewEvents() {
             const data = await resp.json().catch(() => ({}));
             const imgPart = (data?.candidates?.[0]?.content?.parts || []).find(pt => pt.inlineData?.data);
             if (imgPart) { outSrc = `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`; break; }
+            if (data?.error?.message) lastErr = `${mName}: ${data.error.message.slice(0, 90)}`;
+          } catch (e) { lastErr = e.message; }
+        }
+        if (!outSrc) {
+          try {
+            const ir = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey },
+              body: JSON.stringify({ model: 'gemini-nano-banana-2.1', input: interInput })
+            });
+            const idata = await ir.json().catch(() => ({}));
+            const outImg = idata?.output_image || idata?.interaction?.output_image;
+            if (outImg?.data) outSrc = `data:${outImg.mime_type || 'image/png'};base64,${outImg.data}`;
           } catch (e) {}
         }
       }
@@ -9851,7 +10877,7 @@ function bindViewEvents() {
           });
           const d = await r.json().catch(() => ({}));
           outSrc = d?.choices?.[0]?.message?.images?.[0]?.image_url?.url || '';
-        } catch (e) {}
+        } catch (e) { lastErr = e.message; }
       }
 
       if (outSrc) {
@@ -9860,7 +10886,7 @@ function bindViewEvents() {
         showToast(`✅ Variant ${vid} Thumbnail ready! Click "→ Arena Slot ${vid}" to push to YouTube.`);
         renderAll();
       } else {
-        showToast('आपकी API Key पर Image Generation उपलब्ध नहीं मिली — "↗ Gemini" या "↗ ChatGPT" बटन से 1-क्लिक में बनाएँ!', 'info');
+        showToast(lastErr ? `Image API: ${lastErr}` : 'API Key पर Image Generation उपलब्ध नहीं मिली — "↗ Gemini" या "↗ ChatGPT" बटन दबाएँ!', 'info');
       }
     }));
   });
@@ -9885,18 +10911,116 @@ function bindViewEvents() {
       if (vr) copyText(buildStrictPrompt(vr), `Variant ${vr.id} Pro Prompt copied!`);
     });
   });
+
+  const openBridgeDispatchModal = (target, vr, fullP, imgsPromise) => {
+    const label = target === 'gemini' ? 'Gemini' : 'ChatGPT';
+    const targetUrl = target === 'gemini'
+      ? 'https://gemini.google.com/app'
+      : `https://chatgpt.com/?q=${encodeURIComponent(fullP.slice(0, 3200))}`;
+    openModal(`Send Prompt + Photos → ${label}`, `
+      <div class="space-y-3 text-xs">
+        <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">
+          ✅ Prompt Clipboard में कॉपी हो गया है! (${label} में जाकर सीधे <strong>Ctrl+V</strong> करें${target === 'chatgpt' ? ' — ChatGPT में पहले से भर भी दिया गया है' : ''})
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="bdCopyPromptBtn" class="px-3 py-1.5 rounded-xl bg-ink text-white font-bold text-[11px]">📋 Copy Prompt Again</button>
+          <a href="${escapeHtml(targetUrl)}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-crimson text-white font-bold text-[11px]">↗ Open ${label} Tab</a>
+          <button type="button" id="bdCopySheetImgBtn" class="px-3 py-1.5 rounded-xl bg-emeraldpro text-white font-bold text-[11px]">🖼️ Copy All Photos (Paste Ctrl+V)</button>
+        </div>
+        <div id="bdPhotosGrid" class="space-y-2">
+          <div class="text-[11px] text-muted">⏳ रेफ़रेंस फ़ोटो तैयार हो रही हैं...</div>
+        </div>
+        <details class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-muted">
+          <summary class="cursor-pointer font-bold text-ink">⚡ Auto-Attach Chrome Bridge Extension (1-Click Setup)</summary>
+          <p class="mt-1 leading-relaxed">ब्राउज़र सुरक्षा के कारण कोई भी वेब पेज दूसरी वेबसाइट में फ़ोटो फ़ाइल अपने-आप अपलोड नहीं कर सकता जब तक आप <strong>chrome-bridge-extension</strong> लोड न करें: Chrome में <code>chrome://extensions</code> खोलें → Developer Mode ON करें → <strong>Load unpacked</strong> से प्रोजेक्ट का <code>chrome-bridge-extension</code> फ़ोल्डर चुनें। इसके बाद ↗ बटन दबाते ही ChatGPT/Gemini में Prompt और Photos अपने-आप लग जाएँगे!</p>
+        </details>
+      </div>
+    `);
+    document.getElementById('bdCopyPromptBtn')?.addEventListener('click', () => copyText(fullP, 'Prompt copied!'));
+
+    const renderImgsInModal = async () => {
+      const imgs = await imgsPromise;
+      sendToChromeBridgeExtension(target, fullP, imgs);
+      const grid = document.getElementById('bdPhotosGrid');
+      const sheetBtn = document.getElementById('bdCopySheetImgBtn');
+      if (sheetBtn) {
+        sheetBtn.onclick = async () => {
+          if (!imgs.length) { showToast('No photos attached yet', 'info'); return; }
+          try {
+            const c = document.createElement('canvas');
+            c.width = Math.min(1600, imgs.length * 420); c.height = 420;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#111827'; ctx.fillRect(0, 0, c.width, c.height);
+            const cellW = Math.floor(c.width / imgs.length);
+            await Promise.all(imgs.map((dUrl, i) => new Promise(res => {
+              const im = new Image();
+              im.onload = () => {
+                const sc = Math.min((cellW - 16) / im.width, 380 / im.height);
+                ctx.drawImage(im, i * cellW + (cellW - im.width * sc) / 2, 20 + (380 - im.height * sc) / 2, im.width * sc, im.height * sc);
+                res();
+              };
+              im.onerror = res; im.src = dUrl;
+            })));
+            const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            showToast(`✅ ${imgs.length} Photos Clipboard में कॉपी! अब ${label} चैट में Ctrl+V दबाएँ!`);
+          } catch (e) {
+            showToast('Browser blocked multi-image clipboard — नीचे से Individual Copy या Download करें', 'info');
+          }
+        };
+      }
+      if (!grid) return;
+      if (!imgs.length) {
+        grid.innerHTML = `<div class="text-[11px] text-muted">कोई फ़ोटो अटैच नहीं है (केवल Font Blueprint / Prompt भेजा गया)।</div>`;
+        return;
+      }
+      grid.innerHTML = `
+        <div class="text-[11px] font-bold text-ink">Attached Photos (${imgs.length}) — Copy या Save करें:</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          ${imgs.map((dUrl, i) => `
+            <div class="p-1.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
+              <img src="${escapeHtml(dUrl)}" class="w-full h-20 object-contain rounded-lg bg-zinc-900" />
+              <div class="flex gap-1">
+                <button type="button" data-bd-copy-img="${i}" class="flex-1 py-1 rounded bg-ink text-white text-[10px] font-bold">Copy</button>
+                <a href="${escapeHtml(dUrl)}" download="ssiro_ref_${i + 1}.jpg" class="px-2 py-1 rounded bg-white border border-warmborder text-ink text-[10px] font-bold">⬇</a>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      grid.querySelectorAll('[data-bd-copy-img]').forEach(cb => {
+        cb.addEventListener('click', async () => {
+          const dUrl = imgs[Number(cb.getAttribute('data-bd-copy-img'))];
+          try {
+            const img = new Image();
+            await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = dUrl; });
+            const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+            c.getContext('2d').drawImage(img, 0, 0);
+            const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            showToast('Image copied! Paste (Ctrl+V) in ChatGPT/Gemini.');
+          } catch (e) { showToast('Click ⬇ to save & drop into chat', 'info'); }
+        });
+      });
+    };
+    renderImgsInModal();
+  };
+
   document.querySelectorAll('.bridge-var-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       const [target, vid] = btn.getAttribute('data-bridge-var').split(':');
       const vr = state.thumbLab.variants.find(x => x.id === vid);
       if (!vr) return;
       const fullP = buildStrictPrompt(vr);
-      const imgs = await collectAttachedThumbImages(vr);
-      copyText(fullP, `Variant ${vr.id} Prompt + Photos ready for ${target === 'gemini' ? 'Gemini' : 'ChatGPT'}!`);
+
+      // Copy & open target IMMEDIATELY on user click (before any await) so browsers never block Clipboard or Popup!
+      copyText(fullP, `Variant ${vr.id} Prompt copied for ${target === 'gemini' ? 'Gemini' : 'ChatGPT'}!`);
+      const imgsPromise = collectAttachedThumbImages(vr);
 
       const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
       if (isMobile && navigator.share) {
         try {
+          const imgs = await imgsPromise;
           const files = imgs.map((dUrl, i) => {
             const [meta, b64] = dUrl.split(',');
             const mime = (meta?.match(/data:(.*?);/) || [])[1] || 'image/jpeg';
@@ -9910,8 +11034,12 @@ function bindViewEvents() {
           }
         } catch (e) {}
       }
-      sendToChromeBridgeExtension(target, fullP, imgs);
-      window.open(target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/', '_blank', 'noopener,noreferrer');
+
+      const targetUrl = target === 'gemini'
+        ? 'https://gemini.google.com/app'
+        : `https://chatgpt.com/?q=${encodeURIComponent(fullP.slice(0, 3200))}`;
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      openBridgeDispatchModal(target, vr, fullP, imgsPromise);
     });
   });
 
@@ -9997,12 +11125,16 @@ function bindViewEvents() {
         throw new Error('OAuth token expired (401) — reconnect Google Auth');
       }
       if (!res.ok) throw new Error(`Thumbnails API ${res.status}`);
-      recordVideoFixInHistory(v, `Thumbnail Swap (Slot ${slotLetter})`);
-      v.applied = true;
+      v.thumbUrl = dataUrl;
+      v.thumbAudit = { ...(v.thumbAudit || {}), score: 90, verdict: 'strong', badgeHindi: '✅ नया थंबनेल YouTube पर अपलोड हो गया' };
+      const existingRec = state.fixHistory?.[v.id];
+      const seoAlreadyOk = existingRec?.seoFixed || auditSeoMetadata(v.title, v.description, v.tags).overall >= 68;
+      recordVideoFixInHistory(v, `Live Thumbnail Swap (Slot ${slotLetter})`, null, { liveVerified: true, thumbFixed: true, seoFixed: seoAlreadyOk, allFixed: seoAlreadyOk });
+      v.applied = Boolean(seoAlreadyOk);
       v.lastEditedAt = new Date().toISOString();
       saveState();
       addLog('Thumbnail Lab', `Pushed Slot ${slotLetter} live to YouTube (${v.id})!`, 'emerald');
-      showToast(`Slot ${slotLetter} uploaded live to YouTube! 14-day Impact Tracking started.`);
+      showToast(seoAlreadyOk ? `Slot ${slotLetter} uploaded live to YouTube! 14-day Impact Tracking started.` : `Slot ${slotLetter} uploaded live to YouTube! अब SEO भी पूरा करें।`);
     } catch (err) {
       showToast(`Thumbnail upload failed: ${err.message}`, 'error');
     }
@@ -10195,8 +11327,8 @@ function bindViewEvents() {
       const chId = state.selectedChannel && state.selectedChannel.startsWith('UC') ? state.selectedChannel : '';
       const useChScope = state.commentScope !== 'video' && Boolean(chId);
       const url = useChScope
-        ? `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&maxResults=20&allThreadsRelatedToChannelId=${encodeURIComponent(chId)}`
-        : `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&maxResults=20&videoId=${encodeURIComponent(v.id)}`;
+        ? `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&maxResults=40&allThreadsRelatedToChannelId=${encodeURIComponent(chId)}`
+        : `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&maxResults=40&videoId=${encodeURIComponent(v.id)}`;
       const res = await fetch(url, { headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` } });
       if (res.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
       if (!res.ok) throw new Error(`Comments API ${res.status}`);
@@ -10303,7 +11435,7 @@ function bindViewEvents() {
           b = { id: item.id, snippet: { title: item.snippet?.title || 'Live', liveChatId: item.liveStreamingDetails.activeLiveChatId } };
         }
       } else {
-        const res = await fetch('https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active', {
+        const res = await fetch('https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&mine=true', {
           headers: { 'Authorization': `Bearer ${tok}` }
         });
         const d = await res.json();
@@ -10932,6 +12064,30 @@ document.getElementById('runAuditBtn').addEventListener('click', () => {
 });
 
 document.getElementById('openAiPoolBtn').addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
+const handleHeaderAuthClick = () => {
+  if (state.oauth.connected && state.oauth.accessToken) {
+    openModal('YouTube Account Session', `
+      <div class="space-y-3 text-xs">
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
+          <div class="font-bold">● अभी आप लॉगिन हैं: ${escapeHtml(state.oauth.channelTitle || 'YouTube Channel')}</div>
+          <div class="text-[11px] opacity-80 mt-0.5">रिफ़्रेश करने पर भी आपका लॉगिन सेव रहता है।</div>
+        </div>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" id="hdrManageChBtn" class="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 font-bold text-ink">Manage Channels</button>
+          <button type="button" id="hdrConfirmLogoutBtn" class="px-4 py-2 rounded-xl bg-crimson text-white font-bold hover:bg-red-600">Logout Now</button>
+        </div>
+      </div>
+    `);
+    document.getElementById('hdrManageChBtn')?.addEventListener('click', () => { closeModal(); openChannelConnectModal(); });
+    document.getElementById('hdrConfirmLogoutBtn')?.addEventListener('click', () => { closeModal(); logoutYouTubeAccount(); });
+  } else if (state.oauth.clientId && state.savedChannels.length) {
+    triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: false, keepCurrentTab: true });
+  } else {
+    openChannelConnectModal();
+  }
+};
+document.getElementById('authHeaderBtn')?.addEventListener('click', handleHeaderAuthClick);
+document.getElementById('authHeaderBtnMobile')?.addEventListener('click', handleHeaderAuthClick);
 document.getElementById('openAiPoolBtnMobile')?.addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
 document.getElementById('fullscreenBtn')?.addEventListener('click', () => {
   if (!document.fullscreenElement) {
@@ -11196,7 +12352,7 @@ try {
   }
 } catch (e) { /* ignore invalid hash */ }
 renderAll();
-restoreFromIndexedDbIfNeeded();
+restoreFromIndexedDbIfNeeded().then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); });
 let deferredPwaPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
