@@ -696,6 +696,8 @@ let state = {
   commentFilter: 'pending',
   repliedComments: {},
   fixHistory: {},
+  videoStats: {},
+  lastImpactTrackAt: 0,
   impactFilter: 'all',
   dashShowcaseIdx: 0,
   dashFixTickerIdx: 0,
@@ -1155,11 +1157,13 @@ function applySavedStateObj(saved) {
       const isNoOp = String(rec.afterTitle || '').trim() === String(rec.videoTitle || '').trim()
         && !String(rec.fixType || '').includes('Thumbnail')
         && Number(rec.beforeHealth || 0) === Number(rec.afterHealth || 0);
-      if (isNoOp) return;
+      if (isNoOp && !Array.isArray(rec.changes)) return;
       cleanHist[vidId] = rec;
     });
     state.fixHistory = cleanHist;
   }
+  if (saved.videoStats && typeof saved.videoStats === 'object') state.videoStats = saved.videoStats;
+  if (saved.lastImpactTrackAt) state.lastImpactTrackAt = Number(saved.lastImpactTrackAt) || 0;
   if (saved.repliedComments && typeof saved.repliedComments === 'object') state.repliedComments = { ...state.repliedComments, ...saved.repliedComments };
   if (saved.commentScope) state.commentScope = saved.commentScope;
   if (saved.revenueNiche) state.revenueNiche = saved.revenueNiche;
@@ -1311,6 +1315,8 @@ function saveState() {
     repurposeFocus: (state.repurposeFocus || '').slice(0, 140),
     repurposePosted: Object.fromEntries(Object.entries(state.repurposePosted || {}).slice(-7)),
     fixHistory: state.fixHistory || {},
+    videoStats: state.videoStats || {},
+    lastImpactTrackAt: state.lastImpactTrackAt || 0,
     repliedComments: Object.fromEntries(Object.entries(state.repliedComments || {}).slice(-250)),
     commentScope: state.commentScope || 'channel',
     pcEngineUrl: state.pcEngine.url,
@@ -1661,182 +1667,465 @@ function computeVideoPerformanceScore(v = {}) {
 function recordVideoFixInHistory(v, fixType = 'SEO Fix', beforeSnap = null, opts = {}) {
   if (!v || !v.id) return null;
   if (!state.fixHistory || typeof state.fixHistory !== 'object') state.fixHistory = {};
-  const existing = state.fixHistory[v.id];
-  const baseCtr = beforeSnap?.ctr !== undefined ? Number(beforeSnap.ctr) : Number(v.ctr || 0);
-  const baseViews = beforeSnap?.views !== undefined ? Number(beforeSnap.views) : Number(v.views || 0);
-  const baseRet = beforeSnap?.avgRetention !== undefined ? Number(beforeSnap.avgRetention) : Number(v.avgRetention || 0);
-  const baseHealth = beforeSnap?.healthScore !== undefined ? Number(beforeSnap.healthScore) : Number(v.healthScore || computeVidIqSeoScore(v).total || 50);
-  const baseScore = existing?.beforeScore ?? computeVideoPerformanceScore({ ctr: baseCtr, views: baseViews, avgRetention: baseRet, healthScore: baseHealth });
-
+  let existing = state.fixHistory[v.id] || null;
   const nowIso = new Date().toISOString();
-  const isLiveVer = opts.liveVerified === true;
-  const seoOk = opts.seoFixed !== undefined ? Boolean(opts.seoFixed) : Boolean(existing?.seoFixed || String(fixType).includes('SEO'));
-  const thumbOk = opts.thumbFixed !== undefined ? Boolean(opts.thumbFixed) : Boolean(existing?.thumbFixed || String(fixType).includes('Thumbnail') || v.thumbAudit?.verdict === 'strong');
-  const allFixed = opts.allFixed !== undefined ? Boolean(opts.allFixed) : (seoOk && thumbOk);
+  const cycles = Array.isArray(existing?.cycles) ? existing.cycles.slice(-4) : [];
+  // A finished 14-day cycle is closed; a new live change starts a fresh experiment.
+  if (existing && opts.liveVerified === true) {
+    const prevSt = getVideoFixStatus(v, existing);
+    if (!prevSt.inCooldown) {
+      cycles.push({ fixType: existing.fixType, from: existing.cycleStartAt || existing.fixedAt, verdict: prevSt.verdict, label: prevSt.verdictLabel, before: existing.impact?.before || null, after: existing.impact?.after || null });
+      existing = null;
+    }
+  }
+  const snap = beforeSnap || v;
+  const realId = !/^(vid_|studio_|custom)/.test(v.id);
+  const seoOk = Boolean(opts.seoFixed || existing?.seoFixed);
+  const thumbOk = Boolean(opts.thumbFixed || existing?.thumbFixed);
+  const baseViews = existing?.beforeViews ?? Number(snap.views || 0);
+  const baseRet = existing?.beforeRetention ?? Number(snap.avgRetention || 0);
+  const baseHealth = existing?.beforeHealth ?? Number(snap.healthScore || 0);
+  const baseCtr = existing?.beforeCtr ?? Number(snap.ctr || 0);
   const todayStr = nowIso.slice(0, 10);
   const snaps = Array.isArray(existing?.dailySnapshots) ? [...existing.dailySnapshots] : [];
-  if (!snaps.some(s => s.date === todayStr)) {
-    snaps.push({ date: todayStr, views: Number(v.views || 0), likes: Number(v.likes || 0), ret: Number(v.avgRetention || 0) });
-  }
+  if (!snaps.some(s => s.date === todayStr)) snaps.push({ date: todayStr, views: Number(v.views || 0), likes: Number(v.likes || 0) });
   const entry = {
     videoId: v.id,
     channelId: v.channelId || state.selectedChannel || 'live',
-    videoTitle: beforeSnap?.title || existing?.beforeTitle || v.title || 'Untitled Video',
-    afterTitle: String(v.optimizedTitle || v.title || ''),
-    thumbUrl: v.thumbUrl || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`,
-    fixType: existing ? `${existing.fixType.includes(fixType) ? existing.fixType : `${existing.fixType} + ${fixType}`}` : fixType,
-    liveVerified: isLiveVer,
+    publishedAt: v.publishedAt || existing?.publishedAt || '',
+    videoType: v.type || existing?.videoType || '',
+    videoTitle: existing?.videoTitle || snap.title || v.title || 'Untitled Video',
+    afterTitle: String(v.title || ''),
+    thumbUrl: realId ? `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg` : lightThumbUrl(v),
+    fixType: existing ? (existing.fixType.includes(fixType) ? existing.fixType : `${existing.fixType} + ${fixType}`) : fixType,
+    liveVerified: opts.liveVerified === true || existing?.liveVerified === true,
     seoFixed: seoOk,
     thumbFixed: thumbOk,
-    allFixed,
-    fixedAt: existing?.fixedAt || nowIso,
+    allFixed: seoOk && thumbOk,
+    cycleStartAt: existing?.cycleStartAt || nowIso,
+    fixedAt: nowIso,
     firstFixedAt: existing?.firstFixedAt || nowIso,
     cooldownDays: FIX_COOLDOWN_DAYS,
-    beforeCtr: existing?.beforeCtr ?? baseCtr,
-    beforeCtrEstimated: existing?.beforeCtrEstimated ?? Boolean(v.ctrEstimated),
-    beforeViews: existing?.beforeViews ?? baseViews,
-    beforeLikes: existing?.beforeLikes ?? Number(v.likes || 0),
-    beforeRetention: existing?.beforeRetention ?? baseRet,
-    beforeHealth: existing?.beforeHealth ?? baseHealth,
-    beforeScore: baseScore,
-    afterCtr: Number(v.ctr || 0),
+    changes: [...(existing?.changes || []), { at: nowIso, type: fixType }].slice(-6),
+    beforeCtr: baseCtr,
+    beforeCtrEstimated: existing?.beforeCtrEstimated ?? Boolean(snap.ctrEstimated ?? v.ctrEstimated),
+    beforeViews: baseViews,
+    beforeLikes: existing?.beforeLikes ?? Number(snap.likes ?? v.likes ?? 0),
+    beforeRetention: baseRet,
+    beforeHealth: baseHealth,
+    beforeScore: existing?.beforeScore ?? computeVideoPerformanceScore({ ctr: baseCtr, views: baseViews, avgRetention: baseRet, healthScore: baseHealth }),
     afterViews: Number(v.views || 0),
     afterLikes: Number(v.likes || 0),
-    afterRetention: Number(v.avgRetention || 0),
-    afterHealth: Number(v.healthScore || computeVidIqSeoScore(v).total || baseHealth),
-    afterScore: computeVideoPerformanceScore(v),
-    dailySnapshots: snaps.slice(-15),
+    impact: existing?.impact?.before ? { ...existing.impact, after: null, daily: [], checkedAt: '' } : null,
+    dailySnapshots: snaps.slice(-20),
+    cycles,
     lastCheckedAt: nowIso,
     forceRecheck: false,
-    aiAnalysis: existing?.aiAnalysis || ''
+    archived: false,
+    aiAnalysis: ''
   };
   state.fixHistory[v.id] = entry;
   return entry;
 }
 
+// ============================================================================
+// REAL ANALYTICS ENGINE — per-video tracking (before vs after) + video status
+// ============================================================================
+const IMPACT_LAG_DAYS = 2;        // YouTube Analytics data usually lags 2-3 days
+const IMPACT_BASE_DAYS = 14;      // baseline = 14 days before the fix
+const dayStr = (ms) => new Date(ms).toISOString().slice(0, 10);
+const dayMs = (s) => new Date(`${s}T00:00:00Z`).getTime();
+const addDays = (s, n) => dayStr(dayMs(s) + n * 86400000);
+function medianOf(arr) {
+  const a = (arr || []).filter(x => Number.isFinite(x)).sort((x, y) => x - y);
+  if (!a.length) return null;
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+function analyticsTokenReady() {
+  return Boolean(state.oauth?.connected && state.oauth?.accessToken && (!state.oauth.tokenExpiresAt || state.oauth.tokenExpiresAt > Date.now() + 60000));
+}
+async function ytAnalyticsQuery(params) {
+  const qs = new URLSearchParams({ ids: 'channel==MINE', ...params }).toString();
+  const res = await fetchWithTimeout(`https://youtubeanalytics.googleapis.com/v2/reports?${qs}`, { headers: { Authorization: `Bearer ${state.oauth.accessToken}` }, cache: 'no-store' }, 20000);
+  if (res.status === 401) { state.oauth.connected = false; throw new Error('auth'); }
+  if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j?.error?.message || `Analytics ${res.status}`); }
+  const j = await res.json();
+  const cols = (j.columnHeaders || []).map(c => c.name);
+  return (j.rows || []).map(r => Object.fromEntries(cols.map((c, i) => [c, r[i]])));
+}
+const AN_BASE = 'views,estimatedMinutesWatched,averageViewPercentage,subscribersGained';
+const AN_IMPR = 'videoThumbnailImpressions,videoThumbnailImpressionsClickRate';
+// Impressions + real CTR when YouTube allows it for the report, otherwise the base metrics.
+async function ytAnalyticsWithImpr(params) {
+  try {
+    const rows = await ytAnalyticsQuery({ ...params, metrics: `${AN_BASE},${AN_IMPR}` });
+    normCtrValues(rows);
+    return { rows, impr: true };
+  } catch (e) {
+    if (e.message === 'auth') throw e;
+  }
+  const rows = await ytAnalyticsQuery({ ...params, metrics: AN_BASE });
+  rows.forEach(r => { r._ctr = null; });
+  return { rows, impr: false };
+}
+function normCtrValues(rows) {
+  const vals = rows.map(r => Number(r.videoThumbnailImpressionsClickRate)).filter(x => x > 0);
+  const isFraction = vals.length > 0 && Math.max(...vals) <= 1;
+  rows.forEach(r => {
+    const c = Number(r.videoThumbnailImpressionsClickRate || 0);
+    r._ctr = Number(r.videoThumbnailImpressions || 0) > 0 ? (isFraction ? c * 100 : c) : null;
+  });
+}
+function summarizeAnalyticsWindow(rows, from, to) {
+  const days = Math.max(0, Math.round((dayMs(to) - dayMs(from)) / 86400000) + 1);
+  let views = 0, mins = 0, subs = 0, impr = 0, clicks = 0, avpW = 0;
+  rows.filter(r => r.day >= from && r.day <= to).forEach(r => {
+    const vv = Number(r.views || 0);
+    views += vv; mins += Number(r.estimatedMinutesWatched || 0); subs += Number(r.subscribersGained || 0);
+    const im = Number(r.videoThumbnailImpressions || 0);
+    if (im && r._ctr != null) { impr += im; clicks += im * r._ctr / 100; }
+    avpW += Number(r.averageViewPercentage || 0) * vv;
+  });
+  const d = Math.max(1, days);
+  return {
+    from, to, days, views, subs,
+    viewsPerDay: +(views / d).toFixed(1),
+    watchMinPerDay: +(mins / d).toFixed(1),
+    imprPerDay: impr ? +(impr / d).toFixed(1) : null,
+    ctr: impr ? +(clicks / impr * 100).toFixed(2) : null,
+    avp: views ? +(avpW / views).toFixed(1) : null
+  };
+}
+
+// Pull daily Analytics for one fixed video: 14 days before the fix vs the days after it.
+async function trackFixImpact(rec, video) {
+  const lastChange = dayStr(new Date(rec.fixedAt).getTime());
+  const cycleStart = dayStr(new Date(rec.cycleStartAt || rec.fixedAt).getTime());
+  const pubIso = video?.publishedAt || rec.publishedAt;
+  const pub = pubIso ? dayStr(new Date(pubIso).getTime()) : null;
+  let baseFrom = addDays(cycleStart, -IMPACT_BASE_DAYS);
+  if (pub && baseFrom < pub) baseFrom = pub;
+  const baseTo = addDays(cycleStart, -1);
+  const postFrom = addDays(lastChange, 1);
+  const dataEnd = dayStr(Date.now() - IMPACT_LAG_DAYS * 86400000);
+  const capEnd = addDays(lastChange, Number(rec.cooldownDays || FIX_COOLDOWN_DAYS));
+  const postTo = dataEnd < capEnd ? dataEnd : capEnd;
+  const hasBase = baseFrom <= baseTo;
+  const hasPost = postFrom <= postTo;
+  if (!hasBase && !hasPost) return null;
+  const { rows, impr } = await ytAnalyticsWithImpr({
+    startDate: hasBase ? baseFrom : postFrom,
+    endDate: hasPost ? postTo : baseTo,
+    dimensions: 'day', sort: 'day', filters: `video==${rec.videoId}`
+  });
+  rec.impact = {
+    source: 'analytics',
+    hasImpr: impr,
+    before: hasBase ? summarizeAnalyticsWindow(rows, baseFrom, baseTo) : null,
+    after: hasPost ? summarizeAnalyticsWindow(rows, postFrom, postTo) : null,
+    checkedAt: new Date().toISOString(),
+    daily: rows.slice(-34).map(r => ({ d: String(r.day).slice(5), v: Number(r.views || 0), c: r._ctr != null ? +r._ctr.toFixed(1) : null, post: r.day >= postFrom }))
+  };
+  rec.impactError = '';
+  return rec.impact;
+}
+
+function computeImpactVerdict(rec) {
+  const b = rec.impact?.before, a = rec.impact?.after;
+  if (!b || !a || a.days < 3) return { code: 'pending', label: a ? 'Data आ रहा है' : 'YouTube data 2-3 दिन में', reasons: [], approx: false };
+  const vGain = +(a.viewsPerDay - b.viewsPerDay).toFixed(1);
+  const vPct = b.viewsPerDay > 0 ? Math.round(vGain / b.viewsPerDay * 100) : (a.viewsPerDay > 0 ? 100 : 0);
+  const minAbs = Math.max(1, b.viewsPerDay * 0.1);
+  const ctrD = a.ctr != null && b.ctr != null ? +(a.ctr - b.ctr).toFixed(2) : null;
+  const imPct = a.imprPerDay != null && b.imprPerDay ? Math.round((a.imprPerDay - b.imprPerDay) / b.imprPerDay * 100) : null;
+  const reasons = [];
+  let up = false;
+  if (vPct >= 20 && vGain >= minAbs) { up = true; reasons.push(`Views/day ${b.viewsPerDay} → ${a.viewsPerDay} (+${vPct}%)`); }
+  if (ctrD != null && ctrD >= 0.5 && (imPct == null || imPct > -20)) { up = true; reasons.push(`CTR ${b.ctr}% → ${a.ctr}%`); }
+  if (imPct != null && imPct >= 25 && (ctrD == null || ctrD > -0.5)) { up = true; reasons.push(`Impressions/day +${imPct}%`); }
+  const down = vPct <= -20 && -vGain >= minAbs;
+  const base = { vPct, vGain, ctrD, imPct, approx: false };
+  if (up && !down) return { code: 'improved', label: '🚀 Worked', reasons, ...base };
+  if (down && !up) return { code: 'declined', label: '📉 Dropped', reasons: [`Views/day ${b.viewsPerDay} → ${a.viewsPerDay} (${vPct}%)`], ...base };
+  return { code: 'no_change', label: '➖ No real gain', reasons: [`Views/day ${b.viewsPerDay} → ${a.viewsPerDay}${ctrD != null ? ` · CTR ${b.ctr}% → ${a.ctr}%` : ''}`], ...base };
+}
+// Fallback when Analytics is unavailable: Data API view snapshots vs lifetime average (approximate).
+function computeApproxImpactVerdict(rec, v) {
+  const snaps = (rec.dailySnapshots || []).filter(s => s.date >= String(rec.fixedAt).slice(0, 10));
+  if (snaps.length < 2) return { code: 'pending', label: 'Snapshots कम', reasons: [], approx: true };
+  const first = snaps[0], last = snaps[snaps.length - 1];
+  const days = (dayMs(last.date) - dayMs(first.date)) / 86400000;
+  if (days < 5) return { code: 'pending', label: 'Snapshots कम', reasons: [], approx: true };
+  const postVpd = +((last.views - first.views) / days).toFixed(1);
+  const pubMs = new Date(rec.publishedAt || v?.publishedAt || 0).getTime();
+  const ageAtFix = pubMs ? Math.max(1, (new Date(rec.cycleStartAt || rec.fixedAt).getTime() - pubMs) / 86400000) : 365;
+  const lifeVpd = +(Number(rec.beforeViews || 0) / ageAtFix).toFixed(1);
+  const reasons = [`Views/day ~${lifeVpd} (lifetime avg) → ${postVpd} (after fix)`];
+  // Lifetime average overstates an old video's current rate, so only a clear jump counts as a win.
+  if (postVpd >= lifeVpd * 1.2 && postVpd - lifeVpd >= 1) return { code: 'improved', label: '🚀 Worked (approx)', reasons, approx: true };
+  return { code: 'no_change', label: '➖ No clear gain (approx)', reasons, approx: true };
+}
+
 function getVideoFixStatus(v, fixEntry = null) {
   const rec = fixEntry || (state.fixHistory && v?.id ? state.fixHistory[v.id] : null);
+  const curViews = Number(v?.views ?? rec?.afterViews ?? 0);
+  const curRet = Number(v?.avgRetention ?? rec?.beforeRetention ?? 0);
   if (!rec) {
-    return {
-      isFixed: Boolean(v?.applied),
-      inCooldown: false,
-      daysSinceFix: 999,
-      daysLeft: 0,
-      cooldownDays: FIX_COOLDOWN_DAYS,
-      beforeScore: computeVideoPerformanceScore(v),
-      afterScore: computeVideoPerformanceScore(v),
-      scoreDelta: 0,
-      ctrDelta: 0,
-      viewsDelta: 0,
-      retDelta: 0,
-      verdict: 'unfixed',
-      verdictLabel: 'Pending Review',
-      verdictTone: 'amber',
-      needsRecheck: false
-    };
+    return { isFixed: false, inCooldown: false, daysSinceFix: 999, daysLeft: 0, cooldownDays: FIX_COOLDOWN_DAYS, verdict: 'unfixed', verdictLabel: 'Not fixed', verdictTone: 'amber', needsRecheck: false, impact: null, viewsDelta: 0, curViews, curCtr: Number(v?.ctr || 0), curRet, retDelta: 0, scoreDelta: 0, ctrDelta: 0, beforeScore: v ? computeVideoPerformanceScore(v) : 0, afterScore: v ? computeVideoPerformanceScore(v) : 0 };
   }
-  const fixedMs = new Date(rec.fixedAt || Date.now()).getTime();
   const cooldownDays = Number(rec.cooldownDays || FIX_COOLDOWN_DAYS);
-  const daysSinceFix = Math.max(0, (Date.now() - fixedMs) / 86400000);
+  const daysSinceFix = Math.max(0, (Date.now() - new Date(rec.fixedAt || Date.now()).getTime()) / 86400000);
   const inCooldown = daysSinceFix < cooldownDays && !rec.forceRecheck;
   const daysLeft = inCooldown ? Math.max(1, Math.ceil(cooldownDays - daysSinceFix)) : 0;
-
-  const curCtr = Number(v?.ctr ?? rec.afterCtr ?? rec.beforeCtr ?? 0);
-  const curViews = Number(v?.views ?? rec.afterViews ?? rec.beforeViews ?? 0);
-  const curRet = Number(v?.avgRetention ?? rec.afterRetention ?? rec.beforeRetention ?? 0);
-  const curHealth = Number(v?.healthScore ?? rec.afterHealth ?? rec.beforeHealth ?? 60);
-  const afterScore = v ? computeVideoPerformanceScore({ ctr: curCtr, views: curViews, avgRetention: curRet, healthScore: curHealth }) : Number(rec.afterScore || rec.beforeScore || 0);
-  const beforeScore = Number(rec.beforeScore ?? computeVideoPerformanceScore({ ctr: rec.beforeCtr, views: rec.beforeViews, avgRetention: rec.beforeRetention, healthScore: rec.beforeHealth }));
-
-  const scoreDelta = afterScore - beforeScore;
-  const ctrDelta = Number((curCtr - Number(rec.beforeCtr || 0)).toFixed(1));
-  const viewsDelta = curViews - Number(rec.beforeViews || 0);
-  const retDelta = Math.round(curRet - Number(rec.beforeRetention || 0));
-
-  let verdict = 'waiting';
-  let verdictLabel = `⏳ Waiting (${Math.min(cooldownDays, Math.floor(daysSinceFix))}/${cooldownDays}d)`;
-  let verdictTone = 'amber';
-  let needsRecheck = false;
-
-  if (!inCooldown) {
-    if (rec.forceRecheck || scoreDelta <= -2 || curHealth < 62 || (ctrDelta <= -0.4 && viewsDelta < Math.max(25, rec.beforeViews * 0.08))) {
-      verdict = 'needs_recheck';
-      verdictLabel = '🔁 Needs Recheck';
-      verdictTone = 'crimson';
-      needsRecheck = true;
-    } else if (scoreDelta >= 3 || ctrDelta >= 0.3 || viewsDelta >= Math.max(40, rec.beforeViews * 0.15)) {
-      verdict = 'improved';
-      verdictLabel = `🚀 Improved (${scoreDelta >= 0 ? `+${scoreDelta}` : scoreDelta} pts)`;
-      verdictTone = 'emerald';
-    } else {
-      verdict = 'stable';
-      verdictLabel = '✅ Stable / Holding';
-      verdictTone = 'emerald';
-    }
-  }
-
+  const iv = rec.impact?.source === 'analytics' ? computeImpactVerdict(rec) : computeApproxImpactVerdict(rec, v);
+  let verdict, verdictLabel, verdictTone = 'amber', needsRecheck = false;
+  if (inCooldown) { verdict = 'waiting'; verdictLabel = `⏳ Tracking ${Math.min(cooldownDays, Math.floor(daysSinceFix))}/${cooldownDays}d`; }
+  else if (rec.forceRecheck) { verdict = 'needs_recheck'; verdictLabel = '🔁 Re-fix'; verdictTone = 'crimson'; needsRecheck = true; }
+  else if (iv.code === 'improved') { verdict = 'improved'; verdictLabel = iv.label; verdictTone = 'emerald'; }
+  else if (iv.code === 'pending') { verdict = 'pending_data'; verdictLabel = '⏳ Data pending'; }
+  else { verdict = 'needs_recheck'; verdictLabel = iv.code === 'declined' ? '📉 Dropped — re-fix' : '➖ No gain — re-fix'; verdictTone = 'crimson'; needsRecheck = true; }
+  const afterScore = v ? computeVideoPerformanceScore(v) : Number(rec.beforeScore || 0);
   return {
-    isFixed: true,
-    inCooldown,
-    daysSinceFix,
-    daysLeft,
-    cooldownDays,
-    beforeScore,
-    afterScore,
-    scoreDelta,
-    ctrDelta,
-    viewsDelta,
-    retDelta,
-    curCtr,
-    curViews,
-    curRet,
-    curHealth,
-    verdict,
-    verdictLabel,
-    verdictTone,
-    needsRecheck
+    isFixed: true, inCooldown, daysSinceFix, daysLeft, cooldownDays,
+    verdict, verdictLabel, verdictTone, needsRecheck, impact: iv,
+    curViews, curCtr: Number(v?.ctr || 0), curRet,
+    viewsDelta: curViews - Number(rec.beforeViews || 0),
+    retDelta: Math.round(curRet - Number(rec.beforeRetention || 0)),
+    beforeScore: Number(rec.beforeScore || 0), afterScore,
+    scoreDelta: afterScore - Number(rec.beforeScore || 0), ctrDelta: 0
   };
+}
+
+// Lock rule: tracking (14d) → locked; worked → never touch again; no gain / dropped → back to queue.
+function getVideoFixLock(v) {
+  const rec = state.fixHistory?.[v?.id];
+  if (!rec || rec.liveVerified !== true) return { locked: false, refix: false };
+  const st = getVideoFixStatus(v, rec);
+  if (st.inCooldown) return { locked: true, refix: false, st, reason: `🔒 Tracking — ${st.daysLeft}d left` };
+  if (st.verdict === 'improved') return { locked: true, refix: false, st, reason: 'Fix worked — leave it' };
+  if (st.verdict === 'pending_data') return { locked: true, refix: false, st, reason: 'Waiting for YouTube data' };
+  return { locked: false, refix: true, st, reason: st.verdictLabel };
 }
 
 function hydrateVideosWithFixHistory(videos = []) {
   const hist = state.fixHistory || {};
-  return (videos || []).map(v => {
+  const out = (videos || []).map(v => {
     const rec = hist[v.id];
     if (!rec || rec.liveVerified !== true) return { ...v, applied: false };
-    rec.afterCtr = Number(v.ctr || rec.afterCtr || 0);
     rec.afterViews = Number(v.views || rec.afterViews || 0);
     rec.afterLikes = Number(v.likes || rec.afterLikes || 0);
-    rec.afterRetention = Number(v.avgRetention || rec.afterRetention || 0);
-    rec.afterHealth = Number(v.healthScore || rec.afterHealth || 0);
-    rec.afterScore = computeVideoPerformanceScore(v);
     rec.afterTitle = v.title || rec.afterTitle;
-    rec.lastCheckedAt = new Date().toISOString();
-    if (rec.allFixed === false) {
-      return { ...v, applied: false };
-    }
-    const st = getVideoFixStatus(v, rec);
-    return {
-      ...v,
-      applied: st.inCooldown || !st.needsRecheck,
-      lastEditedAt: rec.fixedAt
+    if (!rec.publishedAt && v.publishedAt) rec.publishedAt = v.publishedAt;
+    const lock = getVideoFixLock(v);
+    return { ...v, applied: lock.locked, lastEditedAt: rec.fixedAt };
+  });
+  return applyVideoStatsAndHealth(out);
+}
+
+// ---------------- Video Status engine (28d vs previous 28d, real Analytics) ----------------
+const HEALTH_META = {
+  growing: { label: '🟢 Growing', tone: 'emerald' },
+  stable: { label: '🔵 Stable', tone: 'blue' },
+  slowing: { label: '🟡 Slowing', tone: 'amber' },
+  dead: { label: '🔴 Dead', tone: 'crimson' },
+  new: { label: '⏳ New', tone: 'muted' }
+};
+function videoSeoScore(v) {
+  const k = `${(v.title || '').length}|${(v.description || '').length}|${(v.tags || []).length}|${(v.title || '').slice(0, 12)}`;
+  if (v._seoK !== k) {
+    try { v._seo = auditSeoMetadata(v.title, v.description, v.tags || []).overall; } catch (e) { v._seo = Number(v.healthScore || 50); }
+    v._seoK = k;
+  }
+  return v._seo;
+}
+function buildHealthContext(videos) {
+  const ctx = {};
+  ['short', 'long'].forEach(g => {
+    const list = (videos || []).filter(v => (v.type === 'Short' ? 'short' : 'long') === g);
+    const withA = list.filter(v => v.a28);
+    ctx[g] = {
+      n: list.length,
+      v28: medianOf(withA.map(v => v.a28.v28)),
+      imp: medianOf(withA.map(v => v.a28.imp28).filter(x => x != null && x > 0)),
+      ctr: medianOf(withA.map(v => v.a28.ctr28).filter(x => x != null && x > 0)),
+      avp: medianOf(withA.map(v => v.a28.avp28).filter(x => x != null && x > 0)),
+      lifeVpd: medianOf(list.map(v => (v.views || 0) / Math.max(1, (Date.now() - new Date(v.publishedAt || Date.now()).getTime()) / 86400000)))
     };
   });
+  return ctx;
+}
+function classifyVideoHealth(v, ctx) {
+  const g = v.type === 'Short' ? 'short' : 'long';
+  const c = ctx?.[g] || {};
+  const ageDays = v.publishedAt ? (Date.now() - new Date(v.publishedAt).getTime()) / 86400000 : 999;
+  const seo = videoSeoScore(v);
+  const a = v.a28 || null;
+  const real = Boolean(a);
+  const meta = (code) => HEALTH_META[code];
+  if (ageDays < 7) return { code: 'new', ...meta('new'), reasons: [`${Math.max(0, Math.floor(ageDays))} दिन पुराना — YouTube अभी test कर रहा है`], tags: [], levers: [], fixable: false, seo, real };
+  let code;
+  if (a) {
+    const med = Math.max(1, c.v28 || 1);
+    if (a.v28 === 0 || (a.v28 < med * 0.15 && a.v28 < 30)) code = 'dead';
+    else if (a.p28 >= 20 && a.v28 < a.p28 * 0.6) code = 'slowing';
+    else if (a.v28 >= Math.max(a.p28 * 1.25, 10) && a.v28 >= med * 0.5) code = 'growing';
+    else if (a.v28 < med * 0.35) code = 'slowing';
+    else code = 'stable';
+  } else {
+    const lifeVpd = (v.views || 0) / Math.max(1, ageDays);
+    const med = Math.max(0.1, c.lifeVpd || 0.1);
+    code = lifeVpd < med * 0.2 ? 'dead' : lifeVpd < med * 0.5 ? 'slowing' : lifeVpd > med * 1.5 ? 'growing' : 'stable';
+  }
+  const reasons = [], tags = [], levers = [];
+  const weak = code === 'dead' || code === 'slowing';
+  if (weak && a) {
+    if (a.imp28 != null && c.imp && a.imp28 < c.imp * 0.35) { reasons.push(`YouTube कम दिखा रहा है — 28d impressions ${fmtCount(a.imp28)} (चैनल median ${fmtCount(Math.round(c.imp))})`); tags.push('Low Impressions'); levers.push('discovery'); }
+    if (a.ctr28 != null && (a.imp28 || 0) >= 100 && ((c.ctr && a.ctr28 < c.ctr * 0.7) || a.ctr28 < 2.5)) { reasons.push(`दिखने पर भी क्लिक कम — CTR ${a.ctr28}% (median ${c.ctr != null ? c.ctr.toFixed(1) : '-'}%)`); tags.push('Low CTR'); levers.push('packaging'); }
+  }
+  const avp = a?.avp28 ?? (v.retentionReal ? Number(v.avgRetention || 0) : null);
+  if (weak && avp != null && avp > 0 && ((c.avp && avp < c.avp * 0.75) || avp < 25)) { reasons.push(`दर्शक जल्दी छोड़ रहे — avg viewed ${avp}% (median ${c.avp != null ? c.avp.toFixed(0) : '-'}%) → content/hook issue`); tags.push('Low Retention'); levers.push('retention'); }
+  if (weak && seo < 60) { reasons.push(`Metadata कमजोर — SEO ${seo}/100`); tags.push('Weak SEO'); levers.push('metadata'); }
+  if (weak && v.thumbAudit?.verdict === 'weak') { reasons.push('Thumbnail कमजोर (Vision audit)'); tags.push('Weak Thumbnail'); levers.push('packaging'); }
+  if (weak && !reasons.length) reasons.push(a ? 'Packaging/metadata ठीक हैं — topic की demand या उम्र की वजह से views कम' : 'Views/day चैनल median से बहुत कम (approx — Analytics connect करें)');
+  if (weak && a) reasons.unshift(`28d views ${fmtCount(a.v28)} (पिछले 28d: ${fmtCount(a.p28)})`);
+  if (code === 'growing' && a) reasons.push(`28d views ${fmtCount(a.v28)} vs पिछले 28d ${fmtCount(a.p28)} — मत छेड़ें`);
+  if (code === 'stable') reasons.push('ठीक चल रहा है — बदलाव की ज़रूरत नहीं');
+  const fixable = weak && levers.some(l => l === 'discovery' || l === 'packaging' || l === 'metadata');
+  return { code, ...meta(code), reasons, tags, levers, fixable, contentOnly: weak && !fixable && levers.includes('retention'), seo, real };
+}
+function applyVideoStatsAndHealth(videos = state.videos) {
+  const list = videos || [];
+  list.forEach(v => {
+    const s = state.videoStats?.[v.channelId]?.map?.[v.id];
+    if (s) {
+      v.a28 = s;
+      if (s.ctr28 != null && s.ctr28 > 0) { v.ctr = s.ctr28; v.ctrEstimated = false; }
+    }
+  });
+  const ctx = buildHealthContext(list);
+  list.forEach(v => {
+    v.health = classifyVideoHealth(v, ctx);
+    if (!v.applied) {
+      v.status = v.health.fixable ? 'critical' : 'healthy';
+      v.issues = v.health.tags.length ? [...v.health.tags] : ['Healthy Metadata'];
+    }
+  });
+  return list;
+}
+let __healthRefreshRunning = false;
+async function refreshVideoHealthAnalytics({ force = false } = {}) {
+  if (__healthRefreshRunning || !analyticsTokenReady() || !state.videos?.length) return false;
+  const chId = state.selectedChannel;
+  const prev = state.videoStats?.[chId];
+  if (!force && prev?.at && Date.now() - prev.at < 12 * 3600000) return false;
+  __healthRefreshRunning = true;
+  try {
+    const end = dayStr(Date.now() - IMPACT_LAG_DAYS * 86400000);
+    const curFrom = addDays(end, -27), prevTo = addDays(end, -28), prevFrom = addDays(end, -55);
+    const cur = await ytAnalyticsWithImpr({ startDate: curFrom, endDate: end, dimensions: 'video', sort: '-views', maxResults: 200 });
+    const prevRows = await ytAnalyticsQuery({ startDate: prevFrom, endDate: prevTo, dimensions: 'video', sort: '-views', maxResults: 200, metrics: 'views' }).catch(() => []);
+    const complete = cur.rows.length < 200;
+    const curMap = Object.fromEntries(cur.rows.map(r => [r.video, r]));
+    const prevMap = Object.fromEntries(prevRows.map(r => [r.video, Number(r.views || 0)]));
+    const map = {};
+    state.videos.forEach(v => {
+      const r = curMap[v.id];
+      if (!r && !complete) return; // outside top-200 — unknown, not zero
+      map[v.id] = {
+        v28: Number(r?.views || 0),
+        p28: Number(prevMap[v.id] || 0),
+        wm28: Math.round(Number(r?.estimatedMinutesWatched || 0)),
+        avp28: r?.averageViewPercentage != null && Number(r.views || 0) > 0 ? +Number(r.averageViewPercentage).toFixed(1) : null,
+        imp28: cur.impr && r ? Number(r.videoThumbnailImpressions || 0) : null,
+        ctr28: cur.impr && r && r._ctr != null ? +r._ctr.toFixed(1) : null
+      };
+    });
+    state.videoStats = { ...(state.videoStats || {}), [chId]: { at: Date.now(), from: curFrom, to: end, impr: cur.impr, map } };
+    applyVideoStatsAndHealth(state.videos);
+    const ch = state.savedChannels.find(x => x.id === chId);
+    if (ch) ch.videos = state.videos;
+    saveState();
+    return true;
+  } catch (e) {
+    console.warn('health analytics', e);
+    return false;
+  } finally { __healthRefreshRunning = false; }
+}
+
+let __impactTrackRunning = false;
+async function autoTrackFixImpacts({ force = false } = {}) {
+  if (__impactTrackRunning) return { ran: false };
+  const recs = Object.values(state.fixHistory || {}).filter(r => r?.liveVerified === true && r.videoId && !/^(vid_|studio_|custom)/.test(r.videoId));
+  const active = recs.filter(r => {
+    const d = (Date.now() - new Date(r.fixedAt).getTime()) / 86400000;
+    const wantDays = Math.min(Number(r.cooldownDays || FIX_COOLDOWN_DAYS), Math.floor(d - IMPACT_LAG_DAYS));
+    return !r.archived && (d <= Number(r.cooldownDays || FIX_COOLDOWN_DAYS) + IMPACT_LAG_DAYS + 2 || (r.impact?.after?.days || 0) < wantDays);
+  });
+  if (!active.length) return { ran: false, count: 0 };
+  if (!force && state.lastImpactTrackAt && Date.now() - state.lastImpactTrackAt < 20 * 3600000) return { ran: false };
+  if (!state.oauth?.accessToken && !state.oauth?.ytApiKey) return { ran: false };
+  __impactTrackRunning = true;
+  let tracked = 0, errors = 0;
+  try {
+    // 1) Cumulative views/likes snapshot (Data API — cheap, works without Analytics)
+    const ids = active.map(r => r.videoId);
+    const today = dayStr(Date.now());
+    for (let i = 0; i < ids.length; i += 50) {
+      try {
+        const data = await ytApiGet('videos', { part: 'statistics', id: ids.slice(i, i + 50).join(',') });
+        (data.items || []).forEach(it => {
+          const rec = state.fixHistory[it.id];
+          if (!rec) return;
+          const views = parseInt(it.statistics?.viewCount || '0', 10), likes = parseInt(it.statistics?.likeCount || '0', 10);
+          rec.afterViews = views; rec.afterLikes = likes;
+          const snaps = Array.isArray(rec.dailySnapshots) ? rec.dailySnapshots : [];
+          const idx = snaps.findIndex(s => s.date === today);
+          if (idx >= 0) snaps[idx] = { date: today, views, likes }; else snaps.push({ date: today, views, likes });
+          rec.dailySnapshots = snaps.slice(-20);
+          const lv = state.videos.find(x => x.id === it.id);
+          if (lv) { lv.views = views; lv.likes = likes; }
+        });
+      } catch (e) { errors++; }
+    }
+    // 2) Real per-day Analytics: before vs after
+    if (analyticsTokenReady()) {
+      for (const r of active) {
+        try { await trackFixImpact(r, state.videos.find(x => x.id === r.videoId)); tracked++; }
+        catch (e) { if (e.message === 'auth') break; r.impactError = String(e.message || e).slice(0, 140); errors++; }
+      }
+    }
+    state.lastImpactTrackAt = Date.now();
+    state.videos = hydrateVideosWithFixHistory(state.videos);
+    saveState();
+  } finally { __impactTrackRunning = false; }
+  return { ran: true, count: active.length, tracked, errors };
+}
+// Background: once a day after the token is ready — never blocks the UI.
+async function runBackgroundTracking({ force = false } = {}) {
+  if (!state.videos?.length) return;
+  if (state.videos.some(v => !v.health)) applyVideoStatsAndHealth(state.videos);
+  try {
+    const [h, im] = await Promise.all([refreshVideoHealthAnalytics({ force }), autoTrackFixImpacts({ force })]);
+    if ((h || im?.ran) && ['dashboard', 'impact', 'doctor', 'full_audit'].includes(state.activeTab) && document.getElementById('modalBackdrop')?.classList.contains('hidden') !== false) renderAll();
+  } catch (e) { console.warn('tracking', e); }
 }
 
 function getAutoFixQueueVideos(videos = state.videos) {
   const avgViews = Math.max(200, Math.round((videos || []).reduce((s, x) => s + (x.views || 0), 0) / Math.max(1, (videos || []).length)));
   return (videos || []).filter(v => {
-    const rec = state.fixHistory?.[v.id];
-    if (rec && rec.liveVerified === true && rec.allFixed !== false) {
-      const st = getVideoFixStatus(v, rec);
-      if (st.inCooldown || !st.needsRecheck) return false;
+    if (/^(vid_|studio_|custom)/.test(String(v.id || ''))) return false;
+    const lock = getVideoFixLock(v);
+    if (lock.locked) return false;
+    const h = v.health;
+    if (lock.refix) return !(h && (h.code === 'growing'));
+    if (h) {
+      if (h.code === 'new') return false;
+      return h.fixable;
     }
-    if (v.applied && rec?.liveVerified === true && rec?.allFixed !== false) return false;
     const win = evaluateVideoActionWindow(v, avgViews);
     if (win.code === 'cooldown' || win.code === 'winner' || win.code === 'testing') return false;
-    const realIssues = (v.issues || []).filter(i => i !== 'Healthy Metadata' && !i.startsWith('Updated by') && !i.startsWith('SEO Score') && !i.startsWith('Live Updated'));
-    const hasProblem = v.status === 'critical' || (v.healthScore || 0) < 72 || v.thumbAudit?.verdict === 'weak' || (rec?.liveVerified && rec?.allFixed === false) || realIssues.some(i => /low|weak|missing|drop|needs seo|review hook|ctr|thumbnail/i.test(i));
-    return hasProblem;
+    return v.status === 'critical' || (v.healthScore || 0) < 60 || v.thumbAudit?.verdict === 'weak';
   });
 }
 
@@ -2560,9 +2849,16 @@ function fmtBytes(b) { return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : M
 function allVideoLists() { return [state.videos || [], ...(state.savedChannels || []).map(c => c.videos || [])]; }
 const SEO_WORK_FIELDS = ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'optimizedHashtags', 'aiSuggestedTitle', 'aiSuggestedDescription'];
 const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotsComposed', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx'];
-function hasSeoDraft(v) { return SEO_WORK_FIELDS.some(f => v && (Array.isArray(v[f]) ? v[f].length : v[f])); }
+function hasSeoDraft(v) {
+  if (!v) return false;
+  const same = (a, b) => String(a || '').trim() === String(b || '').trim();
+  const sameArr = (a, b) => JSON.stringify((a || []).map(x => String(x).trim())) === JSON.stringify((b || []).map(x => String(x).trim()));
+  return Boolean((v.optimizedTitle && !same(v.optimizedTitle, v.title)) || (v.optimizedDescription && !same(v.optimizedDescription, v.description))
+    || (v.optimizedTags?.length && !sameArr(v.optimizedTags, v.tags)) || (v.optimizedHashtags?.length && !sameArr(v.optimizedHashtags, v.hashtags))
+    || v.aiSuggestedTitle || v.aiSuggestedDescription);
+}
 function seoLooksApplied(v) {
-  if (!v?.optimizedTitle) return false;
+  if (!v?.optimizedTitle || !state.fixHistory?.[v.id]?.seoFixed) return false;
   const same = (a, b) => String(a || '').trim() === String(b || '').trim();
   return same(v.optimizedTitle, v.title) && (!v.optimizedDescription || same(v.optimizedDescription, v.description));
 }
@@ -2602,7 +2898,7 @@ function clearOtherWork() {
   if (state.ssiroSmart) { state.ssiroSmart.modLogs = []; state.ssiroSmart.seenMsgIds = []; state.ssiroSmart.strikes = {}; }
   if (state.pcEngine) state.pcEngine.jobLogs = [];
   const cut = Date.now() - 60 * 86400000;
-  Object.keys(state.fixHistory || {}).forEach(k => { const t = new Date(state.fixHistory[k]?.fixedAt || state.fixHistory[k]?.date || Date.now()).getTime(); if (t < cut) delete state.fixHistory[k]; });
+  Object.keys(state.fixHistory || {}).forEach(k => { const r = state.fixHistory[k]; const t = new Date(r?.fixedAt || r?.date || Date.now()).getTime(); if (t >= cut) return; if (getVideoFixStatus(null, r).verdict === 'improved') { r.dailySnapshots = []; if (r.impact) r.impact.daily = []; r.cycles = []; } else delete state.fixHistory[k]; });
   return before;
 }
 function freeBlobCache() { try { __blobUrlCache.forEach(u => URL.revokeObjectURL(u)); __blobUrlCache.clear(); } catch (e) {} }
@@ -2792,6 +3088,8 @@ async function applyFixToYouTube(videoId, opts = {}) {
   if (!safeTitle) { showToast('Title cannot be empty!', 'error'); return false; }
 
   const isRealVideo = Boolean(v.id && !v.id.startsWith('vid_') && !v.id.startsWith('studio_') && !v.id.startsWith('custom'));
+  const pushLock = getVideoFixLock(v);
+  if (pushLock.locked && !(opts.newThumbnailDataUrl && pushLock.st?.inCooldown && !state.fixHistory?.[v.id]?.thumbFixed) && !opts.allowLocked) { showToast(`${pushLock.reason} — 14 दिन का नतीजा आने तक बदलाव नहीं`, 'info'); return false; }
   const isLivePush = Boolean(state.oauth.connected && state.oauth.accessToken && isRealVideo);
 
   if (!isLivePush) {
@@ -2895,43 +3193,39 @@ async function applyFixToYouTube(videoId, opts = {}) {
   const seoPassed = seoUpdatedNow || seoAuditAfter.overall >= 68;
   const thumbPassed = thumbUpdatedNow || v.thumbAudit?.verdict === 'strong';
   const allFixed = Boolean(seoPassed && thumbPassed);
-
-  if (allFixed) {
-    v.status = 'healthy';
-    v.issues = ['All Fixed Live on YouTube ✓', `SEO ${v.healthScore}/100`];
+  const liveChanged = seoUpdatedNow || thumbUpdatedNow;
+  if (liveChanged) {
+    // Every live change is tracked for 14 days — SEO-only and thumbnail-only too.
+    const fixLabel = seoUpdatedNow && thumbUpdatedNow ? 'SEO + Thumbnail' : seoUpdatedNow ? 'SEO' : 'Thumbnail';
+    recordVideoFixInHistory(v, fixLabel, beforeSnap, { liveVerified: true, seoFixed: seoUpdatedNow, thumbFixed: thumbUpdatedNow || v.thumbAudit?.verdict === 'strong' });
     v.applied = true;
+    v.status = 'healthy';
     v.lastEditedAt = new Date().toISOString();
-    recordVideoFixInHistory(v, thumbUpdatedNow ? 'Live SEO + Thumbnail Fix' : 'Live SEO Fix', beforeSnap, { liveVerified: true, seoFixed: true, thumbFixed: true, allFixed: true });
-    showToast(`✅ Complete Fix Live on YouTube! 14-Day Real Monitoring शुरू हो गई।`);
-  } else {
-    v.status = 'critical';
-    v.applied = false;
-    v.issues = [!thumbPassed ? 'Thumbnail Fix Pending' : 'SEO Refinement Pending', `SEO ${v.healthScore}/100`];
-    if (seoUpdatedNow) {
-      // Save partial progress without putting unfinished video into Impact & Fixed as "All Fixed"
-      showToast(`✅ SEO YouTube पर अपडेट हुआ! पर Thumbnail अभी कमजोर/अपूर्ण है — पहले Thumbnail ठीक करें तभी Impact & Fixed में जाएगा।`, 'info');
-    }
+    v.issues = [`Live ${fixLabel} ✓`, `SEO ${v.healthScore}/100`];
+    showToast(`✅ YouTube पर ${fixLabel} अपडेट — 14 दिन tracking शुरू${thumbPassed ? '' : ' (Thumbnail भी कमजोर है — चाहें तो 14 दिन के अंदर बदल सकते हैं)'}`);
   }
   state.seoPushSuccess = {
     videoId: v.id,
     videoTitle: v.title,
     liveUpdated: true,
     ytUrl: v.type === 'Short' ? `https://www.youtube.com/shorts/${v.id}` : `https://www.youtube.com/watch?v=${v.id}`,
-    message: allFixed
-      ? `✅ Complete Live Fix Verified! SEO${thumbUpdatedNow ? ' + Thumbnail' : ''}${commentPosted ? ' + Comment' : ''} YouTube पर अपडेट होकर 14-दिन मॉनिटरिंग में जुड़ गया।`
-      : `✅ SEO YouTube पर अपडेट हो गया! अब Thumbnail ठीक करें ताकि पूरा फिक्स लॉक हो सके।`,
+    message: liveChanged
+      ? `✅ Live Fix Verified! SEO${thumbUpdatedNow ? ' + Thumbnail' : ''}${commentPosted ? ' + Comment' : ''} YouTube पर अपडेट होकर 14-दिन मॉनिटरिंग में जुड़ गया।`
+      : `✅ Comment YouTube पर पोस्ट हो गया।`,
     time: new Date().toLocaleTimeString(),
     at: Date.now()
   };
   saveState();
-  addLog('SEO Surgeon', `${allFixed ? 'Complete Live Fix' : 'Partial SEO Fix'} on "${v.title.slice(0, 32)}..."`, 'emerald');
+  addLog('SEO Surgeon', `Live fix on "${v.title.slice(0, 32)}..." — 14d tracking`, 'emerald');
   renderAll();
-  return allFixed;
+  return liveChanged;
 }
 
 async function openFixReviewModal(videoId) {
   const v = state.videos.find(x => x.id === videoId);
   if (!v) return;
+  const fixLock = getVideoFixLock(v);
+  if (fixLock.locked) { showToast(`${fixLock.reason} — इस video को अभी नहीं छेड़ेंगे`, 'info'); return; }
   state.selectedVideoId = v.id;
   let pendingThumbDataUrl = null;
 
@@ -5759,6 +6053,87 @@ function formatAiRichHtml(rawText) {
   return html.join('');
 }
 
+function channelHealthDigest(videos = state.videos) {
+  const by = { growing: [], stable: [], slowing: [], dead: [], new: [] };
+  (videos || []).forEach(v => { const c = v.health?.code; if (by[c]) by[c].push(v); });
+  const withA = (videos || []).filter(v => v.a28);
+  const imprVids = withA.filter(v => v.a28.ctr28 != null && v.a28.imp28 > 0);
+  const impr = imprVids.reduce((s, v) => s + v.a28.imp28, 0);
+  const ctr = impr ? +(imprVids.reduce((s, v) => s + v.a28.imp28 * v.a28.ctr28, 0) / impr).toFixed(1) : null;
+  const queue = getAutoFixQueueVideos(videos);
+  const tagCount = {};
+  queue.forEach(v => (v.health?.tags || []).forEach(t => { tagCount[t] = (tagCount[t] || 0) + 1; }));
+  return {
+    by, real: withA.length > 0, ctr, impr,
+    tot28: withA.reduce((s, v) => s + v.a28.v28, 0),
+    prev28: withA.reduce((s, v) => s + v.a28.p28, 0),
+    queue, tagCount,
+    contentOnly: (videos || []).filter(v => v.health?.contentOnly),
+    tracking: getCooldownWaitingSummary(videos).count
+  };
+}
+// Honest, data-derived audit used when no AI key is available (labelled as rule-based).
+function buildRuleBasedAudit(ch, brain, sum, dg) {
+  const n = (arr) => arr.length;
+  const top = [...dg.by.growing, ...dg.by.stable].sort((a, b) => (b.a28?.v28 || 0) - (a.a28?.v28 || 0)).slice(0, 2);
+  const trend = dg.real && dg.prev28 ? Math.round((dg.tot28 - dg.prev28) / Math.max(1, dg.prev28) * 100) : null;
+  const strengths = [];
+  if (top.length) strengths.push(`सबसे मज़बूत: "${top[0].title.slice(0, 60)}"${top[0].a28 ? ` — ${fmtCount(top[0].a28.v28)} views/28d` : ''}`);
+  if (n(dg.by.growing)) strengths.push(`${n(dg.by.growing)} videos अभी बढ़ रहे हैं — इन्हें न छेड़ें`);
+  if (dg.ctr != null && dg.ctr >= 5) strengths.push(`Channel CTR ${dg.ctr}% — packaging अच्छी है`);
+  if (sum?.avgRetentionPct >= 40) strengths.push(`Avg viewed ${sum.avgRetentionPct}% — दर्शक content पसंद कर रहे हैं`);
+  const weaknesses = [];
+  if (n(dg.by.dead)) weaknesses.push(`${n(dg.by.dead)} videos लगभग dead (28 दिन में बहुत कम views)`);
+  if (n(dg.by.slowing)) weaknesses.push(`${n(dg.by.slowing)} videos धीमे पड़ रहे हैं`);
+  Object.entries(dg.tagCount).sort((a, b) => b[1] - a[1]).slice(0, 2).forEach(([t, c]) => weaknesses.push(`${c} कमजोर videos में मुख्य कारण: ${t}`));
+  if (n(dg.contentOnly)) weaknesses.push(`${n(dg.contentOnly)} videos में दर्शक जल्दी छोड़ रहे — content/hook issue`);
+  const fixes = [];
+  if (dg.tagCount['Low CTR'] || dg.tagCount['Weak Thumbnail']) fixes.push({ title: 'Packaging fix', impact: 'CTR', action: `${(dg.tagCount['Low CTR'] || 0) + (dg.tagCount['Weak Thumbnail'] || 0)} videos: Thumbnail Lab में नया thumbnail + curiosity वाला title` });
+  if (dg.tagCount['Low Impressions'] || dg.tagCount['Weak SEO']) fixes.push({ title: 'Discovery fix', impact: 'Impressions', action: `${(dg.tagCount['Low Impressions'] || 0) + (dg.tagCount['Weak SEO'] || 0)} videos: SEO Surgeon से searchable title, description की पहली 2 lines, tags` });
+  if (n(dg.contentOnly)) fixes.push({ title: 'Hook सुधार (अगली videos में)', impact: 'Retention', action: 'पहले 30 सेकंड में मुख्य दावा/प्रमाण दिखाएँ; लंबी भूमिका हटाएँ' });
+  if (!fixes.length) fixes.push({ title: 'कोई urgent fix नहीं', impact: '—', action: 'Metadata ठीक है — नई videos की consistency पर ध्यान दें' });
+  const contentPlan = top.map(v => ({ format: v.type === 'Short' ? 'Short' : 'Long Video', topic: `"${v.title.slice(0, 50)}" जैसा अगला topic / follow-up`, hook: 'इसी video के सबसे मज़बूत तथ्य से शुरुआत' }));
+  return {
+    currentStatus: {
+      summary: dg.real
+        ? `पिछले 28 दिन: ${fmtCount(dg.tot28)} views${trend != null ? ` (पिछले 28 दिन से ${trend >= 0 ? '+' : ''}${trend}%)` : ''}${dg.ctr != null ? `, CTR ${dg.ctr}%` : ''}${sum?.avgRetentionPct > 0 ? `, avg viewed ${sum.avgRetentionPct}%` : ''}। ${n(dg.queue) ? `${n(dg.queue)} videos को fix की ज़रूरत है।` : 'कोई video fix की ज़रूरत में नहीं — सब ठीक।'}`
+        : `${state.videos.length} videos का metadata जांचा (approx — असली views/CTR के लिए Google login करें)। ${n(dg.queue) ? `${n(dg.queue)} videos कमजोर दिखे।` : 'कोई बड़ी कमी नहीं।'}`,
+      strengths: strengths.length ? strengths : ['पर्याप्त data नहीं — Analytics connect करें'],
+      weaknesses: weaknesses.length ? weaknesses : ['कोई बड़ी कमजोरी नहीं मिली']
+    },
+    immediateFixes: fixes,
+    contentPlan
+  };
+}
+function renderAuditHealthSection(dg) {
+  const rows = dg.queue.slice(0, 6);
+  return `
+    <div class="bento-card p-4 sm:p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-sm font-bold text-ink">Video Health</h2>
+        <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${dg.real ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${dg.real ? 'Analytics · 28d vs prev 28d' : 'Approx'}</span>
+      </div>
+      <div class="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
+        ${['growing', 'stable', 'slowing', 'dead', 'new'].map(k => `<div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-[10px] text-muted">${HEALTH_META[k].label}</div><div class="text-base font-extrabold text-ink">${dg.by[k].length}</div></div>`).join('')}
+      </div>
+      ${rows.length ? `
+        <div class="space-y-2">
+          ${rows.map(v => `
+            <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex items-start gap-2.5">
+              <img src="${escapeHtml(lightThumbUrl(v) || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`)}" alt="" loading="lazy" class="w-16 aspect-video rounded-lg object-cover shrink-0 bg-black" />
+              <div class="min-w-0 flex-1">
+                <div class="text-[11px] font-bold text-ink line-clamp-1">${escapeHtml(v.title)}</div>
+                <div class="text-[10px] text-muted leading-snug line-clamp-2">${escapeHtml(v.health?.label || '')} · ${escapeHtml((v.health?.reasons || []).slice(0, 2).join(' · '))}</div>
+              </div>
+              <button type="button" data-dash-fix-now="${escapeHtml(v.id)}" class="dash-fix-now-btn shrink-0 px-2.5 py-1 rounded-lg bg-crimson text-white text-[10px] font-bold">Fix</button>
+            </div>`).join('')}
+          ${dg.queue.length > rows.length ? `<button type="button" data-quick-go="dashboard" class="quick-go-btn text-[11px] font-bold text-crimson">+${dg.queue.length - rows.length} more → Command Home</button>` : ''}
+        </div>
+      ` : `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-bold text-emerald-800">✅ सब ठीक — कोई video fix की ज़रूरत में नहीं${dg.tracking ? ` · ${dg.tracking} tracking में` : ''}</div>`}
+      ${dg.contentOnly.length ? `<div class="text-[11px] text-muted">${dg.contentOnly.length} videos: दर्शक जल्दी छोड़ रहे हैं — यह content/hook की बात है, metadata fix से नहीं सुधरेगी।</div>` : ''}
+    </div>`;
+}
+
 function renderFullAuditReportHtml(rawReport) {
   const txt = String(rawReport || '').trim();
   if (!txt) {
@@ -6233,7 +6608,8 @@ function mapYtApiItemToVideo(item, chId, shortsSet, liveSet, retentionMap = {}, 
   const desc = item.snippet?.description || '';
   const dur = parseIsoDuration(item.contentDetails?.duration || '');
   const vidType = classifyYouTubeVideoType(item, shortsSet, liveSet, videosSet);
-  const score = Math.min(95, Math.max(32, (tags.length >= 5 ? 40 : 20) + (desc.length > 200 ? 30 : 12) + (views > 1000 ? 20 : 10)));
+  let score = 50;
+  try { score = auditSeoMetadata(item.snippet?.title || '', desc, tags).overall; } catch (e) {}
   return {
     id: item.id,
     channelId: chId,
@@ -6251,7 +6627,7 @@ function mapYtApiItemToVideo(item, chId, shortsSet, liveSet, retentionMap = {}, 
     tags,
     optimizedTags: [...tags],
     hashtags: [],
-    optimizedHashtags: ['#SSIRO', '#YouTube'],
+    optimizedHashtags: [],
     views,
     likes,
     commentCount,
@@ -6265,7 +6641,7 @@ function mapYtApiItemToVideo(item, chId, shortsSet, liveSet, retentionMap = {}, 
     type: vidType,
     healthScore: score,
     status: score >= 70 ? 'healthy' : 'critical',
-    issues: score >= 70 ? ['Healthy Metadata'] : ['Needs SEO Optimization', tags.length < 5 ? 'Low Tags' : 'Review Hook'],
+    issues: score >= 70 ? ['Healthy Metadata'] : ['Weak SEO'],
     retentionCurve: [],
     retentionLabels: [],
     retentionCurveReal: false,
@@ -6461,6 +6837,7 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
     state.oauth.channelTitle = chTitle;
     saveState();
     addLog('YouTube OAuth', `Synced ${state.videos.length} real videos from ${state.oauth.channelTitle}`, 'emerald');
+    setTimeout(() => runBackgroundTracking({ force: true }), 1500);
     showToast(`Synced ${state.videos.length} live videos from ${state.oauth.channelTitle}!`);
     closeModal();
     if (!keepCurrentTab) state.activeTab = 'dashboard';
@@ -6564,6 +6941,7 @@ function attemptSilentOAuthRefresh() {
           if (curCh) { curCh.accessToken = resp.access_token; curCh.tokenExpiresAt = expMs; }
           saveState();
           renderAll();
+          setTimeout(() => runBackgroundTracking(), 1500);
         }
       }
     });
@@ -7126,6 +7504,7 @@ function renderDashboardView() {
   const realRetVids = state.videos.filter(x => (x.retentionReal || String(x.id || '').startsWith('vid_')) && x.avgRetention > 0);
   const avgRet = realRetVids.length ? `${Math.round(realRetVids.reduce((s, x) => s + x.avgRetention, 0) / realRetVids.length)}%` : 'OAuth Sync';
   const fixQueue = getAutoFixQueueVideos(state.videos);
+  const healthCounts = state.videos.reduce((acc, x) => { const c = x.health?.code; if (c) acc[c] = (acc[c] || 0) + 1; if (x.health?.real) acc.real++; if (x.health?.contentOnly) acc.contentOnly++; return acc; }, { real: 0, contentOnly: 0 });
   const cooldownSummary = getCooldownWaitingSummary(state.videos);
   const pendingFixes = fixQueue.length;
   const fixedTotalCount = Object.keys(state.fixHistory || {}).length;
@@ -7432,7 +7811,7 @@ function renderDashboardView() {
             <div class="flex items-center gap-2">
               <span class="w-2 h-2 rounded-full ${fixQueue.length ? 'bg-crimson animate-pulse' : 'bg-emeraldpro'}"></span>
               <h2 class="text-xs sm:text-sm font-bold text-ink">Videos Needing Fix (${fixQueue.length})</h2>
-              <span class="text-[10px] text-muted">${fixQueue.length ? 'Compact Auto-Queue' : `${FIX_COOLDOWN_DAYS}d Rule Wait Active`}</span>
+              <span class="text-[10px] text-muted hidden sm:inline">${healthCounts.real ? 'YouTube Analytics · 28d' : 'Approx'}</span>
             </div>
             <div class="flex items-center gap-1.5">
               ${fixQueue.length > 1 ? `
@@ -7443,25 +7822,32 @@ function renderDashboardView() {
             </div>
           </div>
 
+          <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
+            ${['growing', 'stable', 'slowing', 'dead', 'new'].filter(k => healthCounts[k]).map(k => `<span class="px-2 py-0.5 rounded-full bg-white border border-warmborder text-ink">${HEALTH_META[k].label} ${healthCounts[k]}</span>`).join('')}
+          </div>
           ${fixQueue.length ? `
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 ssiro-slide-in">
               ${fixSlice.map(fv => {
-                const realIss = (fv.issues || []).filter(i => i !== 'Healthy Metadata' && !i.startsWith('Updated by'));
-                const displayIss = realIss.length ? realIss : [`Health ${fv.healthScore}/100 Low`];
+                const lock = getVideoFixLock(fv);
+                const h = fv.health || {};
+                const displayIss = lock.refix ? [lock.reason] : (h.tags && h.tags.length ? h.tags : ['Weak']);
+                const why = lock.refix ? (lock.st?.impact?.reasons || [])[0] || '' : ((h.reasons || [])[h.real && (h.reasons || []).length > 1 ? 1 : 0] || '');
                 return `
                   <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-crimson transition space-y-2 min-w-0">
                     <div class="flex items-start gap-2.5">
-                      <img src="${escapeHtml(fv.thumbUrl || `https://i.ytimg.com/vi/${fv.id}/mqdefault.jpg`)}" alt="" class="w-20 aspect-video rounded-lg object-cover shrink-0 bg-black" />
+                      <img src="${escapeHtml(lightThumbUrl(fv) || `https://i.ytimg.com/vi/${fv.id}/mqdefault.jpg`)}" alt="" loading="lazy" class="w-20 aspect-video rounded-lg object-cover shrink-0 bg-black" />
                       <div class="min-w-0 flex-1">
                         <div class="text-[11px] font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(fv.title)}</div>
-                        <div class="mt-1 flex items-center gap-1.5 text-[10px]">
-                          <span class="font-bold text-crimson">Health ${fv.healthScore}/100</span>
-                          <span class="text-muted">• CTR ${fv.ctr || 0}%</span>
+                        <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <span class="font-bold ${h.code === 'dead' ? 'text-crimson' : 'text-amber-800'}">${escapeHtml(h.label || 'Weak')}</span>
+                          ${fv.a28 ? `<span class="text-muted">${fmtCount(fv.a28.v28)} views/28d</span>` : `<span class="text-muted">${fmtCount(fv.views)} views</span>`}
+                          ${!fv.ctrEstimated && fv.ctr > 0 ? `<span class="text-muted">CTR ${fv.ctr}%</span>` : ''}
                         </div>
                       </div>
                     </div>
+                    ${why ? `<div class="text-[10px] text-ink leading-snug line-clamp-2">${escapeHtml(why)}</div>` : ''}
                     <div class="flex flex-wrap gap-1">
-                      ${displayIss.slice(0, 2).map(iss => `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-red-50 text-crimson border border-red-200 truncate max-w-[140px]">${escapeHtml(iss)}</span>`).join('')}
+                      ${displayIss.slice(0, 3).map(iss => `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-red-50 text-crimson border border-red-200 truncate max-w-[160px]">${escapeHtml(iss)}</span>`).join('')}
                     </div>
                     <div class="flex items-center gap-1.5 pt-1 border-t border-warmborder/70">
                       <button type="button" data-dash-fix-now="${escapeHtml(fv.id)}" class="dash-fix-now-btn flex-1 py-1 px-2 rounded-lg bg-crimson text-white text-[10px] font-bold hover:bg-red-600 transition">Fix Now</button>
@@ -7473,16 +7859,13 @@ function renderDashboardView() {
               }).join('')}
             </div>
           ` : `
-            <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="space-y-0.5">
-                <div class="font-bold text-emerald-800">✅ All Eligible Videos Fixed — AI Observation Active</div>
-                <div class="text-[11px] text-emerald-700">
-                  ${cooldownSummary.count > 0
-                    ? `${cooldownSummary.count} fixed video(s) are inside the ${FIX_COOLDOWN_DAYS}-day algorithm wait window (next review in ${cooldownSummary.minDaysLeft} day(s)). Fixed videos will not repeat unnecessarily.`
-                    : 'Every monitored video is healthy right now!'}
-                </div>
+            <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5 text-xs">
+              <div class="font-bold text-emerald-800">✅ सब ठीक — कोई video fix की ज़रूरत में नहीं</div>
+              <div class="text-[11px] text-emerald-800 leading-relaxed">
+                ${healthCounts.real ? 'Title, description, tags और thumbnail से जुड़ी कोई कमी नहीं मिली — जो चल रहा है उसे छेड़ने की ज़रूरत नहीं।' : 'Metadata में कोई बड़ी कमी नहीं मिली। असली views/CTR जांच के लिए Google login से YouTube Analytics जोड़ें।'}
+                ${cooldownSummary.count ? ` ${cooldownSummary.count} fixed video tracking में हैं (अगला फ़ैसला ${cooldownSummary.minDaysLeft} दिन में).` : ''}
+                ${healthCounts.contentOnly ? ` ${healthCounts.contentOnly} videos में दर्शक जल्दी छोड़ रहे हैं — यह content/hook की बात है, metadata बदलने से नहीं सुधरेगी (Doctor में देखें).` : ''}
               </div>
-              <button type="button" data-quick-go="impact" class="quick-go-btn px-3 py-1.5 rounded-xl bg-emerald-700 text-white text-[11px] font-bold hover:bg-emerald-800">View Impact Log</button>
             </div>
           `}
         </div>
@@ -7508,6 +7891,7 @@ function openAutoFixQueueModal() {
                   <div class="flex flex-wrap gap-1">
                     ${(qv.issues || []).slice(0, 3).map(iss => `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-red-50 text-crimson">${escapeHtml(iss)}</span>`).join('')}
                   </div>
+                  ${qv.health?.reasons?.length ? `<div class="text-[10px] text-muted leading-snug">${escapeHtml(qv.health.reasons.slice(0, 2).join(' · '))}</div>` : ''}
                 </div>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
@@ -7561,284 +7945,170 @@ function openAutoFixQueueModal() {
 // ============================================================================
 async function runImpactLedgerAnalysis() {
   const entries = Object.values(state.fixHistory || {}).filter(r => r && r.liveVerified === true);
-  if (!entries.length) {
-    showToast('अभी कोई Live Verified Fixed वीडियो रिकॉर्ड नहीं है।', 'info');
-    return;
-  }
-
-  // 1. Pull real live YouTube Statistics & 14-day Retention for every tracked video!
-  const ids = entries.map(r => r.videoId).filter(id => id && !id.startsWith('vid_') && !id.startsWith('studio_'));
-  if (ids.length && (state.oauth.accessToken || state.oauth.ytApiKey)) {
+  if (!entries.length) { showToast('अभी कोई live fix ट्रैक नहीं हो रहा।', 'info'); return; }
+  if (!state.oauth.accessToken && !state.oauth.ytApiKey) { showToast('Tracking के लिए YouTube connect करें', 'info'); openChannelConnectModal(); return; }
+  const res = await autoTrackFixImpacts({ force: true });
+  const anyAnalytics = entries.some(r => r.impact?.source === 'analytics');
+  if (!analyticsTokenReady()) showToast('Analytics के लिए Google login ज़रूरी — अभी सिर्फ़ views snapshot (approx) अपडेट हुआ', 'info');
+  else if (res?.errors && !res?.tracked) showToast('YouTube Analytics ने data नहीं दिया — थोड़ी देर बाद फिर कोशिश करें', 'error');
+  else showToast(`✅ ${res?.tracked || 0} videos का असली data अपडेट`);
+  // Short AI read-out only on finished windows with real numbers; otherwise the rule verdict is shown as-is.
+  const done = entries.filter(r => { const lv = state.videos.find(x => x.id === r.videoId); const st = getVideoFixStatus(lv, r); return !st.inCooldown && r.impact?.before && r.impact?.after && !r.aiAnalysis; }).slice(0, 8);
+  if (anyAnalytics && done.length && getActiveProviders().length) {
+    const rows = done.map(r => ({ videoId: r.videoId, title: (r.afterTitle || r.videoTitle).slice(0, 70), change: r.fixType, before: r.impact.before, after: r.impact.after, verdict: computeImpactVerdict(r).label }));
     try {
-      const hdr = state.oauth.accessToken ? { 'Authorization': `Bearer ${state.oauth.accessToken}` } : {};
-      const qKey = state.oauth.accessToken ? '' : `&key=${encodeURIComponent(state.oauth.ytApiKey)}`;
-      const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=statistics,snippet&id=${ids.slice(0, 50).join(',')}${qKey}`, { headers: hdr });
-      if (vRes.ok) {
-        const vData = await vRes.json();
-        const todayStr = new Date().toISOString().slice(0, 10);
-        (vData.items || []).forEach(it => {
-          const rec = state.fixHistory[it.id];
-          const liveV = state.videos.find(x => x.id === it.id);
-          const views = parseInt(it.statistics?.viewCount || '0', 10);
-          const likes = parseInt(it.statistics?.likeCount || '0', 10);
-          if (liveV) {
-            liveV.views = views;
-            liveV.likes = likes;
-            if (it.snippet?.title) liveV.title = it.snippet.title;
-          }
-          if (rec) {
-            rec.afterViews = views;
-            rec.afterLikes = likes;
-            rec.afterTitle = it.snippet?.title || rec.afterTitle;
-            rec.lastCheckedAt = new Date().toISOString();
-            const snaps = Array.isArray(rec.dailySnapshots) ? rec.dailySnapshots : [];
-            const exIdx = snaps.findIndex(s => s.date === todayStr);
-            const snapObj = { date: todayStr, views, likes, ret: Number(liveV?.avgRetention || rec.afterRetention || 0) };
-            if (exIdx >= 0) snaps[exIdx] = snapObj; else snaps.push(snapObj);
-            rec.dailySnapshots = snaps.slice(-15);
-          }
-        });
-      }
-      if (state.oauth.accessToken) {
-        const endD = new Date().toISOString().slice(0, 10);
-        const startD = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
-        const aRes = await fetch(`https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=averageViewPercentage,views&dimensions=video&filters=video==${ids.slice(0, 50).join(',')}`, {
-          headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` }
-        });
-        if (aRes.ok) {
-          const aData = await aRes.json();
-          (aData.rows || []).forEach(r => {
-            const vidId = r[0];
-            const retPct = Number(Number(r[1] || 0).toFixed(1));
-            if (state.fixHistory[vidId]) state.fixHistory[vidId].afterRetention = retPct;
-            const liveV = state.videos.find(x => x.id === vidId);
-            if (liveV) { liveV.avgRetention = retPct; liveV.retentionReal = true; }
-          });
-        }
-      }
-      saveState();
+      const ai = await runMasterAI({
+        taskType: 'reasoning', json: true, maxTokens: 900,
+        systemPrompt: 'You are a YouTube growth analyst. Use ONLY the numbers given (per-day averages, 14 days before vs after a metadata/thumbnail change). Return STRICT JSON: {"analyses":[{"videoId":"...","summary":"1-2 short Hindi sentences: what moved (views/day, impressions, CTR, avg viewed %) and the single next step"}]}. Never invent numbers.',
+        userPrompt: JSON.stringify(rows),
+        demoFallbackFn: () => JSON.stringify({ analyses: [] })
+      });
+      (extractJsonFromAI(ai.text).analyses || []).forEach(it => { if (state.fixHistory[it.videoId]) state.fixHistory[it.videoId].aiAnalysis = String(it.summary || '').replace(/\*{2,}/g, '').trim().slice(0, 400); });
     } catch (e) {}
   }
-
-  const summaryRows = entries.slice(0, 12).map(rec => {
-    const live = state.videos.find(x => x.id === rec.videoId);
-    const st = getVideoFixStatus(live, rec);
-    return {
-      videoId: rec.videoId,
-      title: (live?.title || rec.videoTitle).slice(0, 60),
-      fixType: rec.fixType,
-      daysWaited: Math.floor(st.daysSinceFix),
-      cooldownDays: st.cooldownDays,
-      before: { ctr: rec.beforeCtr, views: rec.beforeViews, likes: rec.beforeLikes || 0, ret: rec.beforeRetention, score: st.beforeScore },
-      after: { ctr: st.curCtr, views: st.curViews, likes: rec.afterLikes || 0, ret: st.curRet, score: st.afterScore },
-      verdict: st.verdictLabel
-    };
-  });
-
-  const res = await runMasterAI({
-    taskType: 'reasoning',
-    systemPrompt: `You are a YouTube Growth Analyst evaluating Before vs After optimization impact.
-Return STRICT JSON ONLY:
-{ "analyses": [ { "videoId": "...", "summary": "2 crisp honest Hindi/Hinglish sentences stating if CTR/views/score improved after wait window, and exact next action (Wait / Keep / Tweak Thumbnail)." } ] }`,
-    userPrompt: `Analyze these fixed videos:\n${JSON.stringify(summaryRows)}`,
-    demoFallbackFn: () => JSON.stringify({
-      analyses: summaryRows.map(r => ({
-        videoId: r.videoId,
-        summary: r.daysWaited < r.cooldownDays
-          ? `नियम के अनुसार अभी ${r.cooldownDays - r.daysWaited} दिन और इंतज़ार बाकी है (${r.daysWaited}/${r.cooldownDays} दिन)। एल्गोरिद्म को स्थिर होने दें, अभी बदलाव न करें।`
-          : (r.after.score - r.before.score >= 3 || r.after.ctr > r.before.ctr)
-          ? `बदलाव के बाद परफॉर्मेंस स्कोर ${r.before.score} से बढ़कर ${r.after.score}/100 और CTR ${r.before.ctr}% -> ${r.after.ctr}% हुआ है — फिक्स असरदार रहा!`
-          : `${r.cooldownDays} दिन पूरे होने के बाद CTR (${r.before.ctr}% -> ${r.after.ctr}%) लगभग स्थिर है — अब एक नया Thumbnail Variant A/B टेस्ट करना सही रहेगा।`
-      }))
-    })
-  });
-
-  try {
-    const parsed = extractJsonFromAI(res.text);
-    (parsed.analyses || []).forEach(item => {
-      if (item.videoId && state.fixHistory[item.videoId]) {
-        state.fixHistory[item.videoId].aiAnalysis = String(item.summary || '').replace(/\*{2,}/g, '').trim();
-        state.fixHistory[item.videoId].lastCheckedAt = new Date().toISOString();
-      }
-    });
-    saveState();
-    addLog('Impact & Fixed', `Analyzed ${summaryRows.length} fixed videos via ${res.providerUsed}`, 'emerald');
-    showToast(`Impact analysis updated via ${res.providerUsed}!`);
-  } catch (e) {
-    showToast('Rule-based Before/After scores updated!', 'info');
-  }
+  saveState();
   renderAll();
 }
 
+function impactMetricTile(label, b, a, unit = '', digits = 1) {
+  const has = a != null && b != null;
+  const d = has ? +(a - b).toFixed(digits) : null;
+  const pct = has && b > 0 ? Math.round((a - b) / b * 100) : null;
+  const tone = d == null ? 'text-muted' : d > 0 ? 'text-emerald-700' : d < 0 ? 'text-crimson' : 'text-muted';
+  const fmt = (x) => x == null ? '—' : `${Number(x).toLocaleString(undefined, { maximumFractionDigits: digits })}${unit}`;
+  return `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
+    <div class="text-[10px] text-muted truncate">${label}</div>
+    <div class="font-extrabold text-ink text-xs mt-0.5 truncate">${fmt(b)} → ${fmt(a)}</div>
+    <div class="text-[10px] font-bold ${tone}">${d == null ? '&nbsp;' : `${d > 0 ? '+' : ''}${unit === '%' ? `${d} pt` : pct != null ? `${pct > 0 ? '+' : ''}${pct}%` : d}`}</div>
+  </div>`;
+}
+function impactSparkHtml(daily = []) {
+  if (!daily.length) return '';
+  const max = Math.max(1, ...daily.map(x => x.v));
+  return `<div class="flex items-end gap-[2px] h-10" title="Daily views — grey: before, red: after">
+    ${daily.map(x => `<div class="flex-1 rounded-sm ${x.post ? 'bg-crimson' : 'bg-stone-300'}" style="height:${Math.max(4, Math.round(x.v / max * 100))}%" title="${escapeHtml(x.d)}: ${x.v} views${x.c != null ? ` · CTR ${x.c}%` : ''}"></div>`).join('')}
+  </div>`;
+}
 function renderImpactView() {
   const curChId = state.selectedChannel;
   const allEntries = Object.values(state.fixHistory || {})
     .filter(rec => rec && rec.liveVerified === true)
     .filter(rec => !curChId || curChId === 'live' || !rec.channelId || rec.channelId === curChId || state.videos.some(v => v.id === rec.videoId))
     .sort((a, b) => new Date(b.fixedAt || 0) - new Date(a.fixedAt || 0));
-
   const enrichedAll = allEntries.map(rec => {
     const liveVid = state.videos.find(x => x.id === rec.videoId);
-    const st = getVideoFixStatus(liveVid, rec);
-    const daysElapsed = Math.max(0.1, st.daysSinceFix);
-    const viewsPerDay = st.viewsDelta > 0 ? Math.round(st.viewsDelta / Math.max(1, Math.floor(daysElapsed))) : 0;
-    return { rec, liveVid, st, viewsPerDay };
+    return { rec, liveVid, st: getVideoFixStatus(liveVid, rec) };
   });
-
   const filterMode = state.impactFilter || 'all';
-  const activeList = enrichedAll.filter(x => !x.rec.archived);
-  const archivedList = enrichedAll.filter(x => Boolean(x.rec.archived));
-  const improvedList = enrichedAll.filter(x => x.st.verdict === 'improved');
-  const enriched = filterMode === 'active' ? activeList
-    : filterMode === 'improved' ? improvedList
-    : filterMode === 'archived' ? archivedList
-    : enrichedAll;
-
-  const waitingCnt = activeList.filter(x => x.st.inCooldown).length;
-  const improvedCnt = improvedList.length;
-  const totalViewsGained = enrichedAll.reduce((s, x) => s + Math.max(0, x.st.viewsDelta || 0), 0);
-  const avgLift = enrichedAll.length
-    ? (enrichedAll.reduce((s, x) => s + x.st.scoreDelta, 0) / enrichedAll.length).toFixed(1)
-    : '0.0';
+  const live = enrichedAll.filter(x => !x.rec.archived);
+  const lists = {
+    all: live,
+    active: live.filter(x => x.st.inCooldown || x.st.verdict === 'pending_data'),
+    improved: live.filter(x => x.st.verdict === 'improved'),
+    refix: live.filter(x => x.st.verdict === 'needs_recheck'),
+    archived: enrichedAll.filter(x => x.rec.archived)
+  };
+  const enriched = lists[filterMode] || lists.all;
+  const realCnt = enrichedAll.filter(x => x.rec.impact?.source === 'analytics').length;
+  const lastTrack = state.lastImpactTrackAt ? new Date(state.lastImpactTrackAt) : null;
 
   return `
     ${moduleHeader('impact', `
       <div class="flex flex-wrap items-center gap-1.5">
-        ${enrichedAll.length ? `<button id="exportImpactCsvBtn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-warmborder hover:border-ink text-ink transition">⬇ Export CSV</button>` : ''}
-        ${enrichedAll.length ? `<button id="clearAllImpactBtn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-red-50 text-crimson transition">🗑 Clear All</button>` : ''}
+        ${lastTrack ? `<span class="text-[10px] text-muted">Updated ${lastTrack.toLocaleDateString()} ${lastTrack.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>` : ''}
+        ${enrichedAll.length ? `<button id="exportImpactCsvBtn" title="Export CSV" class="w-8 h-8 rounded-xl bg-white border border-warmborder hover:border-ink text-ink flex items-center justify-center"><i data-lucide="download" class="w-3.5 h-3.5"></i></button>` : ''}
+        ${enrichedAll.length ? `<button id="clearAllImpactBtn" title="Clear all" class="w-8 h-8 rounded-xl bg-white border border-warmborder hover:border-crimson text-crimson flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ''}
         <button id="impactSyncAndAnalyzeBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition flex items-center gap-1.5">
-          <i data-lucide="trending-up" class="w-3.5 h-3.5"></i> Sync Live YT &amp; Monitor 14d
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh
         </button>
       </div>
     `)}
 
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-      <div class="bento-card p-4">
-        <div class="text-[11px] font-medium text-muted">Verified Live Fixes</div>
-        <div class="mt-1 text-2xl font-extrabold text-ink">${enrichedAll.length}</div>
-      </div>
-      <div class="bento-card p-4">
-        <div class="text-[11px] font-medium text-muted">14-Day Monitoring</div>
-        <div class="mt-1 text-2xl font-extrabold text-amberpro">${waitingCnt}</div>
-      </div>
-      <div class="bento-card p-4">
-        <div class="text-[11px] font-medium text-muted">Views Gained Post-Fix</div>
-        <div class="mt-1 text-2xl font-extrabold text-emeraldpro">+${totalViewsGained.toLocaleString()}</div>
-      </div>
-      <div class="bento-card p-4">
-        <div class="text-[11px] font-medium text-muted">Avg Score Lift (${improvedCnt} Wins)</div>
-        <div class="mt-1 text-2xl font-extrabold ${Number(avgLift) >= 0 ? 'text-emeraldpro' : 'text-crimson'}">${Number(avgLift) >= 0 ? `+${avgLift}` : avgLift} pts</div>
-      </div>
+      <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Tracking</div><div class="mt-1 text-2xl font-extrabold text-amberpro">${lists.active.length}</div></div>
+      <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Worked</div><div class="mt-1 text-2xl font-extrabold text-emeraldpro">${lists.improved.length}</div></div>
+      <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">No gain → Re-fix</div><div class="mt-1 text-2xl font-extrabold text-crimson">${lists.refix.length}</div></div>
+      <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Data source</div><div class="mt-1 text-sm font-extrabold ${realCnt ? 'text-emeraldpro' : 'text-muted'}">${realCnt ? `YouTube Analytics (${realCnt})` : enrichedAll.length ? 'Views snapshot (approx)' : '—'}</div></div>
     </div>
 
+    ${infoToggle(`हर live बदलाव (Title/Description/Tags/Thumbnail) के बाद वीडियो <b>14 दिन lock</b> रहता है। YouTube Analytics से fix से पहले के 14 दिन और बाद के दिनों का <b>प्रति-दिन औसत</b> (Views, Impressions, CTR, Avg viewed %) मिलाया जाता है; data 2-3 दिन देर से आता है। 14 दिन बाद: सुधार हुआ → <b>Worked</b> (दोबारा नहीं छेड़ा जाएगा); सुधार नहीं → Fix Queue में वापस। App खुलते ही दिन में एक बार अपने-आप update होता है।`, 'How it is measured')}
+
     ${enrichedAll.length ? `
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap gap-1.5">
-          ${[
-            ['all', `All (${enrichedAll.length})`],
-            ['active', `⏳ 14d Active (${activeList.length})`],
-            ['improved', `🚀 Wins (${improvedList.length})`],
-            ['archived', `📦 Archived (${archivedList.length})`]
-          ].map(([fk, fl]) => `
-            <button type="button" data-impact-filter="${fk}" class="impact-filter-pill px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${filterMode === fk ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted hover:text-ink'}">${fl}</button>
-          `).join('')}
-        </div>
-        <span class="text-[10px] font-muted"></span>
+      <div class="flex flex-wrap gap-1.5">
+        ${[['all', 'All', lists.all.length], ['active', 'Tracking', lists.active.length], ['improved', 'Worked', lists.improved.length], ['refix', 'Re-fix', lists.refix.length], ['archived', 'Archived', lists.archived.length]].map(([fk, fl, n]) => `
+          <button type="button" data-impact-filter="${fk}" class="impact-filter-pill px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${filterMode === fk ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted hover:text-ink'}">${fl} (${n})</button>
+        `).join('')}
       </div>
     ` : ''}
 
     ${!enriched.length ? `
       <div class="bento-card p-8 text-center space-y-1.5">
-        <div class="text-sm font-bold text-ink">${enrichedAll.length ? 'No Records in This Filter' : 'No Verified Live Fixes Yet'}</div>
-        <p class="text-xs text-muted max-w-md mx-auto">${enrichedAll.length ? 'Try another filter tab above.' : 'Complete live YouTube fixes (SEO + Thumbnail) will appear here for 14-day monitoring.'}</p>
+        <div class="text-sm font-bold text-ink">${enrichedAll.length ? 'इस filter में कुछ नहीं' : 'अभी कोई live fix नहीं'}</div>
+        <p class="text-xs text-muted max-w-md mx-auto">${enrichedAll.length ? 'दूसरा tab चुनें।' : 'Command Home या SEO Surgeon से कोई fix YouTube पर push करें — वह यहीं 14 दिन track होगा।'}</p>
       </div>
     ` : `
       <div class="space-y-3">
-        ${enriched.map(({ rec, liveVid, st, viewsPerDay }) => {
+        ${enriched.map(({ rec, liveVid, st }) => {
           const pctWait = Math.min(100, Math.round((st.daysSinceFix / st.cooldownDays) * 100));
           const titleDisplay = liveVid?.title || rec.afterTitle || rec.videoTitle;
-          const ytUrl = rec.videoId && !String(rec.videoId).startsWith('vid_') ? `https://www.youtube.com/watch?v=${rec.videoId}` : '';
+          const ytUrl = rec.videoId && !/^(vid_|studio_|custom)/.test(rec.videoId) ? `https://www.youtube.com/watch?v=${rec.videoId}` : '';
+          const im = rec.impact;
+          const b = im?.before, a = im?.after;
+          const iv = st.impact || {};
+          const toneCls = st.verdictTone === 'emerald' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : st.verdictTone === 'crimson' ? 'bg-red-50 text-crimson border-red-200' : 'bg-amber-50 text-amber-800 border-amber-200';
+          const titleChanged = rec.videoTitle && titleDisplay && rec.videoTitle !== titleDisplay;
           return `
             <div class="bento-card p-4 space-y-3 ${rec.archived ? 'opacity-80' : ''}">
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div class="flex items-start gap-3 min-w-0">
-                  <img src="${escapeHtml(liveVid?.thumbUrl || rec.thumbUrl)}" alt="" class="w-24 aspect-video rounded-xl object-cover shrink-0 bg-black border border-warmborder" />
-                  <div class="min-w-0 space-y-1">
+              <div class="flex items-start gap-3">
+                <img src="${escapeHtml(rec.thumbUrl || lightThumbUrl(liveVid || {}))}" alt="" loading="lazy" class="w-24 sm:w-28 aspect-video rounded-xl object-cover shrink-0 bg-black border border-warmborder" />
+                <div class="min-w-0 flex-1 space-y-1">
+                  <div class="flex items-start justify-between gap-2">
                     <div class="text-xs sm:text-sm font-bold text-ink line-clamp-2">${escapeHtml(titleDisplay)}</div>
-                    <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
-                      <span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 font-bold text-emerald-800">✓ ${escapeHtml(rec.fixType)}</span>
-                      <span class="text-muted">Fixed: ${new Date(rec.fixedAt).toLocaleDateString()}</span>
-                      ${viewsPerDay > 0 ? `<span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-bold">+${viewsPerDay}/day</span>` : ''}
-                      ${rec.archived ? `<span class="px-1.5 py-0.5 rounded bg-stone-200 text-ink font-bold">Archived</span>` : ''}
-                    </div>
+                    <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${toneCls}">${escapeHtml(st.verdictLabel)}</span>
                   </div>
-                </div>
-                <span class="shrink-0 text-[11px] font-bold px-3 py-1 rounded-full ${st.verdictTone === 'emerald' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : st.verdictTone === 'crimson' ? 'bg-red-50 text-crimson border border-red-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
-                  ${escapeHtml(st.verdictLabel)}
-                </span>
-              </div>
-
-              <!-- COOLDOWN RULE PROGRESS BAR -->
-              <div class="space-y-1">
-                <div class="flex items-center justify-between text-[10px] font-semibold text-muted">
-                  <span>14-Day Real Monitoring (${Math.min(st.cooldownDays, Math.floor(st.daysSinceFix))}/${st.cooldownDays} days)</span>
-                  <span>${st.inCooldown ? `${st.daysLeft}d left in monitoring window` : '14-Day Window Complete ✓'}</span>
-                </div>
-                <div class="h-1.5 w-full rounded-full bg-stone-200 overflow-hidden">
-                  <div class="h-full ${st.inCooldown ? 'bg-amberpro' : 'bg-emeraldpro'} transition-all" style="width:${pctWait}%"></div>
-                </div>
-              </div>
-
-              <!-- BEFORE vs AFTER METRICS GRID -->
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-                  <div class="text-[10px] text-muted">Likes Before → Now</div>
-                  <div class="font-extrabold text-ink mt-0.5">${Number(rec.beforeLikes || 0).toLocaleString()} → ${Number(rec.afterLikes ?? liveVid?.likes ?? 0).toLocaleString()}
-                    ${(() => { const ld = Number(rec.afterLikes ?? liveVid?.likes ?? 0) - Number(rec.beforeLikes || 0); return `<span class="text-[10px] ${ld >= 0 ? 'text-emerald-700' : 'text-crimson'}">(${ld >= 0 ? `+${ld}` : ld})</span>`; })()}
-                  </div>
-                </div>
-                <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-                  <div class="text-[10px] text-muted">Views Before → Now</div>
-                  <div class="font-extrabold text-ink mt-0.5">${Number(rec.beforeViews || 0).toLocaleString()} → ${Number(st.curViews || 0).toLocaleString()}
-                    <span class="text-[10px] ${st.viewsDelta >= 0 ? 'text-emerald-700' : 'text-crimson'}">(${st.viewsDelta >= 0 ? `+${st.viewsDelta}` : st.viewsDelta})</span>
-                  </div>
-                </div>
-                <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-                  <div class="text-[10px] text-muted">Retention</div>
-                  <div class="font-extrabold text-ink mt-0.5">${rec.beforeRetention}% → ${st.curRet}%
-                    <span class="text-[10px] ${st.retDelta >= 0 ? 'text-emerald-700' : 'text-crimson'}">(${st.retDelta >= 0 ? `+${st.retDelta}` : st.retDelta}%)</span>
-                  </div>
-                </div>
-                <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-                  <div class="text-[10px] text-muted">Performance Score</div>
-                  <div class="font-extrabold text-ink mt-0.5">${st.beforeScore} → ${st.afterScore}/100
-                    <span class="text-[10px] ${st.scoreDelta >= 0 ? 'text-emerald-700' : 'text-crimson'}">(${st.scoreDelta >= 0 ? `+${st.scoreDelta}` : st.scoreDelta})</span>
+                  ${titleChanged ? `<div class="text-[10px] text-muted line-clamp-1">Before: ${escapeHtml(rec.videoTitle)}</div>` : ''}
+                  <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span class="px-1.5 py-0.5 rounded bg-white border border-warmborder font-bold text-ink">${escapeHtml(rec.fixType)}</span>
+                    <span class="text-muted">${new Date(rec.fixedAt).toLocaleDateString()}</span>
+                    ${(rec.cycles || []).length ? `<span class="text-muted">· Fix #${rec.cycles.length + 1}</span>` : ''}
                   </div>
                 </div>
               </div>
 
-              ${Array.isArray(rec.dailySnapshots) && rec.dailySnapshots.length ? `
-                <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
-                  <div class="text-[10px] font-bold text-muted mb-1">14-Day Real Achievement Log (${rec.dailySnapshots.length} checks):</div>
-                  <div class="flex flex-wrap gap-1.5">
-                    ${rec.dailySnapshots.slice(-7).map(sn => `<span class="text-[10px] px-2 py-0.5 rounded bg-white border border-warmborder text-ink font-mono">${escapeHtml(sn.date.slice(5))}: ${Number(sn.views || 0).toLocaleString()}v • ${sn.ret || 0}%</span>`).join('')}
-                  </div>
-                </div>
-              ` : ''}
-              ${rec.aiAnalysis ? `
-                <div class="p-2.5 rounded-xl bg-white border border-warmborder text-xs text-ink leading-relaxed">
-                  <span class="font-bold text-crimson">AI Impact Verdict:</span> ${escapeHtml(rec.aiAnalysis)}
-                </div>
-              ` : ''}
+              ${st.inCooldown ? `
+                <div class="space-y-1">
+                  <div class="flex justify-between text-[10px] font-semibold text-muted"><span>Day ${Math.floor(st.daysSinceFix)}/${st.cooldownDays}</span><span>${st.daysLeft}d left</span></div>
+                  <div class="h-1.5 w-full rounded-full bg-stone-200 overflow-hidden"><div class="h-full bg-amberpro" style="width:${pctWait}%"></div></div>
+                </div>` : ''}
 
-              <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-warmborder/60">
+              ${b || a ? `
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  ${impactMetricTile('Views / day', b?.viewsPerDay, a?.viewsPerDay)}
+                  ${impactMetricTile('Impressions / day', b?.imprPerDay, a?.imprPerDay)}
+                  ${impactMetricTile('CTR', b?.ctr, a?.ctr, '%', 2)}
+                  ${impactMetricTile('Avg viewed', b?.avp, a?.avp, '%')}
+                </div>
+                <div class="text-[10px] text-muted">Before: ${b ? `${b.from} → ${b.to} (${b.days}d)` : '—'} · After: ${a ? `${a.from} → ${a.to} (${a.days}d)` : 'data 2-3 दिन में'}${im?.hasImpr === false ? ' · Impressions/CTR इस report में उपलब्ध नहीं' : ''}</div>
+                ${impactSparkHtml(im?.daily || [])}
+              ` : `
+                <div class="grid grid-cols-2 gap-2">
+                  ${impactMetricTile('Total views (snapshot)', rec.beforeViews, st.curViews, '', 0)}
+                  ${impactMetricTile('Likes', rec.beforeLikes, rec.afterLikes ?? liveVid?.likes, '', 0)}
+                </div>
+                <div class="text-[10px] text-muted">${analyticsTokenReady() ? 'YouTube Analytics data अगले refresh में आएगा।' : 'Approx — असली per-day data के लिए Google login करें।'}${rec.impactError ? ` · ${escapeHtml(rec.impactError)}` : ''}</div>
+              `}
+
+              ${(iv.reasons || []).length && !st.inCooldown ? `<div class="text-[11px] text-ink">${escapeHtml(iv.reasons.join(' · '))}${iv.approx ? ' <span class="text-muted">(approx)</span>' : ''}</div>` : ''}
+              ${rec.aiAnalysis ? `<div class="p-2.5 rounded-xl bg-white border border-warmborder text-[11px] text-ink leading-relaxed">${escapeHtml(rec.aiAnalysis)}</div>` : ''}
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-warmborder/60">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  ${ytUrl ? `<a href="${escapeHtml(ytUrl)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-white border border-warmborder hover:border-ink text-[10px] font-bold text-ink">↗ Check on YouTube</a>` : ''}
-                  ${!st.inCooldown && liveVid ? `<button type="button" data-impact-recheck="${escapeHtml(rec.videoId)}" class="impact-recheck-btn px-2.5 py-1 rounded-lg bg-[#F7F6F2] border border-warmborder hover:border-ink text-[10px] font-bold text-ink">🔁 Re-Fix in SEO</button>` : ''}
+                  ${ytUrl ? `<a href="${escapeHtml(ytUrl)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-white border border-warmborder hover:border-ink text-[10px] font-bold text-ink">↗ YouTube</a>` : ''}
+                  ${st.verdict === 'needs_recheck' && liveVid ? `<button type="button" data-impact-recheck="${escapeHtml(rec.videoId)}" class="impact-recheck-btn px-2.5 py-1 rounded-lg bg-crimson text-white text-[10px] font-bold">Fix again</button>` : ''}
                 </div>
-                <div class="flex items-center gap-1.5">
-                  <button type="button" data-impact-archive="${escapeHtml(rec.videoId)}" class="impact-archive-btn px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-[10px] font-bold text-ink">${rec.archived ? '↩ Unarchive' : '✓ Archive'}</button>
-                  <button type="button" data-impact-delete="${escapeHtml(rec.videoId)}" class="impact-delete-btn px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[10px] font-bold text-crimson">🗑 Delete</button>
+                <div class="flex items-center gap-1">
+                  <button type="button" data-impact-archive="${escapeHtml(rec.videoId)}" title="${rec.archived ? 'Unarchive' : 'Archive'}" class="impact-archive-btn w-7 h-7 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink flex items-center justify-center"><i data-lucide="${rec.archived ? 'archive-restore' : 'archive'}" class="w-3.5 h-3.5"></i></button>
+                  <button type="button" data-impact-delete="${escapeHtml(rec.videoId)}" title="Delete record" class="impact-delete-btn w-7 h-7 rounded-lg bg-red-50 hover:bg-red-100 text-crimson flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
                 </div>
               </div>
             </div>
@@ -7877,6 +8147,7 @@ function renderFullAuditView() {
   const clipReadyCount = longs.filter(x => parseIsoDuration(x.duration || '').seconds >= 480).length;
   const questionComments = (state.comments || []).filter(c => c.category === 'question' || c.category === 'criticism').length;
   const fmtDur = (sec) => `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s`;
+  const auditDigest = channelHealthDigest(state.videos);
 
   return `
     ${moduleHeader('full_audit', `
@@ -7919,7 +8190,7 @@ function renderFullAuditView() {
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] px-1 text-muted">
           <span>Engagement (28d): 👍 <strong>${sum.likes.toLocaleString()}</strong> • 💬 <strong>${sum.comments.toLocaleString()}</strong> • 🔗 <strong>${sum.shares.toLocaleString()}</strong></span>
-          <span>CTR के लिए Doctor में CSV अपलोड करें</span>
+          <span>${auditDigest.ctr != null ? `CTR (28d): <strong>${auditDigest.ctr}%</strong> · Impressions ${fmtCount(auditDigest.impr)}` : 'CTR: YouTube ने इस report में नहीं दिया'}</span>
         </div>
         ${(ra.dailyRows && ra.dailyRows.length) ? `<div class="relative h-40 w-full"><canvas id="auditAnalyticsChartCanvas"></canvas></div>` : ''}
       ` : `
@@ -7958,32 +8229,7 @@ function renderFullAuditView() {
       </div>
     </div>
 
-    <!-- SECTION 3: ALL AGENTS LIVE FEEDBACK -->
-    <div class="bento-card p-4 sm:p-5 space-y-3">
-      <h2 class="text-sm font-bold text-ink">Agent Status</h2>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
-          <div class="flex items-center justify-between"><strong class="text-ink">🩺 Channel Doctor</strong><span class="text-[10px] font-bold ${avgRet >= 45 ? 'text-emerald-700' : 'text-amber-800'}">Ret ${avgRet}%</span></div>
-          <p class="text-[11px] text-muted">${avgRet >= 45 ? 'रिटेंशन ठीक है—मिड-वीडियो हुक पर ध्यान दें।' : 'शुरुआती 1–2 मिनट में ड्रॉप ज़्यादा है, इंट्रो तेज़ रखें।'}</p>
-        </div>
-        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
-          <div class="flex items-center justify-between"><strong class="text-ink">🪄 SEO Surgeon</strong><span class="text-[10px] font-bold ${brain.avgSeo >= 70 ? 'text-emerald-700' : 'text-crimson'}">SEO ${brain.avgSeo}/100</span></div>
-          <p class="text-[11px] text-muted">${weakSeoCount} वीडियो में Title/Chapters/Tags सुधारने की ज़रूरत है।</p>
-        </div>
-        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
-          <div class="flex items-center justify-between"><strong class="text-ink">✂️ Live Clipper</strong><span class="text-[10px] font-bold text-ink">${clipReadyCount} Long Vids</span></div>
-          <p class="text-[11px] text-muted">${clipReadyCount} बड़े वीडियो से 2–3 हाई-एनर्जी Shorts निकाले जा सकते हैं।</p>
-        </div>
-        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
-          <div class="flex items-center justify-between"><strong class="text-ink">🖼️ Thumbnail Lab</strong><span class="text-[10px] font-bold text-muted">3-Slot A/B</span></div>
-          <p class="text-[11px] text-muted">डार्क व साफ़ 2-लाइन हिंदी हुक वाले थंबनेल मोबाइल फ़ीड में बेहतर खुलते हैं।</p>
-        </div>
-        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1 sm:col-span-2">
-          <div class="flex items-center justify-between"><strong class="text-ink">💬 Comment Miner</strong><span class="text-[10px] font-bold text-emerald-700">${(state.comments || []).length} Loaded</span></div>
-          <p class="text-[11px] text-muted">${questionComments > 0 ? `दर्शकों के ${questionComments} नए सवाल/फ़ीडबैक मिले हैं जिन पर अगली वीडियो बन सकती है।` : 'Comment Miner से ताज़ा दर्शक सवाल लोड करके कंटेंट डिमांड पकड़ें।'}</p>
-        </div>
-      </div>
-    </div>
+    ${renderAuditHealthSection(auditDigest)}
 
     <!-- SECTION 4: FULL STRATEGIC AUDIT & NEXT CONTENT PLAN -->
     <div class="bento-card p-4 sm:p-5 space-y-3">
@@ -8019,6 +8265,39 @@ function renderFullAuditView() {
 // ============================================================================
 // VIEW 2: CHANNEL DOCTOR & RETENTION X-RAY
 // ============================================================================
+function doctorMetricsLine(v) {
+  const a = v.a28;
+  const parts = [];
+  if (a) {
+    parts.push(`28d views ${a.v28} (prev 28d ${a.p28})`);
+    if (a.imp28 != null) parts.push(`impressions ${a.imp28}`);
+    if (a.ctr28 != null) parts.push(`CTR ${a.ctr28}%`);
+    if (a.avp28 != null) parts.push(`avg viewed ${a.avp28}%`);
+    parts.push(`watch ${a.wm28} min`);
+  } else {
+    parts.push(`lifetime views ${v.views}`);
+    if (v.retentionReal) parts.push(`avg viewed ${v.avgRetention}%`);
+  }
+  parts.push(`SEO ${v.health?.seo ?? computeVidIqSeoScore(v).total}/100`);
+  if (v.thumbAudit?.score) parts.push(`thumbnail ${v.thumbAudit.score}/100`);
+  return parts.join(', ');
+}
+function renderDoctorDiagnosisHtml(v) {
+  const h = v.health || {};
+  const lock = getVideoFixLock(v);
+  const nextStep = lock.locked ? lock.reason
+    : h.fixable ? `Fix करें: ${(h.levers || []).includes('packaging') ? 'Thumbnail + Title' : ''}${(h.levers || []).includes('packaging') && ((h.levers || []).includes('discovery') || (h.levers || []).includes('metadata')) ? ' और ' : ''}${(h.levers || []).includes('discovery') || (h.levers || []).includes('metadata') ? 'SEO (title, description, tags)' : ''}`
+    : h.contentOnly ? 'Metadata ठीक है — अगली videos में hook/शुरुआत सुधारें'
+    : h.code === 'new' ? 'अभी इंतज़ार करें — YouTube test कर रहा है'
+    : 'कुछ बदलने की ज़रूरत नहीं';
+  return `
+    <div class="flex flex-wrap items-center gap-2"><span class="font-bold text-ink">${escapeHtml(h.label || 'Status')}</span><span class="text-[10px] text-muted">${h.real ? 'YouTube Analytics · 28d' : 'Approx'}</span></div>
+    <div class="text-[11px] text-muted">${escapeHtml(doctorMetricsLine(v))}</div>
+    ${(h.reasons || []).length ? `<ul class="list-disc pl-4 space-y-1 text-ink">${h.reasons.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul>` : ''}
+    <div class="text-[11px]"><strong class="text-ink">Next:</strong> <span class="text-ink">${escapeHtml(nextStep)}</span></div>
+    ${h.fixable && !lock.locked ? `<button type="button" data-dash-fix-now="${escapeHtml(v.id)}" class="dash-fix-now-btn px-3 py-1.5 rounded-xl bg-crimson text-white text-[11px] font-bold">Fix Now</button>` : ''}
+  `;
+}
 function renderDoctorView() {
   const v = getSelectedVideo();
   if (!v) {
@@ -8037,8 +8316,8 @@ function renderDoctorView() {
   }
   const curChDoc = state.savedChannels.find(x => x.id === state.selectedChannel);
   const needsResyncNotice = curChDoc && (!curChDoc.typeVerified || curChDoc.typeVerified < 4);
-  const docTabs = ['All', 'Video', 'Short', 'Live'];
-  const matchDoctorFilter = (x, f) => f === 'All' || x.type === f || (f === 'Video' && x.type === 'Long Video') || (f === 'Live' && x.type === 'Live Stream');
+  const docTabs = ['All', 'Weak', 'Video', 'Short', 'Live'];
+  const matchDoctorFilter = (x, f) => f === 'All' || (f === 'Weak' && ['dead', 'slowing'].includes(x.health?.code)) || x.type === f || (f === 'Video' && x.type === 'Long Video') || (f === 'Live' && x.type === 'Live Stream');
   const activeDocFilter = state.doctorFilter || 'All';
   const filteredDocVideos = state.videos.filter(item => matchDoctorFilter(item, activeDocFilter));
   return `
@@ -8071,12 +8350,12 @@ function renderDoctorView() {
           ${renderThumbnailArt(item, item.applied, false)}
           <div class="mt-3 flex items-start justify-between gap-2">
             <div class="text-xs font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(item.title)}</div>
-            <span class="shrink-0 text-xs font-extrabold px-2 py-0.5 rounded-lg ${item.healthScore >= 75 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-crimson'}">${item.healthScore}</span>
+            <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-lg ${({ emerald: 'bg-emerald-50 text-emerald-700', blue: 'bg-blue-50 text-blue-700', amber: 'bg-amber-50 text-amber-800', crimson: 'bg-red-50 text-crimson' })[item.health?.tone] || 'bg-stone-100 text-muted'}">${escapeHtml(item.health?.label || '—')}</span>
           </div>
           <div class="mt-2 flex items-center justify-between text-[11px] text-muted">
-            <span>CTR: <strong class="text-ink">${item.ctrEstimated ? 'Est.' : `${item.ctr}%`}</strong></span>
-            <span>Ret: <strong class="text-ink">${item.avgRetention}%</strong></span>
-            <span>${item.views.toLocaleString()} views</span>
+            <span>CTR <strong class="text-ink">${item.ctrEstimated || !item.ctr ? '—' : `${item.ctr}%`}</strong></span>
+            <span>Viewed <strong class="text-ink">${item.a28?.avp28 ?? (item.retentionReal ? item.avgRetention : '—')}${(item.a28?.avp28 ?? (item.retentionReal ? 1 : null)) != null ? '%' : ''}</strong></span>
+            <span>${item.a28 ? `${fmtCount(item.a28.v28)}/28d` : `${fmtCount(item.views)} views`}</span>
           </div>
           <div class="mt-2 pt-2 border-t border-warmborder flex items-center justify-between text-[10px] font-semibold">
             <span class="text-muted">SEO ${computeVidIqSeoScore(item).total}/100 • ${item.thumbAudit ? `${item.thumbAudit.score >= 78 ? '✅' : '⚠️'} Thumb ${item.thumbAudit.score}/100` : '🔬 Tap to X-Ray'}</span>
@@ -8098,12 +8377,7 @@ function renderDoctorView() {
         <canvas id="doctorRetentionCanvas"></canvas>
       </div>
       <div id="doctorAiOutput" class="rounded-xl bg-[#F7F6F2] border border-warmborder p-4 text-xs leading-relaxed space-y-2">
-        <div class="font-bold text-ink">Diagnostic Summary:</div>
-        <ul class="list-disc pl-4 space-y-1 text-muted">
-          <li><strong>Packaging Verdict:</strong> ${v.ctrEstimated ? 'CTR अभी अनुमानित है (असली CTR देखने के लिए ऊपर <strong>Import Studio CSV</strong> अपलोड करें)।' : `CTR is <strong>${v.ctr}%</strong> (${v.ctr < 5 ? 'Below healthy 6%+ benchmark — Title & Thumbnail need immediate upgrade' : 'Strong packaging performance'}).`}</li>
-          <li><strong>Retention Verdict:</strong> ${(v.retentionReal || String(v.id || '').startsWith('vid_')) && v.avgRetention > 0 ? `Average retention is <strong>${v.avgRetention}%</strong>.` : 'Real retention data is not available yet (connect OAuth or wait 24–48h for new videos).'}</li>
-          <li><strong>Recommended Action:</strong> Apply SEO Surgeon fix + cut dead-air segments via Live Clipper.</li>
-        </ul>
+        ${renderDoctorDiagnosisHtml(v)}
       </div>
     </div>
 
@@ -10752,17 +11026,17 @@ function bindViewEvents() {
     const rows = Object.values(state.fixHistory || {}).filter(r => r && r.liveVerified === true);
     if (!rows.length) { showToast('No verified records to export', 'info'); return; }
     const escCsv = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
-    const header = ['Video ID', 'Old Title', 'Current Title', 'Fix Type', 'Fixed Date', 'Views Before', 'Views Now', 'Views Gain', 'Likes Before', 'Likes Now', 'Ret Before %', 'Ret Now %', 'Score Before', 'Score Now', 'Archived'];
+    const header = ['Video ID', 'Old Title', 'Current Title', 'Change', 'Fixed Date', 'Status', 'Views/day Before', 'Views/day After', 'Impr/day Before', 'Impr/day After', 'CTR Before %', 'CTR After %', 'Avg Viewed Before %', 'Avg Viewed After %', 'Source', 'Archived'];
     const lines = [header.join(',')];
     rows.forEach(r => {
       const lv = state.videos.find(x => x.id === r.videoId);
       const st = getVideoFixStatus(lv, r);
+      const b = r.impact?.before || {}, a = r.impact?.after || {};
       lines.push([
         escCsv(r.videoId), escCsv(r.videoTitle), escCsv(lv?.title || r.afterTitle), escCsv(r.fixType),
-        escCsv(String(r.fixedAt || '').slice(0, 10)),
-        r.beforeViews || 0, st.curViews || 0, st.viewsDelta || 0,
-        r.beforeLikes || 0, r.afterLikes ?? lv?.likes ?? 0,
-        r.beforeRetention || 0, st.curRet || 0, st.beforeScore, st.afterScore, Boolean(r.archived)
+        escCsv(String(r.fixedAt || '').slice(0, 10)), escCsv(st.verdictLabel),
+        b.viewsPerDay ?? '', a.viewsPerDay ?? '', b.imprPerDay ?? '', a.imprPerDay ?? '', b.ctr ?? '', a.ctr ?? '', b.avp ?? '', a.avp ?? '',
+        escCsv(r.impact?.source || 'snapshot'), Boolean(r.archived)
       ].join(','));
     });
     downloadFile(`ssiro_impact_roi_${new Date().toISOString().slice(0, 10)}.csv`, lines.join('\n'), 'text/csv');
@@ -10818,20 +11092,11 @@ function bindViewEvents() {
     });
   });
   const impBtn = document.getElementById('impactSyncAndAnalyzeBtn');
-  if (impBtn) impBtn.addEventListener('click', () => withButtonLoading(impBtn, 'Analyzing...', runImpactLedgerAnalysis));
+  if (impBtn) impBtn.addEventListener('click', () => withButtonLoading(impBtn, 'Updating...', runImpactLedgerAnalysis));
   document.querySelectorAll('.impact-recheck-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-impact-recheck');
-      if (id && state.fixHistory?.[id]) {
-        state.fixHistory[id].forceRecheck = true;
-        const vidObj = state.videos.find(x => x.id === id);
-        if (vidObj) vidObj.applied = false;
-        state.selectedVideoId = id;
-        state.activeTab = 'seo';
-        saveState();
-        renderAll();
-        showToast('Video unlocked & opened in SEO Surgeon for fresh review!');
-      }
+      if (id && state.videos.some(x => x.id === id)) openFixReviewModal(id);
     });
   });
 
@@ -10875,38 +11140,23 @@ function bindViewEvents() {
     brain.customNotes = curAuditCh.channelBrain?.customNotes || brain.customNotes || '';
     curAuditCh.channelBrain = brain;
     const sum = curAuditCh.realAnalytics?.summary;
-    const topVids = [...state.videos].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 4).map(x => `${x.title.slice(0, 45)} (${x.type}, ${x.views}v, ${x.avgRetention}% ret)`).join(' | ');
-    const weakVids = [...state.videos].sort((a, b) => (a.healthScore || 0) - (b.healthScore || 0)).slice(0, 4).map(x => `${x.title.slice(0, 45)} (Score ${x.healthScore}, ${x.views}v)`).join(' | ');
+    await refreshVideoHealthAnalytics();
+    const dg = channelHealthDigest(state.videos);
+    const line = (x) => `"${x.title.slice(0, 60)}" [${x.type}] ${x.health?.label || ''}${x.a28 ? ` views28d=${x.a28.v28} prev28d=${x.a28.p28}${x.a28.imp28 != null ? ` impr=${x.a28.imp28}` : ''}${x.a28.ctr28 != null ? ` ctr=${x.a28.ctr28}%` : ''}${x.a28.avp28 != null ? ` avgViewed=${x.a28.avp28}%` : ''}` : ` views=${x.views}`} seo=${x.health?.seo ?? '-'}`;
+    const topVids = [...dg.by.growing, ...dg.by.stable].sort((a, b) => (b.a28?.v28 || b.views || 0) - (a.a28?.v28 || a.views || 0)).slice(0, 5).map(line).join('\n');
+    const weakVids = dg.queue.slice(0, 6).map(x => `${line(x)} reasons=${(x.health?.tags || []).join('/')}`).join('\n');
     const statsPrompt = `Channel: ${curAuditCh.title} | Format: ${brain.dominantFormat} | Lang: ${brain.languageTone} | Goal: ${brain.customNotes || 'Channel Growth'}\n` +
-      (sum ? `Real 28d Analytics: ${sum.views} views, ${sum.watchHours} watch hours, ${sum.avgRetentionPct}% retention, +${sum.subsGained}/-${sum.subsLost} subs.\n` : `Cached Videos: ${state.videos.length}, Avg Health: ${brain.avgHealth}/100, Avg SEO: ${brain.avgSeo}/100.\n`) +
-      `Top Videos: ${topVids}\nWeak Videos: ${weakVids}\nWeaknesses: ${brain.weakAreas.join(', ') || 'None'}`;
+      (sum ? `Real 28d channel analytics: ${sum.views} views, ${sum.watchHours} watch hours, avg viewed ${sum.avgRetentionPct}%, +${sum.subsGained}/-${sum.subsLost} subs.\n` : 'No channel analytics (approx only).\n') +
+      `Video status counts: growing ${dg.by.growing.length}, stable ${dg.by.stable.length}, slowing ${dg.by.slowing.length}, dead ${dg.by.dead.length}, new ${dg.by.new.length}. Channel CTR ${dg.ctr ?? 'n/a'}%. Fixed videos under 14-day tracking: ${dg.tracking}.\n` +
+      `Top videos:\n${topVids || '-'}\nWeak videos needing fix:\n${weakVids || 'NONE — channel is healthy'}\nRetention-only problems: ${dg.contentOnly.length}`;
     const res = await runMasterAI({
       taskType: 'reasoning',
-      systemPrompt: 'You are a Chief YouTube Strategist synthesizing Doctor, SEO, Thumbnail, Clipper, and Comment agents. Return STRICT JSON ONLY matching exact schema: {"currentStatus":{"summary":"1-2 crisp sentences","strengths":["...","..."],"weaknesses":["...","..."]},"immediateFixes":[{"title":"...","impact":"+CTR / +Retention","action":"1 short actionable sentence"}],"contentPlan":[{"format":"Long Video (8-15m) | Short (9:16)","topic":"...","hook":"...","reason":"..."}]}. Write sharp, modern executive Hindi/Hinglish. NEVER include raw markdown asterisks (*, **, ###, ---) anywhere.',
+      json: true,
+      systemPrompt: 'You are a Chief YouTube Strategist for a Hindi history/research channel. Use ONLY the real numbers given; never invent metrics. If there are no weak videos, say plainly the channel is healthy and do not invent problems. Return STRICT JSON ONLY: {"currentStatus":{"summary":"1-2 crisp Hindi sentences","strengths":["..."],"weaknesses":["..."]},"immediateFixes":[{"title":"...","impact":"CTR/Impressions/Retention","action":"specific Hindi action naming the video"}],"contentPlan":[{"format":"Long Video/Short","topic":"...","hook":"..."}]}',
       userPrompt: statsPrompt,
-      demoFallbackFn: () => JSON.stringify({
-        currentStatus: {
-          summary: `चैनल "${curAuditCh.title}" मुख्यतः ${brain.dominantFormat} (${brain.languageTone}) पर केंद्रित है। ${sum ? `पिछले 28 दिनों में ${sum.views.toLocaleString()} व्यूज़, ${sum.watchHours} वॉच-घंटे और ${sum.avgRetentionPct}% रिटेंशन दर्ज हुआ।` : `औसत Health ${brain.avgHealth}/100 और SEO स्कोर ${brain.avgSeo}/100 है।`}`,
-          strengths: [
-            brain.bestFormatInsight || 'डॉक्यूमेंट्री व रिसर्च कंटेंट पर दर्शक अच्छा समय बिता रहे हैं',
-            `शीर्ष वीडियो (${(brain.topTopics || ['Core Niche']).slice(0, 2).join(', ')}) स्थिर ऑर्गेनिक व्यूज़ ला रहे हैं`
-          ],
-          weaknesses: brain.weakAreas.length ? brain.weakAreas.slice(0, 3) : [
-            'कमज़ोर SEO वाले वीडियो में Title क्यूरियोसिटी और Chapters की कमी',
-            'शुरुआती 30 सेकंड के इंट्रो में दर्शक ड्रॉप हो रहे हैं'
-          ]
-        },
-        immediateFixes: [
-          { title: 'SEO व टाइटल रिफाइनमेंट', impact: '+CTR Boost', action: brain.weakAreas[0] || 'कमज़ोर SEO वाले टॉप वीडियो के Title में रहस्य/प्रमाण जोड़ें और 00:00 Chapters डालें।' },
-          { title: '30-सेकंड हुक अपग्रेड', impact: '+10% Retention', action: 'लंबी भूमिका हटाकर वीडियो के पहले 12 सेकंड में सबसे चौंकाने वाला प्रमाण दिखाएँ।' },
-          { title: 'Live Shorts ट्रैफिक फ़नल', impact: 'New Reach', action: 'टॉप परफॉर्मिंग वीडियो से 3 तेज़ 9:16 शॉर्ट्स काटकर Related Video लिंक से मेन वीडियो पर भेजें।' }
-        ],
-        contentPlan: [
-          { format: 'Long Video (10-14m)', topic: `${(brain.topTopics && brain.topTopics[0]) || 'ऐतिहासिक रहस्य'}: अनसुना सच और ठोस प्रमाण`, hook: 'पहले 15 सेकंड में सीधा प्रमाण और बड़ा सवाल रखें', reason: 'आपके चैनल की कोर ऑडियंस इस विषय पर सबसे ज़्यादा देर रुकती है' },
-          { format: 'Short (30-45s 9:16)', topic: 'मुख्य वीडियो का सबसे तीव्र तथ्य या बहस (Part 1)', hook: 'बोलते हुए 2-शब्द का हाई-कंट्रास्ट स्क्रीन हुक', reason: 'नए दर्शकों को डिस्कवरी फ़ीड से लॉन्ग वीडियो तक लाने के लिए' }
-        ]
-      })
+      demoFallbackFn: () => JSON.stringify(buildRuleBasedAudit(curAuditCh, brain, sum, dg))
     });
+    if (/^(Demo|API Error)/.test(res.providerUsed || '')) { res.providerUsed = 'Rule-based (real data)'; res.text = JSON.stringify(buildRuleBasedAudit(curAuditCh, brain, sum, dg)); }
     state.fullAuditReport = `[Multi-Agent Audit via ${res.providerUsed}]\n\n${res.text}`;
     const todayD = new Date().toISOString().slice(0, 10);
     curAuditCh.auditHistory = (curAuditCh.auditHistory || []).filter(x => x.date !== todayD);
@@ -11013,14 +11263,22 @@ function bindViewEvents() {
 
   const docAiBtn = document.getElementById('runDoctorAiBtn');
   if (docAiBtn) docAiBtn.addEventListener('click', () => withButtonLoading(docAiBtn, 'Analyzing...', async () => {
+    const h = v.health || {};
     const res = await runMasterAI({
       taskType: 'reasoning',
-      systemPrompt: 'You are a YouTube Retention & Algorithm Doctor. Give 3 crisp modern bullet points in Hindi/Hinglish explaining why this video underperformed and exact fixes. Do NOT use raw markdown asterisks (*** or ###).',
-      userPrompt: `Title: ${v.title}, CTR: ${v.ctr}%, Retention: ${v.avgRetention}%, Issues: ${v.issues.join(', ')}`,
-      demoFallbackFn: () => `• पैकेजिंग विश्लेषण: ${v.ctr}% CTR का अर्थ है थंबनेल और टाइटल में क्यूरियोसिटी गैप बढ़ाना ज़रूरी है।\n• इंट्रो ड्रॉप-ऑफ: शुरुआती 2 मिनट में तेज़ प्रमाण या सवाल रखकर पहले 30 सेकंड लॉक करें।\n• री-अपलोड लिंकेज: इसी विषय से 2 क्रिस्प Shorts (9:16) काटकर Related Video लिंक जोड़ें।`
+      maxTokens: 700,
+      systemPrompt: 'You are a YouTube growth doctor for a Hindi history/research channel. Use ONLY the real metrics given — never invent numbers. In Hindi, give 3 short bullets: (1) where the video loses (discovery/impressions, click/CTR, or watch/retention) with the number, (2) the single best fix, (3) what NOT to change. If the video is growing or stable, say clearly that it should not be touched. No markdown asterisks.',
+      userPrompt: `Title: ${v.title}\nType: ${v.type}, published ${String(v.publishedAt || '').slice(0, 10)}\nStatus: ${h.label || '-'}\nMetrics: ${doctorMetricsLine(v)}\nChannel medians: ${JSON.stringify(buildHealthContext(state.videos)[v.type === 'Short' ? 'short' : 'long'])}\nRule findings: ${(h.reasons || []).join(' | ')}`,
+      demoFallbackFn: () => (h.reasons || ['पर्याप्त data नहीं']).map(r => `• ${r}`).join('\n')
     });
     const out = document.getElementById('doctorAiOutput');
-    if (out) out.innerHTML = `<div class="text-[10px] font-bold text-crimson mb-1">Analyzed by ${escapeHtml(res.providerUsed)}</div><div class="text-ink">${formatAiRichHtml(res.text)}</div>`;
+    if (/^(Demo|API Error)/.test(res.providerUsed || '')) {
+      if (out) out.innerHTML = `${renderDoctorDiagnosisHtml(v)}<div class="mt-2 text-[10px] text-muted">AI key नहीं मिली — ऊपर का निदान असली data से है। गहरी AI राय के लिए 24/7 Kit में Gemini key जोड़ें।</div>`;
+      out?.querySelectorAll('.dash-fix-now-btn').forEach(b => b.addEventListener('click', () => openFixReviewModal(b.getAttribute('data-dash-fix-now'))));
+      return;
+    }
+    if (out) out.innerHTML = `${renderDoctorDiagnosisHtml(v)}<div class="mt-2 pt-2 border-t border-warmborder"><div class="text-[10px] font-bold text-crimson mb-1">${escapeHtml(res.providerUsed)}</div><div class="text-ink">${formatAiRichHtml(res.text)}</div></div>`;
+    out?.querySelectorAll('.dash-fix-now-btn').forEach(b => b.addEventListener('click', () => openFixReviewModal(b.getAttribute('data-dash-fix-now'))));
   }));
 
   const genPlBtn = document.getElementById('genPlaylistClustersBtn');
@@ -11838,7 +12096,7 @@ function bindViewEvents() {
       tags: [],
       optimizedTags: [],
       hashtags: [],
-      optimizedHashtags: ['#SSIRO'],
+      optimizedHashtags: [],
       views: 0,
       ctr: 0,
       predictedCtr: 0,
@@ -12950,14 +13208,15 @@ function bindViewEvents() {
       v.thumbAudit = { ...(v.thumbAudit || {}), score: 90, verdict: 'strong', badgeHindi: '✅ नया थंबनेल YouTube पर अपलोड हो गया' };
       const existingRec = state.fixHistory?.[v.id];
       const seoAlreadyOk = existingRec?.seoFixed || auditSeoMetadata(v.title, v.description, v.tags).overall >= 68;
-      recordVideoFixInHistory(v, `Live Thumbnail Swap (Slot ${slotLetter})`, null, { liveVerified: true, thumbFixed: true, seoFixed: seoAlreadyOk, allFixed: seoAlreadyOk });
-      v.applied = Boolean(seoAlreadyOk);
+      recordVideoFixInHistory(v, 'Thumbnail', null, { liveVerified: true, thumbFixed: true, seoFixed: seoAlreadyOk, allFixed: seoAlreadyOk });
+      v.applied = true;
+      v.status = 'healthy';
       v.lastEditedAt = new Date().toISOString();
       saveState();
       v.thumbUrl = lightThumbUrl(v);
       state.thumbLab.doneAt = Date.now();
       addLog('Thumbnail Lab', `Pushed Slot ${slotLetter} live to YouTube (${v.id})!`, 'emerald');
-      showToast(seoAlreadyOk ? `Slot ${slotLetter} uploaded live to YouTube! 14-day Impact Tracking started.` : `Slot ${slotLetter} uploaded live to YouTube! अब SEO भी पूरा करें।`);
+      showToast(`✅ Slot ${slotLetter} YouTube पर live — 14 दिन tracking शुरू`);
     } catch (err) {
       showToast(`Thumbnail upload failed: ${err.message}`, 'error');
     }
@@ -14247,7 +14506,7 @@ renderAll();
 try { if (document.fonts?.load) ['Khand', 'Anton', 'Bebas Neue', 'Montserrat', 'Noto Sans Devanagari', 'Plus Jakarta Sans'].forEach(f => document.fonts.load(`700 48px "${f}"`, 'अआक AB').catch(() => {})); } catch (e) {}
 initVaultKey().then(() => { loadState(); saveState(); try { renderAll(); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
-  .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
+  .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
 let deferredPwaPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
