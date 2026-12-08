@@ -4088,12 +4088,12 @@ Create a DSLR-authentic, ultra-detailed ${sz.ratio} (${sz.resolution}px, ${sz.or
 
 === STEP 0 — CTR TITLE RANKING GATE ===
 • Proposed Hook: ${headlineSummary}
-• Score out of 10 against Video Title for Hindi YouTube CTR. If >=8/10, state score briefly & GENERATE IMMEDIATELY. If <8/10, offer 3 punchier 2–4 word alternatives ([1], [2], [3]) first.
+• Score out of 10 against Video Title for Hindi YouTube CTR. If >=8/10, state score briefly & GENERATE THE IMAGE IMMEDIATELY. If <8/10, pause and suggest 3 punchier 2–4 word Hindi alternatives in [1], [2], [3] boxes first; once the user picks a number (1/2/3), immediately generate the full thumbnail using that chosen hook while keeping ALL attached photos and Creator Face intact.
 
 === STEP 1 — DSLR REALISM & MANDATORY PHOTO CHECK ===
-• Check if Creator Portrait (IMAGE #1) is attached. If NOT uploaded yet and no 'skip' instruction, briefly invite upload first; once attached, preserve 99% biometric identity.
+• Check if Creator Portrait (IMAGE #1) is attached. If NOT uploaded yet and no 'skip' instruction, briefly invite upload first; once attached, preserve 99% biometric facial structure (never morph/alter identity), while actively adapting expression & body pose (serious investigative, shocked, or respectful tribute) to match the exact topic mood.
 • ${getThumbCategoryColorSpec(cls?.niche || '')}
-• CREATIVE ART DIRECTION FREEDOM: Place elements dynamically based on this ${fmtObj.name} (${intent.label}) concept — use 3D perspective depth, volumetric rim lighting, and clean negative space so Gemini/ChatGPT can compose the highest-CTR framing (keep bottom-right clear for timestamp).${personRelLock}
+• CREATIVE ART DIRECTION FREEDOM: Decide background, lighting, framing, and 3D-depth placement dynamically for maximum CTR (keep bottom-right clear for timestamp). MANDATORY: Composite EVERY attached Reference Photo (IMAGE #3, #4...) cleanly into the thumbnail — NEVER skip or omit any attached photo.${personRelLock}
 • ${getThumbForensicCueSpec(intent.id, hasExtraImgs)}
 
 === STEP 2 — VARIANT ${sc} COMPOSITION & POSE ===
@@ -4516,6 +4516,9 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
       taskType: 'reasoning',
       systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
 {
+  "topicBrief": "3 crisp Hindi/Hinglish sentences explaining what this video covers, key facts/figures, and visual mood",
+  "recommendedFormat": "documentary | debate | podcast | explainer | biographical | listicle",
+  "recommendedIntent": "exposing | shock | tribute | debate | documentary",
   "curiosityQuestion": "sharp viewer hook question",
   "bestVisualAnchor": "strongest foreground visual proof + person",
   "hooks": [
@@ -4544,6 +4547,16 @@ STRICT RULES:
   const bannedCliche = /(क्या है असली सच|असली सच\?|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;
   try {
     const parsed = extractJsonFromAI(aiRes.text);
+    if (parsed.topicBrief && tl.inputMode === 'title' && String(tl.docText || '').trim().length < 40) {
+      tl.docText = String(parsed.topicBrief).trim();
+    }
+    if (parsed.recommendedIntent && (!tl.intent || tl.intent === 'auto')) {
+      tl.intent = String(parsed.recommendedIntent).toLowerCase();
+    }
+    if (parsed.recommendedFormat && YT_THUMB_FORMATS_DB[parsed.recommendedFormat] && tl.overrideFormat === 'auto') {
+      tl.formatId = parsed.recommendedFormat;
+      tl.subStyleId = YT_THUMB_FORMATS_DB[tl.formatId].subStyles[0]?.id || tl.subStyleId;
+    }
     const rawConcepts = Array.isArray(parsed.concepts) && parsed.concepts.length ? parsed.concepts : buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj);
     tl.concepts = rawConcepts.slice(0, 6).map((c, i) => ({
       num: i + 1,
@@ -8356,7 +8369,10 @@ function renderThumbnailView() {
           ${state.videos.length ? state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)} (CTR ${x.ctr}%)</option>`).join('') : '<option value="">No channel video synced yet — use Title or PDF mode</option>'}
         </select>
       ` : tl.inputMode === 'title' ? `
-        <input id="tlManualTitleInput" type="text" value="${escapeHtml(tl.manualTitle)}" placeholder="अपना वीडियो टाइटल लिखें (जैसे: 'अशोक के शिलालेख: पाली बनाम संस्कृत का सच' या 'Gautam Buddha vs Fake Claims')..." class="w-full px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+        <div class="space-y-2">
+          <input id="tlManualTitleInput" type="text" value="${escapeHtml(tl.manualTitle)}" placeholder="अपना वीडियो टाइटल लिखें (जैसे: 'अशोक के शिलालेख: पाली बनाम संस्कृत का सच' या 'Gautam Buddha vs Fake Claims')..." class="w-full px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+          <textarea id="tlTopicBriefIn" rows="2" placeholder="वीडियो ब्रीफ / संदर्भ (Build / Auto-Pilot दबाते ही AI अपने-आप टाइटल से लिख देगा, या खुद लिखें)..." class="w-full px-3.5 py-2 rounded-xl border border-warmborder text-[11px] bg-[#F7F6F2] focus:outline-none focus:border-ink">${escapeHtml(tl.docText || '')}</textarea>
+        </div>
       ` : `
         <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
           <label class="md:col-span-5 cursor-pointer border-2 border-dashed border-warmborder hover:border-ink rounded-xl p-3.5 text-center bg-[#F7F6F2] transition">
@@ -11005,10 +11021,12 @@ function bindViewEvents() {
   if (tlSize) tlSize.addEventListener('change', e => { state.thumbLab.sizeRatio = e.target.value; rebuildThumbVariantsIfReady(); renderAll(); });
   const tlTitleIn = document.getElementById('tlManualTitleInput');
   if (tlTitleIn) tlTitleIn.addEventListener('input', e => { state.thumbLab.manualTitle = e.target.value; });
+  const tlBriefIn = document.getElementById('tlTopicBriefIn');
+  if (tlBriefIn) tlBriefIn.addEventListener('input', e => { state.thumbLab.docText = e.target.value; });
   const tlDocPrev = document.getElementById('tlDocTextPreview');
   if (tlDocPrev) tlDocPrev.addEventListener('input', e => { state.thumbLab.docText = e.target.value; });
 
-  // Client-side PDF / Word (.docx) / Text extraction
+  // Client-side PDF (with real embedded XObject photo extraction) / PPTX / Word / Text extraction + Auto Title pick
   const tlDocUp = document.getElementById('tlDocUploadInput');
   if (tlDocUp) tlDocUp.addEventListener('change', async e => {
     const file = e.target.files?.[0];
@@ -11031,20 +11049,37 @@ function bindViewEvents() {
           const page = await pdf.getPage(i);
           const tc = await page.getTextContent();
           extracted += tc.items.map(it => it.str).join(' ') + '\n';
-          if (i <= 6 && docPhotos.length < 4) {
+          if (docPhotos.length < 6) {
             try {
-              const vp = page.getViewport({ scale: 1.1 });
-              const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
-              const cctx = cv.getContext('2d');
-              await page.render({ canvasContext: cctx, viewport: vp }).promise;
-              const px = cctx.getImageData(0, 0, cv.width, cv.height).data;
-              let wCnt = 0; const step = 16;
-              for (let k = 0; k < px.length; k += 4 * step) if (px[k] > 235 && px[k + 1] > 235 && px[k + 2] > 235) wCnt++;
-              if (wCnt / (px.length / (4 * step)) < 0.85) {
-                const dUrl = cv.toDataURL('image/jpeg', 0.86);
-                const idKey = `pdf_page_${i}_${Date.now()}`;
+              const ops = await page.getOperatorList();
+              const paintOp = pdfjsLib.OPS?.paintImageXObject;
+              for (let j = 0; j < ops.fnArray.length && docPhotos.length < 6; j++) {
+                if (ops.fnArray[j] !== paintOp) continue;
+                const imgName = ops.argsArray[j]?.[0];
+                if (!imgName) continue;
+                const imgObj = await new Promise(res => {
+                  try { page.objs.get(imgName, v => res(v)); } catch (e) { res(null); }
+                });
+                if (!imgObj || !imgObj.data || (imgObj.width || 0) < 140 || (imgObj.height || 0) < 120) continue;
+                const cv = document.createElement('canvas');
+                cv.width = imgObj.width; cv.height = imgObj.height;
+                const cctx = cv.getContext('2d');
+                const imgData = cctx.createImageData(imgObj.width, imgObj.height);
+                const src = imgObj.data;
+                if (src.length === imgObj.width * imgObj.height * 4) imgData.data.set(src);
+                else if (src.length === imgObj.width * imgObj.height * 3) {
+                  for (let p = 0, q = 0; p < src.length; p += 3, q += 4) {
+                    imgData.data[q] = src[p]; imgData.data[q + 1] = src[p + 1]; imgData.data[q + 2] = src[p + 2]; imgData.data[q + 3] = 255;
+                  }
+                } else continue;
+                cctx.putImageData(imgData, 0, 0);
+                const px = imgData.data; let wCnt = 0; const step = 12;
+                for (let k = 0; k < px.length; k += 4 * step) if (px[k] > 235 && px[k + 1] > 235 && px[k + 2] > 235) wCnt++;
+                if (wCnt / (px.length / (4 * step)) > 0.85) continue;
+                const dUrl = cv.toDataURL('image/jpeg', 0.88);
+                const idKey = `pdf_obj_${i}_${j}_${Date.now()}`;
                 state.thumbLab.wikiDataUrlCache[idKey] = dUrl;
-                docPhotos.push({ url: idKey, thumb: dUrl, title: `PDF Page ${i}`, source: 'PDF' });
+                docPhotos.push({ url: idKey, thumb: dUrl, title: `PDF Photo p.${i}`, source: 'PDF' });
               }
             } catch (e) {}
           }
@@ -11083,7 +11118,21 @@ function bindViewEvents() {
         });
       }
       state.thumbLab.docText = extracted.trim().slice(0, 6000);
-      showToast(`Extracted ${state.thumbLab.docText.length} chars${docPhotos.length ? ` + ${docPhotos.length} photos` : ''} from ${file.name}!`);
+      // AI reads uploaded PDF/DOCX and auto-picks the best Video Title if available
+      if (state.thumbLab.docText.length > 40 && getActiveProviders().length) {
+        try {
+          const tRes = await runMasterAI({
+            taskType: 'reasoning',
+            systemPrompt: 'Read this document and return STRICT JSON ONLY: {"videoTitle":"55-70 char compelling Hindi/Hinglish YouTube title based strictly on this document"}',
+            userPrompt: state.thumbLab.docText.slice(0, 2600),
+            demoFallbackFn: () => '{}'
+          });
+          const tp = extractJsonFromAI(tRes.text);
+          if (tp?.videoTitle) state.thumbLab.manualTitle = String(tp.videoTitle).trim();
+        } catch (e) {}
+      }
+      saveState();
+      showToast(`Extracted ${state.thumbLab.docText.length} chars${docPhotos.length ? ` + ${docPhotos.length} real photos` : ''} from ${file.name}!`);
       renderAll();
     } catch (err) {
       showToast(`File read error: ${err.message}`, 'error');
@@ -11212,8 +11261,9 @@ function bindViewEvents() {
       rebuildThumbVariantsIfReady();
     }
     saveState();
-    showToast(`🚀 Auto-Pilot Ready! Best Hook + ${tl.selectedWikiUrls.length} Photos locked (${provUsed}) — अब ChatGPT / Gemini आइकन दबाएँ!`);
+    showToast(`🚀 Auto-Pilot Ready! Best Hook + ${tl.selectedWikiUrls.length} Photos locked (${provUsed}) — ChatGPT पर भेजा जा रहा है!`);
     renderAll();
+    setTimeout(() => { document.querySelector('[data-bridge-var^="chatgpt:"]')?.click(); }, 180);
   }));
 
   // Live Editable Line 1 / Line 2 -> live-update 2D Canvas & Prompt
