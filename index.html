@@ -2237,18 +2237,18 @@ function evaluateVideoActionWindow(v, avgViews = 2000) {
   const hasRealCtr = !v.ctrEstimated && v.ctr > 0;
   const isStrong = (v.views >= avgViews * 1.15 && (!hasRealCtr || v.ctr >= 5.5)) || (v.healthScore >= 85 && v.views >= avgViews);
   if (isStrong) {
-    return { code: 'winner', badge: '🟢 Performing Well — Do Not Touch', tone: 'emerald', shouldEdit: false, reason: 'Strong velocity & healthy metadata — modifying a winning video can hurt reach.' };
+    return { code: 'winner', badge: '🟢 Performing — leave it', tone: 'emerald', shouldEdit: false, reason: 'Growing well. Editing a winner can hurt reach.' };
   }
   if (ageHrs < 24) {
     const waitH = Math.max(1, Math.ceil(24 - ageHrs));
     const ageRounded = Math.round(ageHrs);
     const pct = Math.min(95, Math.max(8, Math.round((ageHrs / 24) * 100)));
-    return { code: 'testing', badge: `⏳ Testing (${ageRounded}h old) — Wait ${waitH}h`, ageHrs: ageRounded, waitH, progressPct: pct, tone: 'amber', shouldEdit: false, reason: 'Uploaded <24h ago. YouTube is still sampling initial audience; wait until 24h before changing Title/Tags.' };
+    return { code: 'testing', badge: `⏳ Testing · wait ${waitH}h`, ageHrs: ageRounded, waitH, progressPct: pct, tone: 'amber', shouldEdit: false, reason: 'Under 24h old — YouTube is still testing it. Wait before editing.' };
   }
   if (ageHrs <= 72) {
-    return { code: 'rescue', badge: `🔥 Rescue Window (${Math.round(ageHrs)}h old)`, tone: 'crimson', shouldEdit: true, reason: '24–72h Rescue Window: views are below channel average — update Title/Thumbnail now to boost CTR.' };
+    return { code: 'rescue', badge: `🔥 Rescue window · ${Math.round(ageHrs)}h`, tone: 'crimson', shouldEdit: true, reason: 'Below channel average. Update title or thumbnail now.' };
   }
-  return { code: 'revival', badge: `♻️ Evergreen Revival (${Math.round(ageDays)}d old)`, tone: 'crimson', shouldEdit: true, reason: `Older stalled video (${Math.round(ageDays)}d) with weak SEO/reach — one clean Title/Tag upgrade can revive suggested traffic.` };
+  return { code: 'revival', badge: `♻️ Revival · ${Math.round(ageDays)}d old`, tone: 'crimson', shouldEdit: true, reason: `Stalled with weak SEO. A better title and tags can bring it back.` };
 }
 
 function auditSeoMetadata(title = '', desc = '', tags = []) {
@@ -2886,7 +2886,7 @@ window.addEventListener('message', (event) => {
       if (safeUrl) { state.thumbLab.slots[idx] = safeUrl; accepted++; }
     });
     if (accepted > 0) {
-      showToast(`Received ${accepted} thumbnail(s) from SSIRO Chrome Bridge!`);
+      showToast(`${accepted} thumbnail(s) received`);
       if (state.activeTab === 'thumbnail') renderAll();
     }
   }
@@ -3146,7 +3146,7 @@ function renderAppHealthCard() {
   const work = parts.reduce((n, p) => n + p[1], 0);
   return `
     <div class="bento-card p-3 sm:p-4 flex flex-nowrap items-center gap-1.5 sm:gap-2">
-      <h2 class="text-sm font-bold text-ink mr-auto whitespace-nowrap truncate min-w-0" title="Drafts ${fmtBytes(work)} · YouTube data ${fmtBytes(yt)}">✨ App Health <span class="text-[11px] font-semibold text-muted">${fmtBytes(work)}</span></h2>
+      <h2 class="text-sm font-bold text-ink mr-auto whitespace-nowrap truncate min-w-0" title="Drafts ${fmtBytes(work)} · YouTube data ${fmtBytes(yt)}">✨ Health <span class="text-[11px] font-semibold text-muted">${fmtBytes(work)}</span></h2>
       <label class="shrink-0 flex items-center gap-1 text-[11px] font-bold text-ink cursor-pointer"><input type="checkbox" id="autoCleanCb" ${state.autoClean !== false ? 'checked' : ''} class="rounded"> Auto</label>
       <button type="button" id="runAutoCleanNowBtn" class="shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🧹 Clean</button>
       <button type="button" data-clean-scope="fresh" class="clean-open-btn shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600">✨ Fresh</button>
@@ -3179,7 +3179,7 @@ function launchPaidBridge(target, video = getSelectedVideo(), purpose = 'Full Di
 }
 
 function openPasteApplyModal(video = getSelectedVideo()) {
-  openModal('Paste Output from My ChatGPT / Gemini', `
+  openModal('Paste AI Output', `
     
     <div class="space-y-3">
       <div>
@@ -3330,7 +3330,7 @@ async function applyFixToYouTube(videoId, opts = {}) {
         body: JSON.stringify({ snippet: { videoId: v.id, topLevelComment: { snippet: { textOriginal: String(opts.pinnedComment).trim() } } } })
       });
       if (cRes.ok) commentPosted = true;
-      else showToast(`Metadata updated on YT, but comment HTTP ${cRes.status}`, 'info');
+      else showToast(`Updated — comment failed (${cRes.status})`, 'info');
     } catch (ce) {}
   }
 
@@ -3404,7 +3404,7 @@ async function openFixReviewModal(videoId) {
     return `<span class="text-[11px] font-bold text-crimson">⚠️ Weak thumbnail (${aud.score}/100): ${escapeHtml((aud.weaknesses || [])[0] || 'Low CTR')}</span>`;
   };
 
-  openModal(`Complete Fix Review & Approval — ${v.title.slice(0, 38)}`, `
+  openModal(`Review Fix — ${v.title.slice(0, 38)}`, `
     <div class="space-y-3 text-xs">
       <div class="p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${isOAuthLive ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-red-50 border-red-200 text-crimson'}">
         <span class="font-bold">${isOAuthLive ? '🟢 Connected — changes go live on Confirm' : '🔴 Not connected'}</span>
@@ -3479,7 +3479,7 @@ async function openFixReviewModal(videoId) {
         <span id="revOverallScoreBadge" class="text-xs font-extrabold text-emerald-700"></span>
         <div class="flex gap-2">
           <button type="button" id="revCancelBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200">Cancel</button>
-          <button type="button" id="revConfirmPushBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">✅ Confirm &amp; Push Live to YouTube</button>
+          <button type="button" id="revConfirmPushBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">✅ Push to YouTube</button>
         </div>
       </div>
     </div>
@@ -3493,7 +3493,7 @@ async function openFixReviewModal(videoId) {
     const tb = document.getElementById('revTitleBadge');
     if (tb) tb.textContent = `${aud.titleVerdict} ${aud.titleScore}/100`;
     const db = document.getElementById('revDescBadge');
-    if (db) db.textContent = aud.descPassed ? `Passed ✓ (${aud.descScore}/100)` : `${aud.descScore}/100 • Missing: ${aud.descMissing.join(', ')}`;
+    if (db) db.textContent = aud.descPassed ? `Passed ✓ (${aud.descScore}/100)` : `${aud.descScore}/100 · ${aud.descMissing.length} missing`;
     const ts = document.getElementById('revTagsStats');
     if (ts) ts.textContent = `${aud.tagCount} Tags • ${aud.tagChars}/500 chars`;
     const ob = document.getElementById('revOverallScoreBadge');
@@ -4685,7 +4685,7 @@ async function downloadCombinedReferenceSheet(tl) {
   })));
 
   if (succeeded === 0) {
-    showToast('External images could not be converted (connect PC Engine for CORS bypass or save image directly).', 'error');
+    showToast('Image blocked — save it and upload', 'error');
     return;
   }
   const a = document.createElement('a');
@@ -4694,7 +4694,7 @@ async function downloadCombinedReferenceSheet(tl) {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  showToast(`Downloaded Reference Sheet (${succeeded}/${sources.length} photos)!`);
+  showToast(`Reference sheet saved (${succeeded}/${sources.length})`);
 }
 
 // ============================================================================
@@ -6551,7 +6551,7 @@ function renderAuditHealthSection(dg) {
             </div>`).join('')}
           ${dg.queue.length > rows.length ? `<button type="button" data-quick-go="dashboard" class="quick-go-btn text-[11px] font-bold text-crimson">+${dg.queue.length - rows.length} more → Command Home</button>` : ''}
         </div>
-      ` : `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-bold text-emerald-800">✅ All good — no fixes needed${dg.tracking ? ` · ${dg.tracking} tracking में` : ''}</div>`}
+      ` : `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-bold text-emerald-800">✅ All good — no fixes needed${dg.tracking ? ` · ${dg.tracking} tracking` : ''}</div>`}
       ${dg.contentOnly.length ? `<div class="text-[11px] text-muted">${dg.contentOnly.length} videos: early drop-off — fix hook</div>` : ''}
     </div>`;
 }
@@ -7011,7 +7011,7 @@ function renderThumbnailArt(video, useNew = false, compact = false) {
 }
 
 function showOAuthSetupGuideModal() {
-  openModal('Google OAuth Client ID — Setup', `
+  openModal('Google Setup', `
     <ol class="list-decimal pl-4 space-y-1.5 text-xs">
       <li>console.cloud.google.com → New project</li>
       <li>Enable <b>YouTube Data API v3</b> + <b>YouTube Analytics API</b></li>
@@ -7157,7 +7157,7 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
     state.oauth.channelTitle = chItem.snippet.title;
     saveState();
     addLog('Easy Sync', `Synced ${vids.length} videos from ${chItem.snippet.title}`, 'emerald');
-    showToast(`Synced ${vids.length} videos from ${chItem.snippet.title}!`);
+    showToast(`${vids.length} videos synced`);
     closeModal();
     if (!keepCurrentTab) state.activeTab = 'dashboard';
     renderAll();
@@ -7273,7 +7273,7 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
     saveState();
     addLog('YouTube OAuth', `Synced ${state.videos.length} real videos from ${state.oauth.channelTitle}`, 'emerald');
     setTimeout(() => runBackgroundTracking({ force: true }), 1500);
-    showToast(`Synced ${state.videos.length} live videos from ${state.oauth.channelTitle}!`);
+    showToast(`${state.videos.length} videos synced`);
     closeModal();
     if (!keepCurrentTab) state.activeTab = 'dashboard';
     renderAll();
@@ -7363,7 +7363,7 @@ function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false } = {}) {
         if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
         if (j.refresh_token) state.oauth.refreshToken = j.refresh_token;
         applyFreshAccessToken(j.access_token, j.expires_in);
-        if (!state.oauth.refreshToken) showToast('No refresh token — remove app at myaccount.google.com/permissions and sign in again', 'info');
+        if (!state.oauth.refreshToken) showToast('Login expired — sign in again', 'info');
         else showToast('✅ Signed in permanently');
         if (autoSync || state.videos.length === 0) await syncChannelWithToken(j.access_token, { keepCurrentTab });
         else { closeModal(); renderAll(); }
@@ -7520,7 +7520,7 @@ function removeSavedChannel(cid) {
 function openChannelConnectModal() {
   const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
   const isLive = Boolean(state.oauth.connected && state.oauth.accessToken);
-  openModal('YouTube Channel Connect & Reconnect', `
+  openModal('Connect YouTube', `
     <div class="space-y-3">
       <div class="px-3.5 py-2.5 rounded-2xl border ${isLive ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'} flex flex-wrap items-center justify-between gap-2">
         <div class="text-xs min-w-0">
@@ -7568,13 +7568,13 @@ function openChannelConnectModal() {
         ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 Stay signed in</div>' : ''}
         <input id="modalOauthClientIdIn" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white focus:outline-none focus:border-ink" />
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <button id="modalGoogleSignInBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth (Connect / Add)</button>
+          <button id="modalGoogleSignInBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Sign in with Google</button>
           <button id="modalSaveOauthBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save ID</button>
         </div>
       </div>
 
       <details class="text-[11px] text-muted bg-[#F7F6F2] rounded-2xl border border-warmborder px-3 py-2">
-        <summary class="cursor-pointer font-bold text-ink">Advanced: @Handle Sync &amp; Manual Token</summary>
+        <summary class="cursor-pointer font-bold text-ink">Advanced</summary>
         <div class="mt-2.5 space-y-2.5">
           <div class="p-2.5 rounded-xl bg-white border border-warmborder space-y-2">
             <div class="text-[11px] font-bold text-ink">@Handle + YouTube API Key (Read-Only)</div>
@@ -7700,7 +7700,7 @@ function openVideoStatusModal(video) {
       </div>`;
   };
 
-  openModal(`VidIQ Video Status — ${video.type || 'Video'}`, `
+  openModal(`Video Status`, `
     <div class="space-y-4">
       <div id="modalThumbPreviewWrap" title="Click thumbnail to run Live AI Vision X-Ray Scan" class="rounded-2xl overflow-hidden bg-zinc-950 border border-warmborder aspect-video w-full flex items-center justify-center relative cursor-pointer group select-none">
         ${safeThumb
@@ -8386,7 +8386,7 @@ function renderDashboardView() {
 function openAutoFixQueueModal() {
   const queue = getAutoFixQueueVideos(state.videos);
   const wait = getCooldownWaitingSummary(state.videos);
-  openModal(`Auto-Fix Ready Queue (${queue.length})`, `
+  openModal(`Fixes Ready (${queue.length})`, `
     <div class="space-y-4">
       ${queue.length ? `
         
@@ -8982,16 +8982,16 @@ function renderSeoView() {
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
         <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
-          <div class="text-[10px] text-muted">Title Rank</div>
-          <div id="seoRatioTitle" class="text-xs font-extrabold text-ink mt-0.5">${afterAudit.titleScore}/100 <span class="text-[10px]">${afterAudit.titleVerdict.split(' ')[0]}</span></div>
+          <div class="text-[10px] text-muted">Title</div>
+          <div id="seoRatioTitle" class="text-xs font-extrabold text-ink mt-0.5"><span class="${afterAudit.titleScore >= 80 ? 'text-emerald-700' : afterAudit.titleScore >= 56 ? 'text-amber-700' : 'text-crimson'}">${afterAudit.titleScore}/100</span></div>
         </div>
         <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
-          <div class="text-[10px] text-muted">Desc Status</div>
-          <div id="seoRatioDesc" class="text-xs font-extrabold text-ink mt-0.5">${afterAudit.descScore}/100 <span class="text-[10px]">${afterAudit.descPassed ? '✓' : 'Refine'}</span></div>
+          <div class="text-[10px] text-muted">Description</div>
+          <div id="seoRatioDesc" class="text-xs font-extrabold text-ink mt-0.5"><span class="${afterAudit.descPassed ? 'text-emerald-700' : 'text-crimson'}">${afterAudit.descScore}/100</span></div>
         </div>
         <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
-          <div class="text-[10px] text-muted">Tags Score</div>
-          <div id="seoRatioTags" class="text-xs font-extrabold text-ink mt-0.5">${afterAudit.tagsScore}/100 (${afterAudit.tagCount})</div>
+          <div class="text-[10px] text-muted">Tags</div>
+          <div id="seoRatioTags" class="text-xs font-extrabold text-ink mt-0.5">${afterAudit.tagsScore}/100</div>
         </div>
         <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
           <div class="text-[10px] text-muted">Tag Chars</div>
@@ -9017,8 +9017,8 @@ function renderSeoView() {
         </div>
         <div>
           <button type="button" data-seo-toggle="beforeDesc" class="seo-toggle-btn w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition text-left">
-            <span class="text-[11px] font-bold text-ink">${tg.beforeDesc ? '▲' : '▼'} Description (${(v.description || '').length} chars)</span>
-            <span class="text-[10px] font-bold ${beforeAudit.descPassed ? 'text-emerald-700' : 'text-crimson'}">${beforeAudit.descPassed ? 'Passed ✓' : `Missing: ${beforeAudit.descMissing.join(', ')}`}</span>
+            <span class="text-[11px] font-bold text-ink">${tg.beforeDesc ? '▲' : '▼'} Description · ${(v.description || '').length}</span>
+            <span class="text-[10px] font-bold ${beforeAudit.descPassed ? 'text-emerald-700' : 'text-crimson'}">${beforeAudit.descPassed ? 'Passed ✓' : `${beforeAudit.descMissing.length} missing`}</span>
           </button>
           ${tg.beforeDesc
             ? `<div class="mt-1.5 p-3 rounded-xl bg-stone-50 border border-warmborder text-xs text-ink/90 whitespace-pre-line leading-relaxed break-words">${escapeHtml(v.description || '—')}</div>`
@@ -9061,8 +9061,8 @@ function renderSeoView() {
 
         <div>
           <button type="button" data-seo-toggle="afterDesc" class="seo-toggle-btn w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition text-left">
-            <span class="text-[11px] font-bold text-ink">${tg.afterDesc ? '▲' : '▼'} Description (${afterDescText.length}) ${v.aiSuggestedDescription && (!v.optimizedDescription || v.optimizedDescription === v.description) ? '• ✨ AI Draft' : ''}</span>
-            <span id="seoDescAuditBadge" class="text-[10px] font-bold ${afterAudit.descPassed ? 'text-emerald-700' : 'text-amber-700'}">${afterAudit.descPassed ? `Passed ✓ (${afterAudit.descScore})` : `${afterAudit.descScore}/100 • Add: ${afterAudit.descMissing.join(', ')}`}</span>
+            <span class="text-[11px] font-bold text-ink">${tg.afterDesc ? '▲' : '▼'} Description${v.aiSuggestedDescription && (!v.optimizedDescription || v.optimizedDescription === v.description) ? ' · ✨ AI' : ''}</span>
+            <span id="seoDescAuditBadge" class="text-[10px] font-bold ${afterAudit.descPassed ? 'text-emerald-700' : 'text-amber-700'}">${afterAudit.descPassed ? `Passed ✓ (${afterAudit.descScore})` : `${afterAudit.descScore}/100 · ${afterAudit.descMissing.length} missing`}</span>
           </button>
           <div class="${tg.afterDesc ? 'mt-1.5' : 'hidden'}">
             <textarea id="seoDescInput" rows="${descLinesCount}" class="seo-autogrow w-full p-3 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(afterDescText)}</textarea>
@@ -9086,7 +9086,7 @@ function renderSeoView() {
         </div>
 
         <details class="pt-1">
-          <summary class="cursor-pointer text-[11px] font-semibold text-muted hover:text-ink select-none">⚙️ Channel Kit (Social Links, Other Channels &amp; Disclaimer)</summary>
+          <summary class="cursor-pointer text-[11px] font-semibold text-muted hover:text-ink select-none">⚙️ Channel Kit</summary>
           ${(() => {
             const kit = extractChannelDescriptionKit();
             return `
@@ -9118,9 +9118,8 @@ function renderSeoView() {
         <div class="flex items-center justify-between gap-2">
           <div>
             <h2 class="text-sm font-bold text-ink">Revenue Estimate</h2>
-            <p class="text-[10px] text-muted">Formula: Views/1k × Niche RPM × Retention</p>
           </div>
-          <select id="revenueCurrencySel" class="text-xs font-semibold bg-white border border-warmborder rounded-xl px-2.5 py-1">
+          <select id="revenueCurrencySel" class="text-xs font-semibold bg-white border border-warmborder rounded-xl pl-2.5 pr-7 py-1 shrink-0 w-auto">
             <option value="INR" ${isInr ? 'selected' : ''}>₹ INR</option>
             <option value="USD" ${!isInr ? 'selected' : ''}>$ USD</option>
           </select>
@@ -9147,17 +9146,12 @@ function renderSeoView() {
         <div class="relative h-40 w-full">
           <canvas id="seoRevenueChartCanvas"></canvas>
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-1 text-[10px] text-muted">
-          <span>🔴 Current • 🟢 Video • 🟡 Short</span>
-          <span>Shorts & long RPM separate</span>
-        </div>
       </div>
 
       <div class="bento-card p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div>
             <h2 class="text-sm font-bold text-ink">A/B Title Lab</h2>
-            <p class="text-[10px] text-muted">3 options with score</p>
           </div>
           <button id="genAbTitlesBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">3 Titles</button>
         </div>
@@ -9178,7 +9172,7 @@ function renderSeoView() {
               </div>
             `;}).join('')}
           </div>
-        ` : `<div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted"><strong>3 Titles</strong> </div>`}
+        ` : ''}
       </div>
     </div>
 
@@ -9186,8 +9180,7 @@ function renderSeoView() {
     <div class="bento-card p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-bold text-ink">Chapters &amp; Pinned Comment</h2>
-          <p class="text-[10px] text-muted">Timestamps & pin comment</p>
+          <h2 class="text-sm font-bold text-ink">Chapters &amp; Pin</h2>
         </div>
         <button id="genChapterPinBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">Chapters + Pin</button>
       </div>
@@ -9278,33 +9271,24 @@ function renderClipperView() {
   ).join('\n');
 
   const skillOptions = [
-    { id: 'sanatan-samiksha-debate-shorts', name: 'Sanatan Debate Shorts' },
-    { id: 'dhruv-rathee-explainer-editor', name: 'Dhruv Rathee Explainer' },
-    { id: 'decoding-indology-ssiro-master-editor', name: 'Decoding Indology Master' },
-    { id: 'aiwalisarkar-documentary', name: 'AiwaliSarkar Evidence Board' },
-    { id: 'fact-check-news-ticker', name: 'Fact-Check News Ticker' },
-    { id: 'podcast-highlight-cut', name: 'Podcast Highlight Cut' },
-    { id: 'sanskrit-history-map-overlay', name: 'Sanskrit / History Map Overlay' }
+    { id: 'sanatan-samiksha-debate-shorts', name: 'Debate Shorts' },
+    { id: 'dhruv-rathee-explainer-editor', name: 'Explainer' },
+    { id: 'decoding-indology-ssiro-master-editor', name: 'Decoding Indology' },
+    { id: 'aiwalisarkar-documentary', name: 'Evidence Board' },
+    { id: 'fact-check-news-ticker', name: 'Fact-Check' },
+    { id: 'podcast-highlight-cut', name: 'Podcast Cut' },
+    { id: 'sanskrit-history-map-overlay', name: 'History Map' }
   ];
 
   return `
     ${moduleHeader('clipper', `
-      <select id="clipperVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 max-w-[230px] truncate">
+      <select id="clipperVideoPicker" class="w-full sm:w-auto sm:max-w-[320px] text-[13px] font-medium bg-white border border-warmborder rounded-xl px-3 py-2 truncate">
         ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
       </select>
     `)}
 
 
 
-    <!-- INTEGRATED SSIRO STUDIO v4.5 5-STEP PIPELINE BAR -->
-    <div class="bento-card p-2.5 sm:p-3.5 bg-gradient-to-r from-white to-stone-50">
-      <div class="flex flex-wrap items-center gap-1.5 text-[10px] sm:text-[11px] font-bold">
-        <span class="px-2.5 py-1 rounded-xl bg-ink text-white">1. Scout Gems</span>
-        <span class="px-2.5 py-1 rounded-xl bg-stone-100 text-ink">2. Debate / Shorts</span>
-        <span class="px-2.5 py-1 rounded-xl bg-red-50 text-crimson border border-red-200">3. Studio Cut (-14 LUFS)</span>
-        <span class="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700">4. Compress</span>
-        <span class="px-2.5 py-1 rounded-xl bg-stone-100 text-ink">5. Drive Reset</span>
-      </div>
     </div>
 
     <!-- PC ENGINE (:5050) LIVE BRIDGE -->
@@ -9445,7 +9429,7 @@ function renderClipperView() {
               Load Video
               <input id="clipLocalVideoIn" type="file" accept="video/*" class="hidden" />
             </label>
-            <button id="analyzeTranscriptBtn" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800">AI Re-Scan Transcript</button>
+            <button id="analyzeTranscriptBtn" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800">✨ Find Clips</button>
           </div>
         </div>
         ${cl.localVideoUrl ? `
@@ -9500,25 +9484,25 @@ function renderClipperView() {
                 </div>
               ` : ''}
             </div>
-          `;}).join('') : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted text-center">No clips yet — use PC Engine <strong>Fetch Subtitles</strong> or paste a transcript and <strong>AI Re-Scan Transcript</strong> run.</div>`}
+          `;}).join('') : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted text-center">No clips yet</div>`}
         </div>
 
         <div class="pt-2">
-          <label class="text-xs font-bold text-ink block mb-1.5">Paste Any Live Stream / Video Transcript (with Timestamps)</label>
+          <label class="text-xs font-bold text-ink block mb-1.5">Transcript with timestamps</label>
           <textarea id="clipperTranscriptInput" rows="4" class="w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs font-mono focus:outline-none focus:border-ink">${escapeHtml(v.transcript)}</textarea>
         </div>
       </div>
 
       <div class="lg:col-span-5 bento-card p-5 flex flex-col justify-between gap-4">
         <div class="space-y-3">
-          <h2 class="text-sm font-bold text-ink">Save Path, FFmpeg Clipper &amp; 1-Click Drive Cleanup</h2>
+          <h2 class="text-sm font-bold text-ink">Save &amp; Cleanup</h2>
           <div>
-            <label class="text-[11px] font-bold text-ink block mb-1">Save Clips To Drive / Folder Path</label>
+            <label class="text-[11px] font-bold text-ink block mb-1">Save folder</label>
             <input id="clipOutputDirIn" type="text" value="${escapeHtml(cl.outputDir)}" placeholder="e.g. D:\SSIRO_Clips" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-mono bg-[#F7F6F2] focus:outline-none focus:border-ink" />
           </div>
-          <pre id="ffmpegCmdPre" class="p-3 rounded-xl bg-zinc-900 text-emerald-300 text-[11px] font-mono overflow-x-auto whitespace-pre-wrap max-h-44 overflow-y-auto">${escapeHtml(ffmpegOneLiner)}</pre>
+          <pre id="ffmpegCmdPre" class="${ffmpegOneLiner ? '' : 'hidden '}p-3 rounded-xl bg-zinc-900 text-emerald-300 text-[11px] font-mono overflow-x-auto whitespace-pre-wrap max-h-44 overflow-y-auto">${escapeHtml(ffmpegOneLiner)}</pre>
           <details class="text-[11px] text-muted p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-            <summary class="cursor-pointer font-bold text-ink">Clipper &amp; Gemini 3-Gate Guide</summary>
+            <summary class="cursor-pointer font-bold text-ink">Guide</summary>
             <ul class="list-disc pl-4 mt-1.5 space-y-1">
               <li>Load a local video for instant in-app preview or browser clip export.</li>
               <li><code>ssiro_auto_clipper.py</code> auto-compresses clips over 88 MB to <code>_gemini_under90MB.mp4</code> with Studio Voice EQ.</li>
@@ -10385,7 +10369,7 @@ function renderThumbnailView() {
       <!-- 6 Thumbnail Formats Clean Grid (No clutter) -->
       <div class="space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-[11px] font-extrabold uppercase tracking-wider text-muted">6 Thumbnail Systems (${fmtObj.code}. ${escapeHtml(fmtObj.name)})</span>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-muted">Format</span>
           <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${escapeHtml(effectiveIntent.label)}</span>
         </div>
         <div class="flex flex-wrap gap-1.5">
@@ -10395,14 +10379,12 @@ function renderThumbnailView() {
           }).join('')}
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center pt-0.5">
-          <div class="sm:col-span-5">
+          <div class="sm:col-span-12">
             <select id="thumbSubStyleSel" class="w-full text-xs font-semibold bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2">
               ${fmtObj.subStyles.map(s => `<option value="${s.id}" ${s.id === activeSub?.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
             </select>
           </div>
-          <div class="sm:col-span-7 text-[11px] text-muted leading-snug bg-[#F7F6F2] px-3 py-1.5 rounded-xl border border-warmborder truncate" title="${escapeHtml(activeSub?.blueprint || '')}">
-            <strong>Blueprint:</strong> ${escapeHtml(activeSub?.blueprint || fmtObj.shortDesc)}
-          </div>
+
         </div>
       </div>
 
@@ -10452,7 +10434,7 @@ function renderThumbnailView() {
           `).join('')}
         </div>
         <details class="text-[11px]">
-          <summary class="cursor-pointer font-bold text-crimson select-none">⚙️ Mood &amp; Pattern (${escapeHtml(tl.mood || 'auto')} • ${escapeHtml(tl.patternOverride || 'auto')})</summary>
+          <summary class="cursor-pointer font-bold text-crimson select-none">⚙️ Mood · ${escapeHtml(tl.mood || 'auto')}</summary>
           <div class="mt-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap gap-3">
             <div class="flex flex-wrap items-center gap-1">
               <span class="text-[10px] font-bold text-muted">Mood:</span>
@@ -10524,7 +10506,7 @@ function renderThumbnailView() {
           `).join('')}
         </div>
         <details class="text-[10px]">
-          <summary class="cursor-pointer font-bold text-muted hover:text-ink select-none">+ Pixabay / Pexels Keys (Optional)</summary>
+          <summary class="cursor-pointer font-bold text-muted hover:text-ink select-none">+ Photo API keys</summary>
           <div class="mt-1.5 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap gap-1.5">
             <input id="tlPixabayKeyIn" type="password" value="${escapeHtml(tl.pixabayKey || '')}" placeholder="Free Pixabay API Key" class="px-2 py-1 rounded-lg border border-warmborder text-[11px] bg-white w-40" />
             <input id="tlPexelsKeyIn" type="password" value="${escapeHtml(tl.pexelsKey || '')}" placeholder="Free Pexels API Key" class="px-2 py-1 rounded-lg border border-warmborder text-[11px] bg-white w-40" />
@@ -10663,7 +10645,7 @@ function renderThumbnailView() {
                 </div>
                 <div class="text-xs font-bold text-ink">${escapeHtml(activeConcept.title)}</div>
                 <div class="text-[11px] text-ink/90 leading-snug">🇮🇳 ${escapeHtml(activeConcept.whatIsShownHindi || activeConcept.whatIsShown)}</div>
-                <div class="text-[10px] text-emerald-700 font-semibold">क्यों क्लिक होगा: ${escapeHtml(activeConcept.whyItWorksHindi || activeConcept.whyItWorks)}</div>
+                <div class="text-[10px] text-emerald-700 font-semibold">Why: ${escapeHtml(activeConcept.whyItWorksHindi || activeConcept.whyItWorks)}</div>
               </div>
               ${tl.researchInsights ? `
                 <details class="text-[10px] shrink-0 sm:max-w-xs bg-white p-2 rounded-xl border border-warmborder">
@@ -10811,7 +10793,7 @@ function renderThumbnailView() {
             <label class="text-[11px] font-bold text-ink flex items-center gap-1.5">Headline:
               <select id="thumbTextModeSel" class="px-2 py-1 rounded-lg border border-warmborder bg-white text-[11px]">
                 <option value="overlay" ${(tl.textMode || 'ai') === 'overlay' ? 'selected' : ''}>🔤 Real font (app)</option>
-                <option value="ai" ${(tl.textMode || 'ai') === 'ai' ? 'selected' : ''}>✅ AI writes + typography image</option>
+                <option value="ai" ${(tl.textMode || 'ai') === 'ai' ? 'selected' : ''}>✅ AI text + image</option>
               </select>
             </label>
             <button type="button" id="compareArenaVisionBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-ink hover:bg-zinc-800 text-white shadow-xs">
@@ -10872,7 +10854,7 @@ function renderThumbnailView() {
           </div>
 
           <button id="pushWinnerThumbBtn" class="w-full py-3 px-4 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white shadow-sm transition flex items-center justify-center gap-2">
-            <i data-lucide="upload-cloud" class="w-4 h-4"></i> Push Winner (Slot ${['A','B','C'][tl.winnerSlot]}) to YouTube
+            <i data-lucide="upload-cloud" class="w-4 h-4"></i> Push ${['A','B','C'][tl.winnerSlot]} to YouTube
           </button>
         </div>
       </div>
@@ -11546,11 +11528,11 @@ function renderSsiroSmartView() {
             <button id="smDetectLiveBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink">Detect Live</button>
           </div>
           <div>
-            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Active Live Video URL / ID (or Live Chat ID)</label>
+            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Live URL or ID</label>
             <input id="smLiveVideoIn" type="text" value="${escapeHtml(sm.liveVideoInput)}" placeholder="Paste Live Video URL or ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           </div>
           <div>
-            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Channel Source Facts / Knowledge Base</label>
+            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Channel facts</label>
             <textarea id="smKnowledgeIn" rows="3" placeholder="Key facts & references for replies…" class="w-full p-2.5 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.channelKnowledge)}</textarea>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -11575,7 +11557,7 @@ function renderSsiroSmartView() {
       <div class="lg:col-span-7 bento-card p-4 sm:p-5 flex flex-col justify-between gap-3">
         <div class="space-y-3">
           <div class="flex items-center justify-between">
-            <h2 class="text-sm font-bold text-ink">2. Live Chat Feed, Fact-Checks &amp; Auto-Links</h2>
+            <h2 class="text-sm font-bold text-ink">2. Live Chat</h2>
             <button id="smPollNowBtn" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">↻ Poll</button>
           </div>
 
@@ -11863,7 +11845,7 @@ function renderChatView() {
     ${moduleHeader('chat', `
       <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
         <select id="chatProviderSelect" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 flex-1 sm:flex-none min-w-0">
-          <option value="auto">Master Manager (Auto-Route)</option>
+          <option value="auto">Auto (best AI)</option>
           ${active.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
         </select>
         <button id="clearAllChatBtn" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-red-50 text-crimson border border-red-200 hover:bg-red-100 transition shrink-0">Clear Chat</button>
@@ -11914,26 +11896,24 @@ function renderAutopilotView() {
     <div class="bento-card p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-bold text-ink">Dynamic Master Manager — Free AI API Pool (${active.length} Active)</h2>
+          <h2 class="text-sm font-bold text-ink">AI Keys (${active.length} active)</h2>
 
         </div>
-        <span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700">₹0 Cost Architecture</span>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
         ${state.providers.map(p => `
-          <div class="p-3.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <div>
-                <div class="text-xs font-bold text-ink">${escapeHtml(p.name)}</div>
-                <div class="text-[10px] text-muted">${escapeHtml(p.skill)} • <span class="text-emerald-700 font-semibold">${escapeHtml(p.freeNote)}</span></div>
-                <div class="text-[10px] font-mono text-ink mt-0.5">Auto Model: <strong>${escapeHtml(p.model)}</strong></div>
+          <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2" title="${escapeHtml(p.skill)} · ${escapeHtml(p.freeNote)}">
+            <div class="flex items-center justify-between gap-2 min-w-0">
+              <div class="min-w-0">
+                <div class="text-[13px] font-bold text-ink truncate">${escapeHtml(p.name)}</div>
+                <div class="text-[11px] text-muted truncate">${escapeHtml(p.model)}</div>
               </div>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${p.apiKey ? 'bg-emerald-50 text-emerald-700' : 'bg-white text-muted border border-warmborder'}">${p.apiKey ? 'Configured' : 'Empty'}</span>
+              <span class="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold ${p.apiKey ? 'text-emerald-700' : 'text-muted'}"><span class="w-1.5 h-1.5 rounded-full ${p.apiKey ? 'bg-emerald-500' : 'bg-stone-300'}"></span>${p.apiKey ? 'Active' : 'Off'}</span>
             </div>
-            <div class="flex flex-col sm:flex-row gap-1.5">
-              <input data-key-prov="${p.id}" type="password" value="${escapeHtml(p.apiKey)}" placeholder="Paste ${p.name} API Key..." class="prov-key-input flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-warmborder text-xs focus:outline-none focus:border-ink" />
-              <button data-test-prov="${p.id}" class="test-prov-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-ink text-white hover:bg-zinc-800 shrink-0">Test &amp; Save</button>
+            <div class="flex gap-1.5">
+              <input data-key-prov="${p.id}" type="password" value="${escapeHtml(p.apiKey)}" placeholder="API key" class="prov-key-input flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-warmborder text-xs focus:outline-none focus:border-ink" />
+              <button data-test-prov="${p.id}" class="test-prov-btn px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-ink text-white hover:bg-zinc-800 shrink-0">Save</button>
             </div>
           </div>
         `).join('')}
@@ -11978,7 +11958,7 @@ function renderAutopilotView() {
         </div>
 
         <details class="text-[11px] text-muted pt-1">
-          <summary class="cursor-pointer font-semibold text-ink">Quick Handle Sync, Brand Logo &amp; Backup</summary>
+          <summary class="cursor-pointer font-semibold text-ink">Handle, Logo &amp; Backup</summary>
           <div class="mt-2.5 space-y-2.5">
             <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
               <div class="text-[11px] font-bold text-ink">Sync by @Handle + YouTube API Key</div>
@@ -12014,12 +11994,12 @@ function renderAutopilotView() {
       <div class="bento-card p-5 space-y-3.5">
         <div class="flex items-center justify-between">
           <h2 class="text-sm font-bold text-ink flex items-center gap-2">
-            <i data-lucide="github" class="w-4 h-4 text-ink"></i> 24/7 Cloud Automation
+            <i data-lucide="github" class="w-4 h-4 text-ink"></i> 24/7 Cloud
           </h2>
-          <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">₹0 GitHub Actions</span>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">Free</span>
         </div>
         <details class="text-[11px] text-muted">
-          <summary class="cursor-pointer font-semibold text-ink">Setup Instructions (+ Telegram Daily Alert Secrets)</summary>
+          <summary class="cursor-pointer font-semibold text-ink">Setup &amp; Telegram</summary>
           <ul class="list-disc pl-4 mt-1 space-y-0.5">
             <li>Put Workflow file inside <code>.github/workflows/</code> and Python Agent in root.</li>
             <li>Save API/OAuth keys in <strong>GitHub Actions Secrets</strong> (optional: add <code>TELEGRAM_BOT_TOKEN</code> &amp; <code>TELEGRAM_CHAT_ID</code> for daily Hindi reports).</li>
@@ -12035,21 +12015,21 @@ function renderAutopilotView() {
             </select>
           </div>
           <div>
-            <label class="text-[11px] font-semibold text-muted">Daily Safe Update Cap</label>
+            <label class="text-[11px] font-semibold text-muted">Daily cap</label>
             <input id="safeCapInput" type="number" min="1" max="10" value="${state.dailySafeCap}" class="mt-1 w-full px-2.5 py-2 rounded-xl border border-warmborder text-xs" />
           </div>
         </div>
         <div class="space-y-2 pt-1">
           <button id="dlWorkflowBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition flex items-center justify-between">
-            <span>1. Download 24/7 Workflow</span>
+            <span>1. Workflow</span>
             <span class="text-[10px] opacity-80 font-mono">.yml</span>
           </button>
           <button id="dlAgentPyBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition flex items-center justify-between">
-            <span>2. Download Cloud Python Agent</span>
+            <span>2. Cloud Agent</span>
             <span class="text-[10px] opacity-80 font-mono">.py</span>
           </button>
           <button id="dlClipperKitBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink transition flex items-center justify-between">
-            <span>3. Download PC Auto-Clipper</span>
+            <span>3. PC Clipper</span>
             <span class="text-[10px] text-muted font-mono">.py</span>
           </button>
         </div>
@@ -12291,9 +12271,9 @@ function bindViewEvents() {
   document.getElementById('clearAllImpactBtn')?.addEventListener('click', () => {
     const keys = Object.keys(state.fixHistory || {});
     if (!keys.length) return;
-    openModal('Clear Impact & Fixed History', `
+    openModal('Clear History', `
       <div class="space-y-3 text-xs">
-        <p class="text-ink">क्या आप <strong>Impact &amp; Fixed</strong> के सभी <strong>${keys.length}</strong> रिकॉर्ड हटाना चाहते हैं? इसके बाद वे सभी वीडियो दोबारा फ्रेश ऑडिट के लिए अनलॉक हो जाएँगे।</p>
+        <p class="text-ink">Delete all <strong>${keys.length}</strong> records? These videos will be audited again.</p>
         <div class="flex justify-end gap-2">
           <button type="button" id="cancelClrImpBtn" class="px-3.5 py-2 rounded-xl bg-stone-100 font-semibold">Cancel</button>
           <button type="button" id="confirmClrImpBtn" class="px-4 py-2 rounded-xl bg-crimson text-white font-bold">🗑 Delete All Records</button>
@@ -12544,7 +12524,7 @@ function bindViewEvents() {
     if (!state.playlistClusters.length && state.videos.length) {
       state.playlistClusters = [{ name: `${state.oauth.channelTitle || 'Channel'} Best Uploads`, videoIds: state.videos.slice(0, 10).map(x => x.id), sampleTitles: state.videos.slice(0, 3).map(x => x.title) }];
     }
-    showToast(`Created ${state.playlistClusters.length} topic playlist group(s)!`);
+    showToast(`${state.playlistClusters.length} playlist groups`);
     renderAll();
   }));
 
@@ -12692,11 +12672,11 @@ function bindViewEvents() {
     const badge = document.getElementById('seoScoreBadge');
     if (badge) badge.textContent = `After: ${aud.overall}/100`;
     const rt = document.getElementById('seoRatioTitle');
-    if (rt) rt.innerHTML = `${aud.titleScore}/100 <span class="text-[10px]">${aud.titleVerdict.split(' ')[0]}</span>`;
+    if (rt) rt.innerHTML = `<span class="${aud.titleScore >= 80 ? 'text-emerald-700' : aud.titleScore >= 56 ? 'text-amber-700' : 'text-crimson'}">${aud.titleScore}/100</span>`;
     const rd = document.getElementById('seoRatioDesc');
-    if (rd) rd.innerHTML = `${aud.descScore}/100 <span class="text-[10px]">${aud.descPassed ? '✓' : 'Refine'}</span>`;
+    if (rd) rd.innerHTML = `<span class="${aud.descPassed ? 'text-emerald-700' : 'text-crimson'}">${aud.descScore}/100</span>`;
     const rtg = document.getElementById('seoRatioTags');
-    if (rtg) rtg.textContent = `${aud.tagsScore}/100 (${aud.tagCount})`;
+    if (rtg) rtg.textContent = `${aud.tagsScore}/100`;
     const rch = document.getElementById('seoRatioChars');
     if (rch) rch.textContent = `${aud.tagChars}/500`;
 
@@ -13147,14 +13127,14 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       v.clips = parsed;
     }
     saveState();
-    showToast(`Loaded ${parsed.length} Studio clips (Format: ${state.clipperLab.clipFormat.toUpperCase()}, <${state.clipperLab.compressTargetMb}MB)!`);
+    showToast(`${parsed.length} clips loaded`);
     renderAll();
   });
 
   const syncLinkBtn = document.getElementById('copyMobileSyncBtn');
   if (syncLinkBtn) syncLinkBtn.addEventListener('click', () => {
-    openModal('Encrypted PC ↔ Mobile Sync (AES-256-GCM)', `
-      <p class="text-xs text-muted">अपनी API Keys को सुरक्षित रखने के लिए एक <strong>Sync Password</strong> डालें। बिना पासवर्ड के कोई भी आपका लिंक डिकोड नहीं कर पाएगा:</p>
+    openModal('🔒 Device Sync', `
+      <p class="text-xs text-muted">Set a sync password.</p>
       <input id="syncEncryptPassIn" type="password" placeholder="Enter strong Sync Password (min 4 chars)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
       <div class="flex justify-end gap-2 pt-2">
         <button id="genEncryptedSyncBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Encrypt &amp; Copy Sync Code</button>
@@ -13180,8 +13160,8 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
 
   const pasteSyncBtn = document.getElementById('pasteMobileSyncBtn');
   if (pasteSyncBtn) pasteSyncBtn.addEventListener('click', () => {
-    openModal('Sync Keys from Other Device (PC ↔ Mobile)', `
-      <p class="text-xs text-muted">दूसरे डिवाइस से कॉपी किया हुआ <strong>Encrypted Sync Code</strong> (<code>AESv2:...</code>) और उसका पासवर्ड यहाँ डालें:</p>
+    openModal('Import Keys', `
+      <p class="text-xs text-muted">Paste the sync code and password.</p>
       <textarea id="syncCodePasteIn" rows="3" placeholder="Paste AESv2:... Sync Code here..." class="w-full p-2.5 rounded-xl border border-warmborder text-xs font-mono"></textarea>
       <input id="syncDecryptPassIn" type="password" placeholder="Sync Password (if AESv2 encrypted)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
       <div class="flex justify-end gap-2 pt-2">
@@ -13219,7 +13199,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
 
   const expVault = document.getElementById('exportVaultBtn');
   if (expVault) expVault.addEventListener('click', () => {
-    openModal('Export Encrypted Vault Backup (AES-256)', `
+    openModal('🔒 Backup', `
       <p class="text-xs text-muted">Backup password (encrypts your keys):</p>
       <input id="vaultExportPassIn" type="password" placeholder="Set Backup Encryption Password (min 4 chars)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
       <div class="flex justify-end gap-2 pt-2">
@@ -13361,7 +13341,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     else state.videos.unshift(newVid);
     state.selectedVideoId = vidId;
     addLog('Live Clipper', `Loaded YouTube URL: ${vidTitle.slice(0, 40)}`, 'emerald');
-    showToast(`Loaded "${vidTitle.slice(0, 35)}" — paste transcript or download URL Clipper!`);
+    showToast('Video loaded — add transcript');
     renderAll();
   });
 
@@ -13421,7 +13401,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (!player) { showToast('Load a video file first', 'info'); return; }
       const streamFn = player.captureStream || player.mozCaptureStream;
       if (!streamFn || typeof MediaRecorder === 'undefined') {
-        showToast('Your browser does not support direct stream cutting — use PC Studio Engine (:5050) or Start_SSIRO_Clipper.bat.', 'error');
+        showToast('Use PC Clipper to cut', 'error');
         return;
       }
       const sSec = parseSec(clip.start), eSec = parseSec(clip.end);
@@ -13463,7 +13443,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
         setTimeout(() => URL.revokeObjectURL(url), 1500);
         btn.textContent = '✂ Cut & Download (No CMD)';
         btn.disabled = false;
-        showToast(`Clip downloaded directly from browser (${clip.start} → ${clip.end})!`);
+        showToast(`Clip saved (${clip.start}–${clip.end})`);
       };
       rec.start();
       player.play();
@@ -13838,7 +13818,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     try {
       state.thumbLab.hostPhoto = await compressImageFile(f, 512, 0.82);
       saveState();
-      showToast('Creator Face Photo compressed & saved in Vault (IMAGE #1)!');
+      showToast('Face photo saved');
       rebuildThumbVariantsIfReady();
       renderAll();
     } catch (err) { showToast(`Photo error: ${err.message}`, 'error'); }
@@ -14162,7 +14142,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if (outSrc) {
         state.thumbLab.generatedImages = { ...(state.thumbLab.generatedImages || {}), [vid]: outSrc };
         addLog('Thumbnail Lab', `Generated AI Thumbnail for Variant ${vid}`, 'emerald');
-        showToast(`✅ Variant ${vid} Thumbnail ready! Click "→ Arena Slot ${vid}" to push to YouTube.`);
+        showToast(`✅ Thumbnail ${vid} ready`);
         renderAll();
       } else {
         showToast(lastErr ? `Image API: ${lastErr}` : 'Image generation unavailable — use ↗ Gemini / ChatGPT', 'info');
@@ -14196,7 +14176,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const targetUrl = target === 'gemini'
       ? 'https://gemini.google.com/app'
       : `https://chatgpt.com/?q=${encodeURIComponent(fullP.slice(0, 3200))}`;
-    openModal(`Send Prompt + Photos → ${label}`, `
+    openModal(`Send to ${label}`, `
       <div class="space-y-3 text-xs">
         <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">
           ✅ Prompt copied to clipboard.
@@ -14450,7 +14430,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     if (!dataUrl) { showToast(`First upload an image into Slot ${slotLetter}!`, 'error'); return; }
     if (!state.oauth.connected || !state.oauth.accessToken || !v.id || v.id.startsWith('custom') || v.id.startsWith('vid_') || v.id.startsWith('studio_')) {
       addLog('Thumbnail Lab', `Locked Slot ${slotLetter} locally (connect OAuth & select synced video to push live).`, 'amber');
-      showToast(`Winner Slot ${slotLetter} locked! Sync a real YouTube video via OAuth to upload live.`, 'info');
+      showToast(`Slot ${slotLetter} locked — log in to push`, 'info');
       return;
     }
     try {
@@ -14718,7 +14698,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   const smConnBtn = document.getElementById('smConnectBotBtn');
   if (smConnBtn) smConnBtn.addEventListener('click', () => {
     const cid = (state.oauth.clientId || '').trim();
-    if (!cid) { showToast('First save Google OAuth Client ID in AI Pool & 24/7 Kit!', 'error'); return; }
+    if (!cid) { showToast('Add Google Client ID first', 'error'); return; }
     if (!window.google?.accounts?.oauth2) { showToast('Google Sign-In loading...', 'info'); return; }
     const cl = google.accounts.oauth2.initTokenClient({
       client_id: cid,
@@ -14766,7 +14746,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
         showToast(`Active Live Found: ${b.snippet.title}`);
         renderAll();
       } else {
-        showToast('No active live stream detected right now (paste Live Video URL/ID if needed)', 'info');
+        showToast('No live stream found', 'info');
       }
     } catch (e) { showToast(`Detect error: ${e.message}`, 'error'); }
   }));
@@ -15366,7 +15346,7 @@ document.querySelectorAll('.mobile-tab-btn').forEach(btn => {
 });
 
 document.getElementById('openHelpBtn').addEventListener('click', () => {
-  openModal('SSIRO YT OS — Quick Help', `
+  openModal('Help', `
     <ul class="space-y-1.5 text-xs">
       <li>🔑 <b>AI Pool:</b> add 1–10 free API keys (Gemini, Groq, NVIDIA, GitHub, OpenRouter)</li>
       <li>▶️ <b>YouTube:</b> sign in once — stays connected</li>
@@ -15429,7 +15409,7 @@ function renderFloatingChat() {
 
 function startEphemeralVoiceCommand(micBtn, onTranscriptReady) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { showToast('Voice input not supported in this browser (use Chrome/Edge)', 'error'); return; }
+  if (!SR) { showToast('Voice needs Chrome or Edge', 'error'); return; }
   let rec = new SR();
   rec.lang = 'hi-IN';
   rec.interimResults = false;
@@ -15614,7 +15594,7 @@ document.getElementById('installPwaBtn').addEventListener('click', async () => {
     deferredPwaPrompt = null;
     return;
   }
-  openModal('Install SSIRO YT OS (Mobile & PC App / PWA)', `
+  openModal('Install App', `
     <div class="space-y-3 text-xs leading-relaxed">
       <p><b>Android:</b> ⋮ menu → Install app</p>
       <p><b>PC (Chrome / Edge):</b> Install icon in the address bar</p>
