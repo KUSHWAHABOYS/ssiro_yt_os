@@ -670,6 +670,7 @@ let state = {
   scriptTopic: '',
   scriptResult: '',
   repurposeMode: 'video_promo',
+  repurposeToggles: { yt: false, broadcast: false, social: false, x: false },
   repurposeLoading: false,
   repurposeResult: null,
   pcEngine: {
@@ -3550,6 +3551,18 @@ function renderFullAuditReportHtml(rawReport) {
 // ============================================================================
 // DAILY SHORTS & MULTI-PLATFORM SOCIAL REPURPOSER HELPERS
 // ============================================================================
+const BRAND_SVG = {
+  youtube: '<svg class="w-4 h-4 text-crimson" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>',
+  telegram: '<svg class="w-4 h-4 text-sky-600" viewBox="0 0 24 24" fill="currentColor"><path d="M9.8 15.2l-.4 5.2c.6 0 .8-.3 1.1-.6l2.6-2.5 5.4 4c1 .5 1.7.3 2-.9l3.5-16.4c.3-1.4-.5-2-1.5-1.6L1.9 10.3c-1.4.5-1.4 1.3-.2 1.7l5.3 1.6 12.2-7.7c.6-.4 1.1-.2.7.2z"/></svg>',
+  whatsapp: '<svg class="w-4 h-4 text-emeraldpro" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.8 14.1c-.2.7-1.4 1.3-2 1.4-.5.1-1.2.1-1.9-.1-.5-.1-1-.3-1.7-.6-3-1.3-5-4.3-5.1-4.5-.2-.2-1.2-1.6-1.2-3.1s.8-2.2 1.1-2.5c.3-.3.6-.4.8-.4h.6c.2 0 .5-.1.7.5.2.6.8 2 .9 2.2.1.2.1.4 0 .6-.1.2-.2.3-.3.5l-.4.5c-.2.2-.3.4-.1.7.2.3.8 1.4 1.8 2.2 1.2 1.1 2.2 1.4 2.5 1.6.3.1.5.1.7-.1l.9-1.1c.2-.2.5-.2.7-.1l2.2 1c.3.2.5.2.6.4.1.2.1.9-.1 1.6z"/></svg>',
+  x: '<svg class="w-3.5 h-3.5 text-ink" viewBox="0 0 24 24" fill="currentColor"><path d="M18.2 2.25h3.3l-7.2 8.2 8.5 11.3H16l-5.2-6.8-6 6.8H1.5l7.7-8.8L1 2.25h7l4.7 6.2 5.5-6.2zm-1.2 17.5h1.8L7 4.15H5l12 15.6z"/></svg>',
+  threads: '<svg class="w-4 h-4 text-ink" viewBox="0 0 24 24" fill="currentColor"><path d="M15.8 11.3c-.2-.1-.3-.2-.5-.2-.3-2.5-1.7-3.9-4.2-3.9-1.6 0-2.9.7-3.6 1.8l1.6 1.1c.5-.8 1.2-1.1 2-1.1 1.3 0 2 .6 2.2 1.7-.7-.2-1.5-.3-2.4-.2-2.4.1-3.9 1.4-3.8 3.3.1 1.7 1.4 2.9 3.4 2.9 1.6 0 2.8-.6 3.5-1.7.5-.7.7-1.6.8-2.7.5.3.9.8 1 1.4.2 1-.3 2.5-1.7 3.3-1.1.7-2.6 1-4.3.8-2.9-.3-5.1-2.5-5.1-5.8 0-3.4 2.3-5.8 5.7-5.8 3.2 0 5 1.7 5.2 4.3h1.8C19 7.8 16.5 5.4 12.1 5.4 7.7 5.4 4.6 8.5 4.6 13c0 4.3 2.9 7.2 7 7.6 2.1.2 4-.2 5.4-1.1 2-1.2 2.8-3.4 2.5-5.1-.3-1.4-1.2-2.5-2.7-3.1zm-4.1 3.9c-.9 0-1.6-.4-1.7-1.1 0-.7.6-1.3 1.9-1.4.7 0 1.4.1 2 .3-.2 1.4-1 2.2-2.2 2.2z"/></svg>',
+  facebook: '<svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="currentColor"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7H7.9V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4h-1.2c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.4v7A10 10 0 0 0 22 12z"/></svg>',
+  instagram: '<svg class="w-4 h-4 text-pink-600" viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 2h9A5.5 5.5 0 0 1 22 7.5v9a5.5 5.5 0 0 1-5.5 5.5h-9A5.5 5.5 0 0 1 2 16.5v-9A5.5 5.5 0 0 1 7.5 2zm0 2A3.5 3.5 0 0 0 4 7.5v9A3.5 3.5 0 0 0 7.5 20h9a3.5 3.5 0 0 0 3.5-3.5v-9A3.5 3.5 0 0 0 16.5 4h-9zm9.8 1.5a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zM12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>',
+  copy: '<svg class="w-3.5 h-3.5 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  share: '<svg class="w-3.5 h-3.5 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>'
+};
+
 function splitThreadToBoxes(rawThread) {
   if (Array.isArray(rawThread)) {
     const cleaned = rawThread.map(x => String(x || '').replace(/\*{2,}/g, '').trim()).filter(Boolean);
@@ -6520,8 +6533,8 @@ function renderRepurposeView() {
     return `
       ${moduleHeader('repurpose')}
       <div class="bento-card p-6 text-center space-y-2">
-        <div class="text-sm font-bold text-ink">No Video Loaded to Repurpose</div>
-        <p class="text-xs text-muted">Sync your YouTube video first to generate Daily Community Polls/Posts, Telegram/WhatsApp Broadcasts, and Separate X Threads.</p>
+        <div class="text-sm font-bold text-ink">No Video Loaded</div>
+        <p class="text-xs text-muted">Sync your YouTube video first.</p>
       </div>
     `;
   }
@@ -6530,128 +6543,157 @@ function renderRepurposeView() {
   const rawRep = state.repurposeResult;
   const isStale = !rawRep || rawRep.dateKey !== todayKey || rawRep.videoId !== v.id;
   const rep = normalizeRepurposeResult(isStale ? buildDailyRepurposeFallback(v, mode) : rawRep, v, mode);
-  const vidUrl = getRepurposeVideoUrl(v);
+  const rt = state.repurposeToggles || { yt: false, broadcast: false, social: false, x: false };
+  const iconBtn = 'w-8 h-8 rounded-xl bg-white border border-warmborder hover:border-ink flex items-center justify-center transition shrink-0 shadow-2xs';
 
   return `
     ${moduleHeader('repurpose', `
       <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-        <select id="repVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 flex-1 sm:max-w-[230px] truncate">
+        <select id="repVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 flex-1 sm:max-w-[220px] truncate">
           ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
         </select>
-        <button id="regenRepurposeBtn" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-crimson text-white hover:bg-red-600 transition shrink-0">↻ AI Fresh Today</button>
+        <button id="regenRepurposeBtn" title="Refresh Today's Content" class="w-8 h-8 rounded-xl bg-crimson text-white hover:bg-red-600 flex items-center justify-center text-xs font-bold transition shrink-0">↻</button>
+        <button id="repNativeShareBtn" title="Share via Phone" class="${iconBtn}">${BRAND_SVG.share}</button>
       </div>
     `)}
 
-    <!-- DAILY STATUS & MODE BAR -->
-    <div class="bento-card p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-      <div class="flex flex-wrap items-center gap-1.5">
-        ${[['video_promo', '🎬 Video Promo'], ['daily_debate', '📊 Daily Poll / Debate'], ['daily_fact', '💡 Daily Fact Drop']].map(([mk, ml]) => `
-          <button type="button" data-rep-mode="${mk}" class="rep-mode-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${mode === mk ? 'bg-ink text-white' : 'bg-[#F7F6F2] text-ink border border-warmborder hover:border-ink'}">${ml}</button>
+    <!-- SLIM DAILY MODE STRIP -->
+    <div class="bento-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-1">
+        ${[['video_promo', 'Promo'], ['daily_debate', 'Poll'], ['daily_fact', 'Fact']].map(([mk, ml]) => `
+          <button type="button" data-rep-mode="${mk}" class="rep-mode-btn px-3 py-1 rounded-lg text-[11px] font-bold transition ${mode === mk ? 'bg-ink text-white' : 'text-muted hover:text-ink hover:bg-stone-100'}">${ml}</button>
         `).join('')}
       </div>
-      <div class="flex items-center gap-2 text-[10px]">
-        <span class="px-2.5 py-1 rounded-full font-bold ${isStale ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
-          📅 ${todayKey} • ${isStale ? 'Auto Template (Click AI Fresh)' : `Synced (${escapeHtml(rep.providerUsed || 'Ready')})`}
-        </span>
-        <button type="button" id="repNativeShareBtn" class="px-2.5 py-1 rounded-xl font-bold bg-stone-100 hover:bg-stone-200 text-ink">📱 Phone Share</button>
-      </div>
+      <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${isStale ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
+        ${todayKey} • ${isStale ? 'Draft' : 'Ready'}
+      </span>
     </div>
 
     ${state.repurposeLoading ? `
-      <div class="p-3 rounded-2xl border border-crimson bg-red-50/40 text-xs font-bold text-crimson animate-pulse">
-        ⏳ आज (${todayKey}) के लिए ताज़ा YouTube Community, Telegram/WhatsApp और अलग-अलग X Tweets तैयार हो रहे हैं...
+      <div class="px-4 py-2.5 rounded-xl border border-crimson bg-red-50/40 text-xs font-semibold text-crimson animate-pulse">
+        ⏳ Generating today's posts...
       </div>
     ` : ''}
 
-    <!-- ROW 1: YT COMMUNITY (POLL + POST), TELEGRAM+WHATSAPP, IG+FB+THREADS -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-      <!-- CARD 1: YOUTUBE COMMUNITY POLL + POST -->
-      <div class="bento-card p-4 space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <div class="text-xs font-extrabold text-ink">📊 YouTube Community (Poll + Post)</div>
-          <span class="text-[9px] font-bold px-2 py-0.5 rounded bg-red-50 text-crimson">Daily Ready</span>
-        </div>
-
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between text-[10px] font-bold text-muted">
-            <span>1) Community Poll</span>
-            <button type="button" data-copy-field="communityPoll" class="copy-field-btn text-ink hover:underline">Copy Poll</button>
+    <!-- SYSTEMATIC ACCORDION CARDS (ZERO INNER SCROLL — FULL-HEIGHT TOGGLES + CLEAN SVG BRAND ICONS) -->
+    <div class="space-y-3">
+      <!-- 1. YOUTUBE COMMUNITY -->
+      <div class="bento-card p-3.5 sm:p-4">
+        <div data-rep-toggle="yt" class="rep-toggle-hdr flex items-center justify-between gap-3 cursor-pointer select-none">
+          <div class="min-w-0">
+            <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
+              <span>${rt.yt ? '▾' : '▸'}</span>
+              <span>YouTube Community</span>
+            </div>
+            <div class="text-[10px] text-muted pl-4">Poll &amp; Story Post</div>
           </div>
-          <textarea id="repPollIn" rows="5" class="w-full p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml(rep.communityPoll)}</textarea>
-        </div>
-
-        <div class="space-y-1.5 pt-1 border-t border-warmborder">
-          <div class="flex items-center justify-between text-[10px] font-bold text-muted">
-            <span>2) Community Text / Story Post</span>
-            <button type="button" data-copy-field="communityPost" class="copy-field-btn text-ink hover:underline">Copy Post</button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" data-copy-field="communityPoll" title="Copy Poll" class="copy-field-btn ${iconBtn}">${BRAND_SVG.copy}</button>
+            <button type="button" data-social-launch="yt_poll" title="Post Poll on YouTube" class="social-launch-btn ${iconBtn}">${BRAND_SVG.youtube}</button>
           </div>
-          <textarea id="repPostIn" rows="4" class="w-full p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml(rep.communityPost)}</textarea>
         </div>
-
-        <div class="grid grid-cols-2 gap-1.5 pt-1">
-          <button type="button" data-social-launch="yt_poll" class="social-launch-btn py-2 px-2.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition">↗ Copy &amp; Post Poll</button>
-          <button type="button" data-social-launch="yt_post" class="social-launch-btn py-2 px-2.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition">↗ Copy &amp; Post Text</button>
-        </div>
-      </div>
-
-      <!-- CARD 2: UNIFIED TELEGRAM + WHATSAPP BROADCAST -->
-      <div class="bento-card p-4 space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <div class="text-xs font-extrabold text-ink">📢 Telegram &amp; WhatsApp Broadcast</div>
-          <span class="text-[9px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">Unified Box</span>
-        </div>
-        <textarea id="repBroadcastIn" rows="9" class="w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml(rep.broadcastPost)}</textarea>
-        <div class="grid grid-cols-3 gap-1.5 pt-1">
-          <button type="button" data-copy-field="broadcastPost" class="copy-field-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">Copy</button>
-          <button type="button" data-social-launch="telegram" class="social-launch-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-sky-600 hover:bg-sky-700 text-white transition">✈️ Telegram</button>
-          <button type="button" data-social-launch="whatsapp" class="social-launch-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-emeraldpro hover:bg-emerald-600 text-white transition">💬 WhatsApp</button>
-        </div>
-      </div>
-
-      <!-- CARD 3: INSTAGRAM / FACEBOOK / THREADS -->
-      <div class="bento-card p-4 space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <div class="text-xs font-extrabold text-ink">📸 Instagram, Facebook &amp; Threads</div>
-          <span class="text-[9px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800">Multi-Share</span>
-        </div>
-        <textarea id="repIgFbIn" rows="9" class="w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml(rep.igFbCaption)}</textarea>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
-          <button type="button" data-copy-field="igFbCaption" class="copy-field-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">Copy</button>
-          <button type="button" data-social-launch="threads" class="social-launch-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-ink hover:bg-zinc-800 text-white">🧵 Threads</button>
-          <button type="button" data-social-launch="facebook" class="social-launch-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-blue-600 hover:bg-blue-700 text-white">📘 FB</button>
-          <button type="button" data-social-launch="instagram" class="social-launch-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-pink-600 hover:bg-pink-700 text-white">📸 IG</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- ROW 2: X (TWITTER) THREAD — SEPARATE EDITABLE BOX FOR EACH TWEET -->
-    <div class="bento-card p-4 sm:p-5 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-warmborder">
-        <div>
-          <h2 class="text-sm font-extrabold text-ink">𝕏 X (Twitter) Thread — Separate Editable Tweet Boxes (${rep.xTweets.length} Parts)</h2>
-          <p class="text-[10px] text-muted">हर ट्वीट अलग बॉक्स में है — सीधे <strong>𝕏 Post Tweet</strong> दबाएँ (ट्वीट पहले से लिखा खुलेगा) और अगला जोड़ते जाएँ।</p>
-        </div>
-        <button type="button" id="copyFullXThreadBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink shrink-0">Copy Full Thread (1–${rep.xTweets.length})</button>
-      </div>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-        ${rep.xTweets.map((tw, idx) => {
-          const len = tw.length;
-          return `
-            <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder flex flex-col justify-between gap-2.5">
-              <div class="space-y-1.5">
-                <div class="flex items-center justify-between text-[10px] font-extrabold">
-                  <span class="px-2 py-0.5 rounded bg-ink text-white">Tweet ${idx + 1} ${idx === 0 ? '(Hook)' : idx === rep.xTweets.length - 1 ? '(CTA + Link)' : '(Proof)'}</span>
-                  <span data-tw-count="${idx}" class="${len > 280 ? 'text-crimson' : 'text-emerald-700'} font-mono">${len}/280</span>
-                </div>
-                <textarea data-tw-input="${idx}" rows="5" class="rep-tweet-in w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml(tw)}</textarea>
-              </div>
-              <div class="grid grid-cols-2 gap-1.5">
-                <button type="button" data-copy-tw="${idx}" class="copy-tw-btn py-1.5 px-2 rounded-xl text-[11px] font-bold bg-white border border-warmborder hover:border-ink text-ink">Copy #${idx + 1}</button>
-                <button type="button" data-post-tw="${idx}" class="post-tw-btn py-1.5 px-2 rounded-xl text-[11px] font-bold bg-ink hover:bg-zinc-800 text-white">𝕏 Post #${idx + 1}</button>
+        <div class="${rt.yt ? 'mt-3 pt-3 border-t border-warmborder grid grid-cols-1 lg:grid-cols-2 gap-3' : 'hidden'}">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[10px] font-bold text-muted">
+              <span>Poll</span>
+              <div class="flex items-center gap-1">
+                <button type="button" data-copy-field="communityPoll" class="copy-field-btn px-2 py-0.5 rounded bg-[#F7F6F2] border border-warmborder text-ink">Copy</button>
+                <button type="button" data-social-launch="yt_poll" title="Open YT Community" class="social-launch-btn w-6 h-6 rounded bg-white border border-warmborder flex items-center justify-center">${BRAND_SVG.youtube}</button>
               </div>
             </div>
-          `;
-        }).join('')}
+            <textarea id="repPollIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.communityPoll)}</textarea>
+          </div>
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[10px] font-bold text-muted">
+              <span>Post</span>
+              <div class="flex items-center gap-1">
+                <button type="button" data-copy-field="communityPost" class="copy-field-btn px-2 py-0.5 rounded bg-[#F7F6F2] border border-warmborder text-ink">Copy</button>
+                <button type="button" data-social-launch="yt_post" title="Open YT Community" class="social-launch-btn w-6 h-6 rounded bg-white border border-warmborder flex items-center justify-center">${BRAND_SVG.youtube}</button>
+              </div>
+            </div>
+            <textarea id="repPostIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.communityPost)}</textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. BROADCAST (TELEGRAM & WHATSAPP) -->
+      <div class="bento-card p-3.5 sm:p-4">
+        <div data-rep-toggle="broadcast" class="rep-toggle-hdr flex items-center justify-between gap-3 cursor-pointer select-none">
+          <div class="min-w-0">
+            <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
+              <span>${rt.broadcast ? '▾' : '▸'}</span>
+              <span>Broadcast</span>
+            </div>
+            <div class="text-[10px] text-muted pl-4">Telegram &amp; WhatsApp</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" data-copy-field="broadcastPost" title="Copy Broadcast" class="copy-field-btn ${iconBtn}">${BRAND_SVG.copy}</button>
+            <button type="button" data-social-launch="telegram" title="Send on Telegram" class="social-launch-btn ${iconBtn}">${BRAND_SVG.telegram}</button>
+            <button type="button" data-social-launch="whatsapp" title="Send on WhatsApp" class="social-launch-btn ${iconBtn}">${BRAND_SVG.whatsapp}</button>
+          </div>
+        </div>
+        <div class="${rt.broadcast ? 'mt-3 pt-3 border-t border-warmborder' : 'hidden'}">
+          <textarea id="repBroadcastIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.broadcastPost)}</textarea>
+        </div>
+      </div>
+
+      <!-- 3. SOCIAL FEED (IG, FACEBOOK & THREADS) -->
+      <div class="bento-card p-3.5 sm:p-4">
+        <div data-rep-toggle="social" class="rep-toggle-hdr flex items-center justify-between gap-3 cursor-pointer select-none">
+          <div class="min-w-0">
+            <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
+              <span>${rt.social ? '▾' : '▸'}</span>
+              <span>Social Feed</span>
+            </div>
+            <div class="text-[10px] text-muted pl-4">Instagram, Facebook &amp; Threads</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" data-copy-field="igFbCaption" title="Copy Caption" class="copy-field-btn ${iconBtn}">${BRAND_SVG.copy}</button>
+            <button type="button" data-social-launch="threads" title="Post on Threads" class="social-launch-btn ${iconBtn}">${BRAND_SVG.threads}</button>
+            <button type="button" data-social-launch="facebook" title="Share on Facebook" class="social-launch-btn ${iconBtn}">${BRAND_SVG.facebook}</button>
+            <button type="button" data-social-launch="instagram" title="Open Instagram" class="social-launch-btn ${iconBtn}">${BRAND_SVG.instagram}</button>
+          </div>
+        </div>
+        <div class="${rt.social ? 'mt-3 pt-3 border-t border-warmborder' : 'hidden'}">
+          <textarea id="repIgFbIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.igFbCaption)}</textarea>
+        </div>
+      </div>
+
+      <!-- 4. X THREAD (SEPARATE TWEET CARDS) -->
+      <div class="bento-card p-3.5 sm:p-4">
+        <div data-rep-toggle="x" class="rep-toggle-hdr flex items-center justify-between gap-3 cursor-pointer select-none">
+          <div class="min-w-0">
+            <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
+              <span>${rt.x ? '▾' : '▸'}</span>
+              <span>X Thread</span>
+            </div>
+            <div class="text-[10px] text-muted pl-4">${rep.xTweets.length} Separate Posts</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="copyFullXThreadBtn" title="Copy All Tweets" class="${iconBtn}">${BRAND_SVG.copy}</button>
+            <button type="button" data-post-tw="0" title="Post Tweet 1 on X" class="post-tw-btn ${iconBtn}">${BRAND_SVG.x}</button>
+          </div>
+        </div>
+        <div class="${rt.x ? 'mt-3 pt-3 border-t border-warmborder grid grid-cols-1 md:grid-cols-3 gap-3' : 'hidden'}">
+          ${rep.xTweets.map((tw, idx) => {
+            const len = tw.length;
+            return `
+              <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5 text-[10px] font-bold">
+                    <span class="px-2 py-0.5 rounded bg-ink text-white">#${idx + 1}</span>
+                    <span data-tw-count="${idx}" class="${len > 280 ? 'text-crimson' : 'text-emerald-700'} font-mono">${len}/280</span>
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <button type="button" data-copy-tw="${idx}" title="Copy Tweet ${idx + 1}" class="copy-tw-btn w-7 h-7 rounded-lg bg-white border border-warmborder hover:border-ink flex items-center justify-center">${BRAND_SVG.copy}</button>
+                    <button type="button" data-post-tw="${idx}" title="Post Tweet ${idx + 1} on X" class="post-tw-btn w-7 h-7 rounded-lg bg-white border border-warmborder hover:border-ink flex items-center justify-center">${BRAND_SVG.x}</button>
+                  </div>
+                </div>
+                <textarea data-tw-input="${idx}" rows="3" class="rep-autogrow rep-tweet-in w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(tw)}</textarea>
+              </div>
+            `;
+          }).join('')}
+        </div>
       </div>
     </div>
   `;
@@ -9068,10 +9110,27 @@ function bindViewEvents() {
       renderAll();
     });
   });
-  document.getElementById('repPollIn')?.addEventListener('input', e => { ensureMutableRep().communityPoll = e.target.value; saveState(); });
-  document.getElementById('repPostIn')?.addEventListener('input', e => { ensureMutableRep().communityPost = e.target.value; saveState(); });
-  document.getElementById('repBroadcastIn')?.addEventListener('input', e => { ensureMutableRep().broadcastPost = e.target.value; saveState(); });
-  document.getElementById('repIgFbIn')?.addEventListener('input', e => { ensureMutableRep().igFbCaption = e.target.value; saveState(); });
+  const autoGrowRepBoxes = () => {
+    document.querySelectorAll('.rep-autogrow').forEach(ta => {
+      if (ta.offsetParent === null) return;
+      ta.style.height = 'auto';
+      ta.style.height = `${Math.max(58, ta.scrollHeight)}px`;
+    });
+  };
+  if (state.activeTab === 'repurpose') setTimeout(autoGrowRepBoxes, 15);
+  document.querySelectorAll('.rep-toggle-hdr').forEach(hdr => {
+    hdr.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      const k = hdr.getAttribute('data-rep-toggle');
+      if (!state.repurposeToggles) state.repurposeToggles = { yt: false, broadcast: false, social: false, x: false };
+      state.repurposeToggles[k] = !state.repurposeToggles[k];
+      renderAll();
+    });
+  });
+  document.getElementById('repPollIn')?.addEventListener('input', e => { ensureMutableRep().communityPoll = e.target.value; autoGrowRepBoxes(); saveState(); });
+  document.getElementById('repPostIn')?.addEventListener('input', e => { ensureMutableRep().communityPost = e.target.value; autoGrowRepBoxes(); saveState(); });
+  document.getElementById('repBroadcastIn')?.addEventListener('input', e => { ensureMutableRep().broadcastPost = e.target.value; autoGrowRepBoxes(); saveState(); });
+  document.getElementById('repIgFbIn')?.addEventListener('input', e => { ensureMutableRep().igFbCaption = e.target.value; autoGrowRepBoxes(); saveState(); });
 
   document.querySelectorAll('.rep-tweet-in').forEach(ta => {
     ta.addEventListener('input', () => {
@@ -9083,25 +9142,29 @@ function bindViewEvents() {
         cntEl.textContent = `${ta.value.length}/280`;
         cntEl.className = `${ta.value.length > 280 ? 'text-crimson' : 'text-emerald-700'} font-mono`;
       }
+      autoGrowRepBoxes();
       saveState();
     });
   });
   document.querySelectorAll('.copy-field-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const repObj = ensureMutableRep();
       const fld = btn.getAttribute('data-copy-field');
       copyText(repObj[fld] || '', 'Copied to clipboard!');
     });
   });
   document.querySelectorAll('.copy-tw-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const idx = Number(btn.getAttribute('data-copy-tw'));
       const repObj = ensureMutableRep();
       copyText(repObj.xTweets[idx] || '', `Tweet #${idx + 1} copied!`);
     });
   });
   document.querySelectorAll('.post-tw-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const idx = Number(btn.getAttribute('data-post-tw'));
       const repObj = ensureMutableRep();
       const txt = repObj.xTweets[idx] || '';
@@ -9109,12 +9172,14 @@ function bindViewEvents() {
       window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(txt)}`, '_blank', 'noopener,noreferrer');
     });
   });
-  document.getElementById('copyFullXThreadBtn')?.addEventListener('click', () => {
+  document.getElementById('copyFullXThreadBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
     const repObj = ensureMutableRep();
     copyText(repObj.xTweets.join('\n\n---\n\n'), `All ${repObj.xTweets.length} Tweets copied!`);
   });
   document.querySelectorAll('.social-launch-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const target = btn.getAttribute('data-social-launch');
       const repObj = ensureMutableRep();
       const vidUrl = getRepurposeVideoUrl(v);
