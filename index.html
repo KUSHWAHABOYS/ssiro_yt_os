@@ -1167,6 +1167,8 @@ function applySavedStateObj(saved) {
   if (saved.clipperLab && typeof saved.clipperLab === 'object') {
     state.clipperLab = { ...state.clipperLab, ...saved.clipperLab, localVideoUrl: null, localVideoName: '', previewRange: null };
   }
+  if (typeof saved.autoClean === 'boolean') state.autoClean = saved.autoClean;
+  if (saved.lastAutoCleanAt) state.lastAutoCleanAt = saved.lastAutoCleanAt;
   if (saved.thumbLabMeta && typeof saved.thumbLabMeta === 'object') {
     state.thumbLab = {
       ...state.thumbLab,
@@ -1258,7 +1260,7 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
     categoryId: vid.categoryId,
     defaultLanguage: vid.defaultLanguage,
     defaultAudioLanguage: vid.defaultAudioLanguage,
-    thumbUrl: vid.thumbUrl,
+    thumbUrl: lightThumbUrl(vid),
     isLive: vid.isLive,
     liveConfirmed: vid.liveConfirmed,
     typeVerified: vid.typeVerified,
@@ -1296,6 +1298,7 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
 
 function saveState() {
   if (!VAULT_READY) return;
+  if (state.activeTab === 'thumbnail' && (state.thumbLab.manualTitle || state.thumbLab.concepts?.length)) state.thumbLab.lastWorkAt = Date.now();
   const corePayload = {
     autopilot: state.autopilot,
     dailySafeCap: state.dailySafeCap,
@@ -1313,6 +1316,8 @@ function saveState() {
     pcEngineUrl: state.pcEngine.url,
     revenueNiche: state.revenueNiche,
     revenueCurrency: state.revenueCurrency,
+    autoClean: state.autoClean !== false,
+    lastAutoCleanAt: state.lastAutoCleanAt || 0,
     thumbLabMeta: {
       inputMode: state.thumbLab.inputMode,
       manualTitle: (state.thumbLab.manualTitle || '').slice(0, 220),
@@ -1328,6 +1333,8 @@ function saveState() {
       photoCategory: state.thumbLab.photoCategory || 'all',
       selectedWikiUrls: (state.thumbLab.selectedWikiUrls || []).slice(0, 6),
       strictPhotoLock: state.thumbLab.strictPhotoLock,
+      lastWorkAt: state.thumbLab.lastWorkAt || 0,
+      doneAt: state.thumbLab.doneAt || 0,
       pixabayKey: vaultEncryptStr(state.thumbLab.pixabayKey || ''),
       pexelsKey: vaultEncryptStr(state.thumbLab.pexelsKey || '')
     },
@@ -2542,6 +2549,166 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
   });
 }
 
+// ============================================================================
+// CLEAN ENGINE — "काम पूरा → साफ़": removes OUR work data, never YouTube data
+// KEEP: channels, videos & stats, analytics, OAuth, API keys, settings, expression bank, competitors, impact history
+// CLEAN: thumbnail drafts/slots/photos, SEO drafts, script/trend/X-ray results, chat & logs, caches
+// ============================================================================
+function lightThumbUrl(vid) {
+  const u = vid?.thumbUrl || '';
+  if (String(u).startsWith('data:') && vid.id && !/^(custom|vid_|studio_)/.test(vid.id)) return `https://i.ytimg.com/vi/${vid.id}/hqdefault.jpg`;
+  return String(u).length > 300000 ? '' : u;
+}
+function cleanBytes(o) { try { return new Blob([JSON.stringify(o ?? null)]).size; } catch (e) { return 0; } }
+function fmtBytes(b) { return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
+function allVideoLists() { return [state.videos || [], ...(state.savedChannels || []).map(c => c.videos || [])]; }
+const SEO_WORK_FIELDS = ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'optimizedHashtags', 'aiSuggestedTitle', 'aiSuggestedDescription'];
+const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotsComposed', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx'];
+function hasSeoDraft(v) { return SEO_WORK_FIELDS.some(f => v && (Array.isArray(v[f]) ? v[f].length : v[f])); }
+function seoLooksApplied(v) {
+  if (!v?.optimizedTitle) return false;
+  const same = (a, b) => String(a || '').trim() === String(b || '').trim();
+  return same(v.optimizedTitle, v.title) && (!v.optimizedDescription || same(v.optimizedDescription, v.description));
+}
+function measureWork(scope) {
+  const tl = state.thumbLab;
+  if (scope === 'thumbnail') return cleanBytes(Object.fromEntries(THUMB_WORK_FIELDS.map(f => [f, tl[f]]))) + cleanBytes(state.customThumbPreview) + allVideoLists().flat().reduce((n, v) => n + (String(v.thumbUrl || '').startsWith('data:') ? v.thumbUrl.length : 0), 0);
+  if (scope === 'seo') return allVideoLists().flat().reduce((n, v) => n + cleanBytes(SEO_WORK_FIELDS.map(f => v[f])) - 60, 0) + cleanBytes([state.abTitles, state.chapterPinResult, state.playlistClusters, state.seoPushSuccess]);
+  return cleanBytes([state.scriptResult, state.scriptBp, state.radarResults, state.videoXray, state.compVideos, state.repurposeResult, state.chatMessages, state.logs, state.fullAuditReport, state.clipperLab?.storyboards, state.clipperLab?.customTranscript, state.ssiroSmart?.modLogs, state.ssiroSmart?.seenMsgIds, state.pcEngine?.jobLogs]);
+}
+function clearThumbWork({ removeFace = false } = {}) {
+  const tl = state.thumbLab;
+  const before = measureWork('thumbnail');
+  THUMB_WORK_FIELDS.forEach(f => { delete tl[f]; });
+  Object.assign(tl, { manualTitle: '', docName: '', docText: '', detected: null, researchInsights: null, hooksPreview: [], lockedHookIdx: 0, customLockedHook: '', concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], generatedImages: {}, slots: [null, null, null], winnerSlot: 0, handoffVideoId: null, handoffBanner: '', arenaReview: null, wikiQuery: '', photoSearchStatus: '', wikiImages: [], selectedWikiUrls: [], wikiDataUrlCache: {}, opponentPhoto: null, opponentAiPrompt: '', lastWorkAt: 0, doneAt: 0 });
+  if (removeFace) tl.hostPhoto = null;
+  state.customThumbPreview = null;
+  allVideoLists().flat().forEach(v => { if (String(v.thumbUrl || '').startsWith('data:')) v.thumbUrl = lightThumbUrl(v); });
+  freeBlobCache();
+  return before;
+}
+function clearSeoWork(mode = 'video', videoId = null) {
+  const before = measureWork('seo');
+  let n = 0;
+  allVideoLists().forEach(list => list.forEach(v => {
+    const hit = mode === 'all' || (mode === 'video' && v.id === videoId) || (mode === 'applied' && seoLooksApplied(v));
+    if (hit && hasSeoDraft(v)) { SEO_WORK_FIELDS.forEach(f => { delete v[f]; }); n++; }
+  }));
+  if (mode !== 'applied') { state.abTitles = []; state.chapterPinResult = null; state.seoPushSuccess = null; state.seoToggles = { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false }; }
+  if (mode === 'all') state.playlistClusters = [];
+  return { freed: Math.max(0, before - measureWork('seo')), videos: n };
+}
+function clearOtherWork() {
+  const before = measureWork('other');
+  Object.assign(state, { scriptTopic: '', scriptResult: '', scriptBp: null, radarResults: [], videoXray: {}, compVideos: [], compScannedAt: 0, repurposeResult: null, fullAuditReport: null, logs: [] });
+  state.chatMessages = (state.chatMessages || []).slice(0, 1);
+  if (state.clipperLab) { state.clipperLab.storyboards = {}; state.clipperLab.customTranscript = ''; state.clipperLab.previewRange = null; }
+  if (state.ssiroSmart) { state.ssiroSmart.modLogs = []; state.ssiroSmart.seenMsgIds = []; state.ssiroSmart.strikes = {}; }
+  if (state.pcEngine) state.pcEngine.jobLogs = [];
+  const cut = Date.now() - 60 * 86400000;
+  Object.keys(state.fixHistory || {}).forEach(k => { const t = new Date(state.fixHistory[k]?.fixedAt || state.fixHistory[k]?.date || Date.now()).getTime(); if (t < cut) delete state.fixHistory[k]; });
+  return before;
+}
+function freeBlobCache() { try { __blobUrlCache.forEach(u => URL.revokeObjectURL(u)); __blobUrlCache.clear(); } catch (e) {} }
+async function purgeOldSwCaches() {
+  try { const keep = 'ssiro-yt-os-'; const ks = await caches.keys(); const cur = ks.filter(k => k.startsWith(keep)).sort().pop(); await Promise.all(ks.filter(k => k !== cur).map(k => caches.delete(k))); } catch (e) {}
+}
+// Auto-sense: runs at start-up and after YouTube sync. Only removes data that is provably finished or stale.
+function autoSenseClean({ silent = false } = {}) {
+  if (state.autoClean === false) return null;
+  let freed = 0; const done = [];
+  allVideoLists().flat().forEach(v => { if (String(v.thumbUrl || '').startsWith('data:')) { freed += v.thumbUrl.length; v.thumbUrl = lightThumbUrl(v); } });
+  const seo = clearSeoWork('applied');
+  if (seo.videos) { freed += seo.freed; done.push(`${seo.videos} वीडियो का लागू हो चुका SEO ड्राफ़्ट`); }
+  if (state.seoPushSuccess && Date.now() - new Date(state.seoPushSuccess.at || state.seoPushSuccess.time || 0).getTime() > 86400000) state.seoPushSuccess = null;
+  const tl = state.thumbLab;
+  const stale = tl.lastWorkAt && Date.now() - tl.lastWorkAt > 7 * 86400000;
+  if ((tl.doneAt && Date.now() - tl.doneAt > 30 * 60000) || stale) { freed += clearThumbWork(); done.push(stale ? '7 दिन पुराना थंबनेल ड्राफ़्ट' : 'YouTube पर पहुँच चुके थंबनेल का ड्राफ़्ट'); }
+  const sel = new Set(tl.selectedWikiUrls || []);
+  Object.keys(tl.wikiDataUrlCache || {}).forEach(k => { if (!sel.has(k)) { freed += tl.wikiDataUrlCache[k].length; delete tl.wikiDataUrlCache[k]; } });
+  Object.entries(state.videoXray || {}).forEach(([k, x]) => { if (x?.at && Date.now() - x.at > 30 * 86400000) delete state.videoXray[k]; });
+  state.lastAutoCleanAt = Date.now();
+  if (freed > 2048 || done.length) {
+    saveState();
+    if (!silent && done.length) showToast(`🧹 Auto-Clean: ${done.join(', ')} हटाया (${fmtBytes(freed)} खाली)`);
+    addLog('Clean Engine', `Auto-clean freed ${fmtBytes(freed)}${done.length ? ' — ' + done.join(', ') : ''}`, 'emerald');
+  }
+  return { freed, done };
+}
+function openCleanConfirm(scope) {
+  const v = getSelectedVideo();
+  const cfg = {
+    thumbnail: { title: '🧹 थंबनेल का काम साफ़ करें', remove: ['टाइटल/डॉक्यूमेंट, 6 कॉन्सेप्ट, A/B/C वेरिएंट', 'Arena की स्लॉट इमेज और Real Font वाली इमेज', 'इंटरनेट से ढूँढी/चुनी फ़ोटो, विरोधी की फ़ोटो', 'वीडियो रिकॉर्ड में सेव थंबनेल इमेज (YouTube का लिंक रहेगा)'], keep: ['आपका Expression Bank और फ़ॉर्मेट/फ़ॉन्ट सेटिंग', 'YouTube चैनल, वीडियो, आँकड़े', 'API keys और लॉगिन'], extra: `<label class="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" id="cleanFaceCb" class="rounded"> मेरी मुख्य फ़ेस फ़ोटो (IMAGE #1) भी हटाएँ</label>` },
+    seo: { title: '🧹 SEO का काम साफ़ करें', remove: [`${v ? `"${escapeHtml(String(v.title).slice(0, 40))}"` : 'चुने वीडियो'} के नए टाइटल/विवरण/टैग के ड्राफ़्ट`, 'A/B टाइटल, चैप्टर-पिन, पुश रिपोर्ट'], keep: ['YouTube पर लगा असली टाइटल/विवरण/टैग', 'वीडियो के व्यूज़, CTR, आँकड़े', '14-दिन Impact Tracking रिकॉर्ड'], extra: `<label class="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" id="cleanSeoAllCb" class="rounded"> सभी वीडियो के SEO ड्राफ़्ट हटाएँ (सिर्फ़ इस वीडियो के नहीं)</label>` },
+    fresh: { title: '✨ पूरा ऐप फ्रेश करें', remove: ['थंबनेल और सभी वीडियो के SEO ड्राफ़्ट', 'स्क्रिप्ट ब्लूप्रिंट, ट्रेंड, X-Ray, कॉम्पिटिटर वीडियो लिस्ट', 'चैट हिस्ट्री, लॉग, Clipper/Live-Mod के पुराने लॉग', 'पुराना ऐप cache और 60 दिन से पुराना Impact रिकॉर्ड'], keep: ['YouTube चैनल, सारे वीडियो, आँकड़े, Analytics', 'API keys, लॉगिन, सभी सेटिंग', 'Expression Bank, कॉम्पिटिटर चैनल लिस्ट'], extra: '' }
+  }[scope];
+  openModal(cfg.title, `
+    <div class="space-y-3 text-xs">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div class="p-3 rounded-xl bg-red-50 border border-red-200"><div class="font-extrabold text-crimson mb-1">🗑️ हटेगा</div><ul class="list-disc pl-4 space-y-0.5 text-ink">${cfg.remove.map(x => `<li>${x}</li>`).join('')}</ul></div>
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div class="font-extrabold text-emerald-700 mb-1">🔒 सुरक्षित रहेगा</div><ul class="list-disc pl-4 space-y-0.5 text-ink">${cfg.keep.map(x => `<li>${x}</li>`).join('')}</ul></div>
+      </div>
+      ${cfg.extra}
+      <p class="text-[10px] text-muted">यह वापस नहीं आएगा। ज़रूरी चीज़ें YouTube पर पहले से मौजूद हैं।</p>
+      <button type="button" id="cleanGoBtn" class="w-full py-2.5 rounded-xl font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600">${scope === 'fresh' ? '✨ हाँ, ऐप फ्रेश करें' : '✅ हाँ, साफ़ करें'}</button>
+    </div>`);
+  document.getElementById('cleanGoBtn')?.addEventListener('click', async () => {
+    let freed = 0;
+    if (scope === 'thumbnail') freed = clearThumbWork({ removeFace: document.getElementById('cleanFaceCb')?.checked });
+    else if (scope === 'seo') freed = clearSeoWork(document.getElementById('cleanSeoAllCb')?.checked ? 'all' : 'video', v?.id).freed;
+    else {
+      freed = clearThumbWork() + clearSeoWork('all').freed + clearOtherWork();
+      freeBlobCache();
+      await purgeOldSwCaches();
+    }
+    saveState();
+    closeModal();
+    if (scope === 'fresh') { showToast(`✨ ${fmtBytes(freed)} खाली — ऐप फ्रेश होकर दोबारा खुल रहा है...`); setTimeout(() => location.reload(), 900); return; }
+    renderAll();
+    showToast(`🧹 साफ़! ${fmtBytes(freed)} खाली हुआ`);
+  });
+}
+function renderCleanCard(scope) {
+  const bytes = measureWork(scope);
+  const v = getSelectedVideo();
+  const isThumb = scope === 'thumbnail';
+  const done = isThumb ? Boolean(state.thumbLab.doneAt) : Boolean((state.seoPushSuccess && v && state.seoPushSuccess.videoId === v.id) || seoLooksApplied(v));
+  const hasWork = isThumb ? Boolean(state.thumbLab.manualTitle || state.thumbLab.concepts?.length || state.thumbLab.slots?.some(Boolean) || bytes > 4096) : Boolean(hasSeoDraft(v) || state.abTitles?.length || state.chapterPinResult);
+  return `
+    <div class="clean-card relative overflow-hidden rounded-2xl border ${done ? 'border-emerald-300 bg-gradient-to-br from-emerald-50 via-white to-teal-50' : 'border-warmborder bg-gradient-to-br from-[#F7F6F2] via-white to-stone-50'} p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+      <div class="flex items-center gap-3 flex-1 min-w-0">
+        <div class="w-11 h-11 shrink-0 rounded-2xl flex items-center justify-center text-xl ${done ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-200' : 'bg-white border border-warmborder'}">${done ? '✅' : '🧹'}</div>
+        <div class="min-w-0">
+          <div class="text-xs font-extrabold text-ink">${done ? (isThumb ? 'थंबनेल YouTube पर पहुँच गया!' : 'SEO YouTube पर लग चुका है!') : 'काम पूरा हो गया?'}</div>
+          <div class="text-[11px] text-muted leading-snug">${done ? 'अब इसका ड्राफ़्ट डेटा हटाकर ऐप हल्का करें। YouTube का डेटा सुरक्षित रहेगा।' : `YouTube पर अपलोड होने के बाद ${isThumb ? 'थंबनेल' : 'SEO'} का बचा डेटा एक टैप में हटाएँ।`}
+            <span class="inline-block ml-1 px-1.5 py-0.5 rounded-md bg-white border border-warmborder text-[10px] font-bold text-ink">📦 ${hasWork ? fmtBytes(bytes) : 'खाली'}</span></div>
+        </div>
+      </div>
+      <button type="button" data-clean-scope="${scope}" class="clean-open-btn shrink-0 px-4 py-2.5 rounded-xl text-xs font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 shadow-md shadow-emerald-200/60 active:scale-95 transition ${hasWork ? '' : 'opacity-50 pointer-events-none'}">✨ काम पूरा — साफ़ करें</button>
+    </div>`;
+}
+function renderAppHealthCard() {
+  const parts = [['🖼️ थंबनेल ड्राफ़्ट', measureWork('thumbnail')], ['🔎 SEO ड्राफ़्ट', measureWork('seo')], ['📝 स्क्रिप्ट/ट्रेंड/चैट/लॉग', measureWork('other')]];
+  const yt = cleanBytes(state.savedChannels) + cleanBytes(state.videos);
+  const work = parts.reduce((n, p) => n + p[1], 0);
+  return `
+    <div class="bento-card p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-sm font-bold text-ink">✨ App Health — Clean Engine</h2>
+        <label class="flex items-center gap-2 text-[11px] font-bold text-ink cursor-pointer"><input type="checkbox" id="autoCleanCb" ${state.autoClean !== false ? 'checked' : ''} class="rounded"> Auto-Clean (काम पूरा होते ही)</label>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+        ${parts.map(([l, b]) => `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-muted">${l}</div><div class="text-sm font-extrabold text-ink">${fmtBytes(b)}</div></div>`).join('')}
+        <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-emerald-700">🔒 YouTube डेटा (सुरक्षित)</div><div class="text-sm font-extrabold text-emerald-800">${fmtBytes(yt)}</div></div>
+      </div>
+      <p class="text-[11px] text-muted leading-snug">Auto-Clean अपने-आप हटाता है: YouTube पर लग चुका SEO ड्राफ़्ट, अपलोड हो चुके थंबनेल का ड्राफ़्ट (30 मिनट बाद), 7 दिन पुराना थंबनेल ड्राफ़्ट, बिना चुनी फ़ोटो का cache। आख़िरी सफ़ाई: ${state.lastAutoCleanAt ? new Date(state.lastAutoCleanAt).toLocaleString() : '—'}</p>
+      <div class="flex flex-col sm:flex-row gap-2">
+        <button type="button" id="runAutoCleanNowBtn" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🧹 अभी Smart Clean चलाएँ</button>
+        <button type="button" data-clean-scope="fresh" class="clean-open-btn flex-1 py-2.5 rounded-xl text-xs font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 shadow-md shadow-emerald-200/60">✨ पूरा ऐप फ्रेश करें (${fmtBytes(work)})</button>
+      </div>
+    </div>`;
+}
+
 function launchPaidBridge(target, video = getSelectedVideo(), purpose = 'Full Diagnosis & SEO Fix') {
   const prompt = buildBridgePrompt(video, purpose);
   sendToChromeBridgeExtension(target, prompt, []);
@@ -2684,7 +2851,8 @@ async function applyFixToYouTube(videoId, opts = {}) {
       }
       if (!tRes.ok) throw new Error(`Thumbnails API ${tRes.status}`);
       thumbUpdatedNow = true;
-      v.thumbUrl = opts.newThumbnailDataUrl;
+      v.thumbUrl = lightThumbUrl({ ...v, thumbUrl: opts.newThumbnailDataUrl });
+      state.thumbLab.doneAt = Date.now();
       v.thumbAudit = { ...(v.thumbAudit || {}), score: 90, verdict: 'strong', badgeHindi: '✅ नया थंबनेल YouTube पर अपलोड हो गया' };
     } catch (terr) {
       showToast(`SEO तो अपडेट हुआ, पर Thumbnail अपलोड एरर: ${terr.message}`, 'error');
@@ -2742,7 +2910,8 @@ async function applyFixToYouTube(videoId, opts = {}) {
     message: allFixed
       ? `✅ Complete Live Fix Verified! SEO${thumbUpdatedNow ? ' + Thumbnail' : ''}${commentPosted ? ' + Comment' : ''} YouTube पर अपडेट होकर 14-दिन मॉनिटरिंग में जुड़ गया।`
       : `✅ SEO YouTube पर अपडेट हो गया! अब Thumbnail ठीक करें ताकि पूरा फिक्स लॉक हो सके।`,
-    time: new Date().toLocaleTimeString()
+    time: new Date().toLocaleTimeString(),
+    at: Date.now()
   };
   saveState();
   addLog('SEO Surgeon', `${allFixed ? 'Complete Live Fix' : 'Partial SEO Fix'} on "${v.title.slice(0, 32)}..."`, 'emerald');
@@ -8251,6 +8420,7 @@ function renderSeoView() {
         </div>
       ` : ''}
     </div>
+    ${renderCleanCard('seo')}
   `;
 }
 
@@ -9364,6 +9534,7 @@ function renderThumbnailView() {
         </div>
       </div>
     </div>
+    ${renderCleanCard('thumbnail')}
   `;
 }
 
@@ -10351,6 +10522,7 @@ function renderAutopilotView() {
         </div>
       </div>
     </div>
+    ${renderAppHealthCard()}
   `;
 }
 
@@ -10406,6 +10578,9 @@ function renderAll() {
   bindViewEvents();
   upgradeNativeSelectsToPremium(main);
   closeSsiroSelectPortal();
+  main.querySelectorAll('.clean-open-btn').forEach(b => b.addEventListener('click', () => openCleanConfirm(b.getAttribute('data-clean-scope'))));
+  document.getElementById('autoCleanCb')?.addEventListener('change', e => { state.autoClean = e.target.checked; saveState(); showToast(e.target.checked ? 'Auto-Clean चालू' : 'Auto-Clean बंद', 'info'); });
+  document.getElementById('runAutoCleanNowBtn')?.addEventListener('click', () => { const wasOff = state.autoClean === false; state.autoClean = true; const r = autoSenseClean(); if (wasOff) state.autoClean = false; renderAll(); if (!r?.done?.length) showToast(`🧹 Smart Clean पूरा — ${fmtBytes(r?.freed || 0)} खाली`); });
 }
 
 function stopSsiroSmartLoops() {
@@ -12769,7 +12944,7 @@ function bindViewEvents() {
         throw new Error('OAuth token expired (401) — reconnect Google Auth');
       }
       if (!res.ok) throw new Error(`Thumbnails API ${res.status}`);
-      v.thumbUrl = dataUrl;
+      v.thumbUrl = lightThumbUrl({ ...v, thumbUrl: dataUrl });
       v.thumbAudit = { ...(v.thumbAudit || {}), score: 90, verdict: 'strong', badgeHindi: '✅ नया थंबनेल YouTube पर अपलोड हो गया' };
       const existingRec = state.fixHistory?.[v.id];
       const seoAlreadyOk = existingRec?.seoFixed || auditSeoMetadata(v.title, v.description, v.tags).overall >= 68;
@@ -12777,6 +12952,8 @@ function bindViewEvents() {
       v.applied = Boolean(seoAlreadyOk);
       v.lastEditedAt = new Date().toISOString();
       saveState();
+      v.thumbUrl = lightThumbUrl(v);
+      state.thumbLab.doneAt = Date.now();
       addLog('Thumbnail Lab', `Pushed Slot ${slotLetter} live to YouTube (${v.id})!`, 'emerald');
       showToast(seoAlreadyOk ? `Slot ${slotLetter} uploaded live to YouTube! 14-day Impact Tracking started.` : `Slot ${slotLetter} uploaded live to YouTube! अब SEO भी पूरा करें।`);
     } catch (err) {
@@ -14068,7 +14245,7 @@ renderAll();
 try { if (document.fonts?.load) ['Khand', 'Anton', 'Bebas Neue', 'Montserrat', 'Noto Sans Devanagari', 'Plus Jakarta Sans'].forEach(f => document.fonts.load(`700 48px "${f}"`, 'अआक AB').catch(() => {})); } catch (e) {}
 initVaultKey().then(() => { loadState(); saveState(); try { renderAll(); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
-  .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); });
+  .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
 let deferredPwaPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
