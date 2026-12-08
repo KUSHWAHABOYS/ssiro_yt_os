@@ -4212,6 +4212,47 @@ function renderFontBlueprintDataUrl(hookRaw, fontFam = 'Khand', lineMode = '2lin
   } catch (e) { return null; }
 }
 
+// Per-format rules for 3 situations: both people photos / creator photo only / no people photos.
+// Never invent the face of a real person: without a photo, use the claim, evidence or an anonymous silhouette.
+const THUMB_FORMAT_PLAYBOOK = {
+  documentary: {
+    full: 'Real evidence (artifact / inscription / monument) is the hero in the centre-third; creator on one side third reacting with curiosity; second person small or omitted.',
+    host: 'Real evidence is the hero; creator on one side third, looking at or gesturing toward it.',
+    none: 'The real evidence or historical site alone is the hero, dramatic museum-style light, strong depth. No presenter.'
+  },
+  debate: {
+    full: 'Clean face-off: creator on one half, second person on the other, both faces large and sharp, a subtle diagonal divider or contrast-light split between them. Creator calm and confident; second person neutral and dignified (never mocked or made ugly).',
+    host: 'Creator vs CLAIM: creator on one half; the other half shows the disputed claim as an object (a book, a torn page, a phone/post shape WITHOUT readable text) or the evidence that answers it. Do NOT invent the opponent\'s face.',
+    none: 'Claim vs Evidence split: one half = symbol of the claim (book / statue / object in cold light), other half = the real evidence in warm light. Optionally two anonymous dark silhouettes facing each other. Never invent real people.'
+  },
+  podcast: {
+    full: 'Host and guest seated at studio microphones, both faces large, warm studio bokeh behind, eye-level 50mm look.',
+    host: 'Creator at a studio microphone, close-up; the guest side shows an empty chair, a soft silhouette or the topic object. Do not invent a guest face.',
+    none: 'Premium studio microphone close-up with the topic object or symbol softly lit behind. No invented faces.'
+  },
+  explainer: {
+    full: 'One big clear subject that explains the idea; creator pointing toward it; second person only if essential.',
+    host: 'One big clear subject or simple visual comparison; creator on one side third pointing at it.',
+    none: 'One big clear subject or a simple two-part visual comparison (before/after, this vs that). Clean background.'
+  },
+  news: {
+    full: 'Personality close-up of the attached person(s) beside the event visual; neutral, factual tone.',
+    host: 'Creator as analyst on one side third, the event / place / document visual on the other.',
+    none: 'The event, place or document visual as hero, factual and calm. No invented personalities.'
+  },
+  mystery_rev: {
+    full: 'Dark atmospheric scene; the mystery object partly lit in the centre; creator with a curious (not terrified) look on a side third.',
+    host: 'Mystery object partly lit as hero; creator curious on one side third.',
+    none: 'Mystery object or place partly revealed by a single light beam in darkness. No supernatural fakery.'
+  }
+};
+const THUMB_NICHE_PALETTES = [
+  [/tech|ai|software|app/i, 'graphite black + electric cyan + white'],
+  [/finance|business|money|stock/i, 'charcoal + emerald green + gold'],
+  [/science|space|physics/i, 'deep space navy + cyan + warm amber']
+];
+const THUMB_SENSITIVITY_RULES = 'Respect every community, religion, caste, region and person: no mocking or caricature of real people, no insulting depiction of deities or sacred symbols, no gore or violence, no party flags or political logos unless they are in the attached evidence, no fake quotes.';
+
 const THUMB_PALETTES = {
   exposing: ['charcoal black + signal red + clean white', 'deep navy + warning yellow + white'],
   debate: ['split warm amber vs cool teal + white', 'charcoal + signal yellow + white'],
@@ -4232,15 +4273,20 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const moodKey = (tl.mood && tl.mood !== 'auto') ? tl.mood : intent.mood;
   const moodDir = YT_MOOD_DIRECTIVES[moodKey] || YT_MOOD_DIRECTIVES.curiosity;
   const sc = (vr.shortCode || vr.id || 'A').toUpperCase();
-  const palettes = THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary;
+  const nichePal = THUMB_NICHE_PALETTES.find(([re]) => re.test(`${cls?.niche || ''} ${cls?.subNiche || ''}`));
+  const palettes = nichePal ? [nichePal[1], ...(THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary).slice(0, 1)] : (THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary);
+  const overlayText = (tl.textMode || 'overlay') === 'overlay';
   const isVertical = Number(pxH) > Number(pxW);
   const hasHost = Boolean(tl.hostPhoto);
   const hasOpp = Boolean(tl.opponentPhoto);
   const evidenceCount = (tl.selectedWikiUrls || []).slice(0, 3).length;
+  const play = THUMB_FORMAT_PLAYBOOK[fmtObj.id] || THUMB_FORMAT_PLAYBOOK.documentary;
+  const assetCase = hasHost && hasOpp ? 'full' : hasHost ? 'host' : 'none';
+  const formatRule = (assetCase === 'full' ? play.full : assetCase === 'host' ? play.host : play.none) + (!hasHost && hasOpp ? ' The attached person photo is the second subject; do not invent the creator.' : '');
 
   const imgLines = [];
   if (hasHost) imgLines.push('- The FIRST attached image is the CREATOR (channel host). He must appear with his exact same face, glasses, beard, skin tone and hairstyle — same identity, only lighting and expression may change.');
-  imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (${fontName} Bold). Never place the sheet itself in the thumbnail.`);
+  if (!overlayText) imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (${fontName} Bold). Never place the sheet itself in the thumbnail.`);
   if (hasOpp) imgLines.push('- One attached image is a SECOND PERSON portrait (the person/claim being answered). Keep his exact identity; place him on the opposite side of the creator.');
   if (evidenceCount) imgLines.push(`- The other attached image(s) are REAL EVIDENCE photos (artifact / inscription / monument / book). Use the most powerful one as the proof element. Keep it authentic — never redraw, re-letter or invent its inscription, script or details.`);
   if (!hasHost) imgLines.push('- No creator photo is attached: do NOT invent a presenter. Make the evidence or the historical subject the hero.');
@@ -4264,6 +4310,7 @@ OUTPUT: generate exactly ONE finished thumbnail image now. Do not ask questions,
 - Video title: "${String(title || '').slice(0, 120)}"
 - Context: "${String(facts || title || '').replace(/\s+/g, ' ').slice(0, 300)}"
 - Emotion: ${intent.label} — ${intent.rule}
+- Format: ${fmtObj.name} — ${formatRule}
 - Variant ${sc} starting idea: ${concept?.whatIsShown || vr.angle || 'creator reacting to the key proof'}. Suggested layout (adapt freely, colours follow section 4): ${getThumbPosePatternSpec(sc, fmtObj.id, cls, intent.id, tl.patternOverride)}
 - Mood: ${moodDir}
 
@@ -4274,11 +4321,12 @@ ${imgLines.join('\n')}
 4. ART DIRECTION — you decide the final layout using these rules in order
 - ONE focal point: the creator's expressive face OR the key evidence fills 35–50% of the frame height.
 - Maximum 3 elements: hero, proof, headline. Remove everything else (no collage clutter, no extra icons).
-- Rule of thirds. Put the headline in the cleanest, darkest area. Keep 5% margin on all edges${isVertical ? ' and keep the top 12% and bottom 20% free of important content (Shorts UI)' : ' and keep the bottom-right corner (18% wide × 12% high) empty for the YouTube timestamp'}.
+- Rule of thirds. ${overlayText ? 'Leave the headline area (about 45% of the width on the side away from the main face) clean and darker, with low detail.' : 'Put the headline in the cleanest, darkest area.'} Keep 5% margin on all edges${isVertical ? ' and keep the top 12% and bottom 20% free of important content (Shorts UI)' : ' and keep the bottom-right corner (18% wide × 12% high) empty for the YouTube timestamp'}.
 - Depth: sharp subject in front, background darker by ~1.5 stops with soft natural blur (f/2.8 look), subtle rim light separating subject from background.
 - Colour: choose the ONE palette below that best matches the evidence photo and the emotion (do not default to blue-and-gold every time): ${palettes.join(' | ')}. Two dominant colours + one accent; the accent is used for headline line 1 and one highlight only.
 - Face: genuine expression matching the emotion, eyes sharp with catchlights, looking toward the proof or the viewer.
 - ${respect}${heritage}
+- ${THUMB_SENSITIVITY_RULES}
 
 5. PREMIUM QUALITY (non-negotiable)
 - Photorealistic high-end editorial photo, like the best documentary channels on YouTube. NOT cartoon, NOT painting, NOT 3D render, NOT plastic AI skin.
@@ -4286,16 +4334,68 @@ ${imgLines.join('\n')}
 - Professional colour grade: deep clean blacks (no milky haze), strong but natural contrast, vivid accent colour, gentle vignette.
 - Full-HD clarity: no noise, no blur, no compression artifacts, no watermark, no logo, no border.
 
-6. HEADLINE TEXT — render character-perfect
+${overlayText ? `6. NO TEXT IN THE IMAGE
+- Do NOT write any text, letters, numbers, captions or logos anywhere. The exact Hindi headline "${h1}${h2 ? ' / ' + h2 : ''}" will be added afterwards in the real font, so keep its area clean (see section 4).` : `6. HEADLINE TEXT — render character-perfect
 ${h2 ? `- Line 1: "${h1}" — accent colour of the chosen palette (default golden yellow #FFD700)\n- Line 2: "${h2}" — pure white #FFFFFF` : `- Single line only: "${h1}" — accent colour (default golden yellow #FFD700). Do not add a second line.`}
 - Copy the text EXACTLY: same Devanagari letters, every matra, half-letter and nukta, same punctuation. No translation, no extra words.
 - Style: heavy bold ${fontName} lettering like the font sheet, thick dark outline + soft drop shadow; line 1 height ≈ ${isVertical ? '9–11' : '18–22'}% of the image height; aligned to the empty side; never covering faces or the key evidence.
-- No other text anywhere in the image.
+- No other text anywhere in the image.`}
 
 7. AVOID
 - Extra people, fake symbols, invented scripts or numbers, unreadable small text, busy backgrounds, neon outline boxes, emoji, stock-photo look, distorted hands or faces.
 
-FINAL CHECK before output: text spelled exactly as given • faces identical to attached photos • corner/safe zones clear • readable at phone size. Then output the single image.`;
+FINAL CHECK before output: ${overlayText ? 'no text anywhere • headline area clean' : 'text spelled exactly as given'} • faces identical to attached photos • corner/safe zones clear • readable at phone size. Then output the single image.`;
+}
+
+// Puts the exact headline on a generated image using the REAL font (no AI letter-guessing).
+async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
+  const fontFam = String(opts.font || 'Khand').replace(' Bold', '');
+  try { await Promise.all([document.fonts.load(`700 120px "${fontFam}"`, line1 + line2), document.fonts.load('700 120px "Noto Sans Devanagari"', line1 + line2)]); } catch (e) {}
+  const img = new Image();
+  await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = srcUrl; });
+  const vertical = img.height > img.width;
+  const W = vertical ? 1080 : 1280;
+  const H = Math.round(W * img.height / img.width);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, W, H);
+  // choose the calmer side (less detail) for the text
+  let side = opts.side || 'auto';
+  if (side === 'auto' && !vertical) {
+    const detail = (x0) => {
+      const d = ctx.getImageData(x0, Math.round(H * 0.1), Math.round(W * 0.42), Math.round(H * 0.8)).data;
+      let sum = 0, n = 0;
+      for (let i = 4; i < d.length; i += 16) { sum += Math.abs(d[i] - d[i - 4]) + Math.abs(d[i + 1] - d[i - 3]); n++; }
+      return sum / Math.max(1, n);
+    };
+    side = detail(0) <= detail(Math.round(W * 0.58)) ? 'left' : 'right';
+  }
+  const lines = [String(line1 || '').trim(), String(line2 || '').trim()].filter(Boolean);
+  const boxW = vertical ? W * 0.88 : W * 0.46;
+  const startY = vertical ? H * 0.60 : H * 0.22;
+  // readability scrim
+  const g = vertical ? ctx.createLinearGradient(0, H * 0.45, 0, H) : (side === 'left' ? ctx.createLinearGradient(0, 0, W * 0.6, 0) : ctx.createLinearGradient(W, 0, W * 0.4, 0));
+  g.addColorStop(0, 'rgba(0,0,0,0.62)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  let y = startY;
+  const colors = [opts.accent || '#FFD700', opts.second || '#FFFFFF'];
+  lines.forEach((txt, i) => {
+    let size = Math.round(H * (vertical ? 0.10 : (i === 0 ? 0.20 : 0.17)));
+    ctx.font = `700 ${size}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+    while (ctx.measureText(txt).width > boxW && size > 24) { size -= 4; ctx.font = `700 ${size}px "${fontFam}", "Noto Sans Devanagari", sans-serif`; }
+    const tw = ctx.measureText(txt).width;
+    const x = vertical ? (W - tw) / 2 : (side === 'left' ? W * 0.05 : W * 0.95 - tw);
+    y += size;
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = size * 0.18; ctx.shadowOffsetY = size * 0.06;
+    ctx.lineWidth = Math.max(6, size * 0.13); ctx.strokeStyle = '#000000'; ctx.strokeText(txt, x, y);
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = colors[i] || '#FFFFFF'; ctx.fillText(txt, x, y);
+    y += size * 0.12;
+  });
+  let q = 0.92, out = c.toDataURL('image/jpeg', q);
+  while (out.length * 0.75 > 1.9 * 1024 * 1024 && q > 0.6) { q -= 0.08; out = c.toDataURL('image/jpeg', q); } // YouTube 2 MB limit
+  return out;
 }
 
 function stripPromptGatesForDirectApi(fullPrompt = '') {
@@ -4705,7 +4805,7 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
       systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
 {
   "topicBrief": "3 crisp Hindi/Hinglish sentences explaining what this video covers, key facts/figures, and visual mood",
-  "recommendedFormat": "documentary | debate | podcast | explainer | biographical | listicle",
+  "recommendedFormat": "documentary | debate | podcast | explainer | news | mystery_rev",
   "recommendedIntent": "exposing | shock | tribute | debate | documentary",
   "curiosityQuestion": "sharp viewer hook question",
   "bestVisualAnchor": "strongest foreground visual proof + person",
@@ -4722,7 +4822,7 @@ STRICT RULES:
 0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number.
 1. "concepts" MUST have EXACTLY 6 distinct items covering diverse ${fmtObj.name} angles (${fmtObj.subStyles.slice(0, 6).map(s => s.name).join(', ')}).
 2. "hooks" MUST be **2–4 words TOTAL** (e.g. "4500 साल | DNA सच!" or "1 सवाल | जवाब गायब!"). NEVER use clichés like "असली सच", "सबसे बड़ा रहस्य", "99% लोग", "पूरा विश्लेषण".`,
-      userPrompt: `Title: ${topicTitle}\nFormat: ${fmtObj.name} (${activeSub.name})\nIntent: ${intentObj.label} (${intentObj.rule})\nNiche: ${cls.niche}\n${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sourceFacts.slice(0, 2800)}`,
+      userPrompt: `Title: ${topicTitle}\nFormat: ${fmtObj.name} (${activeSub.name})\nIntent: ${intentObj.label} (${intentObj.rule})\nNiche: ${cls.niche}\nAvailable photos: creator=${tl.hostPhoto ? 'yes' : 'NO'}, second person=${tl.opponentPhoto ? 'yes' : 'NO'}, evidence photos=${(tl.selectedWikiUrls || []).length}. Concepts must be possible with these photos — never require a face that is not available.\n${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sourceFacts.slice(0, 2800)}`,
       demoFallbackFn: () => JSON.stringify({
         curiosityQuestion: `${topicTitle} का असली प्रमाण क्या है?`,
         bestVisualAnchor: activeSub.blueprint,
@@ -8915,6 +9015,7 @@ function renderThumbnailView() {
                   </label>
                   <div class="flex items-center justify-between gap-1 text-[10px]">
                     <span class="${slotSrc ? 'text-emerald-700 font-semibold' : 'text-muted'} truncate">${slotSrc ? '● Loaded' : 'Empty'}</span>
+                    ${slotSrc ? `<button type="button" data-realfont-slot="${idx}" class="realfont-slot-btn px-2 py-0.5 rounded bg-amber-100 border border-amber-300 hover:border-ink text-[10px] font-bold text-ink shrink-0" title="असली फ़ॉन्ट में सही हिंदी हेडलाइन लगाएँ">🔤 Real Font</button>` : ''}
                     <button type="button" data-paste-slot="${idx}" class="paste-slot-btn px-2 py-0.5 rounded bg-white border border-warmborder hover:border-ink text-[10px] font-bold text-ink shrink-0">📋 Paste</button>
                   </div>
                 </div>
@@ -8922,7 +9023,13 @@ function renderThumbnailView() {
             }).join('')}
           </div>
 
-          <div class="flex items-center justify-end">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-[11px] font-bold text-ink flex items-center gap-1.5">हेडलाइन टेक्स्ट:
+              <select id="thumbTextModeSel" class="px-2 py-1 rounded-lg border border-warmborder bg-white text-[11px]">
+                <option value="overlay" ${(tl.textMode || 'overlay') === 'overlay' ? 'selected' : ''}>✅ Real Font (ऐप लगाएगा — 100% सही)</option>
+                <option value="ai" ${tl.textMode === 'ai' ? 'selected' : ''}>AI ख़ुद लिखे (गलती संभव)</option>
+              </select>
+            </label>
             <button type="button" id="compareArenaVisionBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-ink hover:bg-zinc-800 text-white shadow-xs">
               ⚖️ AI Vision Compare All
             </button>
@@ -11655,7 +11762,7 @@ function bindViewEvents() {
     const fontFam = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
     const fontPng = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line');
     const wikiDataUrls = await Promise.all((tl.selectedWikiUrls || []).slice(0, 3).map(u => urlToCompressedDataUrl(u, 900)));
-    return [tl.hostPhoto, fontPng, tl.opponentPhoto, ...wikiDataUrls].filter(s => s && String(s).startsWith('data:image/')).slice(0, 6);
+    return [tl.hostPhoto, (tl.textMode || 'overlay') === 'overlay' ? null : fontPng, tl.opponentPhoto, ...wikiDataUrls].filter(s => s && String(s).startsWith('data:image/')).slice(0, 6);
   };
 
   // Direct In-App AI Image Generation (Nano Banana 2.1 / 3.1 / 2.5 + OpenRouter fallback)
@@ -11862,7 +11969,7 @@ function bindViewEvents() {
 
       // Use pre-cached DataURLs so images are ready SYNCHRONOUSLY before opening ChatGPT/Gemini
       const wikiCached = (tl.selectedWikiUrls || []).slice(0, 3).map(u => tl.wikiDataUrlCache?.[u]).filter(Boolean);
-      const imgs = [tl.hostPhoto, fontPngNow, tl.opponentPhoto, ...wikiCached].filter(s => s && String(s).startsWith('data:image/'));
+      const imgs = [tl.hostPhoto, (tl.textMode || 'overlay') === 'overlay' ? null : fontPngNow, tl.opponentPhoto, ...wikiCached].filter(s => s && String(s).startsWith('data:image/'));
 
       const targetUrl = target === 'gemini'
         ? 'https://gemini.google.com/app'
@@ -11936,6 +12043,31 @@ function bindViewEvents() {
       r.onload = ev => { state.thumbLab.slots[idx] = ev.target.result; state.thumbLab.winnerSlot = idx; state.thumbLab.arenaReview = null; showToast(`Slot ${['A','B','C'][idx]} thumbnail loaded!`); renderAll(); };
       r.readAsDataURL(f);
     });
+  });
+  document.getElementById('thumbTextModeSel')?.addEventListener('change', (e) => {
+    state.thumbLab.textMode = e.target.value;
+    saveState();
+    showToast(e.target.value === 'overlay' ? 'AI अब बिना टेक्स्ट इमेज बनाएगा — फिर 🔤 Real Font से असली फ़ॉन्ट लगाएँ।' : 'AI ख़ुद हेडलाइन लिखेगा (हिंदी मात्राओं में गलती संभव)।');
+  });
+  document.querySelectorAll('.realfont-slot-btn').forEach(btn => {
+    btn.addEventListener('click', () => withButtonLoading(btn, '...', async () => {
+      const tl = state.thumbLab;
+      const idx = Number(btn.getAttribute('data-realfont-slot'));
+      tl.slotsRaw = tl.slotsRaw || [];
+      tl.slotsComposed = tl.slotsComposed || [];
+      const raw = sanitizeImageUrl((tl.slotsComposed[idx] && tl.slotsComposed[idx] === tl.slots[idx] && tl.slotsRaw[idx]) || tl.slots[idx]);
+      if (!raw) return;
+      const vr = (tl.variants || []).find(x => x.id === ['A', 'B', 'C'][idx]) || (tl.variants || [])[0] || {};
+      const hk = splitHookIntoTwoLines(String(tl.customLockedHook || '').trim() || `${vr.hook1 || ''} | ${vr.hook2 || ''}`);
+      if (!hk.line1) { showToast('पहले Thumbnail Lab में हेडलाइन/हुक चुनें।', 'error'); return; }
+      const fontFam = (tl.detected?.font || (tl.selectedFont && tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '').split('/')[0].trim();
+      try {
+        tl.slotsRaw[idx] = raw; // keep the clean original so text can be re-applied without stacking
+        tl.slots[idx] = tl.slotsComposed[idx] = await composeRealFontThumbnail(raw, hk.line1, tl.lineMode === '1line' ? '' : hk.line2, { font: fontFam });
+        saveState(); renderAll();
+        showToast(`Slot ${['A', 'B', 'C'][idx]}: असली ${fontFam} फ़ॉन्ट में हेडलाइन लग गई!`);
+      } catch (e) { showToast('टेक्स्ट नहीं लग पाया — इमेज दोबारा लगाएँ।', 'error'); }
+    }));
   });
   document.querySelectorAll('.paste-slot-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
