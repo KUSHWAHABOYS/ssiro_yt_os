@@ -159,6 +159,11 @@
       70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
       100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
     }
+    @keyframes ssiroSlideIn {
+      from { opacity: 0; transform: translateX(14px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .ssiro-slide-in { animation: ssiroSlideIn 0.35s ease-out; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -436,6 +441,7 @@ const REVENUE_RPM_PRESETS = {
 
 const AGENT_MODULES = [
   { id: 'dashboard', label: 'Command Home', sub: 'Bento Overview', icon: 'layout-grid', status: 'Live', hindi: 'यहाँ आपके पूरे चैनल की हेल्थ, कमज़ोर वीडियो के फ़िक्स, लाइव स्ट्रीम कट्स और 24/7 एजेंट की रिपोर्ट एक साथ दिखती है।' },
+  { id: 'impact', label: 'Impact & Fixed', sub: 'CTR, ROI & Wait Log', icon: 'trending-up', status: 'ROI', hindi: 'यहाँ उन सभी वीडियो का स्थायी रिकॉर्ड दिखता है जिन पर सॉफ्टवेयर ने काम किया है — 14-दिन का वेट पीरियड, पहले vs बाद का CTR, व्यूज़ और परफॉर्मेंस स्कोर।' },
   { id: 'full_audit', label: 'Channel Full Audit', sub: 'Analytics, Brain & Plan', icon: 'clipboard-check', status: 'Live', hindi: 'यहाँ YouTube का असली एनालिटिक्स डेटा, चैनल का प्रारूप/स्किल मेमोरी, सभी एजेंट्स की रिपोर्ट और आगे बढ़ने का डेली प्लान मिलता है।' },
   { id: 'doctor', label: 'Channel Doctor', sub: 'Retention X-Ray', icon: 'stethoscope', status: 'Active', hindi: 'हर वीडियो का Health Score, Retention Drop-off और Views Velocity देखकर बताता है कि वीडियो क्यों नहीं चल रहा।' },
   { id: 'seo', label: 'SEO Surgeon', sub: 'Title, Desc, Tags', icon: 'wand-2', status: '3 Ready', hindi: 'कमज़ोर टाइटल, डिस्क्रिप्शन, टैग्स, हैशटैग और चैप्टर्स को Before vs After दिखाकर 1-क्लिक में YouTube पर ठीक करता है।' },
@@ -662,6 +668,11 @@ let state = {
   chapterPinResult: null,
   playlistClusters: [],
   commentScope: 'channel',
+  commentFilter: 'pending',
+  repliedComments: {},
+  fixHistory: {},
+  dashShowcaseIdx: 0,
+  dashFixTickerIdx: 0,
   fullAuditReport: null,
   seoToggles: { beforeDesc: false, beforeTags: false, afterDesc: true, afterTags: false },
   seoPushSuccess: null,
@@ -896,7 +907,7 @@ function classifyYouTubeVideoType(item, shortsSet = new Set(), liveSet = new Set
 }
 
 function normalizeCachedVideos(videos = [], channelTypeVersion = 0) {
-  return (videos || []).map(vid => {
+  const mapped = (videos || []).map(vid => {
     const dur = parseIsoDuration(vid.duration || '');
     const ver = Number(vid.typeVerified || channelTypeVersion || 0);
     let fixedType = vid.type || 'Video';
@@ -909,6 +920,7 @@ function normalizeCachedVideos(videos = [], channelTypeVersion = 0) {
     }
     return { ...vid, duration: dur.formatted, type: fixedType, isLive: fixedType === 'Live' };
   });
+  return typeof hydrateVideosWithFixHistory === 'function' ? hydrateVideosWithFixHistory(mapped) : mapped;
 }
 
 function loadState() {
@@ -952,6 +964,9 @@ function loadState() {
     if (typeof saved.repurposeFocus === 'string') state.repurposeFocus = saved.repurposeFocus;
     if (saved.repurposePosted && typeof saved.repurposePosted === 'object') state.repurposePosted = saved.repurposePosted;
     if (saved.repurposeResult) state.repurposeResult = saved.repurposeResult;
+    if (saved.fixHistory && typeof saved.fixHistory === 'object') state.fixHistory = saved.fixHistory;
+    if (saved.repliedComments && typeof saved.repliedComments === 'object') state.repliedComments = saved.repliedComments;
+    if (saved.commentScope) state.commentScope = saved.commentScope;
     if (saved.revenueNiche) state.revenueNiche = saved.revenueNiche;
     if (saved.revenueCurrency) state.revenueCurrency = saved.revenueCurrency;
     if (saved.clipperLab && typeof saved.clipperLab === 'object') {
@@ -996,6 +1011,9 @@ function saveState() {
       repurposeFocus: (state.repurposeFocus || '').slice(0, 140),
       repurposePosted: Object.fromEntries(Object.entries(state.repurposePosted || {}).slice(-7)),
       repurposeResult: state.repurposeResult,
+      fixHistory: state.fixHistory || {},
+      repliedComments: Object.fromEntries(Object.entries(state.repliedComments || {}).slice(-250)),
+      commentScope: state.commentScope || 'channel',
       pcEngineUrl: state.pcEngine.url,
       clipperLab: {
         platform: state.clipperLab.platform,
@@ -1238,16 +1256,203 @@ function getActiveProviders() {
   return state.providers.filter(p => p.enabled && p.apiKey && p.apiKey.trim().length > 6);
 }
 
+const FIX_COOLDOWN_DAYS = 14;
+
+function computeVideoPerformanceScore(v = {}) {
+  const ctr = Number(v.ctr || 0);
+  const ret = Number(v.avgRetention || 0);
+  const health = Number(v.healthScore || 0);
+  const views = Number(v.views || 0);
+  const viewPts = views <= 0 ? 0 : Math.min(25, Math.round(Math.log10(views + 1) * 5));
+  const ctrPts = ctr > 0 ? Math.min(30, Math.round(ctr * 3.8)) : 10;
+  const retPts = Math.min(25, Math.round((ret / 65) * 25));
+  const healthPts = Math.min(20, Math.round((health / 100) * 20));
+  return Math.max(0, Math.min(100, viewPts + ctrPts + retPts + healthPts));
+}
+
+function recordVideoFixInHistory(v, fixType = 'SEO Fix', beforeSnap = null) {
+  if (!v || !v.id) return null;
+  if (!state.fixHistory || typeof state.fixHistory !== 'object') state.fixHistory = {};
+  const existing = state.fixHistory[v.id];
+  const baseCtr = beforeSnap?.ctr !== undefined ? Number(beforeSnap.ctr) : Number(v.ctr || 0);
+  const baseViews = beforeSnap?.views !== undefined ? Number(beforeSnap.views) : Number(v.views || 0);
+  const baseRet = beforeSnap?.avgRetention !== undefined ? Number(beforeSnap.avgRetention) : Number(v.avgRetention || 0);
+  const baseHealth = beforeSnap?.healthScore !== undefined ? Number(beforeSnap.healthScore) : Number(v.healthScore || computeVidIqSeoScore(v).total || 50);
+  const baseScore = existing?.beforeScore ?? computeVideoPerformanceScore({ ctr: baseCtr, views: baseViews, avgRetention: baseRet, healthScore: baseHealth });
+
+  const nowIso = new Date().toISOString();
+  const entry = {
+    videoId: v.id,
+    channelId: v.channelId || state.selectedChannel || 'live',
+    videoTitle: beforeSnap?.title || existing?.beforeTitle || v.title || 'Untitled Video',
+    afterTitle: String(v.optimizedTitle || v.title || ''),
+    thumbUrl: v.thumbUrl || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`,
+    fixType: existing ? `${existing.fixType.includes(fixType) ? existing.fixType : `${existing.fixType} + ${fixType}`}` : fixType,
+    fixedAt: nowIso,
+    firstFixedAt: existing?.firstFixedAt || nowIso,
+    cooldownDays: FIX_COOLDOWN_DAYS,
+    beforeCtr: existing?.beforeCtr ?? baseCtr,
+    beforeCtrEstimated: existing?.beforeCtrEstimated ?? Boolean(v.ctrEstimated),
+    beforeViews: existing?.beforeViews ?? baseViews,
+    beforeRetention: existing?.beforeRetention ?? baseRet,
+    beforeHealth: existing?.beforeHealth ?? baseHealth,
+    beforeScore: baseScore,
+    afterCtr: Number(v.ctr || 0),
+    afterViews: Number(v.views || 0),
+    afterRetention: Number(v.avgRetention || 0),
+    afterHealth: Number(v.healthScore || computeVidIqSeoScore(v).total || baseHealth),
+    afterScore: computeVideoPerformanceScore(v),
+    lastCheckedAt: nowIso,
+    forceRecheck: false,
+    aiAnalysis: existing?.aiAnalysis || ''
+  };
+  state.fixHistory[v.id] = entry;
+  return entry;
+}
+
+function getVideoFixStatus(v, fixEntry = null) {
+  const rec = fixEntry || (state.fixHistory && v?.id ? state.fixHistory[v.id] : null);
+  if (!rec) {
+    return {
+      isFixed: Boolean(v?.applied),
+      inCooldown: false,
+      daysSinceFix: 999,
+      daysLeft: 0,
+      cooldownDays: FIX_COOLDOWN_DAYS,
+      beforeScore: computeVideoPerformanceScore(v),
+      afterScore: computeVideoPerformanceScore(v),
+      scoreDelta: 0,
+      ctrDelta: 0,
+      viewsDelta: 0,
+      retDelta: 0,
+      verdict: 'unfixed',
+      verdictLabel: 'Pending Review',
+      verdictTone: 'amber',
+      needsRecheck: true
+    };
+  }
+  const fixedMs = new Date(rec.fixedAt || Date.now()).getTime();
+  const cooldownDays = Number(rec.cooldownDays || FIX_COOLDOWN_DAYS);
+  const daysSinceFix = Math.max(0, (Date.now() - fixedMs) / 86400000);
+  const inCooldown = daysSinceFix < cooldownDays && !rec.forceRecheck;
+  const daysLeft = inCooldown ? Math.max(1, Math.ceil(cooldownDays - daysSinceFix)) : 0;
+
+  const curCtr = Number(v?.ctr ?? rec.afterCtr ?? rec.beforeCtr ?? 0);
+  const curViews = Number(v?.views ?? rec.afterViews ?? rec.beforeViews ?? 0);
+  const curRet = Number(v?.avgRetention ?? rec.afterRetention ?? rec.beforeRetention ?? 0);
+  const curHealth = Number(v?.healthScore ?? rec.afterHealth ?? rec.beforeHealth ?? 60);
+  const afterScore = v ? computeVideoPerformanceScore({ ctr: curCtr, views: curViews, avgRetention: curRet, healthScore: curHealth }) : Number(rec.afterScore || rec.beforeScore || 0);
+  const beforeScore = Number(rec.beforeScore ?? computeVideoPerformanceScore({ ctr: rec.beforeCtr, views: rec.beforeViews, avgRetention: rec.beforeRetention, healthScore: rec.beforeHealth }));
+
+  const scoreDelta = afterScore - beforeScore;
+  const ctrDelta = Number((curCtr - Number(rec.beforeCtr || 0)).toFixed(1));
+  const viewsDelta = curViews - Number(rec.beforeViews || 0);
+  const retDelta = Math.round(curRet - Number(rec.beforeRetention || 0));
+
+  let verdict = 'waiting';
+  let verdictLabel = `⏳ Waiting (${Math.min(cooldownDays, Math.floor(daysSinceFix))}/${cooldownDays}d)`;
+  let verdictTone = 'amber';
+  let needsRecheck = false;
+
+  if (!inCooldown) {
+    if (rec.forceRecheck || scoreDelta <= -2 || curHealth < 62 || (ctrDelta <= -0.4 && viewsDelta < Math.max(25, rec.beforeViews * 0.08))) {
+      verdict = 'needs_recheck';
+      verdictLabel = '🔁 Needs Recheck';
+      verdictTone = 'crimson';
+      needsRecheck = true;
+    } else if (scoreDelta >= 3 || ctrDelta >= 0.3 || viewsDelta >= Math.max(40, rec.beforeViews * 0.15)) {
+      verdict = 'improved';
+      verdictLabel = `🚀 Improved (${scoreDelta >= 0 ? `+${scoreDelta}` : scoreDelta} pts)`;
+      verdictTone = 'emerald';
+    } else {
+      verdict = 'stable';
+      verdictLabel = '✅ Stable / Holding';
+      verdictTone = 'emerald';
+    }
+  }
+
+  return {
+    isFixed: true,
+    inCooldown,
+    daysSinceFix,
+    daysLeft,
+    cooldownDays,
+    beforeScore,
+    afterScore,
+    scoreDelta,
+    ctrDelta,
+    viewsDelta,
+    retDelta,
+    curCtr,
+    curViews,
+    curRet,
+    curHealth,
+    verdict,
+    verdictLabel,
+    verdictTone,
+    needsRecheck
+  };
+}
+
+function hydrateVideosWithFixHistory(videos = []) {
+  const hist = state.fixHistory || {};
+  return (videos || []).map(v => {
+    const rec = hist[v.id];
+    if (!rec) return v;
+    rec.afterCtr = Number(v.ctr || rec.afterCtr || 0);
+    rec.afterViews = Number(v.views || rec.afterViews || 0);
+    rec.afterRetention = Number(v.avgRetention || rec.afterRetention || 0);
+    rec.afterHealth = Number(v.healthScore || rec.afterHealth || 0);
+    rec.afterScore = computeVideoPerformanceScore(v);
+    rec.afterTitle = v.title || rec.afterTitle;
+    rec.lastCheckedAt = new Date().toISOString();
+    const st = getVideoFixStatus(v, rec);
+    return {
+      ...v,
+      applied: st.inCooldown || !st.needsRecheck,
+      lastEditedAt: rec.fixedAt
+    };
+  });
+}
+
+function getAutoFixQueueVideos(videos = state.videos) {
+  const avgViews = Math.max(200, Math.round((videos || []).reduce((s, x) => s + (x.views || 0), 0) / Math.max(1, (videos || []).length)));
+  return (videos || []).filter(v => {
+    const rec = state.fixHistory?.[v.id];
+    const st = getVideoFixStatus(v, rec);
+    if (st.inCooldown) return false;
+    if (rec && !st.needsRecheck) return false;
+    if (v.applied && !st.needsRecheck) return false;
+    const win = evaluateVideoActionWindow(v, avgViews);
+    if (win.code === 'cooldown' || win.code === 'winner' || win.code === 'testing') return false;
+    const hasProblem = v.status === 'critical' || (v.healthScore || 0) < 76 || (v.issues || []).some(i => /low|weak|missing|drop|no chapters|ctr/i.test(i));
+    return hasProblem || st.needsRecheck;
+  });
+}
+
+function getCooldownWaitingSummary(videos = state.videos) {
+  const waiting = [];
+  for (const v of (videos || [])) {
+    const rec = state.fixHistory?.[v.id];
+    if (!rec) continue;
+    const st = getVideoFixStatus(v, rec);
+    if (st.inCooldown) waiting.push({ video: v, rec, status: st });
+  }
+  waiting.sort((a, b) => a.status.daysLeft - b.status.daysLeft);
+  return { count: waiting.length, minDaysLeft: waiting[0]?.status.daysLeft || 0, items: waiting };
+}
+
 function evaluateVideoActionWindow(v, avgViews = 2000) {
   const pubMs = v.publishedAt ? new Date(v.publishedAt).getTime() : (Date.now() - 10 * 86400000);
   const ageHrs = Math.max(1, (Date.now() - pubMs) / 3600000);
   const ageDays = ageHrs / 24;
-  const lastEdMs = v.lastEditedAt ? new Date(v.lastEditedAt).getTime() : 0;
+  const rec = state.fixHistory?.[v.id];
+  const lastEdMs = rec?.fixedAt ? new Date(rec.fixedAt).getTime() : (v.lastEditedAt ? new Date(v.lastEditedAt).getTime() : 0);
   const daysSinceEdit = lastEdMs ? (Date.now() - lastEdMs) / 86400000 : 999;
 
-  if (daysSinceEdit < 14) {
-    const left = Math.ceil(14 - daysSinceEdit);
-    return { code: 'cooldown', badge: `🔒 Cooldown (${left}d left)`, tone: 'muted', shouldEdit: false, reason: `Recently edited — let YouTube algorithm re-index for ${left} more day(s) without churn.` };
+  if (daysSinceEdit < FIX_COOLDOWN_DAYS && !rec?.forceRecheck) {
+    const left = Math.ceil(FIX_COOLDOWN_DAYS - daysSinceEdit);
+    return { code: 'cooldown', badge: `🔒 Cooldown (${left}d left)`, tone: 'muted', shouldEdit: false, reason: `Recently fixed — waiting ${left} more day(s) of ${FIX_COOLDOWN_DAYS}-day algorithm rule before evaluating CTR & performance.` };
   }
   const hasRealCtr = !v.ctrEstimated && v.ctr > 0;
   const isStrong = (v.views >= avgViews * 1.15 && (!hasRealCtr || v.ctr >= 5.5)) || (v.healthScore >= 85 && v.views >= avgViews);
@@ -1727,6 +1932,13 @@ function trimTagsForYouTube(tags = [], maxTotalChars = 450, maxCount = 15) {
 async function applyFixToYouTube(videoId) {
   const v = state.videos.find(x => x.id === videoId);
   if (!v) return;
+  const beforeSnap = {
+    title: v.title,
+    ctr: v.ctr,
+    views: v.views,
+    avgRetention: v.avgRetention,
+    healthScore: v.healthScore
+  };
   const safeTitle = String(v.optimizedTitle || v.title || '').trim().slice(0, 100);
   const safeDesc = String(v.optimizedDescription || v.description || '').trim().slice(0, 5000);
   const safeTags = trimTagsForYouTube(v.optimizedTags || v.tags || []);
@@ -1776,6 +1988,7 @@ async function applyFixToYouTube(videoId) {
   v.issues = ['Updated by SSIRO YT OS', `SEO Score ${v.healthScore}/100`];
   v.applied = true;
   v.lastEditedAt = new Date().toISOString();
+  recordVideoFixInHistory(v, isLivePush ? 'Live SEO Fix' : 'SEO Fix', beforeSnap);
   state.seoPushSuccess = {
     videoId: v.id,
     videoTitle: safeTitle,
@@ -3318,56 +3531,189 @@ function stripHtmlPlain(html = '') {
     .trim();
 }
 
-function classifyCommentIntent(txt = '') {
+function classifyCommentIntent(txt = '', likeCount = 0) {
   const s = String(txt || '').trim();
-  if (/(https?:\/\/|earn \$|telegram|whatsapp me|promo|check my profile|crypto giveaway)/i.test(s)) return 'spam';
-  if (/(\?|कैसे|क्यों|क्या|कब|कहाँ|बताइए|बताओ|लिंक|part\s*2|video banao|make video|how|why|what|when|which)/i.test(s)) return 'question';
-  if (/(गलत|सही नहीं|झूठ|बकवास|सुधारो|बोरिंग|slow|wrong|mistake|false|disagree|proof kahan|source|fake)/i.test(s)) return 'criticism';
-  if (/(शानदार|बढ़िया|गजब|मस्त|बहुत अच्छा|सही कहा|जबरदस्त|love|great|amazing|best|nice|awesome|jai|super)/i.test(s)) return 'praise';
+  if (!s) return 'low_signal';
+  if (/(https?:\/\/|earn \$|telegram|whatsapp me|promo|check my profile|crypto giveaway|sub4sub)/i.test(s)) return 'spam';
+  if (/(\?|कैसे|क्यों|क्या|कब|कहाँ|बताइए|बताओ|लिंक|part\s*2|video banao|make video|how|why|what|when|which|could you|can you)/i.test(s)) return 'question';
+  if (/(गलत|सही नहीं|झूठ|बकवास|सुधारो|बोरिंग|slow|wrong|mistake|false|disagree|proof kahan|source|fake|नहीं मानता|तर्क)/i.test(s)) return 'criticism';
+  const strippedEmoji = s.replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}\s!.,।🙏❤️🔥👍👏😍💯✨🙌]+/gu, '');
+  const genericPraiseRx = /^(nice|good|great|super|awesome|best|ok|wow|first|op|osm|jai hind|har har mahadev|very nice|good video|nice video|अच्छा|बढ़िया|बहुत अच्छा|शानदार|मस्त|सही है|शुक्रिया|thank you|thanks|love it|loved it|keep it up|jai|namaste)$/i;
+  if (strippedEmoji.length < 4 || (s.length < 28 && genericPraiseRx.test(strippedEmoji))) return 'low_signal';
+  if (/(शानदार|बढ़िया|गजब|मस्त|बहुत अच्छा|सही कहा|जबरदस्त|love|great|amazing|best|nice|awesome|jai|super)/i.test(s) && s.length < 34 && Number(likeCount || 0) < 3) return 'praise';
   return 'feedback';
+}
+
+function triageCommentPriority(cm = {}) {
+  const txt = stripHtmlPlain(cm.text || '');
+  const cat = classifyCommentIntent(txt, cm.likeCount || 0);
+  if (cm.threadStatus === 'answered' || cm.replied) {
+    return { cat, needsReply: false, triage: 'answered', reason: 'Already replied — no repeat needed' };
+  }
+  if (cat === 'spam') {
+    return { cat, needsReply: false, triage: 'skip_spam', reason: 'Spam / promo — ignore' };
+  }
+  if (cm.threadStatus === 'followup') {
+    return { cat, needsReply: true, triage: 'must_reply', reason: 'Viewer continued conversation — thoughtful follow-up needed' };
+  }
+  if (cat === 'question' || cat === 'criticism') {
+    return { cat, needsReply: true, triage: 'must_reply', reason: cat === 'question' ? 'Genuine question — builds authority' : 'Respectful objection/criticism — clarify with proof' };
+  }
+  if (cat === 'low_signal') {
+    return { cat, needsReply: false, triage: 'heart_only', reason: 'Short/generic applause — ❤️ Heart is enough, reply optional' };
+  }
+  const wordCnt = txt.split(/\s+/).filter(Boolean).length;
+  const highEngage = txt.length >= 28 || wordCnt >= 6 || Number(cm.likeCount || 0) >= 2;
+  return {
+    cat,
+    needsReply: highEngage,
+    triage: highEngage ? 'must_reply' : 'heart_only',
+    reason: highEngage ? 'Meaningful comment worth human engagement' : 'Simple compliment — ❤️ Heart is enough'
+  };
+}
+
+function evaluateCommentThreadState(threadItem, channelId = '', repliedMap = {}) {
+  const top = threadItem?.snippet?.topLevelComment;
+  const topSn = top?.snippet || {};
+  const topId = top?.id || threadItem?.id || '';
+  const totalReplies = Number(threadItem?.snippet?.totalReplyCount || 0);
+  const repliesArr = threadItem?.replies?.comments || [];
+  const prevMem = repliedMap?.[topId] || repliedMap?.[threadItem?.id];
+
+  let creatorRepliedEarlier = Boolean(prevMem);
+  let lastCreatorReply = prevMem?.lastReplyText || '';
+  let viewerFollowedUp = false;
+  let lastViewerFollowup = '';
+  let creatorIsLast = false;
+
+  if (repliesArr.length) {
+    const chLower = String(channelId || '').toLowerCase();
+    let seenCreator = false;
+    repliesArr.forEach(r => {
+      const rSn = r.snippet || {};
+      const rCh = String(rSn.authorChannelId?.value || '').toLowerCase();
+      const rTxt = stripHtmlPlain(rSn.textOriginal || rSn.textDisplay || '');
+      if (chLower && rCh === chLower) {
+        seenCreator = true;
+        creatorRepliedEarlier = true;
+        lastCreatorReply = rTxt;
+        viewerFollowedUp = false;
+      } else if (seenCreator || creatorRepliedEarlier) {
+        viewerFollowedUp = true;
+        lastViewerFollowup = rTxt;
+      }
+    });
+    const lastR = repliesArr[repliesArr.length - 1]?.snippet;
+    const lastCh = String(lastR?.authorChannelId?.value || '').toLowerCase();
+    creatorIsLast = Boolean(chLower && lastCh === chLower);
+  } else if (prevMem) {
+    // No inline replies loaded, rely on totalReplyCount vs knownReplyCount
+    if (totalReplies <= Number(prevMem.knownReplyCount || 1)) creatorIsLast = true;
+    else viewerFollowedUp = true;
+  }
+
+  if (creatorIsLast || (creatorRepliedEarlier && !viewerFollowedUp)) {
+    return {
+      threadStatus: 'answered',
+      replied: true,
+      lastCreatorReply,
+      followupText: '',
+      totalReplyCount: totalReplies
+    };
+  }
+  if (creatorRepliedEarlier && viewerFollowedUp) {
+    return {
+      threadStatus: 'followup',
+      replied: false,
+      lastCreatorReply,
+      followupText: lastViewerFollowup || 'Viewer replied back in thread',
+      totalReplyCount: totalReplies
+    };
+  }
+  return {
+    threadStatus: 'fresh',
+    replied: false,
+    lastCreatorReply: '',
+    followupText: '',
+    totalReplyCount: totalReplies
+  };
 }
 
 function smartLocalCommentFallback(cm, videoTitle = '') {
   const author = (cm.author || '').split(' ')[0] || 'दोस्त';
   const txt = stripHtmlPlain(cm.text || '');
-  const shortTopic = (videoTitle || 'इस वीडियो').split(/[|:\-–]/)[0].trim().slice(0, 40);
-  const words = txt.replace(/[^\w\u0900-\u097F\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3).slice(0, 4).join(' ');
-  const cat = cm.category || classifyCommentIntent(txt);
+  const shortTopic = (videoTitle || 'इस विषय').split(/[|:\-–]/)[0].trim().slice(0, 36);
+  const keywords = txt.replace(/[^\w\u0900-\u097F\s]/g, ' ').split(/\s+/).filter(w => w.length >= 4).slice(0, 3);
+  const kwPhrase = keywords.length ? `"${keywords.join(' ')}"` : shortTopic;
+  const cat = cm.category || classifyCommentIntent(txt, cm.likeCount || 0);
   if (cat === 'spam') return '';
+  let hash = 0;
+  for (let i = 0; i < txt.length; i++) hash = (hash * 31 + txt.charCodeAt(i)) % 997;
+
+  if (cm.threadStatus === 'followup') {
+    const fTxt = stripHtmlPlain(cm.followupText || txt).slice(0, 90);
+    return `बिल्कुल ${author}, "${shortTopic}" पर आपने "${fTxt.slice(0, 32)}..." के साथ जो अगला पॉइंट उठाया है वो सटीक है — आगे हम इसी संदर्भ को विस्तार से रखेंगे।`;
+  }
   if (cat === 'question') {
-    return `${author} जी, "${shortTopic}" पर आपका सवाल (${words || 'इस विषय'}) बहुत अच्छा है — इसका सटीक संदर्भ हम अगले वीडियो या पिन कमेंट में विस्तार से कवर करेंगे।`;
+    const qStyles = [
+      `${author}, "${shortTopic}" में ${kwPhrase} पर आपका सवाल बिल्कुल सही जगह लगता है — इसका ऐतिहासिक संदर्भ एक अलग गहरे एपिसोड में विस्तार से रखेंगे।`,
+      `बहुत अच्छा सवाल पूछा ${author}! "${shortTopic}" के भीतर ${kwPhrase} वाला हिस्सा ज़्यादातर लोग छोड़ देते हैं, इसे अगले पिन या वीडियो में ज़रूर लेंगे।`,
+      `${author}, "${shortTopic}" और ${kwPhrase} के बारे में जो आपने पूछा है उसका सीधा स्रोत शिलालेखों व समकालीन ग्रंथों में मिलता है — जल्द इसकी पूरी टाइमलाइन लाएँगे।`
+    ];
+    return qStyles[hash % qStyles.length];
   }
   if (cat === 'criticism') {
-    return `${author} जी, आपकी बात पर ध्यान दिया है। "${shortTopic}" के इस हिस्से (${words || 'तथ्य'}) के प्राथमिक सोर्स और डेटा को हम दोबारा वेरिफाई करके स्पष्टीकरण देंगे।`;
+    const cStyles = [
+      `${author}, आपकी असहमति का पूरा सम्मान है। "${shortTopic}" के ${kwPhrase} वाले बिंदु पर हम एक बार फिर मूल दस्तावेज़ और तारीखें क्रॉस-चेक करके साफ़ तस्वीर रखेंगे।`,
+      `अच्छा किया आपने ${kwPhrase} की तरफ़ ध्यान दिलाया ${author} — "${shortTopic}" पर बहस तभी सार्थक होती है जब दोनों तरफ़ के प्राथमिक प्रमाण सामने रखे जाएँ।`,
+      `यह पॉइंट महत्वपूर्ण है ${author}। "${shortTopic}" के इस हिस्से के पीछे कौन-से मुख्य ऐतिहासिक आधार लिए गए थे, उसका संदर्भ हम शेयर करेंगे।`
+    ];
+    return cStyles[hash % cStyles.length];
   }
-  if (cat === 'praise') {
-    return `बहुत-बहुत शुक्रिया ${author} जी! खुशी है कि आपको "${shortTopic}" पसंद आया — आगे भी ऐसे ही रिसर्च वीडियो लाते रहेंगे।`;
-  }
-  return `आपकी राय के लिए आभार ${author} जी! "${shortTopic}" पर आपका सुझाव (${words || 'फीडबैक'}) नोट कर लिया है।`;
+  const fStyles = [
+    `${author}, "${shortTopic}" में जिस तरह आपने ${kwPhrase} को पकड़ा उससे साफ़ दिखता है कि आपने वीडियो ध्यान से सुना — ऐसी ऑडियंस से ही हौसला मिलता है!`,
+    `दिल छू लेने वाली बात लिखी आपने ${author}! "${shortTopic}" पर आपका यह शब्द चर्चा को और गहरा बनाता है।`,
+    `${author}, "${shortTopic}" पर आपकी बात पढ़कर बहुत अच्छा लगा — बताइए इस विषय के किस पहलू पर अगला वीडियो देखना चाहेंगे?`
+  ];
+  return fStyles[hash % fStyles.length];
 }
 
-async function generateSmartRepliesForComments(commentsBatch = []) {
-  const editable = (commentsBatch || []).filter(c => c.category !== 'spam');
-  if (!editable.length) return commentsBatch;
+async function generateSmartRepliesForComments(commentsBatch = [], { includeLowSignal = false } = {}) {
+  const targetList = (commentsBatch || []).filter(c => {
+    if (c.threadStatus === 'answered' || c.replied) return false;
+    if (c.category === 'spam') return false;
+    return includeLowSignal ? true : c.needsReply !== false;
+  });
+  if (!targetList.length) return commentsBatch;
+
   const brainHint = getActiveChannelBrainHint();
-  const payload = editable.slice(0, 12).map(c => ({
+  const recentSent = Object.values(state.repliedComments || {}).slice(-8).map(r => r.lastReplyText).filter(Boolean);
+  const payload = targetList.slice(0, 12).map(c => ({
     id: c.id,
     videoTitle: c.videoTitle || state.oauth.channelTitle || 'Channel Video',
     author: c.author,
-    comment: stripHtmlPlain(c.text).slice(0, 260)
+    threadStatus: c.threadStatus || 'fresh',
+    previousCreatorReply: c.lastCreatorReply || '',
+    viewerFollowup: c.followupText || '',
+    comment: stripHtmlPlain(c.text).slice(0, 280)
   }));
   try {
     const res = await runMasterAI({
       taskType: 'general',
-      systemPrompt: `You reply to YouTube viewer comments on behalf of the creator. STRICT RULES:
-1. NEVER write the same generic template across comments! Read each comment's EXACT words, language (Hindi/Hinglish/English), and its videoTitle.
-2. Answer questions directly with context; thank appreciation warmly referring to their specific praise; respond calmly & constructively to criticism/disagreements asking/citing evidence.
-3. Keep each reply short, natural, human (1-2 sentences).
-4. Return STRICT JSON array ONLY: [{"id":"...","category":"question|criticism|praise|feedback|spam","reply":"..."}]`,
-      userPrompt: `Creator Context: ${brainHint}\nComments to reply:\n${JSON.stringify(payload)}`,
-      demoFallbackFn: () => JSON.stringify(editable.slice(0, 12).map(c => ({
+      systemPrompt: `You are the human creator replying personally on YouTube (NOT an automated bot).
+STRICT HUMAN-BRAIN RULES:
+1. NEVER write identical or formulaic templates! Never start multiple replies the same way (ban clichés like "बहुत-बहुत शुक्रिया आपके सुझाव के लिए").
+2. Match each viewer's language (Hindi/Hinglish/English) & tone. Quote or respond directly to their SPECIFIC argument, question, or observation.
+3. If threadStatus === "followup", read "previousCreatorReply" and "viewerFollowup" carefully and continue the conversation like an intelligent human (do NOT repeat your first reply!).
+4. If a comment doesn't really add a point/question (rare edge case), mark "shouldReply": false.
+5. Keep replies concise, warm, real (1-2 sharp human sentences, zero markdown **).
+Already sent recently (DO NOT repeat these openings/phrases): ${JSON.stringify(recentSent)}
+Return STRICT JSON array ONLY: [{"id":"...","category":"question|criticism|praise|feedback|spam","shouldReply":true,"reply":"..."}]`,
+      userPrompt: `Creator Identity: ${brainHint}\nEngaging Comments:\n${JSON.stringify(payload)}`,
+      demoFallbackFn: () => JSON.stringify(targetList.slice(0, 12).map(c => ({
         id: c.id,
-        category: classifyCommentIntent(c.text),
+        category: c.category || classifyCommentIntent(c.text, c.likeCount || 0),
+        shouldReply: true,
         reply: smartLocalCommentFallback(c, c.videoTitle)
       })))
     });
@@ -3376,11 +3722,16 @@ async function generateSmartRepliesForComments(commentsBatch = []) {
     if (Array.isArray(arr)) {
       const byId = {};
       arr.forEach(r => { if (r && r.id) byId[String(r.id)] = r; });
-      commentsBatch.forEach(c => {
-        if (c.category === 'spam') { c.draftReply = ''; return; }
+      targetList.forEach(c => {
         const match = byId[c.id];
+        if (match && match.shouldReply === false) {
+          c.needsReply = false;
+          c.triage = 'heart_only';
+          c.draftReply = '';
+          return;
+        }
         if (match && match.reply) {
-          c.draftReply = String(match.reply).trim();
+          c.draftReply = String(match.reply).replace(/\*{2,}/g, '').trim();
           if (match.category) c.category = String(match.category).toLowerCase();
         } else if (!c.draftReply) {
           c.draftReply = smartLocalCommentFallback(c, c.videoTitle);
@@ -3388,8 +3739,8 @@ async function generateSmartRepliesForComments(commentsBatch = []) {
       });
     }
   } catch (e) {
-    commentsBatch.forEach(c => {
-      if (c.category !== 'spam') c.draftReply = smartLocalCommentFallback(c, c.videoTitle);
+    targetList.forEach(c => {
+      c.draftReply = smartLocalCommentFallback(c, c.videoTitle);
     });
   }
   return commentsBatch;
@@ -3914,7 +4265,7 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
       const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${allIds.slice(i, i + 50).join(',')}&key=${encodeURIComponent(apiKey)}`);
       if (vRes.ok) { const vd = await vRes.json(); allItems.push(...(vd.items || [])); }
     }
-    const vids = allItems.map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, {}, videosSet));
+    const vids = hydrateVideosWithFixHistory(allItems.map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, {}, videosSet)));
     state.videos = vids;
     const ex = state.savedChannels.findIndex(x => x.id === chItem.id);
     if (ex < 0 && state.savedChannels.length >= MAX_CONNECTED_CHANNELS) {
@@ -4010,7 +4361,7 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
         (aData.rows || []).forEach(r => { retentionMap[r[0]] = Math.round(Number(r[1]) || 45); });
       }
     } catch (e) { /* Analytics optional fallback */ }
-    state.videos = allItems.map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, retentionMap, videosSet));
+    state.videos = hydrateVideosWithFixHistory(allItems.map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, retentionMap, videosSet)));
     const chId = chItem.id;
     const chTitle = chItem.snippet?.title || 'My Channel';
     const existingIdx = state.savedChannels.findIndex(x => x.id === chId);
@@ -4648,7 +4999,10 @@ function renderDashboardView() {
   const realCtrVids = state.videos.filter(x => !x.ctrEstimated && x.ctr > 0);
   const avgCtr = realCtrVids.length ? `${(realCtrVids.reduce((s, x) => s + x.ctr, 0) / realCtrVids.length).toFixed(1)}%` : 'CSV Needed';
   const avgRet = Math.round(state.videos.reduce((s, x) => s + x.avgRetention, 0) / state.videos.length);
-  const pendingFixes = state.videos.filter(x => !x.applied && x.status !== 'healthy').length;
+  const fixQueue = getAutoFixQueueVideos(state.videos);
+  const cooldownSummary = getCooldownWaitingSummary(state.videos);
+  const pendingFixes = fixQueue.length;
+  const fixedTotalCount = Object.keys(state.fixHistory || {}).length;
   const countVideos = state.videos.filter(x => x.type === 'Video' || x.type === 'Long Video').length;
   const countShorts = state.videos.filter(x => x.type === 'Short').length;
   const countLive = state.videos.filter(x => x.type === 'Live' || x.type === 'Live Stream').length;
@@ -4761,12 +5115,18 @@ function renderDashboardView() {
           <span class="text-2xl font-extrabold text-ink">${state.videos.length}</span>
         </div>
       </div>
-      <div class="bento-card p-4">
-        <div class="text-[11px] font-medium text-muted">Auto-Fixes Ready</div>
-        <div class="mt-1 flex items-baseline gap-2">
-          <span class="text-2xl font-extrabold ${pendingFixes > 0 ? 'text-crimson' : 'text-emeraldpro'}">${pendingFixes}</span>
+      <button id="dashAutoFixKpiCard" type="button" class="bento-card p-4 text-left hover:border-crimson transition cursor-pointer group">
+        <div class="flex items-center justify-between text-[11px] font-medium text-muted">
+          <span>Auto-Fixes Ready</span>
+          <span class="text-[10px] font-bold text-crimson group-hover:underline">View List →</span>
         </div>
-      </div>
+        <div class="mt-1 flex items-baseline gap-2 flex-wrap">
+          <span class="text-2xl font-extrabold ${pendingFixes > 0 ? 'text-crimson' : 'text-emeraldpro'}">${pendingFixes}</span>
+          ${pendingFixes === 0 && cooldownSummary.count > 0
+            ? `<span class="text-[10px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full">⏳ ${cooldownSummary.count} Waiting (${cooldownSummary.minDaysLeft}d)</span>`
+            : fixedTotalCount > 0 ? `<span class="text-[10px] text-muted">${fixedTotalCount} Fixed Tracked</span>` : ''}
+        </div>
+      </button>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -4826,6 +5186,409 @@ function renderDashboardView() {
         </div>
       </div>
     </div>
+
+    ${(() => {
+      const sortedRecent = [...state.videos].sort((a, b) => new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0));
+      const latestVid = sortedRecent[0] || v;
+      const latestPosterUrl = latestVid.thumbUrl || `https://i.ytimg.com/vi/${latestVid.id}/maxresdefault.jpg`;
+      const showIdx = ((state.dashShowcaseIdx || 0) % Math.max(1, sortedRecent.length));
+      const showcaseSlice = [];
+      for (let i = 0; i < Math.min(3, sortedRecent.length); i++) showcaseSlice.push(sortedRecent[(showIdx + i) % sortedRecent.length]);
+
+      const fixIdx = fixQueue.length ? ((state.dashFixTickerIdx || 0) % fixQueue.length) : 0;
+      const fixSlice = [];
+      for (let i = 0; i < Math.min(3, fixQueue.length); i++) fixSlice.push(fixQueue[(fixIdx + i) % fixQueue.length]);
+
+      return `
+        <!-- 1. RECENT VIDEO — LARGE HERO POSTER -->
+        <div class="bento-card overflow-hidden">
+          <div class="grid grid-cols-1 lg:grid-cols-12">
+            <div class="lg:col-span-7 relative bg-black aspect-video overflow-hidden group cursor-pointer" data-select-vid-tab="${escapeHtml(latestVid.id)}|doctor">
+              <img src="${escapeHtml(latestPosterUrl)}" alt="${escapeHtml(latestVid.title)}" class="w-full h-full object-cover group-hover:scale-[1.02] transition duration-500" onerror="this.src='https://i.ytimg.com/vi/${escapeHtml(latestVid.id)}/hqdefault.jpg'" />
+              <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent flex flex-col justify-between p-4">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="px-2.5 py-1 rounded-full bg-crimson text-white text-[10px] font-extrabold uppercase tracking-wider shadow">Latest Release • ${escapeHtml(latestVid.type || 'Video')}</span>
+                  <span class="px-2.5 py-1 rounded-full bg-black/70 text-white text-[11px] font-bold backdrop-blur-sm">Health ${latestVid.healthScore}/100</span>
+                </div>
+                <div class="text-white space-y-1">
+                  <div class="text-sm sm:text-lg font-extrabold leading-snug line-clamp-2 drop-shadow">${escapeHtml(latestVid.title)}</div>
+                  <div class="text-[11px] text-white/80 flex flex-wrap items-center gap-3">
+                    <span>👁️ ${Number(latestVid.views || 0).toLocaleString()} views</span>
+                    <span>• CTR ${latestVid.ctr || 0}%</span>
+                    <span>• Retention ${latestVid.avgRetention || 0}%</span>
+                    <span>• Score ${computeVideoPerformanceScore(latestVid)}/100</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="lg:col-span-5 p-4 sm:p-5 flex flex-col justify-between gap-4 bg-[#F7F6F2]/50">
+              <div class="space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-crimson">Recent Video Spotlight</span>
+                  <span class="text-[10px] text-muted">${latestVid.publishedAt ? new Date(latestVid.publishedAt).toLocaleDateString() : 'Latest Sync'}</span>
+                </div>
+                <h3 class="text-sm font-bold text-ink leading-snug">${escapeHtml(latestVid.title)}</h3>
+                <div class="flex flex-wrap gap-1.5">
+                  ${(latestVid.issues || []).slice(0, 4).map(iss => `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-white border border-warmborder text-ink">${escapeHtml(iss)}</span>`).join('')}
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-2 pt-2 border-t border-warmborder">
+                <button type="button" data-select-vid-tab="${escapeHtml(latestVid.id)}|doctor" class="dash-quick-vid-btn py-2 px-3 rounded-xl bg-ink text-white text-[11px] font-bold hover:bg-zinc-800 transition">🩺 Doctor X-Ray</button>
+                <button type="button" data-select-vid-tab="${escapeHtml(latestVid.id)}|seo" class="dash-quick-vid-btn py-2 px-3 rounded-xl bg-crimson text-white text-[11px] font-bold hover:bg-red-600 transition">✏️ SEO Fix</button>
+                <button type="button" data-select-vid-tab="${escapeHtml(latestVid.id)}|thumbnail" class="dash-quick-vid-btn py-2 px-3 rounded-xl bg-white border border-warmborder text-ink text-[11px] font-bold hover:border-ink transition">🖼️ Thumb Lab</button>
+                <button type="button" data-select-vid-tab="${escapeHtml(latestVid.id)}|repurpose" class="dash-quick-vid-btn py-2 px-3 rounded-xl bg-white border border-warmborder text-ink text-[11px] font-bold hover:border-ink transition">📣 Social</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. MOVING CHANNEL VIDEOS SHOWCASE (AUTO-CYCLES EVERY FEW SECONDS) -->
+        <div id="dashMovingVideos" class="bento-card p-3.5 sm:p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emeraldpro pulse-dot"></span>
+              <h2 class="text-xs sm:text-sm font-bold text-ink">Channel Video Feed</h2>
+              <span class="text-[10px] text-muted hidden sm:inline">Auto-sliding (${showIdx + 1}/${sortedRecent.length})</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <button type="button" id="dashShowcasePrev" class="w-7 h-7 rounded-lg bg-[#F7F6F2] border border-warmborder hover:border-ink text-xs font-bold">‹</button>
+              <button type="button" id="dashShowcaseNext" class="w-7 h-7 rounded-lg bg-[#F7F6F2] border border-warmborder hover:border-ink text-xs font-bold">›</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 ssiro-slide-in">
+            ${showcaseSlice.map(sv => {
+              const st = getVideoFixStatus(sv);
+              return `
+                <div data-pick-dash-vid="${escapeHtml(sv.id)}" class="dash-pick-vid-card cursor-pointer rounded-2xl border ${sv.id === v.id ? 'border-crimson bg-red-50/20' : 'border-warmborder bg-[#F7F6F2] hover:border-ink'} p-2.5 flex gap-3 items-center transition min-w-0">
+                  <img src="${escapeHtml(sv.thumbUrl || `https://i.ytimg.com/vi/${sv.id}/mqdefault.jpg`)}" alt="" class="w-24 aspect-video rounded-xl object-cover shrink-0 border border-warmborder bg-black" />
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <div class="text-xs font-bold text-ink line-clamp-2 leading-tight">${escapeHtml(sv.title)}</div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[10px] text-muted">
+                      <span>${Number(sv.views || 0).toLocaleString()} views</span>
+                      <span>• Score ${st.afterScore}</span>
+                      ${st.isFixed ? `<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold">${escapeHtml(st.verdictLabel)}</span>` : ''}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <!-- 3. COMPACT MOVING FIX-QUEUE STRIP (EXCLUDES ALREADY-FIXED IN 14D COOLDOWN) -->
+        <div id="dashFixQueueSection" class="bento-card p-3.5 sm:p-4 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full ${fixQueue.length ? 'bg-crimson animate-pulse' : 'bg-emeraldpro'}"></span>
+              <h2 class="text-xs sm:text-sm font-bold text-ink">Videos Needing Fix (${fixQueue.length})</h2>
+              <span class="text-[10px] text-muted">${fixQueue.length ? 'Compact Auto-Queue' : `${FIX_COOLDOWN_DAYS}d Rule Wait Active`}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              ${fixQueue.length > 1 ? `
+                <button type="button" id="dashFixPrev" class="w-6 h-6 rounded-lg bg-[#F7F6F2] border border-warmborder text-xs font-bold">‹</button>
+                <button type="button" id="dashFixNext" class="w-6 h-6 rounded-lg bg-[#F7F6F2] border border-warmborder text-xs font-bold">›</button>
+              ` : ''}
+              <button type="button" data-quick-go="impact" class="quick-go-btn px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#F7F6F2] border border-warmborder hover:border-ink text-ink">📈 Impact &amp; Fixed (${fixedTotalCount})</button>
+            </div>
+          </div>
+
+          ${fixQueue.length ? `
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 ssiro-slide-in">
+              ${fixSlice.map(fv => `
+                <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-crimson transition space-y-2 min-w-0">
+                  <div class="flex items-start gap-2.5">
+                    <img src="${escapeHtml(fv.thumbUrl || `https://i.ytimg.com/vi/${fv.id}/mqdefault.jpg`)}" alt="" class="w-20 aspect-video rounded-lg object-cover shrink-0 bg-black" />
+                    <div class="min-w-0 flex-1">
+                      <div class="text-[11px] font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(fv.title)}</div>
+                      <div class="mt-1 flex items-center gap-1.5 text-[10px]">
+                        <span class="font-bold text-crimson">Health ${fv.healthScore}/100</span>
+                        <span class="text-muted">• CTR ${fv.ctr || 0}%</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap gap-1">
+                    ${(fv.issues || []).slice(0, 2).map(iss => `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-red-50 text-crimson border border-red-200 truncate max-w-[140px]">${escapeHtml(iss)}</span>`).join('')}
+                  </div>
+                  <div class="flex items-center gap-1.5 pt-1 border-t border-warmborder/70">
+                    <button type="button" data-dash-fix-now="${escapeHtml(fv.id)}" class="dash-fix-now-btn flex-1 py-1 px-2 rounded-lg bg-crimson text-white text-[10px] font-bold hover:bg-red-600 transition">Fix Now</button>
+                    <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|seo" class="dash-quick-vid-btn py-1 px-2 rounded-lg bg-white border border-warmborder text-ink text-[10px] font-bold hover:border-ink">SEO</button>
+                    <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|thumbnail" class="dash-quick-vid-btn py-1 px-2 rounded-lg bg-white border border-warmborder text-ink text-[10px] font-bold hover:border-ink">Thumb</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `
+            <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="space-y-0.5">
+                <div class="font-bold text-emerald-800">✅ All Eligible Videos Fixed — AI Observation Active</div>
+                <div class="text-[11px] text-emerald-700">
+                  ${cooldownSummary.count > 0
+                    ? `${cooldownSummary.count} fixed video(s) are inside the ${FIX_COOLDOWN_DAYS}-day algorithm wait window (next review in ${cooldownSummary.minDaysLeft} day(s)). Fixed videos will not repeat unnecessarily.`
+                    : 'Every monitored video is healthy right now!'}
+                </div>
+              </div>
+              <button type="button" data-quick-go="impact" class="quick-go-btn px-3 py-1.5 rounded-xl bg-emerald-700 text-white text-[11px] font-bold hover:bg-emerald-800">View Impact Log</button>
+            </div>
+          `}
+        </div>
+      `;
+    })()}
+  `;
+}
+
+function openAutoFixQueueModal() {
+  const queue = getAutoFixQueueVideos(state.videos);
+  const wait = getCooldownWaitingSummary(state.videos);
+  openModal(`Auto-Fix Ready Queue (${queue.length})`, `
+    <div class="space-y-4">
+      ${queue.length ? `
+        <p class="text-xs text-muted">इन वीडियो में CTR / SEO / Metadata की समस्या मिली है। किसी भी वीडियो पर सीधे Fix या SEO Surgeon खोलें (फिक्स होने के बाद ${FIX_COOLDOWN_DAYS} दिन तक दोबारा नहीं आएगा):</p>
+        <div class="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
+          ${queue.map(qv => `
+            <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-start gap-2.5 min-w-0">
+                <img src="${escapeHtml(qv.thumbUrl || `https://i.ytimg.com/vi/${qv.id}/mqdefault.jpg`)}" alt="" class="w-20 aspect-video rounded-lg object-cover shrink-0 bg-black" />
+                <div class="min-w-0 space-y-1">
+                  <div class="text-xs font-bold text-ink line-clamp-2">${escapeHtml(qv.title)}</div>
+                  <div class="flex flex-wrap gap-1">
+                    ${(qv.issues || []).slice(0, 3).map(iss => `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-red-50 text-crimson">${escapeHtml(iss)}</span>`).join('')}
+                  </div>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" data-modal-fix-id="${escapeHtml(qv.id)}" class="modal-fix-now-btn px-3 py-1.5 rounded-xl bg-crimson text-white text-[11px] font-bold hover:bg-red-600">Fix Now</button>
+                <button type="button" data-modal-go-seo="${escapeHtml(qv.id)}" class="modal-go-seo-btn px-2.5 py-1.5 rounded-xl bg-ink text-white text-[11px] font-bold">SEO Surgeon</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      ` : `
+        <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs space-y-1">
+          <div class="font-bold text-emerald-800">✅ No Pending Auto-Fixes Right Now</div>
+          <p class="text-emerald-700">${wait.count ? `${wait.count} fixed video(s) are safely resting in the ${FIX_COOLDOWN_DAYS}-day algorithm wait window (next check in ${wait.minDaysLeft} day(s)).` : 'All channel videos are healthy.'}</p>
+        </div>
+      `}
+      ${wait.count ? `
+        <div class="pt-2 border-t border-warmborder space-y-1.5">
+          <div class="text-[11px] font-bold text-muted">⏳ Fixed Videos in ${FIX_COOLDOWN_DAYS}-Day Observation (${wait.count})</div>
+          <div class="space-y-1">
+            ${wait.items.slice(0, 5).map(w => `
+              <div class="flex items-center justify-between text-[11px] px-2.5 py-1.5 rounded-xl bg-white border border-warmborder">
+                <span class="truncate pr-2 font-medium text-ink">${escapeHtml(w.video.title)}</span>
+                <span class="shrink-0 font-bold text-amber-700">${w.status.daysLeft}d left</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `);
+
+  document.querySelectorAll('.modal-fix-now-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-modal-fix-id');
+      closeModal();
+      await applyFixToYouTube(id);
+    });
+  });
+  document.querySelectorAll('.modal-go-seo-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.selectedVideoId = btn.getAttribute('data-modal-go-seo');
+      state.activeTab = 'seo';
+      closeModal();
+      renderAll();
+    });
+  });
+}
+
+// ============================================================================
+// VIEW 1C: IMPACT & FIXED VIDEOS TRACKER (BEFORE vs AFTER ROI + 14D WAIT)
+// ============================================================================
+async function runImpactLedgerAnalysis() {
+  const entries = Object.values(state.fixHistory || {});
+  if (!entries.length) {
+    showToast('अभी कोई Fixed वीडियो रिकॉर्ड नहीं है।', 'info');
+    return;
+  }
+  const summaryRows = entries.slice(0, 12).map(rec => {
+    const live = state.videos.find(x => x.id === rec.videoId);
+    const st = getVideoFixStatus(live, rec);
+    return {
+      videoId: rec.videoId,
+      title: (live?.title || rec.videoTitle).slice(0, 60),
+      fixType: rec.fixType,
+      daysWaited: Math.floor(st.daysSinceFix),
+      cooldownDays: st.cooldownDays,
+      before: { ctr: rec.beforeCtr, views: rec.beforeViews, ret: rec.beforeRetention, score: st.beforeScore },
+      after: { ctr: st.curCtr, views: st.curViews, ret: st.curRet, score: st.afterScore },
+      verdict: st.verdictLabel
+    };
+  });
+
+  const res = await runMasterAI({
+    taskType: 'reasoning',
+    systemPrompt: `You are a YouTube Growth Analyst evaluating Before vs After optimization impact.
+Return STRICT JSON ONLY:
+{ "analyses": [ { "videoId": "...", "summary": "2 crisp honest Hindi/Hinglish sentences stating if CTR/views/score improved after wait window, and exact next action (Wait / Keep / Tweak Thumbnail)." } ] }`,
+    userPrompt: `Analyze these fixed videos:\n${JSON.stringify(summaryRows)}`,
+    demoFallbackFn: () => JSON.stringify({
+      analyses: summaryRows.map(r => ({
+        videoId: r.videoId,
+        summary: r.daysWaited < r.cooldownDays
+          ? `नियम के अनुसार अभी ${r.cooldownDays - r.daysWaited} दिन और इंतज़ार बाकी है (${r.daysWaited}/${r.cooldownDays} दिन)। एल्गोरिद्म को स्थिर होने दें, अभी बदलाव न करें।`
+          : (r.after.score - r.before.score >= 3 || r.after.ctr > r.before.ctr)
+          ? `बदलाव के बाद परफॉर्मेंस स्कोर ${r.before.score} से बढ़कर ${r.after.score}/100 और CTR ${r.before.ctr}% -> ${r.after.ctr}% हुआ है — फिक्स असरदार रहा!`
+          : `${r.cooldownDays} दिन पूरे होने के बाद CTR (${r.before.ctr}% -> ${r.after.ctr}%) लगभग स्थिर है — अब एक नया Thumbnail Variant A/B टेस्ट करना सही रहेगा।`
+      }))
+    })
+  });
+
+  try {
+    const parsed = extractJsonFromAI(res.text);
+    (parsed.analyses || []).forEach(item => {
+      if (item.videoId && state.fixHistory[item.videoId]) {
+        state.fixHistory[item.videoId].aiAnalysis = String(item.summary || '').replace(/\*{2,}/g, '').trim();
+        state.fixHistory[item.videoId].lastCheckedAt = new Date().toISOString();
+      }
+    });
+    saveState();
+    addLog('Impact & Fixed', `Analyzed ${summaryRows.length} fixed videos via ${res.providerUsed}`, 'emerald');
+    showToast(`Impact analysis updated via ${res.providerUsed}!`);
+  } catch (e) {
+    showToast('Rule-based Before/After scores updated!', 'info');
+  }
+  renderAll();
+}
+
+function renderImpactView() {
+  const curChId = state.selectedChannel;
+  const allEntries = Object.values(state.fixHistory || {})
+    .filter(rec => !curChId || curChId === 'live' || !rec.channelId || rec.channelId === curChId || state.videos.some(v => v.id === rec.videoId))
+    .sort((a, b) => new Date(b.fixedAt || 0) - new Date(a.fixedAt || 0));
+
+  const enriched = allEntries.map(rec => {
+    const liveVid = state.videos.find(x => x.id === rec.videoId);
+    const st = getVideoFixStatus(liveVid, rec);
+    return { rec, liveVid, st };
+  });
+
+  const waitingCnt = enriched.filter(x => x.st.inCooldown).length;
+  const improvedCnt = enriched.filter(x => x.st.verdict === 'improved').length;
+  const avgLift = enriched.length
+    ? (enriched.reduce((s, x) => s + x.st.scoreDelta, 0) / enriched.length).toFixed(1)
+    : '0.0';
+
+  return `
+    ${moduleHeader('impact', `
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="impactSyncAndAnalyzeBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition flex items-center gap-1.5">
+          <i data-lucide="trending-up" class="w-3.5 h-3.5"></i> Sync &amp; Analyze Impact
+        </button>
+      </div>
+    `)}
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div class="bento-card p-4">
+        <div class="text-[11px] font-medium text-muted">Fixed Videos Logged</div>
+        <div class="mt-1 text-2xl font-extrabold text-ink">${enriched.length}</div>
+      </div>
+      <div class="bento-card p-4">
+        <div class="text-[11px] font-medium text-muted">In ${FIX_COOLDOWN_DAYS}-Day Wait Rule</div>
+        <div class="mt-1 text-2xl font-extrabold text-amberpro">${waitingCnt}</div>
+      </div>
+      <div class="bento-card p-4">
+        <div class="text-[11px] font-medium text-muted">CTR / Score Improved</div>
+        <div class="mt-1 text-2xl font-extrabold text-emeraldpro">${improvedCnt}</div>
+      </div>
+      <div class="bento-card p-4">
+        <div class="text-[11px] font-medium text-muted">Avg Performance Lift</div>
+        <div class="mt-1 text-2xl font-extrabold ${Number(avgLift) >= 0 ? 'text-emeraldpro' : 'text-crimson'}">${Number(avgLift) >= 0 ? `+${avgLift}` : avgLift} pts</div>
+      </div>
+    </div>
+
+    ${!enriched.length ? `
+      <div class="bento-card p-8 text-center space-y-2">
+        <div class="text-sm font-bold text-ink">No Fixed Videos Recorded Yet</div>
+        <p class="text-xs text-muted max-w-md mx-auto">जब भी आप <strong>SEO Surgeon</strong>, <strong>Dashboard Fix Now</strong> या <strong>Thumbnail Lab</strong> से किसी वीडियो को अपडेट करेंगे, उसका Before vs After CTR, Views और ${FIX_COOLDOWN_DAYS}-दिन का वेट रिकॉर्ड यहाँ हमेशा सेव रहेगा।</p>
+      </div>
+    ` : `
+      <div class="space-y-3">
+        ${enriched.map(({ rec, liveVid, st }) => {
+          const pctWait = Math.min(100, Math.round((st.daysSinceFix / st.cooldownDays) * 100));
+          const titleDisplay = liveVid?.title || rec.afterTitle || rec.videoTitle;
+          return `
+            <div class="bento-card p-4 space-y-3">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-start gap-3 min-w-0">
+                  <img src="${escapeHtml(liveVid?.thumbUrl || rec.thumbUrl)}" alt="" class="w-24 aspect-video rounded-xl object-cover shrink-0 bg-black border border-warmborder" />
+                  <div class="min-w-0 space-y-1">
+                    <div class="text-xs sm:text-sm font-bold text-ink line-clamp-2">${escapeHtml(titleDisplay)}</div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span class="px-2 py-0.5 rounded bg-[#F7F6F2] border border-warmborder font-bold text-ink">${escapeHtml(rec.fixType)}</span>
+                      <span class="text-muted">Fixed: ${new Date(rec.fixedAt).toLocaleDateString()}</span>
+                    </div>
+                  </div>
+                </div>
+                <span class="shrink-0 text-[11px] font-bold px-3 py-1 rounded-full ${st.verdictTone === 'emerald' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : st.verdictTone === 'crimson' ? 'bg-red-50 text-crimson border border-red-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
+                  ${escapeHtml(st.verdictLabel)}
+                </span>
+              </div>
+
+              <!-- COOLDOWN RULE PROGRESS BAR -->
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-[10px] font-semibold text-muted">
+                  <span>Algorithm Wait Window (${Math.min(st.cooldownDays, Math.floor(st.daysSinceFix))}/${st.cooldownDays} days)</span>
+                  <span>${st.inCooldown ? `${st.daysLeft}d left before re-touch` : 'Window Complete ✓'}</span>
+                </div>
+                <div class="h-1.5 w-full rounded-full bg-stone-200 overflow-hidden">
+                  <div class="h-full ${st.inCooldown ? 'bg-amberpro' : 'bg-emeraldpro'} transition-all" style="width:${pctWait}%"></div>
+                </div>
+              </div>
+
+              <!-- BEFORE vs AFTER METRICS GRID -->
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+                  <div class="text-[10px] text-muted">CTR Before → Now</div>
+                  <div class="font-extrabold text-ink mt-0.5">${rec.beforeCtr}% → ${st.curCtr}%
+                    <span class="text-[10px] ${st.ctrDelta >= 0 ? 'text-emerald-700' : 'text-crimson'}">(${st.ctrDelta >= 0 ? `+${st.ctrDelta}` : st.ctrDelta}%)</span>
+                  </div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+                  <div class="text-[10px] text-muted">Views Before → Now</div>
+                  <div class="font-extrabold text-ink mt-0.5">${Number(rec.beforeViews || 0).toLocaleString()} → ${Number(st.curViews || 0).toLocaleString()}
+                    <span class="text-[10px] ${st.viewsDelta >= 0 ? 'text-emerald-700' : 'text-crimson'}">(${st.viewsDelta >= 0 ? `+${st.viewsDelta}` : st.viewsDelta})</span>
+                  </div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+                  <div class="text-[10px] text-muted">Retention</div>
+                  <div class="font-extrabold text-ink mt-0.5">${rec.beforeRetention}% → ${st.curRet}%
+                    <span class="text-[10px] ${st.retDelta >= 0 ? 'text-emerald-700' : 'text-crimson'}">(${st.retDelta >= 0 ? `+${st.retDelta}` : st.retDelta}%)</span>
+                  </div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+                  <div class="text-[10px] text-muted">Performance Score</div>
+                  <div class="font-extrabold text-ink mt-0.5">${st.beforeScore} → ${st.afterScore}/100
+                    <span class="text-[10px] ${st.scoreDelta >= 0 ? 'text-emerald-700' : 'text-crimson'}">(${st.scoreDelta >= 0 ? `+${st.scoreDelta}` : st.scoreDelta})</span>
+                  </div>
+                </div>
+              </div>
+
+              ${rec.aiAnalysis ? `
+                <div class="p-2.5 rounded-xl bg-white border border-warmborder text-xs text-ink leading-relaxed">
+                  <span class="font-bold text-crimson">AI Impact Verdict:</span> ${escapeHtml(rec.aiAnalysis)}
+                </div>
+              ` : ''}
+
+              ${!st.inCooldown && liveVid ? `
+                <div class="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+                  <button type="button" data-impact-recheck="${escapeHtml(rec.videoId)}" class="impact-recheck-btn px-2.5 py-1 rounded-lg bg-[#F7F6F2] border border-warmborder hover:border-ink text-[10px] font-bold text-ink">Queue for Fresh Fix</button>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `}
   `;
 }
 
@@ -6456,6 +7219,13 @@ function renderScriptView() {
 function renderCommentsView() {
   const v = getSelectedVideo();
   const isChanScope = state.commentScope !== 'video';
+  const filterTab = state.commentFilter || 'pending';
+  const allCm = state.comments || [];
+  const pendingList = allCm.filter(c => !c.replied && c.threadStatus !== 'answered' && c.needsReply !== false);
+  const lowSignalList = allCm.filter(c => !c.replied && c.threadStatus !== 'answered' && c.needsReply === false);
+  const answeredList = allCm.filter(c => c.replied || c.threadStatus === 'answered');
+  const visibleList = filterTab === 'low' ? lowSignalList : filterTab === 'answered' ? answeredList : pendingList;
+
   return `
     ${moduleHeader('comments', `
       <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
@@ -6463,39 +7233,80 @@ function renderCommentsView() {
           <button type="button" data-cm-scope="channel" class="cm-scope-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${isChanScope ? 'bg-ink text-white' : 'text-muted hover:text-ink'}">All Channel</button>
           <button type="button" data-cm-scope="video" class="cm-scope-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${!isChanScope ? 'bg-ink text-white' : 'text-muted hover:text-ink'}">This Video</button>
         </div>
-        ${state.comments.length ? `<button id="aiRewriteAllCommentsBtn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-emeraldpro text-white hover:bg-emerald-600">✨ AI Draft All</button>` : ''}
-        <button id="pullLiveCommentsBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600">${state.comments.length ? '↻ Refresh' : 'Pull Comments'}</button>
+        ${pendingList.length ? `<button id="aiRewriteAllCommentsBtn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-emeraldpro text-white hover:bg-emerald-600">✨ AI Draft (${pendingList.length})</button>` : ''}
+        <button id="pullLiveCommentsBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600">${allCm.length ? '↻ Refresh' : 'Pull Comments'}</button>
       </div>
     `)}
 
-    ${!state.comments.length ? `
+    ${allCm.length ? `
+      <div class="bento-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1">
+          <button type="button" data-cm-filter="pending" class="cm-filter-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${filterTab === 'pending' ? 'bg-crimson text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink'}">Needs Reply (${pendingList.length})</button>
+          <button type="button" data-cm-filter="low" class="cm-filter-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${filterTab === 'low' ? 'bg-ink text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink'}">Heart Only / Skip (${lowSignalList.length})</button>
+          <button type="button" data-cm-filter="answered" class="cm-filter-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${filterTab === 'answered' ? 'bg-emerald-700 text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink'}">Answered (${answeredList.length})</button>
+        </div>
+        <span class="text-[10px] text-muted">Already replied &amp; low-value comments auto-filtered</span>
+      </div>
+    ` : ''}
+
+    ${!allCm.length ? `
       <div class="bento-card p-6 text-center space-y-2">
         <div class="text-sm font-bold text-ink">No Comments Loaded Yet</div>
         <p class="text-xs text-muted">${v ? `<strong>${escapeHtml(v.title.slice(0, 45))}</strong> या पूरे चैनल के ताज़ा कमेंट खींचने के लिए ऊपर <strong>Pull Comments</strong> दबाएँ।` : 'पहले चैनल सिंक करें फिर ताज़ा कमेंट खींचें।'}</p>
       </div>
+    ` : !visibleList.length ? `
+      <div class="bento-card p-6 text-center space-y-1.5">
+        <div class="text-sm font-bold text-ink">${filterTab === 'pending' ? '🎉 All Engaging Comments Answered!' : 'Nothing in This Filter'}</div>
+        <p class="text-xs text-muted">${filterTab === 'pending' ? 'कोई नया अन-रिप्लाइड इंगेजिंग कमेंट बाकी नहीं है। साधारण कमेंट Heart Only में और पहले से जवाब दिए गए कमेंट Answered टैब में सुरक्षित हैं।' : 'दूसरे फ़िल्टर टैब पर क्लिक करें या Refresh दबाएँ।'}</p>
+      </div>
     ` : `
       <div class="space-y-3">
-        ${state.comments.map(cm => `
+        ${visibleList.map(cm => `
           <div class="bento-card p-3.5 sm:p-4 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                 <span class="text-xs font-bold text-ink">${escapeHtml(cm.author)}</span>
-                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${cm.category === 'spam' ? 'bg-red-50 text-crimson' : cm.category === 'question' ? 'bg-emerald-50 text-emerald-700' : cm.category === 'criticism' ? 'bg-red-50 text-crimson' : cm.category === 'praise' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}">${escapeHtml(cm.category)}</span>
+                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${cm.category === 'spam' ? 'bg-red-50 text-crimson' : cm.category === 'question' ? 'bg-emerald-50 text-emerald-700' : cm.category === 'criticism' ? 'bg-red-50 text-crimson' : cm.category === 'low_signal' ? 'bg-stone-100 text-muted' : cm.category === 'praise' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}">${escapeHtml(cm.category === 'low_signal' ? 'heart only' : cm.category)}</span>
+                ${cm.threadStatus === 'followup' ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900">💬 Viewer Replied Back</span>` : ''}
                 ${cm.videoTitle ? `<span class="text-[10px] text-muted truncate max-w-[200px] sm:max-w-[300px]">on: ${escapeHtml(cm.videoTitle)}</span>` : ''}
               </div>
-              ${cm.replied ? `<span class="text-[11px] font-semibold text-emerald-700">Posted ✓</span>` : ''}
+              ${(cm.replied || cm.threadStatus === 'answered') ? `<span class="text-[11px] font-semibold text-emerald-700">Answered ✓</span>` : ''}
             </div>
             <p class="text-xs text-ink leading-relaxed bg-[#F7F6F2] p-2.5 rounded-xl border border-warmborder">${escapeHtml(stripHtmlPlain(cm.text))}</p>
-            ${cm.category !== 'spam' ? `
+            ${cm.threadStatus === 'followup' ? `
+              <div class="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200 text-[11px] space-y-1">
+                ${cm.lastCreatorReply ? `<div><strong class="text-muted">Your earlier reply:</strong> ${escapeHtml(cm.lastCreatorReply)}</div>` : ''}
+                <div><strong class="text-amber-900">Viewer follow-up:</strong> ${escapeHtml(cm.followupText)}</div>
+              </div>
+            ` : ''}
+            ${(cm.replied || cm.threadStatus === 'answered') ? `
+              <div class="p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200 text-xs text-emerald-900">
+                <strong class="text-[10px] uppercase tracking-wider text-emerald-700 block mb-0.5">Your Sent Reply (Locked — Won't Repeat):</strong>
+                ${escapeHtml(cm.lastCreatorReply || cm.draftReply || 'Already answered on YouTube ✓')}
+              </div>
+            ` : cm.category === 'spam' ? `
+              <div class="text-[11px] text-crimson font-medium">Spam flagged — auto-skipped</div>
+            ` : cm.needsReply === false ? `
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <span class="text-[11px] text-muted">${escapeHtml(cm.triageReason || 'Generic applause — Heart on YouTube is enough, no bot reply needed.')}</span>
+                <button type="button" data-ai-reply="${cm.id}" class="ai-single-reply-btn px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder hover:border-ink text-ink">Draft Reply Anyway</button>
+              </div>
+              ${cm.draftReply ? `
+                <div class="space-y-1.5 pt-1">
+                  <textarea data-reply-input="${cm.id}" rows="2" class="w-full px-3 py-2 rounded-xl bg-white border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(cm.draftReply)}</textarea>
+                  <button data-post-reply="${cm.id}" class="post-reply-btn px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Post Reply</button>
+                </div>
+              ` : ''}
+            ` : `
               <div class="space-y-1.5 pt-0.5">
                 <textarea data-reply-input="${cm.id}" rows="2" class="w-full px-3 py-2 rounded-xl bg-white border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(cm.draftReply)}</textarea>
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <button data-post-reply="${cm.id}" class="post-reply-btn px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">${cm.replied ? 'Update Reply' : 'Post Reply'}</button>
-                  <button data-ai-reply="${cm.id}" class="ai-single-reply-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">✨ AI Reply</button>
+                  <button data-post-reply="${cm.id}" class="post-reply-btn px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Post Reply</button>
+                  <button data-ai-reply="${cm.id}" class="ai-single-reply-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">✨ Rewrite Human Reply</button>
                   ${(cm.category === 'question' || cm.category === 'criticism') ? `<button data-idea-from-cm="${escapeHtml(stripHtmlPlain(cm.text))}" class="idea-from-cm-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100">+ Script Idea</button>` : ''}
                 </div>
               </div>
-            ` : `<div class="text-[11px] text-crimson font-medium">Spam flagged — ignore/hide</div>`}
+            `}
           </div>
         `).join('')}
       </div>
@@ -7035,6 +7846,7 @@ function renderAll() {
   const main = document.getElementById('mainContent');
   const views = {
     dashboard: renderDashboardView,
+    impact: renderImpactView,
     full_audit: renderFullAuditView,
     doctor: renderDoctorView,
     seo: renderSeoView,
@@ -7150,6 +7962,83 @@ function bindViewEvents() {
 
   const dashThumb = document.getElementById('dashOpenThumbLab');
   if (dashThumb) dashThumb.addEventListener('click', () => { state.activeTab = 'thumbnail'; renderAll(); });
+
+  document.getElementById('dashAutoFixKpiCard')?.addEventListener('click', openAutoFixQueueModal);
+  document.querySelectorAll('.dash-pick-vid-card').forEach(card => {
+    card.addEventListener('click', () => {
+      state.selectedVideoId = card.getAttribute('data-pick-dash-vid');
+      renderAll();
+    });
+  });
+  document.querySelectorAll('[data-select-vid-tab]').forEach(el => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const [vidId, tabId] = String(el.getAttribute('data-select-vid-tab') || '').split('|');
+      if (vidId) state.selectedVideoId = vidId;
+      if (tabId) state.activeTab = tabId;
+      renderAll();
+    });
+  });
+  document.querySelectorAll('.dash-fix-now-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-dash-fix-now');
+      if (id) applyFixToYouTube(id);
+    });
+  });
+  document.getElementById('dashShowcasePrev')?.addEventListener('click', () => {
+    const len = Math.max(1, state.videos.length);
+    state.dashShowcaseIdx = ((state.dashShowcaseIdx || 0) - 1 + len) % len;
+    renderAll();
+  });
+  document.getElementById('dashShowcaseNext')?.addEventListener('click', () => {
+    state.dashShowcaseIdx = ((state.dashShowcaseIdx || 0) + 1) % Math.max(1, state.videos.length);
+    renderAll();
+  });
+  document.getElementById('dashFixPrev')?.addEventListener('click', () => {
+    const qLen = Math.max(1, getAutoFixQueueVideos(state.videos).length);
+    state.dashFixTickerIdx = ((state.dashFixTickerIdx || 0) - 1 + qLen) % qLen;
+    renderAll();
+  });
+  document.getElementById('dashFixNext')?.addEventListener('click', () => {
+    const qLen = Math.max(1, getAutoFixQueueVideos(state.videos).length);
+    state.dashFixTickerIdx = ((state.dashFixTickerIdx || 0) + 1) % qLen;
+    renderAll();
+  });
+
+  if (window.__dashTickerInterval) { clearInterval(window.__dashTickerInterval); window.__dashTickerInterval = null; }
+  if (state.activeTab === 'dashboard' && state.videos.length > 1) {
+    window.__dashTickerInterval = setInterval(() => {
+      if (state.activeTab !== 'dashboard') return;
+      if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if (!document.getElementById('modalBackdrop')?.classList.contains('hidden')) return;
+      const mvEl = document.getElementById('dashMovingVideos');
+      const fqEl = document.getElementById('dashFixQueueSection');
+      if ((mvEl && mvEl.matches(':hover')) || (fqEl && fqEl.matches(':hover'))) return;
+      state.dashShowcaseIdx = ((state.dashShowcaseIdx || 0) + 1) % Math.max(1, state.videos.length);
+      const qLen = getAutoFixQueueVideos(state.videos).length;
+      if (qLen > 1) state.dashFixTickerIdx = ((state.dashFixTickerIdx || 0) + 1) % qLen;
+      renderAll();
+    }, 4500);
+  }
+
+  // Impact & Fixed Tab events
+  const impBtn = document.getElementById('impactSyncAndAnalyzeBtn');
+  if (impBtn) impBtn.addEventListener('click', () => withButtonLoading(impBtn, 'Analyzing...', runImpactLedgerAnalysis));
+  document.querySelectorAll('.impact-recheck-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-impact-recheck');
+      if (id && state.fixHistory?.[id]) {
+        state.fixHistory[id].forceRecheck = true;
+        const vidObj = state.videos.find(x => x.id === id);
+        if (vidObj) vidObj.applied = false;
+        state.selectedVideoId = id;
+        state.activeTab = 'seo';
+        saveState();
+        renderAll();
+        showToast('Video unlocked & opened in SEO Surgeon for fresh review!');
+      }
+    });
+  });
 
   // Full Audit events
   document.getElementById('auditEmptyConnectBtn')?.addEventListener('click', openChannelConnectModal);
@@ -8769,8 +9658,12 @@ function bindViewEvents() {
         throw new Error('OAuth token expired (401) — reconnect Google Auth');
       }
       if (!res.ok) throw new Error(`Thumbnails API ${res.status}`);
+      recordVideoFixInHistory(v, `Thumbnail Swap (Slot ${slotLetter})`);
+      v.applied = true;
+      v.lastEditedAt = new Date().toISOString();
+      saveState();
       addLog('Thumbnail Lab', `Pushed Slot ${slotLetter} live to YouTube (${v.id})!`, 'emerald');
-      showToast(`Slot ${slotLetter} uploaded live to YouTube!`);
+      showToast(`Slot ${slotLetter} uploaded live to YouTube! 14-day Impact Tracking started.`);
     } catch (err) {
       showToast(`Thumbnail upload failed: ${err.message}`, 'error');
     }
@@ -8869,13 +9762,38 @@ function bindViewEvents() {
   const copyScr = document.getElementById('copyScriptBtn');
   if (copyScr) copyScr.addEventListener('click', () => copyText(state.scriptResult || document.getElementById('scriptOutputPre').innerText, 'Script copied!'));
 
-  // Comment Miner events
+  // Comment Miner events (Human Triage + Anti-Duplicate Memory + Follow-up Conversation)
   document.querySelectorAll('.cm-scope-pill').forEach(btn => {
     btn.addEventListener('click', () => {
       state.commentScope = btn.getAttribute('data-cm-scope') || 'channel';
       renderAll();
     });
   });
+  document.querySelectorAll('.cm-filter-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.commentFilter = btn.getAttribute('data-cm-filter') || 'pending';
+      renderAll();
+    });
+  });
+
+  const markCommentRepliedInMemory = (cm) => {
+    if (!state.repliedComments || typeof state.repliedComments !== 'object') state.repliedComments = {};
+    const key = cm.topLevelId || cm.id;
+    state.repliedComments[key] = {
+      threadId: cm.id,
+      topLevelId: cm.topLevelId || cm.id,
+      videoId: cm.videoId || '',
+      author: cm.author,
+      lastReplyText: cm.draftReply,
+      repliedAt: new Date().toISOString(),
+      knownReplyCount: Number(cm.totalReplyCount || 0) + 1
+    };
+    cm.replied = true;
+    cm.threadStatus = 'answered';
+    cm.lastCreatorReply = cm.draftReply;
+    cm.needsReply = false;
+    saveState();
+  };
 
   document.querySelectorAll('.post-reply-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -8892,15 +9810,15 @@ function bindViewEvents() {
             body: JSON.stringify({ snippet: { parentId: cm.topLevelId, textOriginal: cm.draftReply } })
           }).then(r => {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            cm.replied = true;
+            markCommentRepliedInMemory(cm);
             addLog('Comment Miner', `Posted live YouTube reply to ${cm.author}`, 'emerald');
-            showToast(`Live reply posted to ${cm.author}!`);
+            showToast(`Live reply posted to ${cm.author} (won't re-queue unless viewer replies back)!`);
             renderAll();
           }).catch(err => showToast(`Reply error: ${err.message}`, 'error'));
         } else {
-          cm.replied = true;
+          markCommentRepliedInMemory(cm);
           addLog('Comment Miner', `Saved reply to ${cm.author}`, 'emerald');
-          showToast(`Reply saved for ${cm.author}!`);
+          showToast(`Reply saved for ${cm.author} (locked from repeat replies)!`);
           renderAll();
         }
       }
@@ -8912,16 +9830,18 @@ function bindViewEvents() {
       const id = btn.getAttribute('data-ai-reply');
       const cm = state.comments.find(x => x.id === id);
       if (!cm) return;
-      await generateSmartRepliesForComments([cm]);
-      showToast(`Tailored AI reply drafted for ${cm.author}!`);
+      cm.needsReply = true;
+      await generateSmartRepliesForComments([cm], { includeLowSignal: true });
+      showToast(`Tailored human reply drafted for ${cm.author}!`);
       renderAll();
     }));
   });
 
   const rewriteAllCm = document.getElementById('aiRewriteAllCommentsBtn');
   if (rewriteAllCm) rewriteAllCm.addEventListener('click', () => withButtonLoading(rewriteAllCm, 'Drafting...', async () => {
-    await generateSmartRepliesForComments(state.comments);
-    showToast(`✨ ${state.comments.length} कमेंट्स के लिए अलग-अलग सटीक रिप्लाई तैयार!`);
+    const targetCm = state.comments.filter(c => !c.replied && c.threadStatus !== 'answered' && c.needsReply !== false);
+    await generateSmartRepliesForComments(targetCm);
+    showToast(`✨ ${targetCm.length} इंगेजिंग कमेंट्स के लिए अलग-अलग ह्यूमन रिप्लाई तैयार!`);
     renderAll();
   }));
 
@@ -8936,8 +9856,8 @@ function bindViewEvents() {
       const chId = state.selectedChannel && state.selectedChannel.startsWith('UC') ? state.selectedChannel : '';
       const useChScope = state.commentScope !== 'video' && Boolean(chId);
       const url = useChScope
-        ? `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&maxResults=12&allThreadsRelatedToChannelId=${encodeURIComponent(chId)}`
-        : `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&maxResults=12&videoId=${encodeURIComponent(v.id)}`;
+        ? `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&maxResults=20&allThreadsRelatedToChannelId=${encodeURIComponent(chId)}`
+        : `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&maxResults=20&videoId=${encodeURIComponent(v.id)}`;
       const res = await fetch(url, { headers: { 'Authorization': `Bearer ${state.oauth.accessToken}` } });
       if (res.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
       if (!res.ok) throw new Error(`Comments API ${res.status}`);
@@ -8949,23 +9869,35 @@ function bindViewEvents() {
         const sn = it.snippet.topLevelComment.snippet;
         const vidId = it.snippet.videoId || sn.videoId || v.id;
         const txt = stripHtmlPlain(sn.textOriginal || sn.textDisplay || '');
-        const cat = classifyCommentIntent(txt);
-        return {
+        const threadState = evaluateCommentThreadState(it, chId, state.repliedComments || {});
+        const draftObj = {
           id: it.id || `cm_live_${idx}`,
           topLevelId: it.snippet.topLevelComment.id,
           videoId: vidId,
           videoTitle: vidTitleById[vidId] || v.title || 'Channel Video',
           author: sn.authorDisplayName || 'Viewer',
+          likeCount: Number(sn.likeCount || 0),
           text: txt,
-          category: cat,
-          draftReply: '',
-          replied: false
+          ...threadState,
+          draftReply: ''
+        };
+        const tri = triageCommentPriority(draftObj);
+        return {
+          ...draftObj,
+          category: tri.cat,
+          needsReply: tri.needsReply,
+          triage: tri.triage,
+          triageReason: tri.reason
         };
       });
       await generateSmartRepliesForComments(fetched);
       state.comments = fetched;
-      addLog('Comment Miner', `Pulled ${state.comments.length} comments & generated topic-aware replies`, 'emerald');
-      showToast(`Loaded ${state.comments.length} real comments with tailored AI replies!`);
+      state.commentFilter = 'pending';
+      const pendingCnt = fetched.filter(c => !c.replied && c.needsReply !== false).length;
+      const skippedCnt = fetched.filter(c => !c.replied && c.needsReply === false).length;
+      const ansCnt = fetched.filter(c => c.replied).length;
+      addLog('Comment Miner', `Triaged ${fetched.length} comments: ${pendingCnt} need reply, ${ansCnt} already answered, ${skippedCnt} heart-only`, 'emerald');
+      showToast(`${pendingCnt} engaging replies drafted • ${ansCnt} answered hidden • ${skippedCnt} generic skipped!`);
       renderAll();
     } catch (err) {
       showToast(`Comments pull failed: ${err.message}`, 'error');
