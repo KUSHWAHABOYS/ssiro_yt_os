@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https: http://127.0.0.1:5050 http://localhost:5050 http://*:5050; media-src 'self' data: blob: https: http://127.0.0.1:5050 http://localhost:5050 http://*:5050; connect-src 'self' data: blob: https: http://127.0.0.1:5050 http://localhost:5050 http://*:5050; worker-src 'self' blob:; frame-src https://accounts.google.com https://www.youtube.com https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SSIRO YT OS — SSIRO YT Solution (24/7 AI Studio)</title>
   <link rel="manifest" href="./manifest.json" />
@@ -12,32 +14,11 @@
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <meta id="metaThemeColor" name="theme-color" content="#F7F6F2" />
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            alabaster: '#F7F6F2',
-            surface: '#FFFFFF',
-            warmborder: '#E7E5DF',
-            ink: '#18181B',
-            muted: '#64625D',
-            crimson: '#E63946',
-            emeraldpro: '#10B981',
-            amberpro: '#D97706'
-          },
-          fontFamily: {
-            sans: ['"Plus Jakarta Sans"', '"Noto Sans Devanagari"', '-apple-system', 'BlinkMacSystemFont', 'sans-serif']
-          }
-        }
-      }
-    };
-  </script>
+  <link rel="stylesheet" href="./vendor/tailwind.min.css" />
+  <script src="./vendor/chart.umd.min.js"></script>
+  <script src="./vendor/lucide.min.js"></script>
+  <script src="./vendor/pdf.min.js"></script>
+  <script src="./vendor/mammoth.browser.min.js"></script>
   <style>
     :root {
       --bg-canvas: #F7F6F2;
@@ -747,28 +728,109 @@ let state = {
   }
 };
 
-const VAULT_SALT = 'SSIRO_YT_OS_2026_SHIELD';
+const VAULT_SALT = 'SSIRO_YT_OS_2026_SHIELD'; // legacy ENCv1 (read-only migration)
+let VAULT_KEY = null;      // 32 random bytes, unique per device/browser, kept in IndexedDB (never in localStorage/exports)
+let VAULT_READY = false;
+const _K256 = new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+function _sha256(msg) {
+  const l = msg.length, nb = ((l + 9 + 63) >> 6) << 6, p = new Uint8Array(nb);
+  p.set(msg); p[l] = 0x80; const dv = new DataView(p.buffer);
+  dv.setUint32(nb - 4, (l * 8) >>> 0); dv.setUint32(nb - 8, Math.floor(l / 0x20000000));
+  const H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]), W = new Uint32Array(64);
+  const r = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let o = 0; o < nb; o += 64) {
+    for (let t = 0; t < 16; t++) W[t] = dv.getUint32(o + t * 4);
+    for (let t = 16; t < 64; t++) {
+      const s0 = r(W[t-15],7) ^ r(W[t-15],18) ^ (W[t-15] >>> 3), s1 = r(W[t-2],17) ^ r(W[t-2],19) ^ (W[t-2] >>> 10);
+      W[t] = (W[t-16] + s0 + W[t-7] + s1) | 0;
+    }
+    let [a,b,c,d,e,f,g,h] = H;
+    for (let t = 0; t < 64; t++) {
+      const t1 = (h + (r(e,6) ^ r(e,11) ^ r(e,25)) + ((e & f) ^ (~e & g)) + _K256[t] + W[t]) | 0;
+      const t2 = ((r(a,2) ^ r(a,13) ^ r(a,22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    H[0]+=a; H[1]+=b; H[2]+=c; H[3]+=d; H[4]+=e; H[5]+=f; H[6]+=g; H[7]+=h;
+  }
+  const out = new Uint8Array(32), ov = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) ov.setUint32(i * 4, H[i]);
+  return out;
+}
+function _hmac(key, msg) {
+  const k = new Uint8Array(64); k.set(key.length > 64 ? _sha256(key) : key);
+  const ip = new Uint8Array(64 + msg.length), op = new Uint8Array(96);
+  for (let i = 0; i < 64; i++) { ip[i] = k[i] ^ 0x36; op[i] = k[i] ^ 0x5c; }
+  ip.set(msg, 64); op.set(_sha256(ip), 64);
+  return _sha256(op);
+}
+function _vaultXor(nonce, data) {
+  const out = new Uint8Array(data.length), blk = new Uint8Array(17); blk.set(nonce); blk[0] ^= 0x01;
+  for (let o = 0, ctr = 0; o < data.length; o += 32, ctr++) {
+    blk[13] = (ctr >>> 24) & 255; blk[14] = (ctr >>> 16) & 255; blk[15] = (ctr >>> 8) & 255; blk[16] = ctr & 255;
+    const ks = _hmac(VAULT_KEY, blk);
+    for (let i = 0; i < 32 && o + i < data.length; i++) out[o + i] = data[o + i] ^ ks[i];
+  }
+  return out;
+}
+const _b64e = (u8) => { let b = ''; for (let i = 0; i < u8.length; i++) b += String.fromCharCode(u8[i]); return btoa(b); };
+const _b64d = (s) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
 function vaultEncryptStr(plain) {
-  if (!plain) return '';
+  if (!plain || !VAULT_KEY) return '';
   try {
-    const bytes = new TextEncoder().encode(plain);
-    const keyBytes = new TextEncoder().encode(VAULT_SALT);
-    const out = new Uint8Array(bytes.length);
-    for (let i = 0; i < bytes.length; i++) out[i] = bytes[i] ^ keyBytes[i % keyBytes.length] ^ ((i * 31) & 0xff);
-    let bin = '';
-    for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
-    return 'ENCv1:' + btoa(bin);
+    const nonce = crypto.getRandomValues(new Uint8Array(13));
+    const ct = _vaultXor(nonce, new TextEncoder().encode(plain));
+    const mac = _hmac(VAULT_KEY, new Uint8Array([...nonce, ...ct])).slice(0, 16);
+    return 'ENCv2:' + _b64e(new Uint8Array([...nonce, ...mac, ...ct]));
   } catch (e) { return ''; }
 }
 function vaultDecryptStr(cipher) {
-  if (!cipher || !String(cipher).startsWith('ENCv1:')) return cipher || '';
-  try {
-    const bin = atob(String(cipher).slice(6));
-    const keyBytes = new TextEncoder().encode(VAULT_SALT);
-    const out = new Uint8Array(bin.length);
+  const c = String(cipher || '');
+  if (c.startsWith('ENCv2:')) {
+    if (!VAULT_KEY) return '';
+    try {
+      const raw = _b64d(c.slice(6)), nonce = raw.slice(0, 13), mac = raw.slice(13, 29), ct = raw.slice(29);
+      const exp = _hmac(VAULT_KEY, new Uint8Array([...nonce, ...ct]));
+      let diff = 0; for (let i = 0; i < 16; i++) diff |= exp[i] ^ mac[i];
+      if (diff) return '';
+      return new TextDecoder().decode(_vaultXor(nonce, ct));
+    } catch (e) { return ''; }
+  }
+  if (!c.startsWith('ENCv1:')) return c;
+  try { // legacy read-only: re-saved as ENCv2 automatically
+    const bin = atob(c.slice(6)), keyBytes = new TextEncoder().encode(VAULT_SALT), out = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) ^ keyBytes[i % keyBytes.length] ^ ((i * 31) & 0xff);
     return new TextDecoder().decode(out);
   } catch (e) { return ''; }
+}
+function initVaultKey() {
+  const finish = (k) => { VAULT_KEY = k; VAULT_READY = true; };
+  const fallback = () => { // IndexedDB unavailable (rare private modes): per-browser key in localStorage
+    try {
+      let s = localStorage.getItem('ssiro_vault_dk');
+      if (!s) { s = _b64e(crypto.getRandomValues(new Uint8Array(32))); localStorage.setItem('ssiro_vault_dk', s); }
+      finish(_b64d(s));
+    } catch (e) { finish(crypto.getRandomValues(new Uint8Array(32))); }
+  };
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === 'undefined') { fallback(); resolve(); return; }
+      const req = indexedDB.open('ssiro_vault_keys', 1);
+      req.onupgradeneeded = () => { try { req.result.createObjectStore('k'); } catch (e) {} };
+      req.onerror = () => { fallback(); resolve(); };
+      req.onsuccess = () => {
+        try {
+          const db = req.result, tx = db.transaction('k', 'readwrite'), st = tx.objectStore('k'), g = st.get('device');
+          g.onsuccess = () => {
+            let k = g.result instanceof Uint8Array && g.result.length === 32 ? g.result : null;
+            if (!k) { k = crypto.getRandomValues(new Uint8Array(32)); st.put(k, 'device'); }
+            finish(k);
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => { if (!VAULT_READY) fallback(); resolve(); };
+        } catch (e) { fallback(); resolve(); }
+      };
+    } catch (e) { fallback(); resolve(); }
+  });
 }
 
 async function aesEncryptPayload(plainText, passphrase) {
@@ -1207,6 +1269,7 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
 }
 
 function saveState() {
+  if (!VAULT_READY) return;
   const corePayload = {
     autopilot: state.autopilot,
     dailySafeCap: state.dailySafeCap,
@@ -11131,7 +11194,7 @@ function bindViewEvents() {
       if (!Array.isArray(state.thumbLab.selectedWikiUrls)) state.thumbLab.selectedWikiUrls = [];
 
       if (ext === 'pdf' && window.pdfjsLib) {
-        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js';
         const buf = await file.arrayBuffer();
         const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
         const maxPages = Math.min(pdf.numPages, 12);
@@ -13058,7 +13121,9 @@ try {
   }
 } catch (e) { /* ignore invalid hash */ }
 renderAll();
-restoreFromIndexedDbIfNeeded().then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); });
+initVaultKey().then(() => { loadState(); saveState(); try { renderAll(); } catch (e) {} })
+  .then(() => restoreFromIndexedDbIfNeeded())
+  .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); });
 let deferredPwaPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();

@@ -5,6 +5,9 @@ on:
     - cron: '0 */6 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   ssiro-yt-audit:
     runs-on: ubuntu-latest
@@ -52,3 +55,4 @@ jobs:
             ssiro_audit_report.json
             ssiro_daily_state.json
           if-no-files-found: ignore
+          retention-days: 5

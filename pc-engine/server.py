@@ -66,6 +66,7 @@ def load_cfg():
         "scout_enabled": False,
         "allowed_origins": ["https://kushwahaboys.github.io"],
         "allow_pkg_scripts": False,
+        "lan_mode": False,  # true = allow phones/PCs on your home Wi-Fi (plain HTTP: use only on trusted networks)
     }
     cfg = dict(default_cfg)
     if CONFIG_FILE.exists():
@@ -168,7 +169,7 @@ def is_allowed_origin(origin):
         return True
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_private and p.scheme == "http":
+        if CFG.get("lan_mode") is True and ip.is_private and p.scheme == "http":
             return True
     except ValueError:
         pass
@@ -776,7 +777,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path in ("/", "/index.html", "/manifest.json", "/sw.js", "/icon-192.png", "/icon-512.png") or parsed.path.startswith("/icons/"):
+        if parsed.path in ("/", "/index.html", "/manifest.json", "/sw.js", "/icon-192.png", "/icon-512.png") or parsed.path.startswith("/icons/") or parsed.path.startswith("/vendor/"):
             rel = "index.html" if parsed.path == "/" else parsed.path.lstrip("/")
             app_live_dir = (SYNC_ROOT / "app_live").resolve()
             f = None
@@ -1094,6 +1095,8 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 if __name__ == "__main__":
-    print(f"SSIRO Studio OS v4.5 PC Engine running at http://127.0.0.1:{PORT} (LAN: http://{get_lan_ip()}:{PORT})")
+    lan = CFG.get("lan_mode") is True
+    bind_host = "0.0.0.0" if lan else "127.0.0.1"
+    print(f"SSIRO Studio OS v4.5 PC Engine running at http://127.0.0.1:{PORT}" + (f" (LAN: http://{get_lan_ip()}:{PORT})" if lan else " (localhost only; set \"lan_mode\": true in studio_config.json for Wi-Fi access)"))
     print(f"PIN configured in {CONFIG_FILE}")
-    Server(("0.0.0.0", PORT), Handler).serve_forever()
+    Server((bind_host, PORT), Handler).serve_forever()

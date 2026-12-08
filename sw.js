@@ -1,5 +1,6 @@
-const CACHE_NAME = 'ssiro-yt-os-v21';
-const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE_NAME = 'ssiro-yt-os-v22';
+const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
+  './vendor/tailwind.min.css', './vendor/chart.umd.min.js', './vendor/lucide.min.js', './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/mammoth.browser.min.js'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
@@ -24,7 +25,7 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     fetch(e.request)
       .then((res) => {
-        if (res && res.ok && (url.origin === self.location.origin || url.hostname.includes('cdn.') || url.hostname.includes('unpkg.com') || url.hostname.includes('cdnjs.'))) {
+        if (res && res.ok && url.origin === self.location.origin) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(e.request, clone)).catch(() => {});
         }
