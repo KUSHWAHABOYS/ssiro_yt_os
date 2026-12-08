@@ -2843,7 +2843,7 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
           <button type="button" data-msend-mode="overlay" class="msend-mode-btn py-2 rounded-lg font-bold ${pack.aiText ? 'bg-white border border-warmborder text-ink' : 'bg-ink text-white'}">🔤 Real Font</button>
           <button type="button" data-msend-mode="ai" class="msend-mode-btn py-2 rounded-lg font-bold ${pack.aiText ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">🤖 AI + Typography</button>
         </div>
-        <p class="text-[10px] text-muted leading-snug">${pack.aiText ? `Typography इमेज साथ जाएगी — ${label} उसी स्टाइल में हिंदी लिखेगा (मात्राओं में गलती संभव)।` : `${label} बिना टेक्स्ट वाली इमेज बनाएगा; फिर Arena में 🔤 Real Font दबाकर असली फ़ॉन्ट लगेगा (100% सही हिंदी)।`}</p>
+        <p class="text-[10px] text-muted leading-snug">${pack.aiText ? '🔤 Typography साथ' : '🔤 Arena में Real Font'}</p>
       </div>
       ${infoToggle(`1. 📤 Share → ${label} ऐप चुनें (${pack.items.length} फ़ोटो)<br>2. चैट में लंबा दबाकर Paste करें<br>3. बनी इमेज Arena में + Attach करें`, 'Steps')}
       ${pack.missingWiki > 0 ? `<div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">⚠️ ${pack.missingWiki} चुनी हुई फ़ोटो अभी डाउनलोड नहीं हुई — कुछ सेकंड बाद दोबारा खोलें या दूसरी फ़ोटो चुनें।</div>` : ''}
@@ -3024,16 +3024,8 @@ function renderCleanCard(scope) {
   const done = isThumb ? Boolean(state.thumbLab.doneAt) : Boolean((state.seoPushSuccess && v && state.seoPushSuccess.videoId === v.id) || seoLooksApplied(v));
   const hasWork = isThumb ? Boolean(state.thumbLab.manualTitle || state.thumbLab.concepts?.length || state.thumbLab.slots?.some(Boolean) || bytes > 4096) : Boolean(hasSeoDraft(v) || state.abTitles?.length || state.chapterPinResult);
   return `
-    <div class="clean-card relative overflow-hidden rounded-2xl border ${done ? 'border-emerald-300 bg-gradient-to-br from-emerald-50 via-white to-teal-50' : 'border-warmborder bg-gradient-to-br from-[#F7F6F2] via-white to-stone-50'} p-4 flex flex-col sm:flex-row sm:items-center gap-3">
-      <div class="flex items-center gap-3 flex-1 min-w-0">
-        <div class="w-11 h-11 shrink-0 rounded-2xl flex items-center justify-center text-xl ${done ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-200' : 'bg-white border border-warmborder'}">${done ? '✅' : '🧹'}</div>
-        <div class="min-w-0">
-          <div class="text-xs font-extrabold text-ink">${done ? 'Live on YouTube' : 'Work done?'}</div>
-          <div class="text-[11px] text-muted leading-snug">${isThumb ? 'Thumbnail' : 'SEO'} drafts
-            <span class="inline-block ml-1 px-1.5 py-0.5 rounded-md bg-white border border-warmborder text-[10px] font-bold text-ink">📦 ${hasWork ? fmtBytes(bytes) : 'खाली'}</span></div>
-        </div>
-      </div>
-      <button type="button" data-clean-scope="${scope}" class="clean-open-btn shrink-0 px-4 py-2.5 rounded-xl text-xs font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 shadow-md shadow-emerald-200/60 active:scale-95 transition ${hasWork ? '' : 'opacity-50 pointer-events-none'}">✨ Clean Up</button>
+    <div class="clean-card flex justify-end">
+      <button type="button" data-clean-scope="${scope}" title="${isThumb ? 'Thumbnail' : 'SEO'} drafts · ${fmtBytes(bytes)}" class="clean-open-btn px-4 py-2 rounded-xl text-xs font-bold ${done ? 'bg-emerald-600 text-white' : 'bg-white border border-warmborder text-ink'} active:scale-95 transition ${hasWork ? '' : 'opacity-40 pointer-events-none'}">${done ? '✅' : '🧹'} Clean Up</button>
     </div>`;
 }
 function renderAppHealthCard() {
@@ -3041,20 +3033,11 @@ function renderAppHealthCard() {
   const yt = cleanBytes(state.savedChannels) + cleanBytes(state.videos);
   const work = parts.reduce((n, p) => n + p[1], 0);
   return `
-    <div class="bento-card p-5 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-sm font-bold text-ink">✨ App Health</h2>
-        <label class="flex items-center gap-2 text-[11px] font-bold text-ink cursor-pointer"><input type="checkbox" id="autoCleanCb" ${state.autoClean !== false ? 'checked' : ''} class="rounded"> Auto-Clean</label>
-      </div>
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-        ${parts.map(([l, b]) => `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-muted">${l}</div><div class="text-sm font-extrabold text-ink">${fmtBytes(b)}</div></div>`).join('')}
-        <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-emerald-700">🔒 YouTube data</div><div class="text-sm font-extrabold text-emerald-800">${fmtBytes(yt)}</div></div>
-      </div>
-      ${infoToggle(`Auto-Clean हटाता है: YouTube पर लग चुका SEO ड्राफ़्ट, अपलोड थंबनेल का ड्राफ़्ट (30 मिनट बाद), 7 दिन पुराना थंबनेल ड्राफ़्ट, बिना चुनी फ़ोटो का cache। YouTube डेटा, keys, लॉगिन और Expression Bank कभी नहीं हटते। Last run: ${state.lastAutoCleanAt ? new Date(state.lastAutoCleanAt).toLocaleString() : '—'}`)}
-      <div class="flex flex-col sm:flex-row gap-2">
-        <button type="button" id="runAutoCleanNowBtn" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🧹 Smart Clean</button>
-        <button type="button" data-clean-scope="fresh" class="clean-open-btn flex-1 py-2.5 rounded-xl text-xs font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 shadow-md shadow-emerald-200/60">✨ Fresh Start · ${fmtBytes(work)}</button>
-      </div>
+    <div class="bento-card p-4 flex flex-wrap items-center gap-2">
+      <h2 class="text-sm font-bold text-ink mr-auto" title="Drafts ${fmtBytes(work)} · YouTube data ${fmtBytes(yt)}">✨ App Health <span class="text-[11px] font-semibold text-muted">${fmtBytes(work)}</span></h2>
+      <label class="flex items-center gap-1.5 text-[11px] font-bold text-ink cursor-pointer"><input type="checkbox" id="autoCleanCb" ${state.autoClean !== false ? 'checked' : ''} class="rounded"> Auto</label>
+      <button type="button" id="runAutoCleanNowBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🧹 Clean</button>
+      <button type="button" data-clean-scope="fresh" class="clean-open-btn px-3 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600">✨ Fresh Start</button>
     </div>`;
 }
 
@@ -3069,6 +3052,8 @@ function aiSendButtons(cls, attr, disabled = false) {
   return `<div class="grid grid-cols-4 gap-1.5">${b.map(([id, l, c]) => `<button type="button" ${attr}="${id}" class="${cls} flex flex-col sm:flex-row items-center justify-center gap-1 py-2 rounded-xl border text-[11px] font-bold ${c} ${disabled ? 'opacity-40 pointer-events-none' : ''}">${AI_ICONS[id]}<span>${l}</span></button>`).join('')}</div>`;
 }
 function infoToggle(html, label = 'Help') {
+  return '';
+  // eslint-disable-next-line no-unreachable
   return `<details class="text-[11px] text-muted"><summary class="cursor-pointer select-none font-semibold text-muted">ℹ️ ${label}</summary><div class="mt-1.5 leading-relaxed">${html}</div></details>`;
 }
 
@@ -3083,7 +3068,7 @@ function launchPaidBridge(target, video = getSelectedVideo(), purpose = 'Full Di
 
 function openPasteApplyModal(video = getSelectedVideo()) {
   openModal('Paste Output from My ChatGPT / Gemini', `
-    <p class="text-xs text-muted">अपने पेड <strong>ChatGPT</strong> या <strong>Gemini</strong> से मिला नया टाइटल, डिस्क्रिप्शन या टैग्स यहाँ पेस्ट करें और 1 क्लिक में वीडियो पर लागू करें:</p>
+    
     <div class="space-y-3">
       <div>
         <label class="text-xs font-semibold block mb-1">New Optimized Title</label>
@@ -6195,14 +6180,14 @@ function renderAuditHealthSection(dg) {
           ${dg.queue.length > rows.length ? `<button type="button" data-quick-go="dashboard" class="quick-go-btn text-[11px] font-bold text-crimson">+${dg.queue.length - rows.length} more → Command Home</button>` : ''}
         </div>
       ` : `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-bold text-emerald-800">✅ सब ठीक — कोई video fix की ज़रूरत में नहीं${dg.tracking ? ` · ${dg.tracking} tracking में` : ''}</div>`}
-      ${dg.contentOnly.length ? `<div class="text-[11px] text-muted">${dg.contentOnly.length} videos: दर्शक जल्दी छोड़ रहे हैं — यह content/hook की बात है, metadata fix से नहीं सुधरेगी।</div>` : ''}
+      ${dg.contentOnly.length ? `<div class="text-[11px] text-muted">${dg.contentOnly.length} videos: दर्शक जल्दी छोड़ रहे — hook सुधारें</div>` : ''}
     </div>`;
 }
 
 function renderFullAuditReportHtml(rawReport) {
   const txt = String(rawReport || '').trim();
   if (!txt) {
-    return `<p class="text-xs text-muted">ऊपर <strong>Run Daily Full Audit</strong> दबाएँ — सभी एजेंट्स चैनल का पूरा विश्लेषण करके वर्तमान स्थिति, सुधार के कदम और अगले 7–14 दिन का कंटेंट प्लान तैयार करेंगे।</p>`;
+    return `<p class="text-xs text-muted">▶ Run Full Audit</p>`;
   }
   let providerLabel = '';
   let bodyTxt = txt;
@@ -7820,7 +7805,7 @@ function renderDashboardView() {
           <div class="relative flex-1 min-h-[210px] lg:min-h-[260px] w-full"><canvas id="dashRetentionCanvas"></canvas></div>
         </div>
         <div class="bento-card p-4 shrink-0 flex items-center justify-between gap-3">
-          <div><div class="text-xs font-bold text-ink">Thumbnail Studio (A/B/C)</div><p class="text-[11px] text-muted">Build &amp; test 3 variations for this video.</p></div>
+          <div><div class="text-xs font-bold text-ink">Thumbnail Studio (A/B/C)</div></div>
           <button id="dashOpenThumbLab" class="px-3 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 shrink-0">Open Thumbnail Lab</button>
         </div>
       </div>
@@ -7945,7 +7930,7 @@ function openAutoFixQueueModal() {
   openModal(`Auto-Fix Ready Queue (${queue.length})`, `
     <div class="space-y-4">
       ${queue.length ? `
-        <p class="text-xs text-muted">इन वीडियो में CTR / SEO / Metadata की समस्या मिली है। किसी भी वीडियो पर सीधे Fix या SEO Surgeon खोलें (फिक्स होने के बाद ${FIX_COOLDOWN_DAYS} दिन तक दोबारा नहीं आएगा):</p>
+        
         <div class="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
           ${queue.map(qv => `
             <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -8109,7 +8094,7 @@ function renderImpactView() {
     ${!enriched.length ? `
       <div class="bento-card p-8 text-center space-y-1.5">
         <div class="text-sm font-bold text-ink">${enrichedAll.length ? 'इस filter में कुछ नहीं' : 'अभी कोई live fix नहीं'}</div>
-        <p class="text-xs text-muted max-w-md mx-auto">${enrichedAll.length ? 'दूसरा tab चुनें।' : 'Command Home या SEO Surgeon से कोई fix YouTube पर push करें — वह यहीं 14 दिन track होगा।'}</p>
+        <p class="text-xs text-muted max-w-md mx-auto">${enrichedAll.length ? 'दूसरा tab चुनें।' : 'अभी कोई fix track नहीं हो रहा।'}</p>
       </div>
     ` : `
       <div class="space-y-3">
@@ -8160,7 +8145,7 @@ function renderImpactView() {
                   ${impactMetricTile('Total views (snapshot)', rec.beforeViews, st.curViews, '', 0)}
                   ${impactMetricTile('Likes', rec.beforeLikes, rec.afterLikes ?? liveVid?.likes, '', 0)}
                 </div>
-                <div class="text-[10px] text-muted">${analyticsTokenReady() ? 'YouTube Analytics data अगले refresh में आएगा।' : 'Approx — असली per-day data के लिए Google login करें।'}${rec.impactError ? ` · ${escapeHtml(rec.impactError)}` : ''}</div>
+                <div class="text-[10px] text-muted">${analyticsTokenReady() ? 'data अगले refresh में' : 'Approx · Google login करें'}${rec.impactError ? ` · ${escapeHtml(rec.impactError)}` : ''}</div>
               `}
 
               ${(iv.reasons || []).length && !st.inCooldown ? `<div class="text-[11px] text-ink">${escapeHtml(iv.reasons.join(' · '))}${iv.approx ? ' <span class="text-muted">(approx)</span>' : ''}</div>` : ''}
@@ -8194,7 +8179,7 @@ function renderFullAuditView() {
       ${moduleHeader('full_audit')}
       <div class="bento-card p-6 text-center space-y-3">
         <div class="text-sm font-bold text-ink">No Channel Synced Yet</div>
-        <p class="text-xs text-muted">पहले अपने YouTube चैनल से लॉगिन करें ताकि सभी एजेंट्स असली एनालिटिक्स और डेली ऑडिट तैयार कर सकें।</p>
+        <p class="text-xs text-muted">पहले YouTube login करें।</p>
         <button id="auditEmptyConnectBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Connect YouTube Channel</button>
       </div>
     `;
@@ -8229,7 +8214,7 @@ function renderFullAuditView() {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-bold text-ink">Real YouTube Analytics (Last 28 Days)</h2>
-          <p class="text-[10px] text-muted">${sum ? `Live API Data • ${escapeHtml(ra.fetchedAt.slice(0, 10))}` : 'असली Analytics डेटा लाने के लिए OAuth Live करें और "↻ Real Analytics" दबाएँ'}</p>
+          <p class="text-[10px] text-muted">${sum ? `Live API Data • ${escapeHtml(ra.fetchedAt.slice(0, 10))}` : 'OAuth Live करें → "↻ Real Analytics" दबाएँ'}</p>
         </div>
         <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${sum ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${sum ? '● Real API Live' : '● OAuth Needed'}</span>
       </div>
@@ -8375,7 +8360,7 @@ function renderDoctorView() {
       `)}
       <div class="bento-card p-6 text-center space-y-2">
         <div class="text-sm font-bold text-ink">No Channel Videos Synced Yet</div>
-        <p class="text-xs text-muted">Go to <strong>AI Pool &amp; 24/7 Kit</strong> to connect your YouTube OAuth, or upload a YouTube Studio CSV above.</p>
+        <p class="text-xs text-muted">पहले YouTube connect करें।</p>
       </div>
     `;
   }
@@ -8406,7 +8391,7 @@ function renderDoctorView() {
     ${filteredDocVideos.length === 0 ? `
       <div class="bento-card p-6 text-center space-y-1.5">
         <div class="text-sm font-bold text-ink">${activeDocFilter === 'Live' ? '📺 कोई Live Stream नहीं (0 Live)' : `No ${escapeHtml(activeDocFilter)} Found`}</div>
-        <p class="text-xs text-muted">${activeDocFilter === 'Live' ? 'इस चैनल पर अभी तक कोई लाइव स्ट्रीम मौजूद नहीं है, इसलिए लाइव सेक्शन खाली है।' : 'इस श्रेणी में कोई वीडियो नहीं मिला।'}</p>
+        <p class="text-xs text-muted">${activeDocFilter === 'Live' ? 'कोई लाइव स्ट्रीम नहीं' : 'इस श्रेणी में कोई वीडियो नहीं मिला।'}</p>
       </div>
     ` : `
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -8482,7 +8467,7 @@ function renderSeoView() {
       ${moduleHeader('seo')}
       <div class="bento-card p-6 text-center space-y-2">
         <div class="text-sm font-bold text-ink">No Video Loaded for SEO Surgeon</div>
-        <p class="text-xs text-muted">डैशबोर्ड पर <strong>Connect YouTube</strong> से चैनल जोड़ें, फिर यहाँ हर वीडियो के Title, Description और Tags का पूरा स्कोर व सुधार करें।</p>
+        <p class="text-xs text-muted">पहले YouTube connect करें।</p>
       </div>
     `;
   }
@@ -9691,7 +9676,7 @@ function renderBrandKitCard() {
   return `
     <div class="bento-card p-4 space-y-3 ${bk.confirmed ? '' : 'ring-2 ring-amber-300'}">
       <div class="flex items-center gap-2">${thumbStepBadge(3, bk.confirmed)}<h2 class="text-sm font-bold text-ink">Brand Font</h2>${bk.confirmed ? '' : '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">एक बार पक्का करें</span>'}</div>
-      <p class="text-[11px] text-muted">आपके thumbnail का font हर बार यही रहेगा — design reference से आएगा, typography आपकी।</p>
+      
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <label class="text-[11px] font-bold text-muted">Hindi font
           <select id="bkHindiFont" class="mt-1 w-full text-xs bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2 text-ink">${opts(bk.hindiFont, true)}</select>
@@ -9787,7 +9772,7 @@ function renderRefLibraryCard(activeTitle, facts) {
             <button type="button" id="refAddNicheBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold text-crimson">+ Niche</button>
           </div>
           ${list.length ? `<div class="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 max-h-[420px] overflow-y-auto pr-1">${list.map(r => card(r)).join('')}</div>`
-            : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-dashed border-warmborder text-center text-[11px] text-muted">${REF_STATE.loaded ? 'अभी कोई reference नहीं — पसंद के thumbnails का link डालें, images upload करें, या Auto-Collect दबाएँ।' : 'Loading…'}</div>`}
+            : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-dashed border-warmborder text-center text-[11px] text-muted">${REF_STATE.loaded ? 'अभी खाली' : 'Loading…'}</div>`}
           ${infoToggle('Auto-Collect आपके Competitor Watch channels के सबसे ज़्यादा चले videos (उनके औसत से 1.5× ऊपर) और आपकी niche के top videos से thumbnails लाता है — YouTube की सबसे बड़ी quality 1280×720 में। हर reference को AI Vision एक बार पढ़कर उसका "Design DNA" (layout, रंग, text कहाँ, क्यों चलता है) save करता है। Topic डालते ही मेल खाते references ऊपर दिखते हैं। कुछ भी अपने-आप delete नहीं होता — ✕ से आप ही हटाते हैं, और हटाया हुआ दोबारा auto-collect नहीं होता।', 'यह कैसे काम करता है')}
         </div>` : ''}
     </div>`;
@@ -10068,7 +10053,7 @@ function renderThumbnailView() {
                 ${Object.entries(THUMB_BANK_TAGS).map(([k, lbl]) => `<option value="${k}" ${b.tag === k ? 'selected' : ''}>${lbl}</option>`).join('')}
               </select>
             </div>`).join('')}
-          <p class="w-full text-[10px] text-muted">हरे बॉर्डर वाली फ़ोटो इस विषय के लिए अपने-आप चुनी गई है। फ़ोटो-चार्ट हमेशा पहचान बचाने के लिए साथ जाता है।</p>
+          
         </div>` : ''}
 
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -10808,12 +10793,12 @@ function renderCommentsView() {
     ${!allCm.length ? `
       <div class="bento-card p-6 text-center space-y-2">
         <div class="text-sm font-bold text-ink">No Comments Loaded Yet</div>
-        <p class="text-xs text-muted">${v ? `<strong>${escapeHtml(v.title.slice(0, 45))}</strong> या पूरे चैनल के ताज़ा कमेंट खींचने के लिए ऊपर <strong>Pull Comments</strong> दबाएँ।` : 'पहले चैनल सिंक करें फिर ताज़ा कमेंट खींचें।'}</p>
+        <p class="text-xs text-muted">${v ? `▶ Pull Comments` : 'पहले चैनल सिंक करें।'}</p>
       </div>
     ` : !visibleList.length ? `
       <div class="bento-card p-6 text-center space-y-1.5">
         <div class="text-sm font-bold text-ink">${filterTab === 'pending' ? '🎉 All Engaging Comments Answered!' : 'Nothing in This Filter'}</div>
-        <p class="text-xs text-muted">${filterTab === 'pending' ? 'कोई नया अन-रिप्लाइड इंगेजिंग कमेंट बाकी नहीं है। साधारण कमेंट Heart Only में और पहले से जवाब दिए गए कमेंट Answered टैब में सुरक्षित हैं।' : 'दूसरे फ़िल्टर टैब पर क्लिक करें या Refresh दबाएँ।'}</p>
+        <p class="text-xs text-muted">${filterTab === 'pending' ? '✅ सब जवाब हो गए' : 'दूसरे फ़िल्टर टैब पर क्लिक करें या Refresh दबाएँ।'}</p>
       </div>
     ` : `
       <div class="space-y-3">
@@ -11886,7 +11871,7 @@ function bindViewEvents() {
     });
     const out = document.getElementById('doctorAiOutput');
     if (/^(Demo|API Error)/.test(res.providerUsed || '')) {
-      if (out) out.innerHTML = `${renderDoctorDiagnosisHtml(v)}<div class="mt-2 text-[10px] text-muted">AI key नहीं मिली — ऊपर का निदान असली data से है। गहरी AI राय के लिए 24/7 Kit में Gemini key जोड़ें।</div>`;
+      if (out) out.innerHTML = `${renderDoctorDiagnosisHtml(v)}<div class="mt-2 text-[10px] text-muted">AI key नहीं — 24/7 Kit में जोड़ें।</div>`;
       out?.querySelectorAll('.dash-fix-now-btn').forEach(b => b.addEventListener('click', () => openFixReviewModal(b.getAttribute('data-dash-fix-now'))));
       return;
     }
