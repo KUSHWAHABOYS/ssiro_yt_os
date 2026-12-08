@@ -2191,8 +2191,29 @@ async function autoDiscoverBestFreeModel(prov) {
   return prov.model;
 }
 
-async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], images = []) {
+const PROVIDER_HEALTH = {}; // id -> { coolUntil, ewma, discovered }
+const VISION_CAPABLE_PROVIDERS = new Set(['gemini', 'openrouter', 'openai', 'github']);
+function providerIsCooling(p) { return (PROVIDER_HEALTH[p.id]?.coolUntil || 0) > Date.now(); }
+function markProviderResult(p, ok, ms = 0, status = 0) {
+  const h = PROVIDER_HEALTH[p.id] || (PROVIDER_HEALTH[p.id] = { coolUntil: 0, ewma: 0, discovered: false });
+  if (ok) { h.coolUntil = 0; h.ewma = h.ewma ? Math.round(h.ewma * 0.7 + ms * 0.3) : Math.round(ms); return; }
+  const cool = status === 429 ? 60000 : (status === 401 || status === 403) ? 600000 : status === 400 ? 0 : 30000;
+  if (cool) h.coolUntil = Date.now() + cool;
+}
+async function fetchWithTimeout(url, opts = {}, ms = 30000, outerSignal = null) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), ms);
+  const onOuter = () => ac.abort();
+  if (outerSignal) { if (outerSignal.aborted) ac.abort(); else outerSignal.addEventListener('abort', onOuter, { once: true }); }
+  try { return await fetch(url, { ...opts, signal: ac.signal }); }
+  catch (e) { const err = new Error(outerSignal?.aborted ? 'cancelled' : `timeout/network after ${Math.round(ms / 1000)}s`); err.status = 0; throw err; }
+  finally { clearTimeout(timer); if (outerSignal) outerSignal.removeEventListener('abort', onOuter); }
+}
+function providerHttpError(msg, status) { const e = new Error(msg); e.status = status; return e; }
+
+async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], images = [], opts = {}) {
   const key = prov.apiKey.trim();
+  const tMs = opts.timeoutMs || 30000, sig = opts.signal || null;
   const validImgs = (Array.isArray(images) ? images : []).filter(im => im && (im.dataUrl || im.url));
   if (prov.id === 'gemini') {
     const modelsToTry = Array.from(new Set([prov.model || 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-flash-latest']));
@@ -2214,28 +2235,30 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
         }
       }
       contents.push({ role: 'user', parts: userParts });
-      const res = await fetch(url, {
+      const genCfg = { temperature: 0.7, maxOutputTokens: opts.maxTokens || 2048 };
+      if (opts.json) genCfg.responseMimeType = 'application/json';
+      if (/2\.5-flash/i.test(mName)) genCfg.thinkingConfig = { thinkingBudget: 0 }; // fast mode, full output budget
+      const res = await fetchWithTimeout(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents,
-          generationConfig: { temperature: 0.7, maxOutputTokens: 1400 }
+          generationConfig: genCfg
         })
-      });
+      }, tMs, sig);
       if (res.ok) {
         const data = await res.json();
-        const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        const txt = (data?.candidates?.[0]?.content?.parts || []).map(pt => pt.text || '').join('');
         if (txt) return txt;
+        lastErr = `Gemini ${mName} empty response (${data?.candidates?.[0]?.finishReason || 'no candidates'})`;
       } else {
         const errBody = await res.text().catch(() => '');
         lastErr = `Gemini ${mName} HTTP ${res.status} ${errBody.slice(0, 120)}`;
-        if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 429) {
-          throw new Error(lastErr);
-        }
+        if (res.status !== 404) throw providerHttpError(lastErr, res.status);
       }
     }
-    throw new Error(lastErr || 'Gemini call failed');
+    throw providerHttpError(lastErr || 'Gemini call failed', 404);
   }
 
   // OpenAI-compatible providers (Groq, OpenRouter, OpenAI, NVIDIA, GitHub)
@@ -2258,14 +2281,14 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
   } else {
     messages.push({ role: 'user', content: userPrompt });
   }
-  const res = await fetch(prov.endpoint, {
+  const res = await fetchWithTimeout(prov.endpoint, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ model: prov.model, messages, temperature: 0.7, max_tokens: 1200 })
-  });
+    body: JSON.stringify({ model: prov.model, messages, temperature: 0.7, max_tokens: opts.maxTokens || 1800 })
+  }, tMs, sig);
   if (!res.ok) {
     const errBody = await res.text().catch(() => '');
-    throw new Error(`${prov.name} HTTP ${res.status} ${errBody.slice(0, 120)}`);
+    throw providerHttpError(`${prov.name} HTTP ${res.status} ${errBody.slice(0, 120)}`, res.status);
   }
   const data = await res.json();
   const content = data?.choices?.[0]?.message?.content;
@@ -2273,41 +2296,84 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
   return content;
 }
 
-async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', systemPrompt, userPrompt, history = [], images = [], demoFallbackFn }) {
-  const chain = pickProviderChain(taskType, preferredProvider);
+async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', systemPrompt, userPrompt, history = [], images = [], demoFallbackFn, json = false, maxTokens = 0, timeoutMs = 0 }) {
+  let chain = pickProviderChain(taskType, preferredProvider);
+  const needsVision = (Array.isArray(images) ? images : []).some(im => im && (im.dataUrl || im.url));
+  if (needsVision) chain = chain.filter(p => VISION_CAPABLE_PROVIDERS.has(p.id));
   if (chain.length === 0) {
-    return { text: demoFallbackFn(), providerUsed: 'Demo Mode (Add API Key in 24/7 Kit)' };
+    return {
+      text: typeof demoFallbackFn === 'function' ? demoFallbackFn() : '',
+      providerUsed: needsVision ? 'Demo Mode (No vision-capable key: add Gemini)' : 'Demo Mode (Add API Key in 24/7 Kit)'
+    };
   }
+  // Healthy providers first (priority order kept), cooling-down ones (rate-limited / failing) last
+  chain = [...chain.filter(p => !providerIsCooling(p)), ...chain.filter(p => providerIsCooling(p))];
+  const perCallMs = timeoutMs || (needsVision ? 45000 : 30000);
+  const hedgeMs = needsVision ? 9000 : 6000; // slow provider? start the next one in parallel
+  const outer = new AbortController();
   const errors = [];
-  for (const prov of chain) {
+  const opts = { json, maxTokens, timeoutMs: perCallMs, signal: outer.signal };
+
+  const attempt = async (prov) => {
     try {
-      const content = await callSingleProvider(prov, systemPrompt, userPrompt, history, images);
-      prov.status = 'ok';
-      addLog('Master Manager', `Routed [${taskType}] to ${prov.name} (${prov.model})`, 'emerald');
-      return { text: content, providerUsed: `${prov.name} (${prov.model})` };
+      return await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts);
     } catch (err) {
-      // Self-heal: auto-discover live available model and retry once!
-      try {
+      const h = PROVIDER_HEALTH[prov.id] || (PROVIDER_HEALTH[prov.id] = { coolUntil: 0, ewma: 0, discovered: false });
+      if (err.status === 404 && !h.discovered && !outer.signal.aborted) { // model retired -> discover once per session
+        h.discovered = true;
         const prevModel = prov.model;
         await autoDiscoverBestFreeModel(prov);
         if (prov.model && prov.model !== prevModel) {
           saveState();
-          const retryContent = await callSingleProvider(prov, systemPrompt, userPrompt, history, images);
-          prov.status = 'ok';
           addLog('Master Manager', `Auto-healed ${prov.name} -> ${prov.model}`, 'emerald');
-          return { text: retryContent, providerUsed: `${prov.name} (${prov.model})` };
+          return await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts);
         }
-      } catch (retryErr) { /* fall through to next provider */ }
-      prov.status = 'warn';
-      errors.push(`${prov.name}: ${err.message}`);
-      addLog('Master Manager', `${prov.name} failed (${err.message.slice(0, 80)}), switching...`, 'amber');
+      }
+      throw err;
     }
-  }
-  showToast('API call failed — check key or CORS in AI Pool', 'error');
-  return {
-    text: `⚠️ आपकी डाली हुई API Key से जवाब नहीं मिल पाया (कारण नीचे देखें):\n• ${errors.join('\n• ')}\n\nसुझाव: AI Pool में अपनी Key के सामने "Test & Save" दबाकर जाँचें (Gemini या Groq Key ब्राउज़र में सबसे तेज़ और 100% CORS-फ़्री चलती है)।`,
-    providerUsed: 'API Error Diagnostic'
   };
+
+  return new Promise((resolve) => {
+    let next = 0, running = 0, done = false, hedgeTimer = null;
+    const fail = () => {
+      done = true;
+      showToast('AI call failed — check key or CORS in AI Pool', 'error');
+      resolve({
+        text: `⚠️ आपकी डाली हुई API Key से जवाब नहीं मिल पाया (कारण नीचे देखें):\n• ${errors.join('\n• ')}\n\nसुझाव: 24/7 Kit → AI Pool में key जाँचें, या 1 मिनट बाद फिर कोशिश करें (free tier rate-limit)।`,
+        providerUsed: 'API Error Diagnostic'
+      });
+    };
+    const launch = () => {
+      if (done) return;
+      if (next >= chain.length) { if (running === 0) fail(); return; }
+      const prov = chain[next++];
+      running++;
+      const t0 = performance.now();
+      clearTimeout(hedgeTimer);
+      hedgeTimer = setTimeout(launch, hedgeMs);
+      attempt(prov).then((content) => {
+        running--;
+        if (done) return;
+        done = true;
+        clearTimeout(hedgeTimer);
+        outer.abort(); // cancel slower parallel calls
+        prov.status = 'ok';
+        markProviderResult(prov, true, performance.now() - t0);
+        addLog('Master Manager', `Routed [${taskType}] to ${prov.name} (${prov.model}) in ${((performance.now() - t0) / 1000).toFixed(1)}s`, 'emerald');
+        resolve({ text: content, providerUsed: `${prov.name} (${prov.model})` });
+      }).catch((err) => {
+        running--;
+        if (done) return;
+        prov.status = 'warn';
+        markProviderResult(prov, false, 0, err.status || 0);
+        errors.push(`${prov.name}: ${err.message}`);
+        addLog('Master Manager', `${prov.name} failed (${String(err.message).slice(0, 80)}), switching...`, 'amber');
+        clearTimeout(hedgeTimer);
+        launch(); // immediate failover to the next provider
+      });
+    };
+    launch();
+  });
 }
 
 // ============================================================================
@@ -4007,7 +4073,7 @@ function detectThumbIntent(title = '', desc = '', formatId = 'auto') {
   if (/(गलत|झूठ|धोखा|फर्जी|पर्दाफाश|बेनकाब|खंडन|expose|debunk|fake|myth|lie|false)/i.test(blob)) return YT_INTENT_RULES.exposing;
   if (/(बनाम|\bvs\.?\b|डिबेट|debate|बहस|जवाब|reply|rebuttal)/i.test(blob) || formatId === 'debate') return YT_INTENT_RULES.debate;
   if (/(महाराणा|शिवाजी|शंकराचार्य|बुद्ध|विवेकानंद|चाणक्य|गौरव|विरासत|सम्मान|तारीफ|tribute|greatness|glory)/i.test(blob)) return YT_INTENT_RULES.tribute;
-  if (/(चौंका|शॉक|रहस्य|गायब|मिला|खतरनाक|shock|mystery|secret|hidden|!)/i.test(blob) || formatId === 'mystery_rev') return YT_INTENT_RULES.shock;
+  if (/(चौंका|शॉक|रहस्य|गायब|खतरनाक|shock|mystery|secret|hidden)/i.test(blob) || formatId === 'mystery_rev') return YT_INTENT_RULES.shock;
   return YT_INTENT_RULES.documentary;
 }
 
@@ -4032,6 +4098,8 @@ function splitHookIntoTwoLines(hookRaw = '') {
 function enforceThumbPunchlineCap(rawHook = '', maxWords = 4) {
   const cleaned = String(rawHook || '').replace(/\*{2,}/g, '').replace(/\s+/g, ' ').trim();
   if (!cleaned) return '';
+  const totalWords = cleaned.replace(/\|/g, ' ').split(/\s+/).filter(Boolean).length;
+  if (totalWords <= maxWords + 1) return cleaned.split('|').map(x => x.trim()).filter(Boolean).slice(0, 2).join(' | ');
   const trailing = new Set(['का', 'की', 'के', 'में', 'को', 'से', 'पर', 'और', 'या', 'है', 'हैं', 'था', 'थे', 'थी', 'कि', 'जो', 'तो', 'of', 'in', 'on', 'the', 'and', 'or', 'is', 'are', 'to', 'for']);
   const trimTrailing = (arr) => {
     const out = [...arr];
@@ -4052,22 +4120,25 @@ function enforceThumbPunchlineCap(rawHook = '', maxWords = 4) {
     }
     return `${w1.join(' ')} | ${w2.join(' ')}`;
   }
-  const allW = trimTrailing(cleaned.split(/\s+/).filter(Boolean).slice(0, maxWords));
+  const fillers = new Set(['ये', 'यह', 'है', 'हैं', 'था', 'थी', 'का', 'की', 'के', 'और', 'एक', 'this', 'is', 'the', 'a']);
+  const allW = trimTrailing(cleaned.replace(/\|/g, ' ').split(/\s+/).filter(w => w && !fillers.has(w.toLowerCase())).slice(0, maxWords));
   if (allW.length <= 3) return allW.join(' ');
   const mid = Math.ceil(allW.length / 2);
   return `${allW.slice(0, mid).join(' ')} | ${allW.slice(mid).join(' ')}`;
 }
 
 function computeThumbCtrScore(hookRaw = '', shortCode = 'A') {
+  // Heuristic mobile-readability check (not a real CTR prediction)
   const { line1, line2 } = splitHookIntoTwoLines(hookRaw);
-  const w1 = line1.trim().split(/\s+/).filter(Boolean).length;
-  const w2 = line2.trim().split(/\s+/).filter(Boolean).length;
-  let score = 88;
-  let tip = 'Optimal punchy hook for mobile feeds.';
-  if (w1 > 4 || w2 > 4) { score -= 9; tip = 'Keep lines 2–4 words for instant 0.5s mobile readability.'; }
-  else if (w1 >= 2 && w2 <= 3) { score += 7; tip = 'Sharp 2–4 word paradox contrast — high mobile CTR.'; }
-  if (shortCode === 'A') score = Math.min(98, score + 2);
-  return { score: Math.max(72, Math.min(98, score)), tip };
+  const words = `${line1} ${line2}`.trim().split(/\s+/).filter(Boolean).length;
+  const maxChars = Math.max([...line1.trim()].length, [...line2.trim()].length);
+  let score = 90; const tips = [];
+  if (words > 5) { score -= 18; tips.push('5 से ज़्यादा शब्द — मोबाइल पर 1 सेकंड में नहीं पढ़ा जाएगा'); }
+  else if (words < 2) { score -= 8; tips.push('1 शब्द से कहानी साफ़ नहीं होती'); }
+  if (maxChars > 16) { score -= 12; tips.push('एक लाइन 16 अक्षरों से लंबी है — फ़ॉन्ट छोटा हो जाएगा'); }
+  if (/(असली सच|सबसे बड़ा रहस्य|99%|पूरा सच)/.test(hookRaw)) { score -= 10; tips.push('घिसा-पिटा शब्द हटाएँ'); }
+  if (/[0-9०-९]/.test(hookRaw) || /[?？]/.test(hookRaw)) score += 4;
+  return { score: Math.max(30, Math.min(96, score)), tip: tips[0] || 'पढ़ने में आसान — मोबाइल फ़ीड के लिए ठीक (अनुमानित जाँच)।' };
 }
 
 function getThumbCategoryColorSpec(nicheName = '') {
@@ -4141,78 +4212,90 @@ function renderFontBlueprintDataUrl(hookRaw, fontFam = 'Khand', lineMode = '2lin
   } catch (e) { return null; }
 }
 
+const THUMB_PALETTES = {
+  exposing: ['charcoal black + signal red + clean white', 'deep navy + warning yellow + white'],
+  debate: ['split warm amber vs cool teal + white', 'charcoal + signal yellow + white'],
+  shock: ['teal-black + glowing amber', 'midnight blue + electric cyan accent'],
+  tribute: ['warm sandstone + saffron gold + ivory', 'deep maroon + antique gold + cream'],
+  documentary: ['earthy ochre + deep slate + gold', 'forest green-black + warm amber', 'stone grey + terracotta + cream']
+};
+
 function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
+  tl._lastPromptCtx = { title, facts, cls };
   const sz = YT_THUMB_SIZES_DB[tl.sizeRatio] || YT_THUMB_SIZES_DB['16:9'];
+  const [pxW, pxH] = String(sz.res || '1920x1080').split('x');
   const fontName = (cls?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
   const lineMode = tl.lineMode || '2line';
-  const rawH1 = String(vr.hook1 || concept?.hookHindi || 'असली प्रमाण?').trim();
-  const rawH2 = lineMode === '1line' ? '' : String(vr.hook2 || '').trim();
+  const h1 = String(vr.hook1 || concept?.hookHindi || 'असली प्रमाण?').replace(/\s*\|\s*/g, ' ').trim();
+  const h2 = lineMode === '1line' ? '' : String(vr.hook2 || '').replace(/\s*\|\s*/g, ' ').trim();
   const intent = getEffectiveThumbIntent(title, facts, tl);
   const moodKey = (tl.mood && tl.mood !== 'auto') ? tl.mood : intent.mood;
   const moodDir = YT_MOOD_DIRECTIVES[moodKey] || YT_MOOD_DIRECTIVES.curiosity;
   const sc = (vr.shortCode || vr.id || 'A').toUpperCase();
-  const hasExtraImgs = Boolean((tl.selectedWikiUrls || []).length || tl.opponentPhoto);
+  const palettes = THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary;
+  const isVertical = Number(pxH) > Number(pxW);
+  const hasHost = Boolean(tl.hostPhoto);
+  const hasOpp = Boolean(tl.opponentPhoto);
+  const evidenceCount = (tl.selectedWikiUrls || []).slice(0, 3).length;
 
-  let personRelLock = '';
-  if (tl.hostPhoto && (fmtObj.id === 'debate' || intent.id === 'exposing' || intent.id === 'debate')) {
-    personRelLock = `\n• TWO-PERSON DEBATE/REPLY LOCK (${tl.debatePhotoMode}): Frame Creator (IMAGE #1) in sharp analytical rebuttal posture vs Opposing Claim/Person (${tl.debatePhotoMode === 'both' ? 'Attached Opponent Photo' : (tl.opponentAiPrompt || 'opposing figure')}) across split contrast.`;
-  } else if (tl.hostPhoto && intent.id === 'tribute') {
-    personRelLock = `\n• HOST + TRIBUTE LOCK: Frame Creator (IMAGE #1) respectfully presenting/gesturing toward the revered heritage site or artifact under warm golden spotlight (zero adversarial clash).`;
-  }
-  if (tl.personSceneContext?.secondPersonName) {
-    personRelLock += `\n• AI SCENE CONTEXT (${tl.personSceneContext.mode}): ${tl.personSceneContext.secondPersonName} — ${tl.personSceneContext.poseGuidance || 'Frame clearly with authentic historical/editorial contrast'}`;
-  }
+  const imgLines = [];
+  if (hasHost) imgLines.push('- The FIRST attached image is the CREATOR (channel host). He must appear with his exact same face, glasses, beard, skin tone and hairstyle — same identity, only lighting and expression may change.');
+  imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (${fontName} Bold). Never place the sheet itself in the thumbnail.`);
+  if (hasOpp) imgLines.push('- One attached image is a SECOND PERSON portrait (the person/claim being answered). Keep his exact identity; place him on the opposite side of the creator.');
+  if (evidenceCount) imgLines.push(`- The other attached image(s) are REAL EVIDENCE photos (artifact / inscription / monument / book). Use the most powerful one as the proof element. Keep it authentic — never redraw, re-letter or invent its inscription, script or details.`);
+  if (!hasHost) imgLines.push('- No creator photo is attached: do NOT invent a presenter. Make the evidence or the historical subject the hero.');
+  if (tl.personSceneContext?.secondPersonName) imgLines.push(`- Context: second subject = ${tl.personSceneContext.secondPersonName} (${tl.personSceneContext.mode}).`);
 
-  const refCount = (tl.selectedWikiUrls || []).length + (tl.opponentPhoto ? 1 : 0);
-  const manifestLines = [];
-  if (tl.hostPhoto || refCount) {
-    manifestLines.push('=== ATTACHED IMAGES MANIFEST (USE ALL ATTACHED IMAGES EXACTLY!) ===');
-    if (tl.hostPhoto) manifestLines.push('• IMAGE #1: Creator Real Portrait (99% biometric identity lock — NEVER alter facial bone structure/eyes/glasses).');
-    manifestLines.push(`• FONT BLUEPRINT SHEET: Exact ${fontName.toUpperCase()} geometry reference for headline rendering.`);
-    if (tl.opponentPhoto) manifestLines.push('• ATTACHED OPPONENT PHOTO: Include AS-IS on opposing split half with rim lighting.');
-    (tl.selectedWikiUrls || []).slice(0, 4).forEach((u, idx) => manifestLines.push(`• EVIDENCE PHOTO #${idx + 1}: "${u}" — Composite cleanly with Camera Raw grading; NEVER redraw historical inscription/artifact.`));
-  }
+  const respect = intent.id === 'tribute'
+    ? 'Respectful, dignified tone: no red arrows, no crosses, no clash graphics. Warm museum-style light on the heritage subject.'
+    : (intent.id === 'exposing' || intent.id === 'debate')
+      ? 'At most ONE clean pointer (arrow or circle) highlighting the key proof detail. Never put arrows across faces or text.'
+      : 'Use light, not graphics, to guide the eye: one soft spotlight or glow on the key detail.';
+  const heritage = cls?.heritageLock ? '\n- Sacred / historical subjects (deities, temples, sculptures, scriptures) must look respectful and authentic, like museum or National Geographic photography.' : '';
 
-  const typoBlock = rawH2
-    ? `• 2-LINE HEADLINE LOCK (${fontName.toUpperCase()}):\n  - LINE 1: "${rawH1}" -> '${fontName} Bold', SOLID GOLDEN YELLOW (#FFD700)\n  - LINE 2: "${rawH2}" -> '${fontName} Bold', SOLID PURE WHITE (#FFFFFF)`
-    : `• STRICT 1-LINE GIANT HEADLINE LOCK (${fontName.toUpperCase()} — DO NOT ADD A 2ND LINE!):\n  - SINGLE LINE ONLY: "${rawH1}" -> '${fontName} Bold', SOLID GOLDEN YELLOW (#FFD700) with crisp black 3D drop shadow.`;
+  return `SSIRO THUMBNAIL SPEC v3 — follow every rule exactly.
+OUTPUT: generate exactly ONE finished thumbnail image now. Do not ask questions, do not offer options, do not reply with text.
 
-  const heritageBlock = cls?.heritageLock
-    ? '\n• MUSEUM & HERITAGE SAFETY LOCK: Respectful National Geographic educational aesthetic; depict ancient sculptures/temples in carved stone/bronze museum dignity with crisp ceremonial drape/bust framing.'
-    : '';
+1. CANVAS
+- ${sz.ratio} ${isVertical ? 'vertical' : 'horizontal'} image, ${pxW}x${pxH} px, for ${sz.platform}.
+- Most viewers see it on a phone at ~360 px wide: every element must be clear at that size.
 
-  const headlineSummary = rawH2 ? `Line 1: "${rawH1}" | Line 2: "${rawH2}"` : `1-Line Headline: "${rawH1}" (DO NOT add a 2nd line!)`;
-  const promptBody = `${manifestLines.length ? manifestLines.join('\n') + '\n\n' : ''}You are a Senior YouTube Thumbnail Designer & Adobe Photoshop CC Compositor.
-Create a DSLR-authentic, ultra-detailed ${sz.ratio} (${sz.resolution}px, ${sz.orientation}) ${sz.platform} Thumbnail:
-• Niche & Format: ${cls?.niche || 'Documentary'} | ${fmtObj.name} — ${concept?.subStyleName || fmtObj.subStyles[0]?.name} (Variant ${sc})
-• Video Title: "${(title || '').slice(0, 120)}"
-• Topic Context: "${(facts || title || '').slice(0, 260)}"
+2. STORY (understood in 1 second)
+- Video title: "${String(title || '').slice(0, 120)}"
+- Context: "${String(facts || title || '').replace(/\s+/g, ' ').slice(0, 300)}"
+- Emotion: ${intent.label} — ${intent.rule}
+- Variant ${sc} starting idea: ${concept?.whatIsShown || vr.angle || 'creator reacting to the key proof'}. Suggested layout (adapt freely, colours follow section 4): ${getThumbPosePatternSpec(sc, fmtObj.id, cls, intent.id, tl.patternOverride)}
+- Mood: ${moodDir}
 
-=== STEP 0 — CTR TITLE RANKING GATE ===
-• Proposed Hook: ${headlineSummary}
-• Score out of 10 against Video Title for Hindi YouTube CTR. If >=8/10, state score briefly & GENERATE THE IMAGE IMMEDIATELY. If <8/10, pause and suggest 3 punchier 2–4 word Hindi alternatives in [1], [2], [3] boxes first; once the user picks a number (1/2/3), immediately generate the full thumbnail using that chosen hook while keeping ALL attached photos and Creator Face intact.
+3. ATTACHED IMAGES
+${imgLines.join('\n')}
+- Use every attached person/evidence photo. Blend them so the result looks like ONE real photograph: same light direction, same colour temperature, clean edges, no cut-out halos.
 
-=== STEP 1 — DSLR REALISM & MANDATORY PHOTO CHECK ===
-• Check if Creator Portrait (IMAGE #1) is attached. If NOT uploaded yet and no 'skip' instruction, briefly invite upload first; once attached, preserve 99% biometric facial structure (never morph/alter identity), while actively adapting expression & body pose (serious investigative, shocked, or respectful tribute) to match the exact topic mood.
-• ${getThumbCategoryColorSpec(cls?.niche || '')}
-• CREATIVE ART DIRECTION FREEDOM: Decide background, lighting, framing, and 3D-depth placement dynamically for maximum CTR (keep bottom-right clear for timestamp). MANDATORY: Composite EVERY attached Reference Photo (IMAGE #3, #4...) cleanly into the thumbnail — NEVER skip or omit any attached photo.${personRelLock}
-• ${getThumbForensicCueSpec(intent.id, hasExtraImgs)}
+4. ART DIRECTION — you decide the final layout using these rules in order
+- ONE focal point: the creator's expressive face OR the key evidence fills 35–50% of the frame height.
+- Maximum 3 elements: hero, proof, headline. Remove everything else (no collage clutter, no extra icons).
+- Rule of thirds. Put the headline in the cleanest, darkest area. Keep 5% margin on all edges${isVertical ? ' and keep the top 12% and bottom 20% free of important content (Shorts UI)' : ' and keep the bottom-right corner (18% wide × 12% high) empty for the YouTube timestamp'}.
+- Depth: sharp subject in front, background darker by ~1.5 stops with soft natural blur (f/2.8 look), subtle rim light separating subject from background.
+- Colour: choose the ONE palette below that best matches the evidence photo and the emotion (do not default to blue-and-gold every time): ${palettes.join(' | ')}. Two dominant colours + one accent; the accent is used for headline line 1 and one highlight only.
+- Face: genuine expression matching the emotion, eyes sharp with catchlights, looking toward the proof or the viewer.
+- ${respect}${heritage}
 
-=== STEP 2 — VARIANT ${sc} COMPOSITION & POSE ===
-• Scene: ${concept?.whatIsShown || vr.angle || 'Focused primary proof balanced with creator reaction'}
-• Layout (${sz.ratio}): ${sz.layoutRule}
-• Safe Zone: ${sz.safeZone}
-• Pose & Pattern: ${getThumbPosePatternSpec(sc, fmtObj.id, cls, intent.id, tl.patternOverride)}
-• Mood Directive: ${moodDir}
-• ${vr.lighting || '-2.5 EV Deep Cobalt-Obsidian backdrop (#071020) + 2px Gold (#FFD700) / Cyan (#00D4FF) rim light'}
+5. PREMIUM QUALITY (non-negotiable)
+- Photorealistic high-end editorial photo, like the best documentary channels on YouTube. NOT cartoon, NOT painting, NOT 3D render, NOT plastic AI skin.
+- Pin-sharp focus on eyes and on the evidence detail; natural skin texture and true skin tones.
+- Professional colour grade: deep clean blacks (no milky haze), strong but natural contrast, vivid accent colour, gentle vignette.
+- Full-HD clarity: no noise, no blur, no compression artifacts, no watermark, no logo, no border.
 
-=== STEP 3 — TYPOGRAPHY LOCK ===
-${typoBlock}
-• Keep spelling/matras 100% accurate with dark vignette scrim behind text. Zero neon outline boxes or brush clutter.${heritageBlock}`;
+6. HEADLINE TEXT — render character-perfect
+${h2 ? `- Line 1: "${h1}" — accent colour of the chosen palette (default golden yellow #FFD700)\n- Line 2: "${h2}" — pure white #FFFFFF` : `- Single line only: "${h1}" — accent colour (default golden yellow #FFD700). Do not add a second line.`}
+- Copy the text EXACTLY: same Devanagari letters, every matra, half-letter and nukta, same punctuation. No translation, no extra words.
+- Style: heavy bold ${fontName} lettering like the font sheet, thick dark outline + soft drop shadow; line 1 height ≈ ${isVertical ? '9–11' : '18–22'}% of the image height; aligned to the empty side; never covering faces or the key evidence.
+- No other text anywhere in the image.
 
-  return intent.id === 'tribute'
-    ? promptBody.replace(/\bcrimson\b|\bRed\b/gi, 'Warm Gold')
-    : promptBody;
+7. AVOID
+- Extra people, fake symbols, invented scripts or numbers, unreadable small text, busy backgrounds, neon outline boxes, emoji, stock-photo look, distorted hands or faces.
+
+FINAL CHECK before output: text spelled exactly as given • faces identical to attached photos • corner/safe zones clear • readable at phone size. Then output the single image.`;
 }
 
 function stripPromptGatesForDirectApi(fullPrompt = '') {
@@ -4226,12 +4309,12 @@ function buildFallbackSixConcepts(topicTitle, factsText, cls, fmtObj, intentObj)
   const shortEnt = cleanT.split(/[:|\-–—?]/)[0].trim().split(/\s+/).slice(0, 3).join(' ') || 'प्राचीन प्रमाण';
   const subs = fmtObj.subStyles || [];
   const sampleHooks = [
-    { hi: `${shortEnt} | बड़ा सबूत!`, hg: `${shortEnt} | PROOF!`, en: `${shortEnt} | REAL PROOF` },
-    { hi: `${shortEnt}? | सच गायब!`, hg: `KYA ${shortEnt}? | TRUTH`, en: `REAL ${shortEnt}?` },
-    { hi: `2,500 साल | शिलालेख सच!`, hg: `2500 YEARS | INSCRIPTION`, en: `2500 YRS | PROOF` },
-    { hi: `1 सवाल | जवाब गायब!`, hg: `1 SAWAL | NO ANSWER!`, en: `1 QUESTION | NO REPLY` },
-    { hi: `किताबों से | क्यों गायब?`, hg: `BOOKS SE | GAYAB KYON?`, en: `MISSING FROM BOOKS?` },
-    { hi: `${shortEnt} | नई खोज!`, hg: `${shortEnt} | NEW FIND!`, en: `${shortEnt} | DISCOVERY` }
+    { hi: `${shortEnt} | सबूत क्या?`, hg: `${shortEnt} | PROOF?`, en: `${shortEnt} | PROOF?` },
+    { hi: `${shortEnt}? | पूरी पड़ताल`, hg: `${shortEnt}? | FULL CHECK`, en: `${shortEnt}? | INVESTIGATED` },
+    { hi: `${shortEnt} | प्रमाण देखिए`, hg: `${shortEnt} | SEE PROOF`, en: `${shortEnt} | SEE PROOF` },
+    { hi: `${shortEnt} | सच या दावा?`, hg: `${shortEnt} | SACH YA DAAVA?`, en: `${shortEnt} | FACT OR CLAIM?` },
+    { hi: `${shortEnt} | स्रोत बोलते हैं`, hg: `${shortEnt} | SOURCES SAY`, en: `${shortEnt} | SOURCES SAY` },
+    { hi: `${shortEnt} | नज़र से देखें`, hg: `${shortEnt} | CLOSE LOOK`, en: `${shortEnt} | CLOSE LOOK` }
   ];
   return Array.from({ length: 6 }, (_, i) => {
     const sub = subs[i % subs.length] || { id: 'doc', name: fmtObj.name, blueprint: 'Balanced rule-of-thirds composition.' };
@@ -4388,6 +4471,10 @@ Return STRICT JSON ONLY:
     }
   });
   onStepUpdate(3, 'रिपोर्ट तैयार हो रही है...');
+  if (/^(Demo|API Error)/.test(res.providerUsed || '')) {
+    showToast('AI Vision उपलब्ध नहीं — थंबनेल की असली जाँच नहीं हो सकी।', 'error');
+    return null;
+  }
   try {
     const parsed = extractJsonFromAI(res.text);
     const score = Math.max(20, Math.min(99, Number(parsed.score) || 65));
@@ -4476,7 +4563,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   await Promise.all([
     ...queries.map(async (q) => {
       try {
-        const wmUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q)}&gsrlimit=6&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=800&format=json&origin=*`;
+        const wmUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q)}&gsrlimit=6&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiextmetadatafilter=LicenseShortName|Artist&iiurlwidth=800&format=json&origin=*`;
         const r = await fetch(wmUrl);
         if (r.ok) {
           const d = await r.json();
@@ -4484,7 +4571,9 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
             const ii = p?.imageinfo?.[0];
             if (!ii || !ii.thumburl || (ii.width || 0) < 280 || (ii.height || 0) < 200) return;
             if (!isValidPhotoMimeOrExt(ii.thumburl, ii.mime)) return;
-            addCand(ii.thumburl, (p.title || '').replace(/^File:/, ''), 'Wikimedia');
+            const lic = String(ii.extmetadata?.LicenseShortName?.value || '').slice(0, 40);
+            const by = String(ii.extmetadata?.Artist?.value || '').replace(/<[^>]*>/g, '').trim().slice(0, 60);
+            addCand(ii.thumburl, (p.title || '').replace(/^File:/, ''), lic ? `Wikimedia • ${lic}${by ? ' • ' + by : ''}` : 'Wikimedia');
           });
         }
       } catch (e) {}
@@ -4555,10 +4644,10 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   const finalList = loaded.length ? loaded : candidates.slice(0, 8);
   let pickedIndices = finalList.slice(0, 3).map((_, idx) => idx);
 
-  // Batched Gemini Vision Contact Sheet pick
-  const gemKey = state.providers.find(p => p.id === 'gemini' && p.apiKey)?.apiKey || '';
+  // Batched AI Vision contact-sheet pick (any vision-capable provider via AI Manager)
   const withImg = finalList.filter(x => x.img);
-  if (gemKey && withImg.length > 1) {
+  if (withImg.length) pickedIndices = withImg.slice(0, 3).map(x => finalList.indexOf(x));
+  if (withImg.length > 1 && getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id))) {
     try {
       const cols = Math.min(4, withImg.length);
       const rows = Math.ceil(withImg.length / cols);
@@ -4572,25 +4661,20 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
         sctx.fillStyle = '#FFD700'; sctx.fillRect(x + 8, y + 8, 28, 24);
         sctx.fillStyle = '#000'; sctx.font = 'bold 16px sans-serif'; sctx.fillText(String(idx + 1), x + 16, y + 26);
       });
-      const sheetB64 = sheet.toDataURL('image/jpeg', 0.82).split(',')[1];
       const spHint = tl.personSceneContext?.secondPersonName
-        ? `Prioritize clear portrait/statue of "${tl.personSceneContext.secondPersonName}" (${tl.personSceneContext.mode}) first, plus authentic book/monument.`
-        : 'Pick ONLY sharp, authentic statues, historical portraits, temples, artifacts, or book covers.';
-      const vr = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(gemKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ inlineData: { mimeType: 'image/jpeg', data: sheetB64 } }, { text: `Select authentic non-copyright reference photos for YouTube thumbnail "${titleStr}". ${spHint} Inspect 1 to ${withImg.length}. Return strict JSON: {"pick":[1,2]}` }] }],
-          generationConfig: { responseMimeType: 'application/json' }
-        })
+        ? `Prioritize a clear portrait/statue of "${tl.personSceneContext.secondPersonName}" (${tl.personSceneContext.mode}) first, plus an authentic book/monument.`
+        : 'Pick ONLY sharp, authentic statues, historical portraits, temples, artifacts, inscriptions or book covers.';
+      const vres = await runMasterAI({
+        taskType: 'vision', json: true, maxTokens: 300, timeoutMs: 30000,
+        systemPrompt: 'You select reference photos for a YouTube thumbnail. Return STRICT JSON ONLY: {"pick":[numbers]}',
+        userPrompt: `Video topic: "${titleStr}". The contact sheet shows numbered photos 1-${withImg.length}. ${spHint} Reject blurry, watermarked, text-heavy, modern-unrelated or duplicate photos. Return up to 3 numbers, best first.`,
+        images: [{ dataUrl: sheet.toDataURL('image/jpeg', 0.82), label: 'Numbered contact sheet' }],
+        demoFallbackFn: () => '{}'
       });
-      if (vr.ok) {
-        const vd = await vr.json();
-        const pj = extractJsonFromAI(vd?.candidates?.[0]?.content?.parts?.[0]?.text || '');
-        if (Array.isArray(pj.pick) && pj.pick.length) {
-          const valid = pj.pick.map(n => Number(n) - 1).filter(n => n >= 0 && n < withImg.length);
-          if (valid.length) pickedIndices = valid.slice(0, 3);
-        }
+      const pj = extractJsonFromAI(vres.text || '');
+      if (Array.isArray(pj?.pick) && pj.pick.length) {
+        const valid = pj.pick.map(n => Number(n) - 1).filter(n => n >= 0 && n < withImg.length);
+        if (valid.length) pickedIndices = valid.slice(0, 3).map(n => finalList.indexOf(withImg[n])).filter(i => i >= 0);
       }
     } catch (e) {}
   }
@@ -4616,6 +4700,8 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   const [aiRes] = await Promise.all([
     runMasterAI({
       taskType: 'reasoning',
+      json: true,
+      maxTokens: 3200,
       systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
 {
   "topicBrief": "3 crisp Hindi/Hinglish sentences explaining what this video covers, key facts/figures, and visual mood",
@@ -4633,6 +4719,7 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   ]
 }
 STRICT RULES:
+0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number.
 1. "concepts" MUST have EXACTLY 6 distinct items covering diverse ${fmtObj.name} angles (${fmtObj.subStyles.slice(0, 6).map(s => s.name).join(', ')}).
 2. "hooks" MUST be **2–4 words TOTAL** (e.g. "4500 साल | DNA सच!" or "1 सवाल | जवाब गायब!"). NEVER use clichés like "असली सच", "सबसे बड़ा रहस्य", "99% लोग", "पूरा विश्लेषण".`,
       userPrompt: `Title: ${topicTitle}\nFormat: ${fmtObj.name} (${activeSub.name})\nIntent: ${intentObj.label} (${intentObj.rule})\nNiche: ${cls.niche}\n${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sourceFacts.slice(0, 2800)}`,
@@ -4810,6 +4897,10 @@ Return STRICT JSON ONLY:
     }
   });
 
+  if (/^(Demo|API Error)/.test(res.providerUsed || '')) {
+    showToast('AI Vision उपलब्ध नहीं — असली तुलना नहीं हो सकी (Gemini key जोड़ें / 1 मिनट बाद कोशिश करें)।', 'error');
+    return null;
+  }
   try {
     const parsed = extractJsonFromAI(res.text);
     const winIdx = Math.max(0, ['A', 'B', 'C'].indexOf(String(parsed.winnerSlotLabel || 'B').trim().toUpperCase()[0]));
@@ -11553,9 +11644,11 @@ function bindViewEvents() {
     if (tl.hostPhoto) refs.push('IMAGE #1: Creator Face Photo (Attached — keep 99% exact face)');
     refs.push(`IMAGE #2: Exact "${fontFam}" Typography Blueprint PNG (Attached — match this exact font weight, Devanagari matras, Gold #FFD700 Line-1 & White #FFFFFF Line-2 style)`);
     if (tl.opponentPhoto) refs.push('Attached 2nd Person Photo');
-    if ((tl.selectedWikiUrls || []).length) refs.push(`Attached ${(tl.selectedWikiUrls || []).length} Reference Evidence Photo(s) — composite directly from attached images (never invent unrelated scenes)`);
-    const lockLine = `\n\nATTACHED IMAGES (DIRECTLY ATTACHED — DO NOT SEARCH WEB):\n${refs.map(r => `• ${r}`).join('\n')}`;
-    return vr.prompt + lockLine;
+    if (false) refs.push(`Attached ${(tl.selectedWikiUrls || []).length} Reference Evidence Photo(s) — composite directly from attached images (never invent unrelated scenes)`);
+    // Rebuild fresh so the prompt always matches the photos attached right now
+    const ctx = tl._lastPromptCtx;
+    if (ctx) vr.prompt = buildVariantPromptFromData(vr, ctx.title, ctx.facts, ctx.cls, tl);
+    return vr.prompt;
   };
   const collectAttachedThumbImages = async (vr) => {
     const tl = state.thumbLab;
@@ -13136,6 +13229,7 @@ try {
   }
 } catch (e) { /* ignore invalid hash */ }
 renderAll();
+try { if (document.fonts?.load) ['Khand', 'Anton', 'Bebas Neue', 'Montserrat', 'Noto Sans Devanagari', 'Plus Jakarta Sans'].forEach(f => document.fonts.load(`700 48px "${f}"`, 'अआक AB').catch(() => {})); } catch (e) {}
 initVaultKey().then(() => { loadState(); saveState(); try { renderAll(); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); });
