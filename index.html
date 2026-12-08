@@ -1096,6 +1096,7 @@ function normalizeCachedVideos(videos = [], channelTypeVersion = 0) {
     const cleanType = verifiedLive ? 'Live' : ((fixedType === 'Live' || fixedType === 'Live Stream') ? 'Video' : fixedType);
     return {
       ...vid,
+      clips: Array.isArray(vid.clips) ? vid.clips : [],
       duration: dur.formatted,
       type: cleanType,
       isLive: verifiedLive,
@@ -1358,6 +1359,7 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
     applied: vid.applied,
     lastEditedAt: vid.lastEditedAt
   };
+  if (Array.isArray(vid.clips) && vid.clips.length) out.clips = vid.clips.slice(0, 40).map(c => ({ ...c, bleeps: (c.bleeps || []).slice(0, 20) }));
   if (!sameOptDesc) out.optimizedDescription = String(vid.optimizedDescription).slice(0, descLimit);
   if (vid.retentionCurveReal && Array.isArray(vid.retentionCurve) && vid.retentionCurve.length) {
     out.retentionCurve = vid.retentionCurve;
@@ -3610,7 +3612,7 @@ async function openFixReviewModal(videoId) {
 // DOWNLOADABLE 24/7 GITHUB ACTIONS & PC FFMPEG AUTO-CLIPPER GENERATORS
 // ============================================================================
 function generateAutoClipperPython(video) {
-  const keepClips = video.clips.filter(c => c.kind !== 'cut');
+  const keepClips = (video.clips || []).filter(c => c.kind !== 'cut');
   const outDirEsc = (state.clipperLab?.outputDir || 'D:\\SSIRO_Clips').replace(/\\/g, '\\\\');
   const clipLines = keepClips.map((c, idx) =>
     `    {"name": "clip_${idx + 1}_${c.kind}.mp4", "start": "${c.start}", "end": "${c.end}", "vertical_short": ${c.kind === 'short' ? 'True' : 'False'}},`
@@ -9271,6 +9273,7 @@ ${video.transcript.slice(0, 1200)}`;
 
 function renderClipperView() {
   const v = getSelectedVideo() || { id: 'custom_clip', title: state.clipperLab.localVideoName || 'Custom Transcript / Video', transcript: state.clipperLab.customTranscript || '', clips: [] };
+  if (!Array.isArray(v.clips)) v.clips = [];
   const cl = state.clipperLab;
   const keepClips = v.clips.filter(c => c.kind !== 'cut');
   const ffmpegOneLiner = keepClips.map((c, i) =>
