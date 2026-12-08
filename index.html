@@ -669,6 +669,8 @@ let state = {
   radarResults: [],
   scriptTopic: '',
   scriptResult: '',
+  repurposeMode: 'video_promo',
+  repurposeLoading: false,
   repurposeResult: null,
   pcEngine: {
     url: 'http://127.0.0.1:5050',
@@ -3546,6 +3548,123 @@ function renderFullAuditReportHtml(rawReport) {
 }
 
 // ============================================================================
+// DAILY SHORTS & MULTI-PLATFORM SOCIAL REPURPOSER HELPERS
+// ============================================================================
+function splitThreadToBoxes(rawThread) {
+  if (Array.isArray(rawThread)) {
+    const cleaned = rawThread.map(x => String(x || '').replace(/\*{2,}/g, '').trim()).filter(Boolean);
+    if (cleaned.length) return cleaned.slice(0, 5);
+  }
+  const src = String(rawThread || '').replace(/\*{2,}/g, '').trim();
+  if (!src) return [];
+  const numbered = src.split(/(?=(?:^|\n)\s*(?:\d+\/|Tweet\s*\d+[:.)]))/i).map(s => s.trim()).filter(Boolean);
+  if (numbered.length >= 2) return numbered.slice(0, 5);
+  const paras = src.split(/\n{2,}/).map(s => s.trim()).filter(Boolean);
+  return (paras.length ? paras : [src]).slice(0, 5);
+}
+
+function getRepurposeVideoUrl(v) {
+  if (!v || !v.id || String(v.id).startsWith('vid_') || String(v.id).startsWith('studio_')) return 'https://youtube.com';
+  return v.type === 'Short' ? `https://youtube.com/shorts/${v.id}` : `https://youtube.com/watch?v=${v.id}`;
+}
+
+function buildDailyRepurposeFallback(v, mode = 'video_promo') {
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const title = (v?.optimizedTitle || v?.title || 'आज की नई पड़ताल').replace(/\*{2,}/g, '').trim();
+  const shortEnt = title.split(/[:|\-–—?]/)[0].trim().slice(0, 48) || title.slice(0, 48);
+  const vidUrl = getRepurposeVideoUrl(v);
+
+  const pollByMode = mode === 'daily_debate'
+    ? `📊 आज का सवाल — आपकी राय क्या है?\n"${shortEnt}" के विषय में सबसे मजबूत साक्ष्य किसे मानते हैं?\n1️⃣ प्राचीन शिलालेख और पुरातात्विक प्रमाण\n2️⃣ समकालीन साहित्यिक व मूल ग्रंथ\n3️⃣ दोनों को साथ रखकर देखना चाहिए\n4️⃣ इस पर विस्तृत वीडियो बनाइए 👇`
+    : `📊 कम्युनिटी पोल:\n"${shortEnt}" — इस विषय पर आपकी क्या समझ है?\n1️⃣ मूल साक्ष्यों की बात ज़्यादा ठोस है\n2️⃣ इस पर अभी और शोध होना चाहिए\n3️⃣ वीडियो देखकर राय बनाई (कमेंट में लिखें 👇)`;
+
+  const postByMode = mode === 'daily_fact'
+    ? `💡 आज का विचारणीय तथ्य (${todayKey}):\n\nइतिहास में कई बार हम प्रचलित कहानियों को ही सच मान लेते हैं, जबकि मूल अभिलेख और समकालीन प्रमाण बिल्कुल अलग कहानी कहते हैं।\n\n"${shortEnt}" से जुड़ा पूरा संदर्भ इस वीडियो में देखें:\n▶️ ${vidUrl}\n\nआपके हिसाब से सबसे ज़रूरी सबूत कौन-सा था?`
+    : `✍️ नया अपडेट (${todayKey}):\n\n"${title}" — इस विषय पर हमने अफ़वाहों से दूर रहकर सिर्फ़ मूल स्रोतों और साक्ष्यों को सामने रखने की कोशिश की है।\n\nपूरा वीडियो यहाँ देखें:\n▶️ ${vidUrl}\n\nअगर कोई और पहलू छूट गया हो, तो कमेंट में ज़रूर बताएं।`;
+
+  const broadcastPost = `🔔 ${shortEnt}\n\n${title}\n\nबिना किसी घुमाव के सीधे मूल संदर्भ और ऐतिहासिक प्रमाण इस वीडियो में देखे जा सकते हैं।\n\n▶️ अभी देखें: ${vidUrl}`;
+
+  const xTweets = [
+    `1/ ${shortEnt} — अक्सर इस विषय पर आधी जानकारी ही चर्चा में रहती है।\n\nजब हम सीधे मूल साक्ष्यों और कालक्रम को देखते हैं, तो पूरी तस्वीर बदल जाती है। 🧵👇`,
+    `2/ सबसे बड़ी बात यह है कि प्रचलित दावे और वास्तविक अभिलेख/स्रोत कई जगह आपस में मेल नहीं खाते।\n\nइसी अंतर को बिना किसी लाग-लपेट के हमने क्रम से समझाया है।`,
+    `3/ पूरा संदर्भ और प्रमाण देखने के लिए यह वीडियो देखें:\n▶️ ${vidUrl}\n\nआपका इस पर क्या मत है, कमेंट में साझा करें।`
+  ];
+
+  const igFbCaption = `${title}\n\nइस विषय को शांत तरीके से मूल प्रमाणों के साथ समझिए। पूरा वीडियो चैनल पर लाइव है।\n\n▶️ Link in Bio / Watch: ${vidUrl}\n\n#HistoryIndia #HindiDocumentary #FactCheck #Indology`;
+
+  return {
+    dateKey: todayKey,
+    videoId: v?.id || 'default',
+    mode,
+    communityPoll: pollByMode,
+    communityPost: postByMode,
+    broadcastPost,
+    xTweets,
+    igFbCaption,
+    providerUsed: 'Daily Smart Template'
+  };
+}
+
+function normalizeRepurposeResult(rep, v, mode = 'video_promo') {
+  const fb = buildDailyRepurposeFallback(v, mode);
+  if (!rep || typeof rep !== 'object') return fb;
+  const tweets = splitThreadToBoxes(rep.xTweets || rep.xThread);
+  return {
+    dateKey: rep.dateKey || fb.dateKey,
+    videoId: rep.videoId || (v?.id || 'default'),
+    mode: rep.mode || mode,
+    communityPoll: String(rep.communityPoll || fb.communityPoll).replace(/\*{2,}/g, '').trim(),
+    communityPost: String(rep.communityPost || fb.communityPost).replace(/\*{2,}/g, '').trim(),
+    broadcastPost: String(rep.broadcastPost || rep.telegramPost || fb.broadcastPost).replace(/\*{2,}/g, '').trim(),
+    xTweets: tweets.length ? tweets : fb.xTweets,
+    igFbCaption: String(rep.igFbCaption || fb.igFbCaption).replace(/\*{2,}/g, '').trim(),
+    providerUsed: rep.providerUsed || 'Daily Sync'
+  };
+}
+
+async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKey = false) {
+  if (!v) return null;
+  if (silentIfNoKey && getActiveProviders().length === 0) return null;
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const title = v.optimizedTitle || v.title || 'YouTube Video';
+  const desc = String(v.optimizedDescription || v.description || '').slice(0, 600);
+  const vidUrl = getRepurposeVideoUrl(v);
+  const modeRule = mode === 'daily_debate'
+    ? 'Focus on triggering respectful discussion & curiosity around today\'s topic (Community Debate Angle).'
+    : mode === 'daily_fact'
+    ? 'Focus on one sharp surprising fact/insight viewers learn today, linking cleanly to the video.'
+    : 'Promote this video naturally across every platform without sounding salesy or spammy.';
+
+  state.repurposeLoading = true;
+  if (state.activeTab === 'repurpose') renderAll();
+
+  const res = await runMasterAI({
+    taskType: 'seo',
+    systemPrompt: `You are a thoughtful Indian YouTube Creator (Claude-style natural human tone — NEVER sound like robotic AI, ZERO markdown **, ZERO clichés like "आज हम जिस सच को").
+Return STRICT JSON ONLY with keys:
+{
+  "communityPoll": "Engaging YouTube Community Poll question + 3-4 numbered options (1️⃣ 2️⃣ 3️⃣)",
+  "communityPost": "Natural 3-4 line YouTube Community Text/Image Post teasing insight + link",
+  "broadcastPost": "Clean unified Telegram & WhatsApp Broadcast promo with crisp Hook + Video URL",
+  "xTweets": ["Tweet 1 hook <= 260 chars", "Tweet 2 key proof <= 260 chars", "Tweet 3 punchline + link <= 260 chars"],
+  "igFbCaption": "Clean Instagram/Facebook/Threads caption + 4 hashtags + link"
+}`,
+    userPrompt: `Date: ${todayKey} | Mode: ${modeRule}\nVideo Title: ${title}\nVideo URL: ${vidUrl}\nContext: ${desc}`,
+    demoFallbackFn: () => JSON.stringify(buildDailyRepurposeFallback(v, mode))
+  });
+
+  state.repurposeLoading = false;
+  try {
+    const parsed = extractJsonFromAI(res.text);
+    state.repurposeResult = normalizeRepurposeResult({ ...parsed, dateKey: todayKey, videoId: v.id, mode, providerUsed: res.providerUsed }, v, mode);
+  } catch (e) {
+    state.repurposeResult = normalizeRepurposeResult({ ...buildDailyRepurposeFallback(v, mode), broadcastPost: String(res.text || '').slice(0, 900), dateKey: todayKey, videoId: v.id, mode, providerUsed: res.providerUsed }, v, mode);
+  }
+  saveState();
+  return state.repurposeResult;
+}
+
+// ============================================================================
 // RENDER NAVIGATION & SHELL
 // ============================================================================
 function renderXrayScanOverlayHtml(label = '🔬 AI VISION X-RAY SCANNING...') {
@@ -6402,38 +6521,137 @@ function renderRepurposeView() {
       ${moduleHeader('repurpose')}
       <div class="bento-card p-6 text-center space-y-2">
         <div class="text-sm font-bold text-ink">No Video Loaded to Repurpose</div>
-        <p class="text-xs text-muted">Sync your YouTube video first to generate Community Polls, Telegram Broadcasts, and X Threads.</p>
+        <p class="text-xs text-muted">Sync your YouTube video first to generate Daily Community Polls/Posts, Telegram/WhatsApp Broadcasts, and Separate X Threads.</p>
       </div>
     `;
   }
-  const rep = state.repurposeResult || {
-    communityPoll: `📊 कम्युनिटी पोल:\nक्या आप मानते हैं कि सम्राट अशोक के शिलालेखों की भाषा पाली के सबसे करीब थी?\n1️⃣ हाँ, पुरातात्विक प्रमाण यही कहते हैं\n2️⃣ नहीं, संस्कृत ज़्यादा प्राचीन है\n3️⃣ दोनों पर पूरा वीडियो देखें (लिंक कमेंट में 👇)`,
-    telegramPost: `🔥 नया एक्सक्लूसिव वीडियो लाइव!\n\n📌 ${v.optimizedTitle}\n\nइस वीडियो में हमने बिना किसी अफ़वाह के सीधे शिलालेखों और मूल स्रोतों से सच दिखाया है।\n▶️ अभी देखें: https://youtube.com/watch?v=${v.id}`,
-    xThread: `1/ 2,500 साल पुराने पत्थर के शिलालेख क्या बताते हैं? 🧵👇\n\nआज की नई रिसर्च वीडियो में हमने Pali vs Sanskrit के सबसे बड़े दावों का फैक्ट-चेक किया है।\n\n2/ सबसे चौंकाने वाला तथ्य 02:20 मिनट पर है...`
-  };
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const mode = state.repurposeMode || 'video_promo';
+  const rawRep = state.repurposeResult;
+  const isStale = !rawRep || rawRep.dateKey !== todayKey || rawRep.videoId !== v.id;
+  const rep = normalizeRepurposeResult(isStale ? buildDailyRepurposeFallback(v, mode) : rawRep, v, mode);
+  const vidUrl = getRepurposeVideoUrl(v);
+
   return `
-    ${moduleHeader('repurpose', `<button id="regenRepurposeBtn" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800">AI Re-Generate All</button>`)}
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-      <div class="bento-card p-4 flex flex-col justify-between gap-3">
-        <div>
-          <div class="text-xs font-bold text-ink mb-2">YouTube Community Poll</div>
-          <pre class="text-xs text-muted whitespace-pre-wrap font-sans bg-[#F7F6F2] p-3 rounded-xl">${escapeHtml(rep.communityPoll)}</pre>
-        </div>
-        <button data-copy-rep="poll" class="copy-rep-btn w-full py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200">Copy Poll</button>
+    ${moduleHeader('repurpose', `
+      <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        <select id="repVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 flex-1 sm:max-w-[230px] truncate">
+          ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
+        </select>
+        <button id="regenRepurposeBtn" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-crimson text-white hover:bg-red-600 transition shrink-0">↻ AI Fresh Today</button>
       </div>
-      <div class="bento-card p-4 flex flex-col justify-between gap-3">
-        <div>
-          <div class="text-xs font-bold text-ink mb-2">Telegram / WhatsApp Broadcast</div>
-          <pre class="text-xs text-muted whitespace-pre-wrap font-sans bg-[#F7F6F2] p-3 rounded-xl">${escapeHtml(rep.telegramPost)}</pre>
-        </div>
-        <button data-copy-rep="tg" class="copy-rep-btn w-full py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200">Copy Broadcast</button>
+    `)}
+
+    <!-- DAILY STATUS & MODE BAR -->
+    <div class="bento-card p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div class="flex flex-wrap items-center gap-1.5">
+        ${[['video_promo', '🎬 Video Promo'], ['daily_debate', '📊 Daily Poll / Debate'], ['daily_fact', '💡 Daily Fact Drop']].map(([mk, ml]) => `
+          <button type="button" data-rep-mode="${mk}" class="rep-mode-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${mode === mk ? 'bg-ink text-white' : 'bg-[#F7F6F2] text-ink border border-warmborder hover:border-ink'}">${ml}</button>
+        `).join('')}
       </div>
-      <div class="bento-card p-4 flex flex-col justify-between gap-3">
-        <div>
-          <div class="text-xs font-bold text-ink mb-2">X (Twitter) Thread Hook</div>
-          <pre class="text-xs text-muted whitespace-pre-wrap font-sans bg-[#F7F6F2] p-3 rounded-xl">${escapeHtml(rep.xThread)}</pre>
+      <div class="flex items-center gap-2 text-[10px]">
+        <span class="px-2.5 py-1 rounded-full font-bold ${isStale ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
+          📅 ${todayKey} • ${isStale ? 'Auto Template (Click AI Fresh)' : `Synced (${escapeHtml(rep.providerUsed || 'Ready')})`}
+        </span>
+        <button type="button" id="repNativeShareBtn" class="px-2.5 py-1 rounded-xl font-bold bg-stone-100 hover:bg-stone-200 text-ink">📱 Phone Share</button>
+      </div>
+    </div>
+
+    ${state.repurposeLoading ? `
+      <div class="p-3 rounded-2xl border border-crimson bg-red-50/40 text-xs font-bold text-crimson animate-pulse">
+        ⏳ आज (${todayKey}) के लिए ताज़ा YouTube Community, Telegram/WhatsApp और अलग-अलग X Tweets तैयार हो रहे हैं...
+      </div>
+    ` : ''}
+
+    <!-- ROW 1: YT COMMUNITY (POLL + POST), TELEGRAM+WHATSAPP, IG+FB+THREADS -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+      <!-- CARD 1: YOUTUBE COMMUNITY POLL + POST -->
+      <div class="bento-card p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs font-extrabold text-ink">📊 YouTube Community (Poll + Post)</div>
+          <span class="text-[9px] font-bold px-2 py-0.5 rounded bg-red-50 text-crimson">Daily Ready</span>
         </div>
-        <button data-copy-rep="x" class="copy-rep-btn w-full py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200">Copy Thread</button>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-[10px] font-bold text-muted">
+            <span>1) Community Poll</span>
+            <button type="button" data-copy-field="communityPoll" class="copy-field-btn text-ink hover:underline">Copy Poll</button>
+          </div>
+          <textarea id="repPollIn" rows="5" class="w-full p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml(rep.communityPoll)}</textarea>
+        </div>
+
+        <div class="space-y-1.5 pt-1 border-t border-warmborder">
+          <div class="flex items-center justify-between text-[10px] font-bold text-muted">
+            <span>2) Community Text / Story Post</span>
+            <button type="button" data-copy-field="communityPost" class="copy-field-btn text-ink hover:underline">Copy Post</button>
+          </div>
+          <textarea id="repPostIn" rows="4" class="w-full p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml(rep.communityPost)}</textarea>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5 pt-1">
+          <button type="button" data-social-launch="yt_poll" class="social-launch-btn py-2 px-2.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition">↗ Copy &amp; Post Poll</button>
+          <button type="button" data-social-launch="yt_post" class="social-launch-btn py-2 px-2.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition">↗ Copy &amp; Post Text</button>
+        </div>
+      </div>
+
+      <!-- CARD 2: UNIFIED TELEGRAM + WHATSAPP BROADCAST -->
+      <div class="bento-card p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs font-extrabold text-ink">📢 Telegram &amp; WhatsApp Broadcast</div>
+          <span class="text-[9px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">Unified Box</span>
+        </div>
+        <textarea id="repBroadcastIn" rows="9" class="w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml(rep.broadcastPost)}</textarea>
+        <div class="grid grid-cols-3 gap-1.5 pt-1">
+          <button type="button" data-copy-field="broadcastPost" class="copy-field-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">Copy</button>
+          <button type="button" data-social-launch="telegram" class="social-launch-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-sky-600 hover:bg-sky-700 text-white transition">✈️ Telegram</button>
+          <button type="button" data-social-launch="whatsapp" class="social-launch-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-emeraldpro hover:bg-emerald-600 text-white transition">💬 WhatsApp</button>
+        </div>
+      </div>
+
+      <!-- CARD 3: INSTAGRAM / FACEBOOK / THREADS -->
+      <div class="bento-card p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs font-extrabold text-ink">📸 Instagram, Facebook &amp; Threads</div>
+          <span class="text-[9px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800">Multi-Share</span>
+        </div>
+        <textarea id="repIgFbIn" rows="9" class="w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml(rep.igFbCaption)}</textarea>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
+          <button type="button" data-copy-field="igFbCaption" class="copy-field-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">Copy</button>
+          <button type="button" data-social-launch="threads" class="social-launch-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-ink hover:bg-zinc-800 text-white">🧵 Threads</button>
+          <button type="button" data-social-launch="facebook" class="social-launch-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-blue-600 hover:bg-blue-700 text-white">📘 FB</button>
+          <button type="button" data-social-launch="instagram" class="social-launch-btn py-2 px-2 rounded-xl text-[11px] font-bold bg-pink-600 hover:bg-pink-700 text-white">📸 IG</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ROW 2: X (TWITTER) THREAD — SEPARATE EDITABLE BOX FOR EACH TWEET -->
+    <div class="bento-card p-4 sm:p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-warmborder">
+        <div>
+          <h2 class="text-sm font-extrabold text-ink">𝕏 X (Twitter) Thread — Separate Editable Tweet Boxes (${rep.xTweets.length} Parts)</h2>
+          <p class="text-[10px] text-muted">हर ट्वीट अलग बॉक्स में है — सीधे <strong>𝕏 Post Tweet</strong> दबाएँ (ट्वीट पहले से लिखा खुलेगा) और अगला जोड़ते जाएँ।</p>
+        </div>
+        <button type="button" id="copyFullXThreadBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink shrink-0">Copy Full Thread (1–${rep.xTweets.length})</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        ${rep.xTweets.map((tw, idx) => {
+          const len = tw.length;
+          return `
+            <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder flex flex-col justify-between gap-2.5">
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-[10px] font-extrabold">
+                  <span class="px-2 py-0.5 rounded bg-ink text-white">Tweet ${idx + 1} ${idx === 0 ? '(Hook)' : idx === rep.xTweets.length - 1 ? '(CTA + Link)' : '(Proof)'}</span>
+                  <span data-tw-count="${idx}" class="${len > 280 ? 'text-crimson' : 'text-emerald-700'} font-mono">${len}/280</span>
+                </div>
+                <textarea data-tw-input="${idx}" rows="5" class="rep-tweet-in w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml(tw)}</textarea>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button type="button" data-copy-tw="${idx}" class="copy-tw-btn py-1.5 px-2 rounded-xl text-[11px] font-bold bg-white border border-warmborder hover:border-ink text-ink">Copy #${idx + 1}</button>
+                <button type="button" data-post-tw="${idx}" class="post-tw-btn py-1.5 px-2 rounded-xl text-[11px] font-bold bg-ink hover:bg-zinc-800 text-white">𝕏 Post #${idx + 1}</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
       </div>
     </div>
   `;
@@ -8821,42 +9039,128 @@ function bindViewEvents() {
     renderAll();
   });
 
-  // Repurpose events
-  document.querySelectorAll('.copy-rep-btn').forEach(btn => {
+  // Repurpose / Shorts & Social events (Daily Freshness + 1-Click Platform Actions + Separate Tweet Boxes)
+  if (state.activeTab === 'repurpose' && v) {
+    const todayK = new Date().toISOString().slice(0, 10);
+    const repCur = state.repurposeResult;
+    const autoKey = `${todayK}|${v.id}|${state.repurposeMode || 'video_promo'}`;
+    if ((!repCur || repCur.dateKey !== todayK || repCur.videoId !== v.id) && !state.repurposeLoading && window.__autoRepDoneKey !== autoKey && getActiveProviders().length > 0) {
+      window.__autoRepDoneKey = autoKey;
+      setTimeout(() => runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', true), 40);
+    }
+  }
+  const ensureMutableRep = () => {
+    const mode = state.repurposeMode || 'video_promo';
+    state.repurposeResult = normalizeRepurposeResult(state.repurposeResult, v, mode);
+    return state.repurposeResult;
+  };
+  document.getElementById('repVideoPicker')?.addEventListener('change', e => {
+    state.selectedVideoId = e.target.value;
+    window.__autoRepDoneKey = '';
+    renderAll();
+  });
+  document.querySelectorAll('.rep-mode-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      const pre = btn.parentElement.querySelector('pre');
-      if (pre) copyText(pre.textContent, 'Post copied!');
+      state.repurposeMode = btn.getAttribute('data-rep-mode') || 'video_promo';
+      state.repurposeResult = normalizeRepurposeResult(buildDailyRepurposeFallback(v, state.repurposeMode), v, state.repurposeMode);
+      window.__autoRepDoneKey = '';
+      saveState();
+      renderAll();
     });
   });
-  const regRep = document.getElementById('regenRepurposeBtn');
-  if (regRep) regRep.addEventListener('click', () => withButtonLoading(regRep, 'Generating...', async () => {
-    const res = await runMasterAI({
-      taskType: 'seo',
-      systemPrompt: 'Return STRICT JSON ONLY with keys: communityPoll (Hindi YouTube Community Poll with 3 numbered options), telegramPost (engaging Hindi/Hinglish Telegram/WhatsApp promo), xThread (3-tweet Hindi/Hinglish thread).',
-      userPrompt: `Video Title: ${v.optimizedTitle || v.title}\nDescription: ${String(v.optimizedDescription || v.description || '').slice(0, 400)}\nLink: https://youtube.com/watch?v=${v.id}`,
-      demoFallbackFn: () => JSON.stringify({
-        communityPoll: `📊 नया पोल:\n${v.optimizedTitle || v.title} — आपका क्या विचार है?\n1️⃣ हाँ, प्रमाण ठोस हैं\n2️⃣ नहीं, और तथ्य चाहिए\n3️⃣ पूरा वीडियो देखें`,
-        telegramPost: `🔥 नया वीडियो लाइव!\n\n📌 ${v.optimizedTitle || v.title}\n▶️ https://youtube.com/watch?v=${v.id}`,
-        xThread: `1/ ${v.optimizedTitle || v.title} 🧵👇\n\n2/ पूरा विश्लेषण और प्रमाण यहाँ देखें: https://youtube.com/watch?v=${v.id}`
-      })
+  document.getElementById('repPollIn')?.addEventListener('input', e => { ensureMutableRep().communityPoll = e.target.value; saveState(); });
+  document.getElementById('repPostIn')?.addEventListener('input', e => { ensureMutableRep().communityPost = e.target.value; saveState(); });
+  document.getElementById('repBroadcastIn')?.addEventListener('input', e => { ensureMutableRep().broadcastPost = e.target.value; saveState(); });
+  document.getElementById('repIgFbIn')?.addEventListener('input', e => { ensureMutableRep().igFbCaption = e.target.value; saveState(); });
+
+  document.querySelectorAll('.rep-tweet-in').forEach(ta => {
+    ta.addEventListener('input', () => {
+      const idx = Number(ta.getAttribute('data-tw-input'));
+      const repObj = ensureMutableRep();
+      repObj.xTweets[idx] = ta.value;
+      const cntEl = document.querySelector(`[data-tw-count="${idx}"]`);
+      if (cntEl) {
+        cntEl.textContent = `${ta.value.length}/280`;
+        cntEl.className = `${ta.value.length > 280 ? 'text-crimson' : 'text-emerald-700'} font-mono`;
+      }
+      saveState();
     });
-    try {
-      const parsed = extractJsonFromAI(res.text);
-      state.repurposeResult = {
-        communityPoll: parsed.communityPoll || `📊 नया पोल:\n${v.optimizedTitle || v.title}`,
-        telegramPost: parsed.telegramPost || res.text,
-        xThread: parsed.xThread || `1/ ${v.optimizedTitle || v.title}`
-      };
-    } catch (e) {
-      state.repurposeResult = {
-        communityPoll: `📊 नया पोल:\n${v.optimizedTitle || v.title} — आपका क्या विचार है?\n1️⃣ सहमत\n2️⃣ असहमत`,
-        telegramPost: res.text,
-        xThread: `1/ नया वीडियो लाइव 🧵👇\n${v.optimizedTitle || v.title}`
-      };
+  });
+  document.querySelectorAll('.copy-field-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const repObj = ensureMutableRep();
+      const fld = btn.getAttribute('data-copy-field');
+      copyText(repObj[fld] || '', 'Copied to clipboard!');
+    });
+  });
+  document.querySelectorAll('.copy-tw-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-copy-tw'));
+      const repObj = ensureMutableRep();
+      copyText(repObj.xTweets[idx] || '', `Tweet #${idx + 1} copied!`);
+    });
+  });
+  document.querySelectorAll('.post-tw-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-post-tw'));
+      const repObj = ensureMutableRep();
+      const txt = repObj.xTweets[idx] || '';
+      copyText(txt, `Tweet #${idx + 1} copied & opening X!`);
+      window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(txt)}`, '_blank', 'noopener,noreferrer');
+    });
+  });
+  document.getElementById('copyFullXThreadBtn')?.addEventListener('click', () => {
+    const repObj = ensureMutableRep();
+    copyText(repObj.xTweets.join('\n\n---\n\n'), `All ${repObj.xTweets.length} Tweets copied!`);
+  });
+  document.querySelectorAll('.social-launch-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-social-launch');
+      const repObj = ensureMutableRep();
+      const vidUrl = getRepurposeVideoUrl(v);
+      const chId = state.selectedChannel && String(state.selectedChannel).startsWith('UC') ? state.selectedChannel : '';
+      const ytCommUrl = chId ? `https://www.youtube.com/channel/${chId}/community` : 'https://studio.youtube.com/';
+      if (target === 'yt_poll' || target === 'yt_post') {
+        const txt = target === 'yt_poll' ? repObj.communityPoll : repObj.communityPost;
+        copyText(txt, `Copied! Paste directly inside YouTube Community.`);
+        window.open(ytCommUrl, '_blank', 'noopener,noreferrer');
+      } else if (target === 'telegram') {
+        copyText(repObj.broadcastPost, 'Broadcast copied — opening Telegram!');
+        window.open(`https://t.me/share/url?url=${encodeURIComponent(vidUrl)}&text=${encodeURIComponent(repObj.broadcastPost)}`, '_blank', 'noopener,noreferrer');
+      } else if (target === 'whatsapp') {
+        copyText(repObj.broadcastPost, 'Broadcast copied — opening WhatsApp!');
+        window.open(`https://wa.me/?text=${encodeURIComponent(repObj.broadcastPost)}`, '_blank', 'noopener,noreferrer');
+      } else if (target === 'threads') {
+        copyText(repObj.igFbCaption, 'Caption copied — opening Threads!');
+        window.open(`https://www.threads.net/intent/post?text=${encodeURIComponent(repObj.igFbCaption)}`, '_blank', 'noopener,noreferrer');
+      } else if (target === 'facebook') {
+        copyText(repObj.igFbCaption, 'Caption copied — opening Facebook Share!');
+        window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(vidUrl)}&quote=${encodeURIComponent(repObj.igFbCaption)}`, '_blank', 'noopener,noreferrer');
+      } else if (target === 'instagram') {
+        copyText(repObj.igFbCaption, 'Caption copied — paste in Instagram!');
+        window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
+      }
+    });
+  });
+  document.getElementById('repNativeShareBtn')?.addEventListener('click', async () => {
+    const repObj = ensureMutableRep();
+    const vidUrl = getRepurposeVideoUrl(v);
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: v.optimizedTitle || v.title, text: repObj.broadcastPost, url: vidUrl });
+        return;
+      } catch (e) {}
     }
-    saveState();
-    showToast(`Repurposed all 3 platforms via ${res.providerUsed}`);
-    renderAll();
+    copyText(repObj.broadcastPost, 'Broadcast copied (Share sheet available on Mobile/HTTPS)!');
+  });
+  const regRep = document.getElementById('regenRepurposeBtn');
+  if (regRep) regRep.addEventListener('click', () => withButtonLoading(regRep, 'Generating Today...', async () => {
+    const out = await runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', false);
+    if (out) {
+      addLog('Shorts & Social', `Generated Today's Social Pack (${out.mode}) via ${out.providerUsed}`, 'emerald');
+      showToast(`✅ Today's Social Pack & Separate Tweets ready (${out.providerUsed})!`);
+      renderAll();
+    }
   }));
 
   // AI Command Chat events
