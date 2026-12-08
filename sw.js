@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ssiro-yt-os-v15';
+const CACHE_NAME = 'ssiro-yt-os-v16';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {

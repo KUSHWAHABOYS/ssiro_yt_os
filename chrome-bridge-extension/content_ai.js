@@ -57,11 +57,12 @@
   if (files.length) {
     const dt = new DataTransfer();
     files.forEach(f => dt.items.add(f));
-    const fileInput = document.querySelector('input[type="file"]');
+    const fileInput = document.querySelector('input[type="file"]') || await waitForEl(['input[type="file"]'], 4000);
     if (fileInput) {
       fileInput.files = dt.files;
       fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-    } else if (editor) {
+    }
+    if (editor && !fileInput) {
       for (const f of files) {
         const singleDt = new DataTransfer();
         singleDt.items.add(f);

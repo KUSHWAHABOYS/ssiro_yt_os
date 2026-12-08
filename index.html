@@ -11312,20 +11312,23 @@ function bindViewEvents() {
       const vr = state.thumbLab.variants.find(x => x.id === vid);
       if (!vr) return;
       const fullP = buildStrictPrompt(vr);
-
-      // Copy & push immediate cached images to Chrome Bridge BEFORE opening tab so extension receives them right away!
-      copyText(fullP, `Variant ${vr.id} Prompt copied for ${target === 'gemini' ? 'Gemini' : 'ChatGPT'}!`);
       const tl = state.thumbLab;
       const fontFamNow = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
       const fontPngNow = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFamNow, tl.lineMode || '2line');
       const immediateImgs = [tl.hostPhoto, fontPngNow, tl.opponentPhoto, ...(tl.selectedWikiUrls || []).map(u => tl.wikiDataUrlCache?.[u])].filter(s => s && String(s).startsWith('data:image/'));
+
+      // Copy prompt & push immediate images to Chrome Bridge synchronously
+      copyText(fullP, `Sending Prompt + Photos to ${target === 'gemini' ? 'Gemini' : 'ChatGPT'}...`);
       sendToChromeBridgeExtension(target, fullP, immediateImgs);
-      const imgsPromise = collectAttachedThumbImages(vr);
+
+      const targetUrl = target === 'gemini'
+        ? 'https://gemini.google.com/app'
+        : `https://chatgpt.com/?q=${encodeURIComponent(fullP.slice(0, 3200))}`;
 
       const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
       if (isMobile && navigator.share) {
         try {
-          const imgs = await imgsPromise;
+          const imgs = await collectAttachedThumbImages(vr);
           const files = imgs.map((dUrl, i) => {
             const [meta, b64] = dUrl.split(',');
             const mime = (meta?.match(/data:(.*?);/) || [])[1] || 'image/jpeg';
@@ -11340,11 +11343,42 @@ function bindViewEvents() {
         } catch (e) {}
       }
 
-      const targetUrl = target === 'gemini'
-        ? 'https://gemini.google.com/app'
-        : `https://chatgpt.com/?q=${encodeURIComponent(fullP.slice(0, 3200))}`;
+      // Open target immediately inside click gesture, then resolve & send full converted images
       window.open(targetUrl, '_blank', 'noopener,noreferrer');
-      openBridgeDispatchModal(target, vr, fullP, imgsPromise);
+      const imgs = await collectAttachedThumbImages(vr);
+      sendToChromeBridgeExtension(target, fullP, imgs);
+
+      const hasExt = document.documentElement.dataset.ssiroBridge === '1';
+      if (hasExt) {
+        showToast(`✅ Prompt + ${imgs.length} Photos सीधे ${target === 'gemini' ? 'Gemini' : 'ChatGPT'} में भेजे गए!`);
+        return;
+      }
+      // Without Chrome Extension on ChatGPT: Prompt goes via ?q= URL, copy combined photos PNG to clipboard for 1-Ctrl+V paste!
+      if (target === 'chatgpt' && imgs.length && navigator.clipboard?.write) {
+        try {
+          const c = document.createElement('canvas');
+          c.width = Math.min(1600, imgs.length * 420); c.height = 420;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#111827'; ctx.fillRect(0, 0, c.width, c.height);
+          const cellW = Math.floor(c.width / imgs.length);
+          await Promise.all(imgs.map((dUrl, i) => new Promise(res => {
+            const im = new Image();
+            im.onload = () => {
+              const sc = Math.min((cellW - 16) / im.width, 380 / im.height);
+              ctx.drawImage(im, i * cellW + (cellW - im.width * sc) / 2, 20 + (380 - im.height * sc) / 2, im.width * sc, im.height * sc);
+              res();
+            };
+            im.onerror = res; im.src = dUrl;
+          })));
+          const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+          if (blob) {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            showToast(`✅ Prompt ChatGPT में गया + ${imgs.length} Photos Clipboard में कॉपी (चैट में Ctrl+V दबाएँ)!`);
+            return;
+          }
+        } catch (e) {}
+      }
+      showToast(`✅ ${target === 'gemini' ? 'Gemini' : 'ChatGPT'} खुला — अगर फोटो ऑटो-अटैच न हो तो Chrome Bridge Extension लोड करें।`, 'info');
     });
   });
 

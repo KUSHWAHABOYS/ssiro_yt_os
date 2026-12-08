@@ -1,3 +1,5 @@
+document.documentElement.dataset.ssiroBridge = '1';
+
 window.addEventListener('message', (event) => {
   if (event.source !== window || !event.data) return;
   const d = event.data;
