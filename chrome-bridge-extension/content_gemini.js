@@ -25,9 +25,11 @@
     try {
       const [meta, b64] = dataUrl.split(',');
       const mime = (meta.match(/data:(.*?);/) || [])[1] || 'image/jpeg';
+      const named = (meta.match(/;name=([^;]+)/) || [])[1] || '';
       const bin = atob(b64);
       const arr = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      if (mime.startsWith('font/')) return new File([arr], named || `brand_font_${idx + 1}.ttf`, { type: mime });
       const ext = mime.includes('png') ? 'png' : 'jpg';
       return new File([arr], `ssiro_ref_${idx + 1}.${ext}`, { type: mime });
     } catch (e) { return null; }

@@ -10,7 +10,19 @@
   <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Anton&family=Bebas+Neue&family=Khand:wght@600;700&family=Montserrat:wght@800;900&family=Noto+Sans+Devanagari:wght@600;700;900&family=Oswald:wght@700&family=Poppins:wght@700;800;900&family=Rozha+One&family=Teko:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    .no-scrollbar { scrollbar-width: none; } .no-scrollbar::-webkit-scrollbar { display: none; }
+    @font-face { font-family: 'Khand'; src: url('fonts/Khand-Bold.ttf') format('truetype'); font-weight: 500 900; font-display: swap; }
+    @font-face { font-family: 'Teko'; src: url('fonts/Teko-Bold.ttf') format('truetype'); font-weight: 500 900; font-display: swap; }
+    @font-face { font-family: 'Rozha One'; src: url('fonts/RozhaOne-Regular.ttf') format('truetype'); font-weight: 400 900; font-display: swap; }
+    @font-face { font-family: 'Poppins'; src: url('fonts/Poppins-ExtraBold.ttf') format('truetype'); font-weight: 600 900; font-display: swap; }
+    @font-face { font-family: 'Noto Sans Devanagari'; src: url('fonts/NotoSansDevanagari-Black.ttf') format('truetype'); font-weight: 500 900; font-display: swap; }
+    @font-face { font-family: 'Anton'; src: url('fonts/Anton-Regular.ttf') format('truetype'); font-weight: 400 900; font-display: swap; }
+    @font-face { font-family: 'Bebas Neue'; src: url('fonts/BebasNeue-Regular.ttf') format('truetype'); font-weight: 400 900; font-display: swap; }
+    @font-face { font-family: 'Montserrat'; src: url('fonts/Montserrat-Black.ttf') format('truetype'); font-weight: 700 900; font-display: swap; }
+    @font-face { font-family: 'Oswald'; src: url('fonts/Oswald-Bold.ttf') format('truetype'); font-weight: 500 900; font-display: swap; }
+  </style>
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <meta id="metaThemeColor" name="theme-color" content="#F7F6F2" />
@@ -698,6 +710,12 @@ let state = {
   fixHistory: {},
   videoStats: {},
   lastImpactTrackAt: 0,
+  brandKit: null,
+  refNiches: [],
+  refDismissed: [],
+  refAutoCollect: true,
+  refAutoAt: 0,
+  refNicheQuery: '',
   impactFilter: 'all',
   dashShowcaseIdx: 0,
   dashFixTickerIdx: 0,
@@ -1164,6 +1182,12 @@ function applySavedStateObj(saved) {
   }
   if (saved.videoStats && typeof saved.videoStats === 'object') state.videoStats = saved.videoStats;
   if (saved.lastImpactTrackAt) state.lastImpactTrackAt = Number(saved.lastImpactTrackAt) || 0;
+  if (saved.brandKit && typeof saved.brandKit === 'object') state.brandKit = saved.brandKit;
+  if (Array.isArray(saved.refNiches)) state.refNiches = saved.refNiches;
+  if (Array.isArray(saved.refDismissed)) state.refDismissed = saved.refDismissed;
+  if (typeof saved.refAutoCollect === 'boolean') state.refAutoCollect = saved.refAutoCollect;
+  if (saved.refAutoAt) state.refAutoAt = Number(saved.refAutoAt) || 0;
+  if (typeof saved.refNicheQuery === 'string') state.refNicheQuery = saved.refNicheQuery;
   if (saved.repliedComments && typeof saved.repliedComments === 'object') state.repliedComments = { ...state.repliedComments, ...saved.repliedComments };
   if (saved.commentScope) state.commentScope = saved.commentScope;
   if (saved.revenueNiche) state.revenueNiche = saved.revenueNiche;
@@ -1317,6 +1341,12 @@ function saveState() {
     fixHistory: state.fixHistory || {},
     videoStats: state.videoStats || {},
     lastImpactTrackAt: state.lastImpactTrackAt || 0,
+    brandKit: state.brandKit || null,
+    refNiches: state.refNiches || [],
+    refDismissed: (state.refDismissed || []).slice(-600),
+    refAutoCollect: state.refAutoCollect !== false,
+    refAutoAt: state.refAutoAt || 0,
+    refNicheQuery: state.refNicheQuery || '',
     repliedComments: Object.fromEntries(Object.entries(state.repliedComments || {}).slice(-250)),
     commentScope: state.commentScope || 'channel',
     pcEngineUrl: state.pcEngine.url,
@@ -1329,6 +1359,7 @@ function saveState() {
       manualTitle: (state.thumbLab.manualTitle || '').slice(0, 220),
       sizeRatio: state.thumbLab.sizeRatio,
       selectedFont: state.thumbLab.selectedFont,
+      refId: state.thumbLab.refId || '',
       formatId: state.thumbLab.formatId,
       subStyleId: state.thumbLab.subStyleId,
       intent: state.thumbLab.intent,
@@ -2756,15 +2787,34 @@ window.addEventListener('message', (event) => {
 function dataUrlToFile(dUrl, name) {
   const comma = dUrl.indexOf(',');
   const mime = (dUrl.slice(5, comma).split(';')[0]) || 'image/jpeg';
+  if (mime.startsWith('font/')) {
+    const bin0 = atob(dUrl.slice(comma + 1)); const a0 = new Uint8Array(bin0.length);
+    for (let i = 0; i < bin0.length; i++) a0[i] = bin0.charCodeAt(i);
+    return new File([a0], /\.ttf$/i.test(name) ? name : `${name}.ttf`, { type: mime });
+  }
   const bin = atob(dUrl.slice(comma + 1));
   const arr = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   return new File([arr], `${name}.${mime.includes('png') ? 'png' : 'jpg'}`, { type: mime });
 }
+function activeRefImage(tl = state.thumbLab) {
+  if (!tl.refId || tl.refId === 'none') return null;
+  const r = getActiveRef(tl);
+  return r ? (REF_STATE.full[r.id] || r.preview || null) : null;
+}
+// Brand font files for ChatGPT (sent as files through the Chrome Bridge on desktop)
+function brandFontDataUrlsSync() {
+  const bk = getBrandKit();
+  if (!bk.enabled || !bk.sendFontFile) return [];
+  return [...new Set([bk.hindiFont, bk.englishFont])].map(id => {
+    const d = __fontFileCache[id];
+    return d ? d.replace('data:font/ttf;base64,', `data:font/ttf;name=${fontMeta(id).file.split('/').pop()};base64,`) : null;
+  }).filter(Boolean);
+}
 function collectThumbSendPack(vr, buildPrompt) {
   const tl = state.thumbLab;
   const fullP = buildPrompt(vr);
-  const fontFam = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
+  const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '');
   const aiText = (tl.textMode || 'ai') === 'ai';
   const hp = getThumbHostPick(tl);
   const wiki = (tl.selectedWikiUrls || []).slice(0, 3).map(u => tl.wikiDataUrlCache?.[u]).filter(Boolean);
@@ -2773,6 +2823,7 @@ function collectThumbSendPack(vr, buildPrompt) {
     [hp.chart, 'ssiro_2_expression_chart'],
     [aiText ? renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line') : null, 'ssiro_3_typography'],
     [tl.opponentPhoto, 'ssiro_4_opponent'],
+    [activeRefImage(tl), 'ssiro_0_design_reference'],
     ...wiki.map((w, i) => [w, `ssiro_${5 + i}_evidence`])
   ].filter(([d]) => d && String(d).startsWith('data:image/'));
   const missingWiki = (tl.selectedWikiUrls || []).slice(0, 3).length - wiki.length;
@@ -2801,6 +2852,7 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
         <a href="${appUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-ink text-white font-bold text-center">↗ Open ${label}</a>
         <button type="button" id="msendCopyBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold">📋 Copy</button>
         <button type="button" id="msendSaveBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold ${pack.items.length ? '' : 'opacity-50'}">⬇ Save Photos</button>
+        ${target === 'chatgpt' && getBrandKit().enabled && getBrandKit().sendFontFile && pack.aiText ? `<button type="button" id="msendFontBtn" class="col-span-2 py-2 rounded-xl bg-white border border-warmborder text-ink font-bold">⬇ Font file (.ttf) — ChatGPT में 📎 से attach करें</button>` : ''}
       </div>
       ${pack.items.length ? `<div class="grid grid-cols-4 gap-1.5">${pack.items.map(([d, n]) => `<div class="rounded-lg overflow-hidden border border-warmborder bg-stone-100"><img src="${dataUrlToBlobUrl(d)}" class="w-full h-14 object-cover" /><div class="text-[8px] text-muted px-1 truncate">${escapeHtml(n.replace(/^ssiro_\d_/, ''))}</div></div>`).join('')}</div>` : '<p class="text-[11px] text-muted">No photos — prompt only.</p>'}
     </div>
@@ -2812,6 +2864,11 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
     if (state.activeTab === 'thumbnail') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); }
   }));
   document.getElementById('msendCopyBtn')?.addEventListener('click', () => copyText(pack.fullP, 'Prompt कॉपी हो गया!'));
+  document.getElementById('msendFontBtn')?.addEventListener('click', async () => {
+    const files = await getBrandFontFiles();
+    files.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = dataUrlToBlobUrl(f.dataUrl); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }, i * 400));
+    if (!files.length) showToast('Font file नहीं मिली', 'error');
+  });
   document.getElementById('msendShareBtn')?.addEventListener('click', async () => {
     if (!pack.items.length) { showToast('कोई फ़ोटो नहीं — सीधे ऐप खोलकर prompt paste करें।', 'info'); return; }
     const files = pack.items.map(([d, n]) => dataUrlToFile(d, n));
@@ -4095,7 +4152,7 @@ function drawVariant2DCanvas(vr, tl) {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
-  const fontFam = (tl.detected?.font || (tl.selectedFont && tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '').split('/')[0].trim();
+  const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '').split('/')[0].trim();
   const intent = getEffectiveThumbIntent(tl.manualTitle || '', tl.docText || '', tl);
   const sc = (vr.shortCode || vr.id || 'A').toUpperCase();
   const spec = inferLayoutSpecFromPrompt(vr.prompt || vr.angle, tl.formatId, intent.id, sc, vr.layoutSpec);
@@ -4763,33 +4820,34 @@ function getThumbPosePatternSpec(sc, fmtId, nicheObj, intentId, patternOv = 'aut
 function renderFontBlueprintDataUrl(hookRaw, fontFam = 'Khand', lineMode = '2line') {
   try {
     if (typeof document === 'undefined' || !document.createElement) return null;
+    const bk = getBrandKit();
     const { line1, line2: rawL2 } = splitHookIntoTwoLines(hookRaw || 'असली प्रमाण?');
     const l1 = String(line1 || 'असली प्रमाण?').trim();
     const l2 = (lineMode === '1line' || !rawL2) ? '' : String(rawL2).trim();
+    const fFor = (t) => (bk.enabled ? brandFontFor(t) : fontFam);
     const c = document.createElement('canvas');
     c.width = 960; c.height = 420;
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#071020'; ctx.fillRect(0, 0, 960, 420);
     ctx.fillStyle = '#11192e'; ctx.fillRect(0, 0, 960, 52);
     ctx.fillStyle = '#10B981'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center';
-    ctx.fillText(`FONT SPECIMEN: ${fontFam.toUpperCase()} (${l2 ? '2-LINE' : 'STRICT 1-LINE'})`, 480, 34);
-    ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 5;
-    if (!l2) {
-      ctx.fillStyle = '#FFD700';
-      ctx.font = `700 96px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-      ctx.fillText(l1, 480, 225, 880);
-    } else {
-      ctx.fillStyle = '#FFD700';
-      ctx.font = `700 80px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-      ctx.fillText(l1, 480, 170, 880);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = `700 72px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-      ctx.fillText(l2, 480, 265, 880);
-    }
-    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.fillText(`FONT SPECIMEN: ${bk.enabled ? `${bk.hindiFont.toUpperCase()} (HINDI) + ${bk.englishFont.toUpperCase()} (ENGLISH)` : fontFam.toUpperCase()} · ${l2 ? '2-LINE' : '1-LINE'}`, 480, 34);
+    const draw = (txt, size, y, color) => {
+      ctx.font = `700 ${size}px "${fFor(txt)}", "Noto Sans Devanagari", sans-serif`;
+      ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(6, size * 0.11); ctx.strokeStyle = bk.enabled ? bk.strokeColor : '#000000';
+      ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4;
+      ctx.strokeText(txt, 480, y, 880); ctx.shadowColor = 'transparent';
+      ctx.fillStyle = color; ctx.fillText(txt, 480, y, 880);
+    };
+    const c1 = bk.enabled ? bk.line1Color : '#FFD700', c2 = bk.enabled ? bk.line2Color : '#FFFFFF';
+    if (!l2) draw(l1, 96, 225, c1);
+    else { draw(l1, 80, 170, c1); draw(l2, 72, 265, c2); }
     ctx.fillStyle = '#11192e'; ctx.fillRect(0, 336, 960, 84);
-    ctx.fillStyle = '#ffb95f'; ctx.font = `700 26px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-    ctx.fillText('अ आ इ क ख ग घ च ज ट त द न प ब म य र ल व श स ह  |  A B C D E F 0 1 2 3 4 5', 480, 386, 900);
+    ctx.fillStyle = '#ffb95f';
+    ctx.font = `700 26px "${bk.enabled ? bk.hindiFont : fontFam}", "Noto Sans Devanagari", sans-serif`;
+    ctx.fillText('अ आ इ क ख ग घ च ज ट त द न प ब म य र ल व श स ह', 300, 386, 560);
+    ctx.font = `700 28px "${bk.enabled ? bk.englishFont : fontFam}", sans-serif`;
+    ctx.fillText('ABCDEFG 0123456789', 780, 386, 300);
     return c.toDataURL('image/png');
   } catch (e) { return null; }
 }
@@ -4876,7 +4934,7 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   tl._lastPromptCtx = { title, facts, cls };
   const sz = YT_THUMB_SIZES_DB[tl.sizeRatio] || YT_THUMB_SIZES_DB['16:9'];
   const [pxW, pxH] = String(sz.res || '1920x1080').split('x');
-  const fontName = (cls?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
+  const fontName = getThumbFontName(tl, cls).replace(' Bold', '');
   const lineMode = tl.lineMode || '2line';
   const h1 = String(vr.hook1 || concept?.hookHindi || 'असली प्रमाण?').replace(/\s*\|\s*/g, ' ').trim();
   const h2 = lineMode === '1line' ? '' : String(vr.hook2 || '').replace(/\s*\|\s*/g, ' ').trim();
@@ -4897,9 +4955,13 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const formatRule = (assetCase === 'full' ? play.full : assetCase === 'host' ? play.host : play.none) + (!hasHost && hasOpp ? ' The attached person photo is the second subject; do not invent the creator.' : '');
 
   const imgLines = [];
+  const designRef = tl.refId && tl.refId !== 'none' ? getActiveRef(tl) : null;
+  const bkP = getBrandKit();
+  const typo = bkP.enabled ? brandTypographyLine() : `${fontName} Bold`;
+  if (designRef) imgLines.push('- One attached image is the DESIGN REFERENCE (another channel\'s thumbnail). Use it only for composition and art direction — see section 3b. Never copy its people, logos or words.');
   if (hostPick.chart) imgLines.push(`- ${hostPick.photo ? 'One attached image' : 'The FIRST attached image'} is a PHOTO CHART of the same creator from many angles and expressions. Use it to keep his identity exact${hostPick.photo ? '' : ', and take from it the head angle and expression that best fit the emotion below'}. Never place the chart grid itself in the thumbnail.`);
   if (hostPick.photo) imgLines.push('- The FIRST attached image is the CREATOR (channel host). IDENTITY LOCK: keep exactly the same face shape, eyes, nose, lips, jawline, skin tone, age, beard/moustache, hairstyle, glasses and body build. Do not beautify, slim, de-age or retouch him into a different person. Only expression, head angle, hand gesture, clothing light and background may change.');
-  if (!overlayText) imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (${fontName} Bold). Never place the sheet itself in the thumbnail.`);
+  if (!overlayText) imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (${typo}). Never place the sheet itself in the thumbnail.${bkP.enabled && bkP.sendFontFile ? ' If the font file (.ttf) is attached, render the headline with that exact font file.' : ''}`);
   if (hasOpp) imgLines.push('- One attached image is a SECOND PERSON portrait (the person/claim being answered). Keep his exact identity; place him on the opposite side of the creator.');
   if (evidenceCount) imgLines.push(`- The other attached image(s) are REAL EVIDENCE photos (artifact / inscription / monument / book). Use the most powerful one as the proof element. Keep it authentic — never redraw, re-letter or invent its inscription, script or details.`);
   if (!hasHost) imgLines.push('- No creator photo is attached: do NOT invent a presenter. Make the evidence or the historical subject the hero.');
@@ -4929,7 +4991,7 @@ OUTPUT: generate exactly ONE finished thumbnail image now. Do not ask questions,
 
 3. ATTACHED IMAGES
 ${imgLines.join('\n')}
-- Use every attached person/evidence photo. Blend them so the result looks like ONE real photograph: same light direction, same colour temperature, clean edges, no cut-out halos.
+- Use every attached person/evidence photo. Blend them so the result looks like ONE real photograph: same light direction, same colour temperature, clean edges, no cut-out halos.${refPromptBlock(designRef)}
 
 4. ART DIRECTION — you decide the final layout using these rules in order
 - ONE focal point: the creator's expressive face OR the key evidence fills 35–50% of the frame height.
@@ -4949,9 +5011,9 @@ ${imgLines.join('\n')}
 
 ${overlayText ? `6. NO TEXT IN THE IMAGE
 - Do NOT write any text, letters, numbers, captions or logos anywhere. The exact Hindi headline "${h1}${h2 ? ' / ' + h2 : ''}" will be added afterwards in the real font, so keep its area clean (see section 4).` : `6. HEADLINE TEXT — render character-perfect
-${h2 ? `- Line 1: "${h1}" — accent colour of the chosen palette (default golden yellow #FFD700)\n- Line 2: "${h2}" — pure white #FFFFFF` : `- Single line only: "${h1}" — accent colour (default golden yellow #FFD700). Do not add a second line.`}
+${h2 ? `- Line 1: "${h1}" — ${bkP.enabled ? `brand colour ${bkP.line1Color}` : 'accent colour of the chosen palette (default golden yellow #FFD700)'}\n- Line 2: "${h2}" — ${bkP.enabled ? `brand colour ${bkP.line2Color}` : 'pure white #FFFFFF'}` : `- Single line only: "${h1}" — ${bkP.enabled ? `brand colour ${bkP.line1Color}` : 'accent colour (default golden yellow #FFD700)'}. Do not add a second line.`}
 - Copy the text EXACTLY: same Devanagari letters, every matra, half-letter and nukta, same punctuation. No translation, no extra words.
-- Style: heavy bold ${fontName} lettering like the font sheet, thick dark outline + soft drop shadow; line 1 height ≈ ${isVertical ? '9–11' : '18–22'}% of the image height; aligned to the empty side; never covering faces or the key evidence.
+- Style: CHANNEL BRAND FONT — ${typo}, exactly like the font sheet${bkP.enabled ? ` (this is fixed for every thumbnail; do not swap it for another font even if the design reference uses a different one)` : ''}; thick ${bkP.enabled ? bkP.strokeColor : 'dark'} outline + soft drop shadow; line 1 height ≈ ${isVertical ? '9–11' : '18–22'}% of the image height; aligned to the empty side; never covering faces or the key evidence.
 - No other text anywhere in the image.`}
 
 7. AVOID
@@ -4991,17 +5053,20 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
   g.addColorStop(0, 'rgba(0,0,0,0.62)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   let y = startY;
-  const colors = [opts.accent || '#FFD700', opts.second || '#FFFFFF'];
+  const bkC = getBrandKit();
+  const colors = [opts.accent || (bkC.enabled ? bkC.line1Color : '#FFD700'), opts.second || (bkC.enabled ? bkC.line2Color : '#FFFFFF')];
+  try { if (bkC.enabled) await Promise.all([document.fonts.load(`700 120px "${bkC.hindiFont}"`, lines.join('')), document.fonts.load(`700 120px "${bkC.englishFont}"`, 'AB12')]); } catch (e) {}
   lines.forEach((txt, i) => {
+    const lineFont = bkC.enabled ? brandFontFor(txt) : fontFam;
     let size = Math.round(H * (vertical ? 0.10 : (i === 0 ? 0.20 : 0.17)));
-    ctx.font = `700 ${size}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-    while (ctx.measureText(txt).width > boxW && size > 24) { size -= 4; ctx.font = `700 ${size}px "${fontFam}", "Noto Sans Devanagari", sans-serif`; }
+    ctx.font = `700 ${size}px "${lineFont}", "Noto Sans Devanagari", sans-serif`;
+    while (ctx.measureText(txt).width > boxW && size > 24) { size -= 4; ctx.font = `700 ${size}px "${lineFont}", "Noto Sans Devanagari", sans-serif`; }
     const tw = ctx.measureText(txt).width;
     const x = vertical ? (W - tw) / 2 : (side === 'left' ? W * 0.05 : W * 0.95 - tw);
     y += size;
     ctx.lineJoin = 'round';
     ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = size * 0.18; ctx.shadowOffsetY = size * 0.06;
-    ctx.lineWidth = Math.max(6, size * 0.13); ctx.strokeStyle = '#000000'; ctx.strokeText(txt, x, y);
+    ctx.lineWidth = Math.max(6, size * 0.13); ctx.strokeStyle = bkC.enabled ? bkC.strokeColor : '#000000'; ctx.strokeText(txt, x, y);
     ctx.shadowColor = 'transparent';
     ctx.fillStyle = colors[i] || '#FFFFFF'; ctx.fillText(txt, x, y);
     y += size * 0.12;
@@ -9270,6 +9335,547 @@ function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
   });
 }
 
+// ============================================================================
+// BRAND KIT (channel typography) + bundled font files
+// ============================================================================
+const THUMB_FONT_CATALOG = [
+  { id: 'Khand', file: 'fonts/Khand-Bold.ttf', weight: 700, deva: true, note: 'Hindi headline' },
+  { id: 'Teko', file: 'fonts/Teko-Bold.ttf', weight: 700, deva: true, note: 'English / numbers' },
+  { id: 'Rozha One', file: 'fonts/RozhaOne-Regular.ttf', weight: 400, deva: true, note: 'Royal / history' },
+  { id: 'Poppins', file: 'fonts/Poppins-ExtraBold.ttf', weight: 800, deva: true, note: 'Clean modern' },
+  { id: 'Noto Sans Devanagari', file: 'fonts/NotoSansDevanagari-Black.ttf', weight: 900, deva: true, note: 'Safe Hindi' },
+  { id: 'Anton', file: 'fonts/Anton-Regular.ttf', weight: 400, deva: false, note: 'English impact' },
+  { id: 'Bebas Neue', file: 'fonts/BebasNeue-Regular.ttf', weight: 400, deva: false, note: 'English documentary' },
+  { id: 'Montserrat', file: 'fonts/Montserrat-Black.ttf', weight: 900, deva: false, note: 'English bold' },
+  { id: 'Oswald', file: 'fonts/Oswald-Bold.ttf', weight: 700, deva: false, note: 'English condensed' }
+];
+const BRAND_KIT_DEFAULT = { enabled: true, confirmed: false, hindiFont: 'Khand', englishFont: 'Teko', line1Color: '#FFD700', line2Color: '#FFFFFF', strokeColor: '#000000', outline: 'thick', sendFontFile: true };
+function getBrandKit() { return { ...BRAND_KIT_DEFAULT, ...(state.brandKit || {}) }; }
+function fontMeta(id) { return THUMB_FONT_CATALOG.find(f => f.id === id) || THUMB_FONT_CATALOG[0]; }
+const hasDeva = (t) => /[ऀ-ॿ]/.test(String(t || ''));
+function brandFontFor(text) { const bk = getBrandKit(); return hasDeva(text) ? bk.hindiFont : bk.englishFont; }
+// Single font name for places that need one family (prompt text, legacy callers)
+function getThumbFontName(tl = state.thumbLab, cls = null) {
+  const bk = getBrandKit();
+  if (bk.enabled) return bk.hindiFont;
+  return String(cls?.font || tl?.detected?.font || (tl?.selectedFont && tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '').split('/')[0].trim();
+}
+function brandTypographyLine() {
+  const bk = getBrandKit();
+  if (!bk.enabled) return '';
+  const same = bk.hindiFont === bk.englishFont;
+  return same ? `${bk.hindiFont} (all text)` : `${bk.hindiFont} for Hindi/Devanagari words, ${bk.englishFont} for English words and numbers`;
+}
+const __fontFileCache = {};
+async function getFontFileDataUrl(id) {
+  const fm = fontMeta(id);
+  if (__fontFileCache[fm.id]) return __fontFileCache[fm.id];
+  const r = await fetch(fm.file);
+  if (!r.ok) throw new Error(`font ${r.status}`);
+  const buf = await r.arrayBuffer();
+  let bin = ''; const u8 = new Uint8Array(buf);
+  for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  __fontFileCache[fm.id] = `data:font/ttf;base64,${btoa(bin)}`;
+  return __fontFileCache[fm.id];
+}
+// Brand font files (unique) as [{dataUrl, name}] — ready before a send button is pressed
+async function getBrandFontFiles() {
+  const bk = getBrandKit();
+  const ids = [...new Set([bk.hindiFont, bk.englishFont])];
+  const out = [];
+  for (const id of ids) { try { out.push({ dataUrl: await getFontFileDataUrl(id), name: fontMeta(id).file.split('/').pop() }); } catch (e) {} }
+  return out;
+}
+function warmBrandFonts() {
+  const bk = getBrandKit();
+  [bk.hindiFont, bk.englishFont].forEach(id => { getFontFileDataUrl(id).catch(() => {}); try { document.fonts.load(`${fontMeta(id).weight} 60px "${id}"`, 'अआ Aa'); } catch (e) {} });
+}
+
+// ============================================================================
+// REFERENCE LIBRARY — user's favourite / viral thumbnails as design references
+// IndexedDB 'ssiro_refs': store 'refs' (meta + small preview), store 'refImg' (full image)
+// Nothing here is ever deleted automatically.
+// ============================================================================
+const REF_NICHES_DEFAULT = ['इतिहास / पुरातत्व', 'बहस / Debate', 'Fact-check', 'Documentary', 'धर्म / संस्कृति'];
+const REF_STATE = { loaded: false, loading: null, list: [], full: {}, busy: '', analyzing: false };
+function refDb() {
+  return new Promise((res, rej) => {
+    const rq = indexedDB.open('ssiro_refs', 1);
+    rq.onupgradeneeded = () => { const db = rq.result; if (!db.objectStoreNames.contains('refs')) db.createObjectStore('refs', { keyPath: 'id' }); if (!db.objectStoreNames.contains('refImg')) db.createObjectStore('refImg'); };
+    rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+  });
+}
+async function refTx(stores, mode, fn) {
+  const db = await refDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(stores, mode); let out;
+    Promise.resolve(fn(tx)).then(v => { out = v; });
+    tx.oncomplete = () => { db.close(); res(out); }; tx.onerror = () => { db.close(); rej(tx.error); }; tx.onabort = () => { db.close(); rej(tx.error); };
+  });
+}
+const idbReq = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function loadRefLibrary(force = false) {
+  if (REF_STATE.loaded && !force) return REF_STATE.list;
+  if (REF_STATE.loading) return REF_STATE.loading;
+  REF_STATE.loading = refTx(['refs'], 'readonly', tx => idbReq(tx.objectStore('refs').getAll()))
+    .then(list => { REF_STATE.list = (list || []).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)); REF_STATE.loaded = true; return REF_STATE.list; })
+    .catch(() => { REF_STATE.loaded = true; return REF_STATE.list; })
+    .finally(() => { REF_STATE.loading = null; });
+  return REF_STATE.loading;
+}
+async function getRefFull(id) {
+  if (REF_STATE.full[id]) return REF_STATE.full[id];
+  const d = await refTx(['refImg'], 'readonly', tx => idbReq(tx.objectStore('refImg').get(id))).catch(() => null);
+  if (d) { REF_STATE.full = { [id]: d, ...Object.fromEntries(Object.entries(REF_STATE.full).slice(0, 4)) }; }
+  return d || null;
+}
+async function saveRef(meta, fullDataUrl) {
+  await refTx(['refs', 'refImg'], 'readwrite', tx => { tx.objectStore('refs').put(meta); if (fullDataUrl) tx.objectStore('refImg').put(fullDataUrl, meta.id); });
+  const i = REF_STATE.list.findIndex(x => x.id === meta.id);
+  if (i >= 0) REF_STATE.list[i] = meta; else REF_STATE.list.unshift(meta);
+}
+async function deleteRefs(ids) {
+  await refTx(['refs', 'refImg'], 'readwrite', tx => { ids.forEach(id => { tx.objectStore('refs').delete(id); tx.objectStore('refImg').delete(id); }); });
+  REF_STATE.list = REF_STATE.list.filter(x => !ids.includes(x.id));
+  ids.forEach(id => { delete REF_STATE.full[id]; });
+  // Remember deleted YouTube refs so Auto-Collect never brings them back
+  const vids = ids.map(id => (id.startsWith('yt_') ? id.slice(3) : '')).filter(Boolean);
+  if (vids.length) state.refDismissed = [...new Set([...(state.refDismissed || []), ...vids])].slice(-600);
+  if (ids.includes(state.thumbLab.refId)) state.thumbLab.refId = '';
+  saveState();
+}
+function imageToJpegDataUrl(src, maxW) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const sc = Math.min(1, maxW / (img.width || maxW));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        resolve({ dataUrl: c.toDataURL('image/jpeg', maxW > 600 ? 0.9 : 0.78), w: img.width, h: img.height });
+      } catch (e) { resolve(null); }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+async function fetchImageAsObjectUrl(url) {
+  try {
+    const r = await fetch(url, { mode: 'cors' });
+    if (r.ok) { const b = await r.blob(); if (b.type.startsWith('image/') && b.size > 2000) return URL.createObjectURL(b); }
+  } catch (e) {}
+  if (state.pcEngine?.connected && state.pcEngine?.pin) {
+    try {
+      const base = (state.pcEngine.url || 'http://127.0.0.1:5050').replace(/\/+$/, '');
+      const pr = await fetch(`${base}/api/image_proxy?url=${encodeURIComponent(url)}`, { headers: { 'X-SSIRO-PIN': state.pcEngine.pin } });
+      if (pr.ok) { const b = await pr.blob(); if (b.size > 2000) return URL.createObjectURL(b); }
+    } catch (e) {}
+  }
+  return url; // last try: <img crossOrigin>
+}
+// Best available YouTube thumbnail: maxres (1280x720) → sd → hq
+async function fetchYtThumbImages(videoId) {
+  for (const q of ['maxresdefault', 'sddefault', 'hqdefault']) {
+    const src = await fetchImageAsObjectUrl(`https://i.ytimg.com/vi/${videoId}/${q}.jpg`);
+    const full = await imageToJpegDataUrl(src, 1280);
+    if (src.startsWith('blob:')) URL.revokeObjectURL(src);
+    if (full && full.w >= 320) {
+      const prev = await imageToJpegDataUrl(full.dataUrl, 360);
+      return { full: full.dataUrl, preview: prev?.dataUrl || full.dataUrl, w: full.w, h: full.h };
+    }
+  }
+  return null;
+}
+function parseYtVideoIds(text) {
+  const ids = new Set();
+  String(text || '').split(/[\s,]+/).forEach(tok => {
+    const m = tok.match(/(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)([\w-]{11})/) || tok.match(/^([\w-]{11})$/);
+    if (m) ids.add(m[1]);
+  });
+  return [...ids];
+}
+async function addYoutubeRefs(videoIds, { source = 'manual', niche = '', meta = {} } = {}) {
+  await loadRefLibrary();
+  const have = new Set(REF_STATE.list.map(r => r.id));
+  const ids = videoIds.filter(id => !have.has(`yt_${id}`));
+  let info = {};
+  if (ids.length && hasYtAccess()) {
+    try { (await ytVideosByIds(ids)).forEach(v => { info[v.id] = v; }); } catch (e) {}
+  }
+  let added = 0, failed = 0;
+  for (const id of ids) {
+    const img = await fetchYtThumbImages(id);
+    if (!img) { failed++; continue; }
+    const v = info[id] || {};
+    await saveRef({
+      id: `yt_${id}`, kind: 'youtube', source, videoId: id,
+      title: v.title || meta[id]?.title || '', channel: v.channel || meta[id]?.channel || '',
+      views: v.views || meta[id]?.views || 0, outlier: meta[id]?.outlier || null,
+      niche: niche || '', preview: img.preview, w: img.w, h: img.h, addedAt: Date.now(), dna: null
+    }, img.full);
+    added++;
+  }
+  return { added, failed, skipped: videoIds.length - ids.length };
+}
+async function addUploadedRefs(files, niche = '') {
+  await loadRefLibrary();
+  let added = 0;
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) continue;
+    const url = URL.createObjectURL(f);
+    const full = await imageToJpegDataUrl(url, 1280);
+    URL.revokeObjectURL(url);
+    if (!full) continue;
+    const prev = await imageToJpegDataUrl(full.dataUrl, 360);
+    await saveRef({ id: `up_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, kind: 'upload', source: 'manual', title: f.name.replace(/\.[^.]+$/, ''), niche, preview: prev?.dataUrl || full.dataUrl, w: full.w, h: full.h, addedAt: Date.now(), dna: null }, full.dataUrl);
+    added++;
+  }
+  return added;
+}
+// Top-performing videos of a channel (views vs that channel's median)
+async function channelOutlierVideos(channelInput, limit = 6) {
+  const ch = typeof channelInput === 'string' ? await resolveCompetitorChannel(channelInput) : channelInput;
+  const pl = await ytApiGet('playlistItems', { part: 'contentDetails', playlistId: ch.uploads, maxResults: 50 });
+  const vids = await ytVideosByIds((pl.items || []).map(x => x.contentDetails?.videoId).filter(Boolean));
+  const longs = vids.filter(v => v.durSec > 75);
+  const sorted = longs.map(v => v.views).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] || 1;
+  return longs.map(v => ({ ...v, outlier: +(v.views / median).toFixed(1), channel: v.channel || ch.title }))
+    .filter(v => v.outlier >= 1.5).sort((a, b) => b.outlier - a.outlier).slice(0, limit);
+}
+// Auto-Collect: viral thumbnails from your competitor channels + niche search. Adds only; never deletes.
+async function autoCollectRefs({ silent = false } = {}) {
+  if (!hasYtAccess()) { if (!silent) showToast('Auto-Collect के लिए YouTube connect करें या API key डालें', 'info'); return { added: 0 }; }
+  await loadRefLibrary();
+  const dismissed = new Set(state.refDismissed || []);
+  const have = new Set(REF_STATE.list.map(r => r.videoId).filter(Boolean));
+  const pool = new Map();
+  for (const c of (state.competitors || []).slice(0, 6)) {
+    try { (await channelOutlierVideos(c, 4)).forEach(v => pool.set(v.id, v)); } catch (e) {}
+  }
+  const terms = String(state.refNicheQuery || MY_NICHE_DEFAULT).split(/[,|]/).map(x => x.trim()).filter(Boolean).slice(0, 2);
+  for (const q of terms) {
+    try {
+      const sr = await ytApiGet('search', { part: 'snippet', type: 'video', order: 'viewCount', videoDuration: 'medium', publishedAfter: new Date(Date.now() - 120 * 86400000).toISOString(), maxResults: 10, q, regionCode: 'IN', relevanceLanguage: 'hi' });
+      const vids = await ytVideosByIds((sr.items || []).map(x => x.id?.videoId).filter(Boolean));
+      vids.forEach(v => { if (!pool.has(v.id)) pool.set(v.id, { ...v, outlier: null }); });
+    } catch (e) {}
+  }
+  const picks = [...pool.values()].filter(v => !have.has(v.id) && !dismissed.has(v.id))
+    .sort((a, b) => ((b.outlier || 0) * 1e6 + b.views) - ((a.outlier || 0) * 1e6 + a.views)).slice(0, 10);
+  const meta = Object.fromEntries(picks.map(v => [v.id, v]));
+  const res = picks.length ? await addYoutubeRefs(picks.map(v => v.id), { source: 'auto', meta }) : { added: 0, failed: 0 };
+  state.refAutoAt = Date.now();
+  saveState();
+  if (!silent) showToast(res.added ? `✅ ${res.added} नए viral thumbnails library में जुड़े` : 'कोई नया viral thumbnail नहीं मिला', res.added ? 'success' : 'info');
+  if (res.added) analyzePendingRefs({ silent: true });
+  return res;
+}
+// Vision "Design DNA": read each reference once and store a reusable composition recipe
+async function analyzePendingRefs({ silent = false, ids = null } = {}) {
+  if (REF_STATE.analyzing) return 0;
+  await loadRefLibrary();
+  const pending = REF_STATE.list.filter(r => (ids ? ids.includes(r.id) : !r.dna)).slice(0, 12);
+  if (!pending.length) return 0;
+  if (!getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id))) { if (!silent) showToast('Design DNA के लिए AI Pool में Gemini key जोड़ें', 'info'); return 0; }
+  REF_STATE.analyzing = true;
+  let done = 0;
+  const niches = state.refNiches?.length ? state.refNiches : REF_NICHES_DEFAULT;
+  try {
+    for (let i = 0; i < pending.length; i += 3) {
+      const batch = pending.slice(i, i + 3);
+      const imgs = [];
+      for (const r of batch) imgs.push({ dataUrl: (await getRefFull(r.id)) || r.preview, label: `Thumbnail ${imgs.length + 1}` });
+      const res = await runMasterAI({
+        taskType: 'vision', json: true, maxTokens: 1400, timeoutMs: 60000,
+        systemPrompt: `You are a senior YouTube thumbnail art director. For each attached thumbnail, extract its reusable DESIGN DNA (composition, not content). Return STRICT JSON: {"items":[{"n":1,"niche":"one of: ${niches.join(' | ')}","angle":"short pattern name e.g. claim-vs-proof, shock-reveal, face-off, mystery-object, evidence-closeup, map-explainer","topics":["3-6 topic keywords in Hindi or English"],"layout":"where the face/subject/evidence/text sit (thirds)","subject":"what the hero element is","text":"headline position, word count, colours","palette":"2-3 dominant colours","emotion":"one word","graphics":"arrows/circles/split/none","why":"one line why it gets clicks","recipe":"2 sentences: a reusable composition recipe with NO names, NO brand, NO exact text"}]}`,
+        userPrompt: `Analyze ${batch.length} thumbnail(s) in order.${batch.map((r, k) => r.title ? `\n${k + 1}. video title: ${r.title.slice(0, 90)}` : '').join('')}`,
+        images: imgs,
+        demoFallbackFn: () => '{}'
+      });
+      if (/^(Demo|API Error)/.test(res.providerUsed || '')) break;
+      let items = [];
+      try { items = extractJsonFromAI(res.text).items || []; } catch (e) {}
+      for (let k = 0; k < batch.length; k++) {
+        const it = items.find(x => Number(x.n) === k + 1) || items[k];
+        if (!it) continue;
+        const r = batch[k];
+        r.dna = { niche: it.niche || '', angle: it.angle || '', topics: (it.topics || []).slice(0, 8), layout: it.layout || '', subject: it.subject || '', text: it.text || '', palette: it.palette || '', emotion: it.emotion || '', graphics: it.graphics || '', why: it.why || '', recipe: it.recipe || '', by: res.providerUsed };
+        if (!r.niche && it.niche) r.niche = it.niche;
+        await saveRef(r);
+        done++;
+      }
+    }
+  } finally { REF_STATE.analyzing = false; }
+  if (!silent) showToast(done ? `🧠 ${done} references का Design DNA तैयार` : 'AI ने DNA नहीं लौटाया — थोड़ी देर बाद फिर कोशिश करें', done ? 'success' : 'info');
+  return done;
+}
+// Rank references for the current topic (local, instant — no quota)
+function rankRefsForTopic(title, facts = '', tl = state.thumbLab) {
+  const words = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2);
+  const tw = new Set(words(`${title} ${String(facts).slice(0, 400)}`));
+  const intent = getEffectiveThumbIntent(title, facts, tl);
+  const fmtWords = { debate: ['face', 'debate', 'vs', 'claim'], documentary: ['proof', 'evidence', 'artifact', 'documentary'], mystery_rev: ['mystery', 'reveal', 'dark'], explainer: ['map', 'explainer', 'comparison'], news: ['news', 'event'], podcast: ['podcast', 'studio'] }[tl.formatId] || [];
+  return REF_STATE.list.map(r => {
+    const d = r.dna || {};
+    const bag = words(`${(d.topics || []).join(' ')} ${r.title} ${d.subject} ${d.angle} ${r.niche || d.niche}`);
+    let s = bag.filter(w => tw.has(w)).length * 3;
+    const ang = String(d.angle || '').toLowerCase();
+    if (fmtWords.some(w => ang.includes(w) || String(d.subject || '').toLowerCase().includes(w))) s += 3;
+    if (String(d.emotion || '').toLowerCase().includes(String(intent.mood || intent.id || '').toLowerCase().slice(0, 4))) s += 1;
+    if (state.thumbLab.refNicheFilter && (r.niche || d.niche) === state.thumbLab.refNicheFilter) s += 2;
+    if (r.outlier) s += Math.min(2, r.outlier / 3);
+    if (r.pinned) s += 1;
+    if (!r.dna) s -= 1;
+    return { r, s: +s.toFixed(1) };
+  }).filter(x => x.s > 0).sort((a, b) => b.s - a.s);
+}
+function getActiveRef(tl = state.thumbLab) {
+  if (!tl.refId) return null;
+  if (tl.refId === 'auto') {
+    const ctx = tl._lastPromptCtx || {};
+    return rankRefsForTopic(ctx.title || tl.manualTitle || '', ctx.facts || tl.docText || '', tl)[0]?.r || null;
+  }
+  return REF_STATE.list.find(r => r.id === tl.refId) || null;
+}
+// Prompt block that turns the chosen reference into composition rules (concept only — never a copy)
+function refPromptBlock(ref) {
+  if (!ref) return '';
+  const d = ref.dna || {};
+  return `
+3b. DESIGN REFERENCE (attached image "DESIGN REFERENCE")
+- Use it ONLY as an art-direction guide: copy its composition, subject scale, text placement, lighting and colour contrast idea.
+- Do NOT copy its people, faces, logos, watermark, channel branding or its exact words. Our subject, our photos and our headline replace them.
+${d.recipe ? `- Recipe: ${d.recipe}` : ''}${d.layout ? `\n- Layout: ${d.layout}` : ''}${d.text ? `\n- Headline placement idea: ${d.text}` : ''}${d.graphics ? `\n- Graphics: ${d.graphics}` : ''}`;
+}
+
+// ---------------- UI ----------------
+function renderThumbStepNav(activeTitle) {
+  const tl = state.thumbLab;
+  const steps = [
+    ['thumbStep1', 'Topic', Boolean(tl.concepts?.length)],
+    ['thumbRefSection', 'Reference', Boolean(tl.refId)],
+    ['thumbBrandSection', 'Font', getBrandKit().confirmed],
+    ['thumbPhotosSection', 'Photos', Boolean(tl.hostPhoto)],
+    ['thumbHooksSection', 'Hook', Boolean(tl.variants?.length)],
+    ['thumbStudioSection', 'Send', Boolean(Object.keys(tl.generatedImages || {}).length)],
+    ['thumbArenaSection', 'Test', Boolean((tl.slots || []).some(Boolean))]
+  ];
+  const next = steps.findIndex(x => !x[2]);
+  return `
+    <nav class="sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-[#FBFAF7]/95 backdrop-blur border-b border-warmborder">
+      <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
+        ${steps.map(([id, label, done], i) => `
+          <a href="#${id}" class="thumb-step-chip shrink-0 flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold border ${done ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : i === next ? 'bg-ink text-white border-ink' : 'bg-white border-warmborder text-muted'}">
+            <span>${done ? '✓' : i + 1}</span>${label}
+          </a>${i < steps.length - 1 ? '<span class="text-stone-300 text-[10px] shrink-0">›</span>' : ''}`).join('')}
+      </div>
+    </nav>`;
+}
+function renderBrandKitCard() {
+  const bk = getBrandKit();
+  const opts = (sel, devaOnly) => THUMB_FONT_CATALOG.filter(f => !devaOnly || f.deva).map(f => `<option value="${escapeHtml(f.id)}" ${sel === f.id ? 'selected' : ''}>${escapeHtml(f.id)} — ${escapeHtml(f.note)}</option>`).join('');
+  if (bk.confirmed && !state.thumbLab.brandOpen) {
+    return `
+      <div class="bento-card p-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          ${thumbStepBadge(3, true)}
+          <span class="text-xs font-bold text-ink">Brand Font</span>
+          <span class="text-[11px] text-muted truncate"><span style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:15px" class="text-ink">${escapeHtml(bk.hindiFont)} हिंदी</span> + <span style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:15px" class="text-ink">${escapeHtml(bk.englishFont)} English</span></span>
+        </div>
+        <button type="button" id="brandEditBtn" class="px-2.5 py-1 rounded-lg bg-[#F7F6F2] border border-warmborder text-[11px] font-bold text-ink">Edit</button>
+      </div>`;
+  }
+  return `
+    <div class="bento-card p-4 space-y-3 ${bk.confirmed ? '' : 'ring-2 ring-amber-300'}">
+      <div class="flex items-center gap-2">${thumbStepBadge(3, bk.confirmed)}<h2 class="text-sm font-bold text-ink">Brand Font</h2>${bk.confirmed ? '' : '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">एक बार पक्का करें</span>'}</div>
+      <p class="text-[11px] text-muted">आपके thumbnail का font हर बार यही रहेगा — design reference से आएगा, typography आपकी।</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <label class="text-[11px] font-bold text-muted">Hindi font
+          <select id="bkHindiFont" class="mt-1 w-full text-xs bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2 text-ink">${opts(bk.hindiFont, true)}</select>
+        </label>
+        <label class="text-[11px] font-bold text-muted">English / numbers font
+          <select id="bkEnglishFont" class="mt-1 w-full text-xs bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2 text-ink">${opts(bk.englishFont, false)}</select>
+        </label>
+      </div>
+      <div class="flex flex-wrap items-center gap-3 text-[11px] font-bold text-muted">
+        <label class="flex items-center gap-1.5">Line 1 <input id="bkLine1Color" type="color" value="${escapeHtml(bk.line1Color)}" class="w-8 h-7 rounded border border-warmborder"></label>
+        <label class="flex items-center gap-1.5">Line 2 <input id="bkLine2Color" type="color" value="${escapeHtml(bk.line2Color)}" class="w-8 h-7 rounded border border-warmborder"></label>
+        <label class="flex items-center gap-1.5">Outline <input id="bkStrokeColor" type="color" value="${escapeHtml(bk.strokeColor)}" class="w-8 h-7 rounded border border-warmborder"></label>
+        <label class="flex items-center gap-1.5"><input id="bkSendFontFile" type="checkbox" ${bk.sendFontFile ? 'checked' : ''} class="rounded"> Font file (.ttf) भी भेजें</label>
+      </div>
+      <div class="rounded-xl bg-[#0b1220] p-3 text-center leading-tight">
+        <div style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:34px;color:${escapeHtml(bk.line1Color)};-webkit-text-stroke:1.5px ${escapeHtml(bk.strokeColor)};paint-order:stroke fill">असली प्रमाण</div>
+        <div style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:30px;color:${escapeHtml(bk.line2Color)};-webkit-text-stroke:1.5px ${escapeHtml(bk.strokeColor)};paint-order:stroke fill">2300 YEARS OLD PROOF</div>
+      </div>
+      ${infoToggle('Font की असली .ttf files app के साथ आती हैं। <b>Desktop (Chrome Bridge):</b> ChatGPT में .ttf अपने-आप attach होती है। <b>Phone:</b> share में सिर्फ़ फ़ोटो जा सकती हैं, इसलिए "⬇ Font" से file save करके ChatGPT में attach करें। Gemini और Claude font file नहीं लेते — उन्हें आपके font में बनी Typography image जाती है।', 'Font file कैसे जाती है')}
+      <div class="flex flex-wrap gap-2">
+        <button type="button" id="brandSaveBtn" class="px-4 py-2 rounded-xl bg-crimson text-white text-xs font-bold">✓ यही मेरा Brand Font</button>
+        <button type="button" id="brandDlFontBtn" class="px-3 py-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs font-bold text-ink">⬇ Font files</button>
+        <label class="flex items-center gap-1.5 text-[11px] text-muted"><input id="bkEnabled" type="checkbox" ${bk.enabled ? 'checked' : ''} class="rounded"> Brand font लागू</label>
+      </div>
+    </div>`;
+}
+function thumbStepBadge(n, done) {
+  return `<span class="w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-extrabold ${done ? 'bg-emeraldpro text-white' : 'bg-ink text-white'}">${done ? '✓' : n}</span>`;
+}
+function renderRefLibraryCard(activeTitle, facts) {
+  const tl = state.thumbLab;
+  if (!REF_STATE.loaded) { loadRefLibrary().then(() => { if (state.activeTab === 'thumbnail') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); } }); }
+  const niches = state.refNiches?.length ? state.refNiches : REF_NICHES_DEFAULT;
+  const filt = tl.refNicheFilter || '';
+  const list = REF_STATE.list.filter(r => !filt || (r.niche || r.dna?.niche) === filt);
+  const ranked = activeTitle && activeTitle !== 'Your Video Title' ? rankRefsForTopic(activeTitle, facts, tl).slice(0, 3) : [];
+  const active = getActiveRef(tl);
+  const pendingDna = REF_STATE.list.filter(r => !r.dna).length;
+  const showLib = tl.refLibOpen || !REF_STATE.list.length;
+  const card = (r, big = false) => `
+    <div class="relative group rounded-xl overflow-hidden border ${active?.id === r.id ? 'border-crimson ring-2 ring-red-200' : 'border-warmborder'} bg-black">
+      <button type="button" data-ref-pick="${escapeHtml(r.id)}" class="ref-pick-btn block w-full" title="${escapeHtml(r.title || '')}">
+        <img src="${dataUrlToBlobUrl(r.preview)}" alt="" loading="lazy" class="w-full aspect-video object-cover ${active?.id === r.id ? '' : 'opacity-95'}" />
+      </button>
+      ${big ? '' : `<button type="button" data-ref-del="${escapeHtml(r.id)}" title="Delete" class="ref-del-btn absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white text-[11px] font-bold">✕</button>`}
+      <div class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/85 to-transparent px-1.5 pt-3 pb-1 text-[9px] text-white flex items-center justify-between gap-1 pointer-events-none">
+        <span class="truncate">${escapeHtml(r.dna?.angle || r.niche || (r.source === 'auto' ? 'Auto' : 'Mine'))}</span>
+        <span class="shrink-0">${r.outlier ? `${r.outlier}×` : r.views ? fmtCount(r.views) : ''}${r.dna ? '' : ' ·DNA?'}</span>
+      </div>
+    </div>`;
+  return `
+    <div id="thumbRefSection" class="bento-card p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">${thumbStepBadge(2, Boolean(active) || tl.refId === 'none')}<h2 class="text-sm font-bold text-ink">Design Reference</h2><span class="text-[10px] text-muted">${REF_STATE.list.length} saved</span></div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="refNoneBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold ${tl.refId === 'none' ? 'bg-ink text-white' : 'bg-[#F7F6F2] border border-warmborder text-muted'}">Skip</button>
+          <button type="button" id="refToggleLibBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#F7F6F2] border border-warmborder text-ink">${showLib ? 'Close Library' : 'Library'}</button>
+        </div>
+      </div>
+
+      ${active ? `
+        <div class="flex gap-3 p-2.5 rounded-xl bg-red-50/40 border border-red-200">
+          <div class="w-36 sm:w-44 shrink-0">${card(active, true)}</div>
+          <div class="min-w-0 text-[11px] space-y-1">
+            <div class="font-bold text-ink">${tl.refId === 'auto' ? 'Auto-matched reference' : 'Selected reference'}${active.title ? ` · <span class="font-normal text-muted">${escapeHtml(active.title.slice(0, 60))}</span>` : ''}</div>
+            ${active.dna ? `<div class="text-ink">${escapeHtml(active.dna.recipe || active.dna.layout)}</div><div class="text-muted">${escapeHtml([active.dna.palette, active.dna.emotion, active.dna.why].filter(Boolean).join(' · '))}</div>` : `<div class="text-amber-800">Design DNA अभी नहीं बना — image फिर भी reference के रूप में जाएगी। <button type="button" id="refAnalyzeOneBtn" data-ref-id="${escapeHtml(active.id)}" class="font-bold underline">Analyze</button></div>`}
+            <button type="button" id="refClearBtn" class="text-[10px] font-bold text-crimson">Remove</button>
+          </div>
+        </div>` : ''}
+
+      ${ranked.length ? `
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2"><span class="text-[11px] font-bold text-muted">इस topic से मेल खाते</span>
+            <button type="button" id="refAutoPickBtn" class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${tl.refId === 'auto' ? 'bg-crimson text-white' : 'bg-[#F7F6F2] border border-warmborder text-ink'}">Auto-match</button></div>
+          <div class="grid grid-cols-3 gap-2">${ranked.map(x => card(x.r, true)).join('')}</div>
+        </div>` : REF_STATE.list.length && activeTitle && activeTitle !== 'Your Video Title' ? `<div class="text-[11px] text-muted">इस topic से कोई reference मेल नहीं खाता — Library से खुद चुनें या Skip करें।</div>` : ''}
+
+      ${showLib ? `
+        <div class="space-y-2.5 pt-2 border-t border-warmborder">
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <input id="refLinkIn" type="text" placeholder="YouTube video या channel link (कई links एक साथ भी)" class="sm:col-span-7 px-3 py-2 rounded-xl border border-warmborder bg-[#F7F6F2] text-xs" />
+            <button type="button" id="refAddLinkBtn" class="sm:col-span-2 px-3 py-2 rounded-xl bg-ink text-white text-xs font-bold">+ Add</button>
+            <label class="sm:col-span-3 cursor-pointer px-3 py-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs font-bold text-ink text-center">⬆ Upload images<input id="refUploadIn" type="file" accept="image/*" multiple class="hidden" /></label>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" id="refAutoCollectBtn" class="px-3 py-1.5 rounded-xl bg-crimson text-white text-[11px] font-bold">✨ Auto-Collect viral</button>
+            ${pendingDna ? `<button type="button" id="refAnalyzeBtn" class="px-3 py-1.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] font-bold text-ink">🧠 Design DNA (${pendingDna})</button>` : ''}
+            <label class="flex items-center gap-1 text-[10px] text-muted"><input id="refAutoWeeklyCb" type="checkbox" ${state.refAutoCollect !== false ? 'checked' : ''} class="rounded"> हर हफ़्ते अपने-आप</label>
+            ${REF_STATE.busy ? `<span class="text-[10px] font-bold text-crimson animate-pulse">${escapeHtml(REF_STATE.busy)}</span>` : ''}
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${['', ...niches].map(n => `<button type="button" data-ref-niche="${escapeHtml(n)}" class="ref-niche-pill px-2.5 py-1 rounded-lg text-[10px] font-bold ${filt === n ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted'}">${n ? escapeHtml(n) : 'All'} (${n ? REF_STATE.list.filter(r => (r.niche || r.dna?.niche) === n).length : REF_STATE.list.length})</button>`).join('')}
+            <button type="button" id="refAddNicheBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold text-crimson">+ Niche</button>
+          </div>
+          ${list.length ? `<div class="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 max-h-[420px] overflow-y-auto pr-1">${list.map(r => card(r)).join('')}</div>`
+            : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-dashed border-warmborder text-center text-[11px] text-muted">${REF_STATE.loaded ? 'अभी कोई reference नहीं — पसंद के thumbnails का link डालें, images upload करें, या Auto-Collect दबाएँ।' : 'Loading…'}</div>`}
+          ${infoToggle('Auto-Collect आपके Competitor Watch channels के सबसे ज़्यादा चले videos (उनके औसत से 1.5× ऊपर) और आपकी niche के top videos से thumbnails लाता है — YouTube की सबसे बड़ी quality 1280×720 में। हर reference को AI Vision एक बार पढ़कर उसका "Design DNA" (layout, रंग, text कहाँ, क्यों चलता है) save करता है। Topic डालते ही मेल खाते references ऊपर दिखते हैं। कुछ भी अपने-आप delete नहीं होता — ✕ से आप ही हटाते हैं, और हटाया हुआ दोबारा auto-collect नहीं होता।', 'यह कैसे काम करता है')}
+        </div>` : ''}
+    </div>`;
+}
+async function refUiRun(label, fn) {
+  REF_STATE.busy = label;
+  const rerender = () => { if (state.activeTab === 'thumbnail') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); } };
+  rerender();
+  try { return await fn(); } catch (e) { showToast(`❌ ${e.message || e}`, 'error'); } finally { REF_STATE.busy = ''; rerender(); }
+}
+function bindRefAndBrandEvents() {
+  const tl = state.thumbLab;
+  const rerender = () => { const y = window.scrollY; renderAll(); window.scrollTo(0, y); };
+  const setBk = (patch) => { state.brandKit = { ...getBrandKit(), ...patch }; saveState(); };
+  document.getElementById('brandEditBtn')?.addEventListener('click', () => { tl.brandOpen = true; rerender(); });
+  [['bkHindiFont', 'hindiFont'], ['bkEnglishFont', 'englishFont'], ['bkLine1Color', 'line1Color'], ['bkLine2Color', 'line2Color'], ['bkStrokeColor', 'strokeColor']].forEach(([id, key]) => {
+    document.getElementById(id)?.addEventListener('change', (e) => { setBk({ [key]: e.target.value }); warmBrandFonts(); rerender(); });
+  });
+  document.getElementById('bkSendFontFile')?.addEventListener('change', (e) => setBk({ sendFontFile: e.target.checked }));
+  document.getElementById('bkEnabled')?.addEventListener('change', (e) => { setBk({ enabled: e.target.checked }); rerender(); });
+  document.getElementById('brandSaveBtn')?.addEventListener('click', () => { setBk({ confirmed: true }); tl.brandOpen = false; warmBrandFonts(); showToast('✅ Brand Font save — हर thumbnail में यही रहेगा'); rerender(); });
+  document.getElementById('brandDlFontBtn')?.addEventListener('click', async () => {
+    const files = await getBrandFontFiles();
+    if (!files.length) { showToast('Font file नहीं मिली (offline?)', 'error'); return; }
+    files.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = f.dataUrl; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }, i * 400));
+  });
+
+  document.querySelectorAll('.ref-pick-btn').forEach(b => b.addEventListener('click', () => {
+    const id = b.getAttribute('data-ref-pick');
+    tl.refId = tl.refId === id ? '' : id;
+    saveState(); getRefFull(id); rerender();
+  }));
+  document.querySelectorAll('.ref-del-btn').forEach(b => b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    await deleteRefs([b.getAttribute('data-ref-del')]);
+    showToast('Reference हटाया गया'); rerender();
+  }));
+  document.getElementById('refNoneBtn')?.addEventListener('click', () => { tl.refId = tl.refId === 'none' ? '' : 'none'; saveState(); rerender(); });
+  document.getElementById('refClearBtn')?.addEventListener('click', () => { tl.refId = ''; saveState(); rerender(); });
+  document.getElementById('refAutoPickBtn')?.addEventListener('click', () => { tl.refId = 'auto'; saveState(); const r = getActiveRef(tl); if (r) getRefFull(r.id); rerender(); });
+  document.getElementById('refToggleLibBtn')?.addEventListener('click', () => { tl.refLibOpen = !(tl.refLibOpen || !REF_STATE.list.length); rerender(); });
+  document.querySelectorAll('.ref-niche-pill').forEach(b => b.addEventListener('click', () => { tl.refNicheFilter = b.getAttribute('data-ref-niche') || ''; rerender(); }));
+  document.getElementById('refAddNicheBtn')?.addEventListener('click', () => {
+    const n = (prompt('नई niche का नाम') || '').trim().slice(0, 30);
+    if (!n) return;
+    state.refNiches = [...new Set([...(state.refNiches?.length ? state.refNiches : REF_NICHES_DEFAULT), n])];
+    saveState(); rerender();
+  });
+  document.getElementById('refAutoWeeklyCb')?.addEventListener('change', (e) => { state.refAutoCollect = e.target.checked; saveState(); });
+  document.getElementById('refUploadIn')?.addEventListener('change', (e) => {
+    const files = [...(e.target.files || [])];
+    refUiRun('Saving…', async () => {
+      const n = await addUploadedRefs(files, tl.refNicheFilter || '');
+      showToast(`✅ ${n} reference save`);
+      if (n) analyzePendingRefs({ silent: true }).then(() => { if (state.activeTab === 'thumbnail') rerender(); });
+    });
+  });
+  document.getElementById('refAddLinkBtn')?.addEventListener('click', () => {
+    const txt = document.getElementById('refLinkIn')?.value || '';
+    const vids = parseYtVideoIds(txt);
+    const chLinks = txt.split(/\s+/).filter(t => /youtube\.com\/(@|channel\/|c\/)|^@\w/.test(t) && !/watch\?v=|shorts\//.test(t));
+    if (!vids.length && !chLinks.length) { showToast('YouTube video या channel link डालें', 'info'); return; }
+    refUiRun('Fetching thumbnails…', async () => {
+      let added = 0, failed = 0;
+      if (vids.length) { const r = await addYoutubeRefs(vids, { niche: tl.refNicheFilter || '' }); added += r.added; failed += r.failed; }
+      for (const ch of chLinks.slice(0, 3)) {
+        if (!hasYtAccess()) { showToast('Channel से लाने के लिए YouTube connect/API key चाहिए', 'info'); break; }
+        const top = await channelOutlierVideos(ch, 6);
+        const r = await addYoutubeRefs(top.map(v => v.id), { niche: tl.refNicheFilter || '', meta: Object.fromEntries(top.map(v => [v.id, v])) });
+        added += r.added; failed += r.failed;
+      }
+      showToast(added ? `✅ ${added} thumbnails save${failed ? ` · ${failed} नहीं आए` : ''}` : failed ? 'Thumbnail image नहीं आ पाई — PC Engine चालू करें या image upload करें' : 'पहले से library में है', added ? 'success' : 'info');
+      const inp = document.getElementById('refLinkIn'); if (inp) inp.value = '';
+      if (added) analyzePendingRefs({ silent: true }).then(() => { if (state.activeTab === 'thumbnail') rerender(); });
+    });
+  });
+  document.getElementById('refAutoCollectBtn')?.addEventListener('click', () => refUiRun('Collecting viral thumbnails…', () => autoCollectRefs()));
+  document.getElementById('refAnalyzeBtn')?.addEventListener('click', () => refUiRun('AI Vision पढ़ रहा है…', () => analyzePendingRefs()));
+  document.getElementById('refAnalyzeOneBtn')?.addEventListener('click', (e) => refUiRun('AI Vision पढ़ रहा है…', () => analyzePendingRefs({ ids: [e.target.getAttribute('data-ref-id')] })));
+  // Weekly auto-collect (adds only), and keep the selected reference image ready for instant sending
+  if (state.refAutoCollect !== false && hasYtAccess() && (state.competitors || []).length && Date.now() - (state.refAutoAt || 0) > 7 * 86400000 && !REF_STATE.busy) {
+    state.refAutoAt = Date.now(); saveState();
+    setTimeout(() => autoCollectRefs({ silent: true }).then(r => { if (r?.added && state.activeTab === 'thumbnail') rerender(); }), 2500);
+  }
+  const act = getActiveRef(tl); if (act) getRefFull(act.id);
+  warmBrandFonts();
+}
+
 function renderThumbnailView() {
   const v = getSelectedVideo() || { id: 'custom_thumb', title: state.thumbLab.manualTitle || state.thumbLab.docName || '', ctr: 0, views: 0, duration: '00:00', thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: 'NONE', thumbTextNew: 'NEW', transcript: '', description: '' };
   const tl = state.thumbLab;
@@ -9292,15 +9898,12 @@ function renderThumbnailView() {
 
   return `
     ${moduleHeader('thumbnail', `
-      <div class="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
+      <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
         <select id="thumbSizeSel" class="w-full sm:w-auto text-xs font-medium bg-white border border-warmborder rounded-xl px-2 py-1.5 min-w-0">
           <option value="16:9" ${tl.sizeRatio === '16:9' ? 'selected' : ''}>16:9 YT</option>
           <option value="9:16" ${tl.sizeRatio === '9:16' ? 'selected' : ''}>9:16 Shorts</option>
           <option value="4:5" ${tl.sizeRatio === '4:5' ? 'selected' : ''}>4:5 Feed</option>
           <option value="1:1" ${tl.sizeRatio === '1:1' ? 'selected' : ''}>1:1 Square</option>
-        </select>
-        <select id="thumbFontSel" class="w-full sm:w-auto text-xs font-medium bg-white border border-warmborder rounded-xl px-2 py-1.5 min-w-0 truncate">
-          ${fonts.map(f => `<option value="${f.id}" ${tl.selectedFont === f.id ? 'selected' : ''}>${f.label}</option>`).join('')}
         </select>
         <select id="thumbLineModeSel" class="w-full sm:w-auto text-xs font-medium bg-white border border-warmborder rounded-xl px-2 py-1.5 min-w-0">
           <option value="2line" ${tl.lineMode === '2line' ? 'selected' : ''}>2-Line Hook</option>
@@ -9328,8 +9931,11 @@ function renderThumbnailView() {
       </div>
     ` : ''}
 
+    ${renderThumbStepNav(activeTitle)}
+
     <!-- STEP 1: 6-SYSTEM FORMAT + SUB-STYLE + TOPIC/PDF + SMART INTENT -->
-    <div class="bento-card p-4 sm:p-5 space-y-3.5">
+    <div id="thumbStep1" class="bento-card p-4 sm:p-5 space-y-3.5">
+      <div class="flex items-center gap-2">${thumbStepBadge(1, Boolean(tl.concepts?.length))}<h2 class="text-sm font-bold text-ink">Topic &amp; Format</h2></div>
       <!-- 6 Thumbnail Formats Clean Grid (No clutter) -->
       <div class="space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -9419,10 +10025,16 @@ function renderThumbnailView() {
       </div>
     </div>
 
-    <!-- STEP 2: REFERENCE PHOTOS & FACE LOCK -->
-    <div class="bento-card p-4 space-y-3">
+    <!-- STEP 2: DESIGN REFERENCE -->
+    ${renderRefLibraryCard(activeTitle, tl.docText || v.transcript || '')}
+
+    <!-- STEP 3: BRAND FONT -->
+    <div id="thumbBrandSection">${renderBrandKitCard()}</div>
+
+    <!-- STEP 4: YOUR PHOTOS & FACE LOCK -->
+    <div id="thumbPhotosSection" class="bento-card p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-xs font-bold text-ink">Step 2: Reference Photos &amp; Face Lock</h2>
+        <div class="flex items-center gap-2">${thumbStepBadge(4, Boolean(tl.hostPhoto))}<h2 class="text-sm font-bold text-ink">Your Photos &amp; Face Lock</h2></div>
         <div class="flex items-center gap-3">
           <button type="button" id="dlFontSpecBtn" class="text-[11px] font-bold text-ink bg-[#F7F6F2] hover:bg-stone-200 border border-warmborder px-2.5 py-1 rounded-lg">⬇ Font Blueprint</button>
           <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
@@ -9499,7 +10111,7 @@ function renderThumbnailView() {
               </div>
             ` : ''}
             <div class="px-2.5 py-2 rounded-xl bg-zinc-900 text-amber-300 border border-warmborder text-[10px] font-bold shrink-0">
-              🔤 Font: ${escapeHtml((tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', ''))} (${tl.lineMode === '1line' ? '1-Line' : '2-Line'})
+              🔤 Font: ${escapeHtml(getThumbFontName(state.thumbLab).replace(' Bold', ''))} (${tl.lineMode === '1line' ? '1-Line' : '2-Line'})
             </div>
             ${tl.selectedWikiUrls.map((u, idx) => `
               <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-ink bg-black shrink-0">
@@ -9553,7 +10165,8 @@ function renderThumbnailView() {
 
     <!-- STEP 3: 2-4 WORD PUNCHLINE HOOKS + 6 CONCEPTS SWITCHER (CLEAN TABBED BENTO) -->
     ${(tl.concepts && tl.concepts.length) ? `
-      <div class="bento-card p-4 sm:p-5 space-y-3">
+      <div id="thumbHooksSection" class="bento-card p-4 sm:p-5 space-y-3">
+        <div class="flex items-center gap-2">${thumbStepBadge(5, Boolean(tl.variants?.length))}<h2 class="text-sm font-bold text-ink">Hook &amp; Concept</h2></div>
         <!-- 3 AI Topic-Unique Hooks -->
         ${(tl.hooksPreview && tl.hooksPreview.length) ? `
           <div class="space-y-2">
@@ -9625,15 +10238,15 @@ function renderThumbnailView() {
     ${tl.variants.length ? (() => {
       const vr = tl.variants[0];
       const genImg = sanitizeImageUrl(tl.generatedImages?.[vr.id] || '');
-      const fontFam = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '').split('/')[0].trim();
+      const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '').split('/')[0].trim();
       const fontPng = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line');
       const szRule = YT_THUMB_SIZES_DB[tl.sizeRatio]?.safeZone || 'Keep bottom-right corner clear for duration timestamp.';
       const extActive = typeof document !== 'undefined' && document.documentElement?.dataset?.ssiroBridge === '1';
       return `
-      <div class="bento-card p-4 sm:p-5 space-y-3.5">
+      <div id="thumbStudioSection" class="bento-card p-4 sm:p-5 space-y-3.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <span class="text-xs font-extrabold text-ink">Typography Blueprint &amp; Studio</span>
+            ${thumbStepBadge(6, Boolean(genImg))}<h2 class="text-sm font-bold text-ink">Prompt &amp; Send</h2>
             <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">${escapeHtml(fontFam)} • ${escapeHtml(tl.sizeRatio)}</span>
           </div>
           <span class="text-[10px] font-semibold ${extActive ? 'text-emerald-700' : 'text-amber-700'}">${extActive ? '🟢 Extension Active (Auto-Attach Photos)' : '🟡 ChatGPT: Prompt via URL + Photos via Ctrl+V'}</span>
@@ -9697,8 +10310,8 @@ function renderThumbnailView() {
       </div>
       `;
     })() : `
-      <div class="bento-card p-4 flex items-center justify-between gap-3">
-        <span class="text-xs font-bold text-ink">Step 3: 6 Concepts &amp; A/B/C Variants</span>
+      <div ${tl.concepts?.length ? '' : 'id="thumbHooksSection"'} class="bento-card p-4 flex items-center justify-between gap-3">
+        <span class="flex items-center gap-2">${thumbStepBadge(5, false)}<span class="text-sm font-bold text-ink whitespace-nowrap">Hook &amp; Concept</span></span>
         <span class="text-[11px] text-muted">Click <strong>Build 6 Concepts + A/B/C</strong> above to generate</span>
       </div>
     `}
@@ -9706,7 +10319,7 @@ function renderThumbnailView() {
     <!-- STEP 4: 3-SLOT YOUTUBE TEST ARENA -->
     <div id="thumbArenaSection" class="bento-card p-4 sm:p-5 space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-warmborder">
-        <h2 class="text-sm sm:text-base font-bold text-ink">3-Slot YouTube Test Arena (A vs B vs C)</h2>
+        <div class="flex items-center gap-2">${thumbStepBadge(7, Boolean((tl.slots || []).some(Boolean)))}<h2 class="text-sm font-bold text-ink">Test &amp; Upload <span class="font-normal text-muted text-xs">(A vs B vs C)</span></h2></div>
         <div class="grid grid-cols-3 sm:inline-flex gap-1 bg-stone-100 p-1 rounded-xl w-full sm:w-auto shrink-0">
           <button data-sim-view="mobile" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'mobile' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}">Mobile</button>
           <button data-sim-view="dark" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'dark' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}">Dark</button>
@@ -12379,7 +12992,7 @@ function bindViewEvents() {
     const tl = state.thumbLab;
     const activeVr = tl.variants?.[0];
     const hk = activeVr ? `${activeVr.hook1} | ${activeVr.hook2}` : (tl.hooksPreview?.[0]?.hindi || 'असली प्रमाण?');
-    const fontFam = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
+    const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '');
     const pngUrl = renderFontBlueprintDataUrl(hk, fontFam, tl.lineMode || '2line');
     if (!pngUrl) { showToast('Font Blueprint error', 'error'); return; }
     const a = document.createElement('a'); a.href = pngUrl; a.download = `ssiro_font_${fontFam.toLowerCase().replace(/\s+/g, '_')}.png`;
@@ -12398,6 +13011,7 @@ function bindViewEvents() {
     rebuildThumbVariantsIfReady();
     renderAll();
   });
+  if (document.getElementById('thumbRefSection')) bindRefAndBrandEvents();
   const tlFont = document.getElementById('thumbFontSel');
   if (tlFont) tlFont.addEventListener('change', e => {
     state.thumbLab.selectedFont = e.target.value;
@@ -12705,7 +13319,7 @@ function bindViewEvents() {
       vr.prompt = buildVariantPromptFromData(vr, topicTitle, sourceFacts, state.thumbLab.detected || cls, state.thumbLab);
       const pEl = document.getElementById(`varPromptText_${vid}`);
       if (pEl) pEl.textContent = vr.prompt;
-      const fontFam = (state.thumbLab.detected?.font || (state.thumbLab.selectedFont !== 'auto' ? state.thumbLab.selectedFont : 'Khand')).replace(' Bold', '').split('/')[0].trim();
+      const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '').split('/')[0].trim();
       const fpImg = document.getElementById('tlFontPreviewImg');
       if (fpImg) fpImg.src = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, state.thumbLab.lineMode || '2line');
     });
@@ -12813,7 +13427,7 @@ function bindViewEvents() {
   // Shared helper to collect real DataURL images (Host + Font Blueprint + Opponent + converted Wiki/PDF URLs)
   const buildStrictPrompt = (vr) => {
     const tl = state.thumbLab;
-    const fontFam = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
+    const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '');
     const refs = [];
     if (tl.hostPhoto) refs.push('IMAGE #1: Creator Face Photo (Attached — keep 99% exact face)');
     refs.push(`IMAGE #2: Exact "${fontFam}" Typography Blueprint PNG (Attached — match this exact font weight, Devanagari matras, Gold #FFD700 Line-1 & White #FFFFFF Line-2 style)`);
@@ -12826,11 +13440,11 @@ function bindViewEvents() {
   };
   const collectAttachedThumbImages = async (vr) => {
     const tl = state.thumbLab;
-    const fontFam = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
+    const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '');
     const fontPng = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line');
     const wikiDataUrls = await Promise.all((tl.selectedWikiUrls || []).slice(0, 3).map(u => urlToCompressedDataUrl(u, 900)));
     const hp = getThumbHostPick(tl);
-    return [hp.photo, hp.chart, (tl.textMode || 'ai') === 'overlay' ? null : fontPng, tl.opponentPhoto, ...wikiDataUrls].filter(s => s && String(s).startsWith('data:image/')).slice(0, 6);
+    return [hp.photo, hp.chart, (tl.textMode || 'ai') === 'overlay' ? null : fontPng, tl.opponentPhoto, activeRefImage(tl), ...wikiDataUrls].filter(s => s && String(s).startsWith('data:image/')).slice(0, 7);
   };
 
   // Direct In-App AI Image Generation (Nano Banana 2.1 / 3.1 / 2.5 + OpenRouter fallback)
@@ -12959,7 +13573,7 @@ function bindViewEvents() {
 
     const renderImgsInModal = async () => {
       const imgs = await imgsPromise;
-      sendToChromeBridgeExtension(target, fullP, imgs);
+      sendToChromeBridgeExtension(target, fullP, [...imgs, ...fontFilesNow]);
       const grid = document.getElementById('bdPhotosGrid');
       const sheetBtn = document.getElementById('bdCopySheetImgBtn');
       if (sheetBtn) {
@@ -13032,13 +13646,14 @@ function bindViewEvents() {
       if (!vr) return;
       const fullP = buildStrictPrompt(vr);
       const tl = state.thumbLab;
-      const fontFamNow = (tl.detected?.font || (tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '');
+      const fontFamNow = getThumbFontName(state.thumbLab).replace(' Bold', '');
       const fontPngNow = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFamNow, tl.lineMode || '2line');
 
       // Use pre-cached DataURLs so images are ready SYNCHRONOUSLY before opening ChatGPT/Gemini
       const wikiCached = (tl.selectedWikiUrls || []).slice(0, 3).map(u => tl.wikiDataUrlCache?.[u]).filter(Boolean);
       const hpNow = getThumbHostPick(tl);
-      const imgs = [hpNow.photo, hpNow.chart, (tl.textMode || 'ai') === 'overlay' ? null : fontPngNow, tl.opponentPhoto, ...wikiCached].filter(s => s && String(s).startsWith('data:image/'));
+      const imgs = [hpNow.photo, hpNow.chart, (tl.textMode || 'ai') === 'overlay' ? null : fontPngNow, tl.opponentPhoto, activeRefImage(tl), ...wikiCached].filter(s => s && String(s).startsWith('data:image/'));
+      const fontFilesNow = target === 'chatgpt' && (tl.textMode || 'ai') !== 'overlay' ? brandFontDataUrlsSync() : [];
 
       const targetUrl = target === 'gemini'
         ? 'https://gemini.google.com/app'
@@ -13130,7 +13745,7 @@ function bindViewEvents() {
       const vr = (tl.variants || []).find(x => x.id === ['A', 'B', 'C'][idx]) || (tl.variants || [])[0] || {};
       const hk = splitHookIntoTwoLines(String(tl.customLockedHook || '').trim() || `${vr.hook1 || ''} | ${vr.hook2 || ''}`);
       if (!hk.line1) { showToast('पहले Thumbnail Lab में हेडलाइन/हुक चुनें।', 'error'); return; }
-      const fontFam = (tl.detected?.font || (tl.selectedFont && tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '').split('/')[0].trim();
+      const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '').split('/')[0].trim();
       try {
         tl.slotsRaw[idx] = raw; // keep the clean original so text can be re-applied without stacking
         tl.slots[idx] = tl.slotsComposed[idx] = await composeRealFontThumbnail(raw, hk.line1, tl.lineMode === '1line' ? '' : hk.line2, { font: fontFam });

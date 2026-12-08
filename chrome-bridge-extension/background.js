@@ -4,7 +4,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       ssiroPendingDispatch: {
         target: msg.target || 'chatgpt',
         prompt: String(msg.prompt || ''),
-        images: Array.isArray(msg.images) ? msg.images.slice(0, 6) : [],
+        images: Array.isArray(msg.images) ? msg.images.slice(0, 10) : [],
         ts: Date.now()
       }
     }, () => sendResponse({ ok: true }));

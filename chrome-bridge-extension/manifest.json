@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "YT SEO — SSIRO AI Bridge",
   "short_name": "SSIRO Bridge",
-  "version": "3.1",
+  "version": "3.2",
   "description": "1-Click sends Reference Photos, Khand Bold Font Blueprint & Prompt directly to ChatGPT & Gemini.",
   "permissions": [
     "storage",
