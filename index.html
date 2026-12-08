@@ -5611,9 +5611,106 @@ function splitThreadToBoxes(rawThread) {
   return (paras.length ? paras : [src]).slice(0, 5);
 }
 
+function extractRealYtVideoId(v) {
+  if (!v) return '';
+  const cand = String(v.videoId || v.id || '').trim();
+  if (!cand || /^(vid_|studio_|custom)/i.test(cand)) return '';
+  if (/^[A-Za-z0-9_-]{11}$/.test(cand)) return cand;
+  const m = cand.match(/(?:v=|\/shorts\/|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : cand;
+}
+
+function isRepurposeRealVideo(v) {
+  return Boolean(extractRealYtVideoId(v));
+}
+
 function getRepurposeVideoUrl(v) {
-  if (!v || !v.id || String(v.id).startsWith('vid_') || String(v.id).startsWith('studio_')) return 'https://youtube.com';
-  return v.type === 'Short' ? `https://youtube.com/shorts/${v.id}` : `https://youtube.com/watch?v=${v.id}`;
+  const realId = extractRealYtVideoId(v);
+  if (!realId) {
+    const chId = state?.selectedChannel && String(state.selectedChannel).startsWith('UC') ? state.selectedChannel : '';
+    return chId ? `https://www.youtube.com/channel/${chId}` : 'https://www.youtube.com/';
+  }
+  return v?.type === 'Short'
+    ? `https://www.youtube.com/shorts/${realId}`
+    : `https://www.youtube.com/watch?v=${realId}`;
+}
+
+function getRepurposeShortUrl(v) {
+  const realId = extractRealYtVideoId(v);
+  if (!realId) return getRepurposeVideoUrl(v);
+  return v?.type === 'Short'
+    ? `https://www.youtube.com/shorts/${realId}`
+    : `https://youtu.be/${realId}`;
+}
+
+function extractFirstPostUrl(text, fallbackUrl = '') {
+  const m = String(text || '').match(/https?:\/\/[^\s<>"')\]।]+/i);
+  return m ? m[0].replace(/[.,!?;:।)'"\]]+$/, '') : fallbackUrl;
+}
+
+function ensureClickablePostUrl(text, vidUrl, opts = {}) {
+  const targetUrl = String(vidUrl || 'https://www.youtube.com/').trim();
+  const ctaLine = opts.ctaLine || '👉 पूरा वीडियो देखें:';
+  const maxLen = opts.maxLen || 0;
+  let out = String(text || '').replace(/\*{2,}/g, '').trim();
+
+  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, (_, lbl, u) => {
+    const cleanU = u.replace(/[.,!?;:।)'"\]]+$/, '');
+    const cleanLbl = String(lbl || '').trim();
+    return cleanLbl && !/^https?:\/\//i.test(cleanLbl) ? `${cleanLbl}\n${cleanU}` : cleanU;
+  });
+
+  out = out.replace(/\[(?:VIDEO[_\s-]*URL|VIDEO[_\s-]*LINK|LINK|लिंक(?:\s*यहाँ)?)\]|{{\s*(?:url|video_url|vidUrl)\s*}}|<https?:\/\/[^>]+>/gi, (m) => {
+    if (m.startsWith('<http')) return m.slice(1, -1).trim();
+    return `\n${targetUrl}\n`;
+  });
+
+  out = out.replace(/(^|[\s(>:\-])((?:www\.)?(?:youtube\.com\/(?:watch\?v=[^\s<>"')\]।]+|shorts\/[^\s<>"')\]।]+|channel\/[^\s<>"')\]।]+)|youtu\.be\/[^\s<>"')\]।]+))/gi, (full, pre, bare) => {
+    const cleanPre = pre && !/\s/.test(pre) ? `${pre} ` : (pre || '');
+    return `${cleanPre}https://${bare}`;
+  });
+  out = out.replace(/https?:\/\/youtube\.com(?=\/(?:watch|shorts|channel))/gi, 'https://www.youtube.com');
+
+  if (/watch\?v=|\/shorts\/|youtu\.be\/|\/channel\//i.test(targetUrl)) {
+    out = out.replace(/https?:\/\/(?:www\.)?(?:youtube\.com\/?|youtu\.be\/?)(?=[\s.,!?;:।)|\]"']|$)/gi, targetUrl);
+    out = out.replace(/https?:\/\/(?:www\.)?(?:youtube\.com\/watch\?v=VIDEO_ID|youtu\.be\/VIDEO_ID)/gi, targetUrl);
+  }
+
+  out = out.replace(/([^\s(\n])(https?:\/\/)/gi, '$1\n$2');
+  out = out.replace(/(https?:\/\/[^\s<>"')\]]+?)([.,!?;:।)'"\]]+)(?=\s|$)/gi, '$1 $2');
+  out = out.replace(/(https?:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)[^\s<>"')\]।]+)\s*([।.,!?;:])(?=\s|$)/gi, '$1');
+  out = out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+
+  const hasSpecificVideo = /watch\?v=|\/shorts\/|youtu\.be\/|\/channel\//i.test(targetUrl);
+  const hasRealUrl = hasSpecificVideo
+    ? /https?:\/\/(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/|channel\/)|youtu\.be\/)[^\s]+/i.test(out)
+    : /https?:\/\/[^\s]+/i.test(out);
+
+  if (opts.requireUrl !== false && !hasRealUrl) {
+    out = out ? `${out}\n\n${ctaLine}\n${targetUrl}` : `${ctaLine}\n${targetUrl}`;
+  }
+
+  if (maxLen > 0 && out.length > maxLen) {
+    const extracted = extractFirstPostUrl(out, targetUrl);
+    const keepUrl = opts.requireUrl !== false ? `\n${extracted}` : '';
+    const budget = Math.max(40, maxLen - keepUrl.length - 1);
+    const bodyWithoutUrl = out.replace(extracted, '').replace(/\n{3,}/g, '\n\n').trim();
+    out = `${bodyWithoutUrl.slice(0, budget).trim()}${keepUrl}`;
+  }
+  return out.trim();
+}
+
+function buildPlatformSafeShareText(text, vidUrl, maxEncodedLen = 1650) {
+  const clean = ensureClickablePostUrl(text, vidUrl, { requireUrl: true });
+  if (encodeURIComponent(clean).length <= maxEncodedLen) return clean;
+  const target = extractFirstPostUrl(clean, vidUrl);
+  const urlSuffix = `\n\n▶️\n${target}`;
+  const body = clean.replace(target, '').replace(/\n{3,}/g, '\n\n').trim();
+  let cut = body;
+  while (cut.length > 40 && encodeURIComponent(`${cut}...${urlSuffix}`).length > maxEncodedLen) {
+    cut = cut.slice(0, Math.floor(cut.length * 0.85)).trim();
+  }
+  return `${cut}...${urlSuffix}`;
 }
 
 function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
@@ -5621,6 +5718,7 @@ function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt'
   const title = (v?.optimizedTitle || v?.title || 'आज की नई पड़ताल').replace(/\*{2,}/g, '').trim();
   const shortEnt = title.split(/[:|\-–—?]/)[0].trim().slice(0, 46) || title.slice(0, 46);
   const vidUrl = getRepurposeVideoUrl(v);
+  const shortUrl = getRepurposeShortUrl(v);
   const cleanFocus = String(focusNote || '').replace(/\*{2,}/g, '').trim().slice(0, 120);
 
   const toneHookMap = {
@@ -5638,22 +5736,22 @@ function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt'
     : `\n• जब अतीत की सच्चाई दिल तक पहुँचती है, तो गर्व और समझ दोनों गहरे होते हैं।`;
 
   const communityPoll = mode === 'daily_debate'
-    ? `${opener}\n\nआपकी नज़र में "${shortEnt}" को सबसे सही ढंग से कौन-सा प्रमाण समझाता है?\n\n1️⃣ शिलालेख और ज़मीनी पुरातात्विक साक्ष्य\n2️⃣ उस दौर के मूल साहित्य और पांडुलिपियाँ\n3️⃣ दोनों को साथ रखकर पढ़ना ज़रूरी है\n4️⃣ इस अनकहे पहलू पर एक और गहरा वीडियो बनाइए 👇`
-    : `"${shortEnt}" — जब आप ऐसी ऐतिहासिक और सांस्कृतिक कहानियाँ सुनते हैं, तो मन में सबसे पहला भाव क्या आता है?\n\n1️⃣ अपनी विरासत पर गहरा गर्व महसूस होता है\n2️⃣ लगता है हमें मूल स्रोतों तक और गहराई से जाना चाहिए\n3️⃣ अभी यह वीडियो देखना है — लिंक कमेंट में है 👇`;
+    ? `${opener}\n\nआपकी नज़र में "${shortEnt}" को सबसे सही ढंग से कौन-सा प्रमाण समझाता है?\n\n1️⃣ शिलालेख और ज़मीनी पुरातात्विक साक्ष्य\n2️⃣ उस दौर के मूल साहित्य और पांडुलिपियाँ\n3️⃣ दोनों को साथ रखकर पढ़ना ज़रूरी है\n4️⃣ इस अनकहे पहलू पर एक और गहरा वीडियो बनाइए 👇\n\n▶️ वीडियो देखें:\n${vidUrl}`
+    : `"${shortEnt}" — जब आप ऐसी ऐतिहासिक और सांस्कृतिक कहानियाँ सुनते हैं, तो मन में सबसे पहला भाव क्या आता है?\n\n1️⃣ अपनी विरासत पर गहरा गर्व महसूस होता है\n2️⃣ लगता है हमें मूल स्रोतों तक और गहराई से जाना चाहिए\n3️⃣ अभी पूरा वीडियो देखना है 👇\n\n▶️ वीडियो देखें:\n${vidUrl}`;
 
   const communityPost = mode === 'daily_fact'
-    ? `${opener}${focusLine}\n\nकई बार किताबों की दो लाइनों के पीछे सदियों की तपस्या और सचाई छिपी होती है। "${shortEnt}" की इस यात्रा को मैंने पूरी संवेदनशीलता से इस वीडियो में पिरोया है।\n\n▶️ पूरा संदर्भ देखें: ${vidUrl}\n\nइस कहानी के किस हिस्से ने आपको सबसे ज़्यादा छू लिया? नीचे दिल से लिखिएगा।`
+    ? `${opener}${focusLine}\n\nकई बार किताबों की दो लाइनों के पीछे सदियों की तपस्या और सचाई छिपी होती है। "${shortEnt}" की इस यात्रा को मैंने पूरी संवेदनशीलता से इस वीडियो में पिरोया है।\n\n▶️ पूरा संदर्भ देखें:\n${vidUrl}\n\nइस कहानी के किस हिस्से ने आपको सबसे ज़्यादा छू लिया? नीचे दिल से लिखिएगा।`
     : `${opener}${focusLine}\n\n"${title}" — इसे बनाते समय बार-बार यही लगा कि काश हर पाठक और दर्शक इसे सिर्फ़ जानकारी की तरह नहीं, एक जीवंत अनुभव की तरह महसूस करे।\n\n▶️ थोड़ा समय निकालकर ज़रूर देखें:\n${vidUrl}\n\nक्या इस विषय से जुड़ा कोई प्रश्न या एहसास आपके मन में भी है? कमेंट में बात करते हैं।`;
 
-  const broadcastPost = `✨ ${shortEnt}\n\n${opener}${focusLine}\n\nशोर से दूर, थोड़े सुकून के साथ यह पूरा वीडियो सुनिए — यक़ीन मानिए, यह नज़रिए को बदल देगा:\n▶️ ${vidUrl}\n\nअच्छा लगे तो किसी एक ऐसे मित्र को ज़रूर भेजें जो गहरी बातें पसंद करता हो।`;
+  const broadcastPost = `✨ ${shortEnt}\n\n${opener}${focusLine}\n\nशोर से दूर, थोड़े सुकून के साथ यह पूरा वीडियो सुनिए — यक़ीन मानिए, यह नज़रिए को बदल देगा:\n\n▶️ पूरा वीडियो देखें:\n${vidUrl}\n\nअच्छा लगे तो किसी एक ऐसे मित्र को ज़रूर भेजें जो गहरी बातें पसंद करता हो।`;
 
   const xTweets = [
     `1/ ${opener}\n\nज़्यादातर चर्चाएँ ऊपर-ऊपर से गुज़र जाती हैं, लेकिन असल कहानी गहराई में साँस लेती है। 🧵👇`,
     `2/ ${cleanFocus || `"${shortEnt}" में सबसे मार्मिक मोड़ तब आता है जब मूल स्रोतों को बिना किसी पूर्वाग्रह के एक साथ पढ़ा जाता है।`}\n\nयही संवेदना और प्रमाण हमें आज भी जोड़ते हैं।`,
-    `3/ पूरी पड़ताल शांत मन से यहाँ देख सकते हैं:\n▶️ ${vidUrl}\n\nपढ़ने के बाद आपका पहला विचार क्या रहा? कमेंट में लिखिएगा।`
+    `3/ पूरी पड़ताल शांत मन से यहाँ देखें:\n${shortUrl}\n\nआपका पहला विचार क्या रहा? कमेंट में लिखिएगा।`
   ];
 
-  const igFbCaption = `${opener}${focusLine}\n\n"${title}"\n\nकभी-कभी अतीत से मिला एक सच्चा प्रमाण आज के पूरे नज़रिए को रोशन कर देता है। पूरा वीडियो चैनल पर लाइव है।\n\n▶️ Watch Full Story: ${vidUrl}\n\nअगर बात दिल को छूए, तो ❤️ या अपनी राय ज़रूर लिखें।\n\n#IndianHeritage #UntoldHistory #Storytelling #Indology`;
+  const igFbCaption = `${opener}${focusLine}\n\n"${title}"\n\nकभी-कभी अतीत से मिला एक सच्चा प्रमाण आज के पूरे नज़रिए को रोशन कर देता है। पूरा वीडियो चैनल पर लाइव है।\n\n▶️ Watch Full Story:\n${vidUrl}\n\nअगर बात दिल को छूए, तो ❤️ या अपनी राय ज़रूर लिखें।\n\n#IndianHeritage #UntoldHistory #Storytelling #Indology`;
 
   return {
     dateKey: todayKey,
@@ -5672,17 +5770,24 @@ function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt'
 function normalizeRepurposeResult(rep, v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
   const fb = buildDailyRepurposeFallback(v, mode, tone, focusNote);
   if (!rep || typeof rep !== 'object') return fb;
-  const tweets = splitThreadToBoxes(rep.xTweets || rep.xThread);
+  const vidUrl = getRepurposeVideoUrl(v);
+  const shortUrl = getRepurposeShortUrl(v);
+  const rawTweets = splitThreadToBoxes(rep.xTweets || rep.xThread);
+  const tweets = (rawTweets.length ? rawTweets : fb.xTweets).map((tw, idx, arr) =>
+    idx === arr.length - 1
+      ? ensureClickablePostUrl(tw, shortUrl, { requireUrl: true, ctaLine: '▶️ पूरा वीडियो:', maxLen: 278 })
+      : ensureClickablePostUrl(tw, shortUrl, { requireUrl: false })
+  );
   return {
     dateKey: rep.dateKey || fb.dateKey,
     videoId: rep.videoId || (v?.id || 'default'),
     mode: rep.mode || mode,
     tone: rep.tone || tone,
-    communityPoll: String(rep.communityPoll || fb.communityPoll).replace(/\*{2,}/g, '').trim(),
-    communityPost: String(rep.communityPost || fb.communityPost).replace(/\*{2,}/g, '').trim(),
-    broadcastPost: String(rep.broadcastPost || rep.telegramPost || fb.broadcastPost).replace(/\*{2,}/g, '').trim(),
-    xTweets: tweets.length ? tweets : fb.xTweets,
-    igFbCaption: String(rep.igFbCaption || fb.igFbCaption).replace(/\*{2,}/g, '').trim(),
+    communityPoll: ensureClickablePostUrl(rep.communityPoll || fb.communityPoll, vidUrl, { requireUrl: true, ctaLine: '▶️ वीडियो देखें:' }),
+    communityPost: ensureClickablePostUrl(rep.communityPost || fb.communityPost, vidUrl, { requireUrl: true, ctaLine: '▶️ पूरा वीडियो देखें:' }),
+    broadcastPost: ensureClickablePostUrl(rep.broadcastPost || rep.telegramPost || fb.broadcastPost, vidUrl, { requireUrl: true, ctaLine: '▶️ पूरा वीडियो देखें:' }),
+    xTweets: tweets,
+    igFbCaption: ensureClickablePostUrl(rep.igFbCaption || fb.igFbCaption, vidUrl, { requireUrl: true, ctaLine: '▶️ Watch Full Story:' }),
     providerUsed: rep.providerUsed || 'Daily Sync'
   };
 }
@@ -5697,6 +5802,7 @@ async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKe
   const title = v.optimizedTitle || v.title || 'YouTube Video';
   const desc = String(v.optimizedDescription || v.description || '').slice(0, 700);
   const vidUrl = getRepurposeVideoUrl(v);
+  const shortUrl = getRepurposeShortUrl(v);
 
   const modeRule = mode === 'daily_debate'
     ? 'Trigger thoughtful reflection and respectful dialogue (Community Debate).'
@@ -5712,27 +5818,27 @@ async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKe
 
   const schemaByTarget = targetCard === 'yt'
     ? `{
-  "communityPoll": "1 evocative question + 3-4 clean numbered options (1️⃣ 2️⃣ 3️⃣ 4️⃣) with breathing room",
-  "communityPost": "Systematically formatted 4-part Hindi/Hinglish post: Hook line -> 2 emotional human lines -> Highlight bullet (•) -> Warm CTA + ${vidUrl}"
+  "communityPoll": "1 evocative question + 3-4 clean numbered options (1️⃣ 2️⃣ 3️⃣ 4️⃣) + standalone line with ${vidUrl}",
+  "communityPost": "4-part Hindi/Hinglish post: Hook -> 2 emotional human lines -> Highlight bullet (•) -> standalone line with ${vidUrl} -> Warm question"
 }`
     : targetCard === 'broadcast'
     ? `{
-  "broadcastPost": "Clean Telegram & WhatsApp Broadcast: ✨ Title -> Hook line -> 2 warm story lines -> • Key highlight -> ▶️ ${vidUrl} -> 1 personal invite line"
+  "broadcastPost": "Telegram & WhatsApp Broadcast: ✨ Title -> Hook -> 2 warm story lines -> • Key highlight -> blank line -> ▶️\\n${vidUrl}\\n-> 1 personal invite line"
 }`
     : targetCard === 'social'
     ? `{
-  "igFbCaption": "Systematically spaced IG/FB/Threads post: Evocative Hook -> Emotional human story -> ▶️ ${vidUrl} -> Genuine question -> 4 tasteful hashtags"
+  "igFbCaption": "Spaced IG/FB/Threads post: Evocative Hook -> Emotional human story -> blank line -> ▶️\\n${vidUrl}\\n-> Genuine question -> 4 tasteful hashtags"
 }`
     : targetCard === 'x'
     ? `{
-  "xTweets": ["1/ Sharp emotional hook <= 255 chars", "2/ Deep human insight or proof <= 255 chars", "3/ Moving takeaway + ▶️ ${vidUrl} + question <= 255 chars"]
+  "xTweets": ["1/ Sharp emotional hook <= 255 chars", "2/ Deep human insight or proof <= 255 chars", "3/ Moving takeaway + standalone line ${shortUrl} + question <= 255 chars"]
 }`
     : `{
-  "communityPoll": "1 evocative question + 3-4 clean numbered options (1️⃣ 2️⃣ 3️⃣ 4️⃣) with breathing room",
-  "communityPost": "Systematically spaced YouTube Community Post: Hook -> 2 warm lines -> • Highlight -> ▶️ ${vidUrl} -> Sincere closing question",
-  "broadcastPost": "Clean Telegram & WhatsApp Broadcast: ✨ Title -> Hook -> Warm story -> • Highlight -> ▶️ ${vidUrl} -> Friendly share invite",
-  "xTweets": ["1/ Evocative hook <= 255 chars", "2/ Deep human insight or proof <= 255 chars", "3/ Moving takeaway + ▶️ ${vidUrl} + question <= 255 chars"],
-  "igFbCaption": "Systematically spaced IG/FB/Threads caption -> ▶️ ${vidUrl} -> Warm question -> 4 hashtags"
+  "communityPoll": "1 evocative question + 3-4 clean numbered options (1️⃣ 2️⃣ 3️⃣ 4️⃣) + standalone line with ${vidUrl}",
+  "communityPost": "Spaced YouTube Community Post: Hook -> 2 warm lines -> • Highlight -> standalone line ${vidUrl} -> Sincere closing question",
+  "broadcastPost": "Telegram & WhatsApp Broadcast: ✨ Title -> Hook -> Warm story -> • Highlight -> blank line -> ▶️\\n${vidUrl}\\n-> Friendly share invite",
+  "xTweets": ["1/ Evocative hook <= 255 chars", "2/ Deep human insight or proof <= 255 chars", "3/ Moving takeaway + standalone line ${shortUrl} + question <= 255 chars"],
+  "igFbCaption": "Spaced IG/FB/Threads caption -> standalone line ${vidUrl} -> Warm question -> 4 hashtags"
 }`;
 
   if (targetCard === 'all') state.repurposeLoading = true;
@@ -5743,9 +5849,10 @@ async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKe
     taskType: 'seo',
     systemPrompt: `You are an acclaimed Indian storyteller and YouTube creator writing like Claude at its best — soulful, deeply human, emotionally resonant, and visually clean.
 Rules:
-- ZERO raw markdown (**bold**, ###, ---).
+- ZERO raw markdown (**bold**, ###, ---, or [Label](url) links).
+- LINK RULE (CRITICAL): Always place the FULL raw https:// URL on its OWN standalone line surrounded by spaces/newlines so WhatsApp, Telegram, Facebook, X, Threads and YouTube make it 100% clickable. NEVER attach emojis or punctuation (like ▶️https:// or https://...।) directly onto the URL.
 - NEVER use robotic AI clichés ("आज हम जिस सच को", "बिना किसी घुमाव के", "अफ़वाहों से दूर", "In today's video").
-- Systematic structure: 1 evocative hook line -> blank line -> 2 warm emotional lines -> crisp visual highlight -> Video URL -> genuine closing question.
+- Systematic structure: 1 evocative hook line -> blank line -> 2 warm emotional lines -> crisp visual highlight -> standalone Video URL line -> genuine closing question.
 - ${toneRule}
 Return STRICT JSON ONLY with keys:
 ${schemaByTarget}`,
@@ -9742,6 +9849,16 @@ function renderRepurposeView() {
   const donePill = (k) => doneMap[k]
     ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Done</span>'
     : '';
+  const vidUrl = getRepurposeVideoUrl(v);
+  const shortUrl = getRepurposeShortUrl(v);
+  const isRealVid = isRepurposeRealVideo(v);
+  const linkPreviewPill = (slotKey, postText, fallback = vidUrl) => {
+    const href = extractFirstPostUrl(postText, fallback);
+    return `<div class="mt-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-between gap-2">
+      <a data-rep-preview-link="${slotKey}" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-mono text-blue-600 underline truncate min-w-0">🔗 ${escapeHtml(href)}</a>
+      <span class="text-[9px] font-bold text-emerald-700 shrink-0">Clickable ✓</span>
+    </div>`;
+  };
 
   return `
     ${moduleHeader('repurpose', `
@@ -9780,6 +9897,14 @@ function renderRepurposeView() {
         </div>
         <input id="repFocusIn" type="text" value="${escapeHtml(focusNote)}" placeholder="Focus angle (optional)..." class="text-[11px] bg-[#F7F6F2] border border-warmborder rounded-lg px-2.5 py-1 w-full sm:w-56 focus:outline-none focus:border-ink" />
       </div>
+      <div class="pt-2 border-t border-warmborder/60 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 min-w-0 flex-1">
+          <span class="text-[10px] font-bold text-muted shrink-0">Share Link:</span>
+          <a id="repActiveVideoAnchor" href="${escapeHtml(vidUrl)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-mono text-blue-600 underline truncate min-w-0">${escapeHtml(vidUrl)}</a>
+          ${!isRealVid ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">Demo URL</span>' : ''}
+        </div>
+        <button type="button" id="copyRepVidUrlBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-[#F7F6F2] border border-warmborder hover:border-ink text-ink shrink-0">Copy Link</button>
+      </div>
     </div>
 
     ${state.repurposeLoading ? `
@@ -9817,6 +9942,7 @@ function renderRepurposeView() {
               </div>
             </div>
             <textarea id="repPollIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.communityPoll)}</textarea>
+            ${linkPreviewPill('poll', rep.communityPoll)}
           </div>
           <div class="space-y-1.5">
             <div class="flex items-center justify-between text-[10px] font-bold text-muted">
@@ -9827,6 +9953,7 @@ function renderRepurposeView() {
               </div>
             </div>
             <textarea id="repPostIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.communityPost)}</textarea>
+            ${linkPreviewPill('post', rep.communityPost)}
           </div>
         </div>
       </div>
@@ -9851,6 +9978,7 @@ function renderRepurposeView() {
         </div>
         <div class="${rt.broadcast ? 'mt-3 pt-3 border-t border-warmborder' : 'hidden'}">
           <textarea id="repBroadcastIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.broadcastPost)}</textarea>
+          ${linkPreviewPill('broadcast', rep.broadcastPost)}
         </div>
       </div>
 
@@ -9875,6 +10003,7 @@ function renderRepurposeView() {
         </div>
         <div class="${rt.social ? 'mt-3 pt-3 border-t border-warmborder' : 'hidden'}">
           <textarea id="repIgFbIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.igFbCaption)}</textarea>
+          ${linkPreviewPill('social', rep.igFbCaption)}
         </div>
       </div>
 
@@ -9896,8 +10025,9 @@ function renderRepurposeView() {
           </div>
         </div>
         <div class="${rt.x ? 'mt-3 pt-3 border-t border-warmborder grid grid-cols-1 md:grid-cols-3 gap-3' : 'hidden'}">
-          ${rep.xTweets.map((tw, idx) => {
+          ${rep.xTweets.map((tw, idx, arr) => {
             const len = tw.length;
+            const hasTwUrl = /https?:\/\/\S+/i.test(tw) || idx === arr.length - 1;
             return `
               <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
                 <div class="flex items-center justify-between gap-2">
@@ -9911,6 +10041,7 @@ function renderRepurposeView() {
                   </div>
                 </div>
                 <textarea data-tw-input="${idx}" rows="3" class="rep-autogrow rep-tweet-in w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(tw)}</textarea>
+                ${hasTwUrl ? linkPreviewPill(`tw_${idx}`, tw, shortUrl) : ''}
               </div>
             `;
           }).join('')}
@@ -13129,10 +13260,20 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
       renderAll();
     });
   });
-  document.getElementById('repPollIn')?.addEventListener('input', e => { ensureMutableRep().communityPoll = e.target.value; autoGrowRepBoxes(); saveState(); });
-  document.getElementById('repPostIn')?.addEventListener('input', e => { ensureMutableRep().communityPost = e.target.value; autoGrowRepBoxes(); saveState(); });
-  document.getElementById('repBroadcastIn')?.addEventListener('input', e => { ensureMutableRep().broadcastPost = e.target.value; autoGrowRepBoxes(); saveState(); });
-  document.getElementById('repIgFbIn')?.addEventListener('input', e => { ensureMutableRep().igFbCaption = e.target.value; autoGrowRepBoxes(); saveState(); });
+  const syncRepPreviewLink = (slotKey, text, fallback) => {
+    const a = document.querySelector(`[data-rep-preview-link="${slotKey}"]`);
+    if (!a) return;
+    const href = extractFirstPostUrl(text, fallback);
+    a.href = href;
+    a.textContent = `🔗 ${href}`;
+  };
+  document.getElementById('copyRepVidUrlBtn')?.addEventListener('click', () => {
+    copyText(getRepurposeVideoUrl(v), 'Clickable video link copied!');
+  });
+  document.getElementById('repPollIn')?.addEventListener('input', e => { ensureMutableRep().communityPoll = e.target.value; syncRepPreviewLink('poll', e.target.value, getRepurposeVideoUrl(v)); autoGrowRepBoxes(); saveState(); });
+  document.getElementById('repPostIn')?.addEventListener('input', e => { ensureMutableRep().communityPost = e.target.value; syncRepPreviewLink('post', e.target.value, getRepurposeVideoUrl(v)); autoGrowRepBoxes(); saveState(); });
+  document.getElementById('repBroadcastIn')?.addEventListener('input', e => { ensureMutableRep().broadcastPost = e.target.value; syncRepPreviewLink('broadcast', e.target.value, getRepurposeVideoUrl(v)); autoGrowRepBoxes(); saveState(); });
+  document.getElementById('repIgFbIn')?.addEventListener('input', e => { ensureMutableRep().igFbCaption = e.target.value; syncRepPreviewLink('social', e.target.value, getRepurposeVideoUrl(v)); autoGrowRepBoxes(); saveState(); });
 
   document.querySelectorAll('.rep-tweet-in').forEach(ta => {
     ta.addEventListener('input', () => {
@@ -13144,6 +13285,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
         cntEl.textContent = `${ta.value.length}/280`;
         cntEl.className = `${ta.value.length > 280 ? 'text-crimson' : 'text-emerald-700'} font-mono`;
       }
+      syncRepPreviewLink(`tw_${idx}`, ta.value, getRepurposeShortUrl(v));
       autoGrowRepBoxes();
       saveState();
     });
@@ -13153,7 +13295,9 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
       e.stopPropagation();
       const repObj = ensureMutableRep();
       const fld = btn.getAttribute('data-copy-field');
-      copyText(repObj[fld] || '', 'Copied to clipboard!');
+      const vidUrl = getRepurposeVideoUrl(v);
+      const cleanTxt = ensureClickablePostUrl(repObj[fld] || '', vidUrl, { requireUrl: true });
+      copyText(cleanTxt, 'Post with clickable link copied!');
     });
   });
   document.querySelectorAll('.copy-tw-btn').forEach(btn => {
@@ -13161,7 +13305,12 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
       e.stopPropagation();
       const idx = Number(btn.getAttribute('data-copy-tw'));
       const repObj = ensureMutableRep();
-      copyText(repObj.xTweets[idx] || '', `Tweet #${idx + 1} copied!`);
+      const shortUrl = getRepurposeShortUrl(v);
+      const rawTw = repObj.xTweets[idx] || '';
+      const cleanTw = idx === repObj.xTweets.length - 1 || /https?:\/\/\S+/i.test(rawTw)
+        ? ensureClickablePostUrl(rawTw, shortUrl, { requireUrl: true, maxLen: 278 })
+        : rawTw;
+      copyText(cleanTw, `Tweet #${idx + 1} copied!`);
     });
   });
   document.querySelectorAll('.post-tw-btn').forEach(btn => {
@@ -13169,17 +13318,25 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
       e.stopPropagation();
       const idx = Number(btn.getAttribute('data-post-tw'));
       const repObj = ensureMutableRep();
-      const txt = repObj.xTweets[idx] || '';
-      copyText(txt, `Tweet #${idx + 1} copied & opening X!`);
+      const shortUrl = getRepurposeShortUrl(v);
+      const rawTw = repObj.xTweets[idx] || '';
+      const hasUrl = /https?:\/\/\S+/i.test(rawTw);
+      const txt = hasUrl ? ensureClickablePostUrl(rawTw, shortUrl, { requireUrl: true, maxLen: 278 }) : rawTw;
+      copyText(hasUrl ? txt : `${txt}\n${shortUrl}`, `Tweet #${idx + 1} copied & opening X!`);
       setRepPosted('x', true);
-      window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(txt)}`, '_blank', 'noopener,noreferrer');
+      const xIntent = hasUrl
+        ? `https://twitter.com/intent/tweet?text=${encodeURIComponent(txt)}`
+        : `https://twitter.com/intent/tweet?text=${encodeURIComponent(txt)}&url=${encodeURIComponent(shortUrl)}`;
+      window.open(xIntent, '_blank', 'noopener,noreferrer');
       renderAll();
     });
   });
   document.getElementById('copyFullXThreadBtn')?.addEventListener('click', (e) => {
     e.stopPropagation();
     const repObj = ensureMutableRep();
-    copyText(repObj.xTweets.join('\n\n---\n\n'), `All ${repObj.xTweets.length} Tweets copied!`);
+    const shortUrl = getRepurposeShortUrl(v);
+    const cleanTweets = repObj.xTweets.map((t, i, a) => i === a.length - 1 ? ensureClickablePostUrl(t, shortUrl, { requireUrl: true, maxLen: 278 }) : t);
+    copyText(cleanTweets.join('\n\n---\n\n'), `All ${cleanTweets.length} Tweets copied!`);
   });
   document.querySelectorAll('.social-launch-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
@@ -13190,28 +13347,37 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
       const chId = state.selectedChannel && String(state.selectedChannel).startsWith('UC') ? state.selectedChannel : '';
       const ytCommUrl = chId ? `https://www.youtube.com/channel/${chId}/community` : 'https://studio.youtube.com/';
       if (target === 'yt_poll' || target === 'yt_post') {
-        const txt = target === 'yt_poll' ? repObj.communityPoll : repObj.communityPost;
-        copyText(txt, `Copied! Paste directly inside YouTube Community.`);
+        const raw = target === 'yt_poll' ? repObj.communityPoll : repObj.communityPost;
+        const txt = ensureClickablePostUrl(raw, vidUrl, { requireUrl: true });
+        copyText(txt, `Copied with clickable link! Paste inside YouTube Community.`);
         setRepPosted('yt', true);
         window.open(ytCommUrl, '_blank', 'noopener,noreferrer');
       } else if (target === 'telegram') {
-        copyText(repObj.broadcastPost, 'Broadcast copied — opening Telegram!');
+        const tgTxt = ensureClickablePostUrl(repObj.broadcastPost, vidUrl, { requireUrl: true });
+        copyText(tgTxt, 'Broadcast with link copied — opening Telegram!');
         setRepPosted('broadcast', true);
-        window.open(`https://t.me/share/url?url=${encodeURIComponent(vidUrl)}&text=${encodeURIComponent(repObj.broadcastPost)}`, '_blank', 'noopener,noreferrer');
+        const tgSafe = buildPlatformSafeShareText(tgTxt, vidUrl, 1500);
+        window.open(`https://t.me/share/url?url=${encodeURIComponent(vidUrl)}&text=${encodeURIComponent(tgSafe)}`, '_blank', 'noopener,noreferrer');
       } else if (target === 'whatsapp') {
-        copyText(repObj.broadcastPost, 'Broadcast copied — opening WhatsApp!');
+        const waTxt = ensureClickablePostUrl(repObj.broadcastPost, vidUrl, { requireUrl: true });
+        copyText(waTxt, 'Broadcast with link copied — opening WhatsApp!');
         setRepPosted('broadcast', true);
-        window.open(`https://wa.me/?text=${encodeURIComponent(repObj.broadcastPost)}`, '_blank', 'noopener,noreferrer');
+        const waSafe = buildPlatformSafeShareText(waTxt, vidUrl, 1650);
+        window.open(`https://wa.me/?text=${encodeURIComponent(waSafe)}`, '_blank', 'noopener,noreferrer');
       } else if (target === 'threads') {
-        copyText(repObj.igFbCaption, 'Caption copied — opening Threads!');
+        const thTxt = ensureClickablePostUrl(repObj.igFbCaption, vidUrl, { requireUrl: true });
+        copyText(thTxt, 'Caption with link copied — opening Threads!');
         setRepPosted('social', true);
-        window.open(`https://www.threads.net/intent/post?text=${encodeURIComponent(repObj.igFbCaption)}`, '_blank', 'noopener,noreferrer');
+        const thSafe = buildPlatformSafeShareText(thTxt, vidUrl, 1600);
+        window.open(`https://www.threads.net/intent/post?text=${encodeURIComponent(thSafe)}`, '_blank', 'noopener,noreferrer');
       } else if (target === 'facebook') {
-        copyText(repObj.igFbCaption, 'Caption copied — opening Facebook Share!');
+        const fbTxt = ensureClickablePostUrl(repObj.igFbCaption, vidUrl, { requireUrl: true });
+        copyText(fbTxt, 'Caption & link copied — opening Facebook Share!');
         setRepPosted('social', true);
-        window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(vidUrl)}&quote=${encodeURIComponent(repObj.igFbCaption)}`, '_blank', 'noopener,noreferrer');
+        window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(vidUrl)}`, '_blank', 'noopener,noreferrer');
       } else if (target === 'instagram') {
-        copyText(repObj.igFbCaption, 'Caption copied — paste in Instagram!');
+        const igTxt = ensureClickablePostUrl(repObj.igFbCaption, vidUrl, { requireUrl: true });
+        copyText(igTxt, 'Caption copied (IG Story Link Sticker में लिंक लगाएँ)!');
         setRepPosted('social', true);
         window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
       }
@@ -13221,13 +13387,14 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   document.getElementById('repNativeShareBtn')?.addEventListener('click', async () => {
     const repObj = ensureMutableRep();
     const vidUrl = getRepurposeVideoUrl(v);
+    const sharePost = ensureClickablePostUrl(repObj.broadcastPost, vidUrl, { requireUrl: true });
     if (navigator.share) {
       try {
-        await navigator.share({ title: v.optimizedTitle || v.title, text: repObj.broadcastPost, url: vidUrl });
+        await navigator.share({ title: v.optimizedTitle || v.title, text: `${sharePost}\n`, url: vidUrl });
         return;
       } catch (e) {}
     }
-    copyText(repObj.broadcastPost, 'Broadcast copied (Share sheet available on Mobile/HTTPS)!');
+    copyText(sharePost, 'Broadcast & clickable link copied!');
   });
   const regRep = document.getElementById('regenRepurposeBtn');
   if (regRep) regRep.addEventListener('click', () => withButtonLoading(regRep, '...', async () => {
