@@ -600,6 +600,9 @@ let state = {
     slots: [null, null, null],
     winnerSlot: 0,
     simView: 'mobile',
+    handoffVideoId: null,
+    handoffBanner: '',
+    arenaReview: null,
     wikiQuery: '',
     wikiImages: [],
     selectedWikiUrls: [],
@@ -1445,8 +1448,9 @@ async function autoDiscoverBestFreeModel(prov) {
   return prov.model;
 }
 
-async function callSingleProvider(prov, systemPrompt, userPrompt, history = []) {
+async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], images = []) {
   const key = prov.apiKey.trim();
+  const validImgs = (Array.isArray(images) ? images : []).filter(im => im && (im.dataUrl || im.url));
   if (prov.id === 'gemini') {
     const modelsToTry = Array.from(new Set([prov.model || 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-flash-latest']));
     let lastErr = '';
@@ -1457,14 +1461,23 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = []) 
         if (!h.text) continue;
         contents.push({ role: h.role === 'user' ? 'user' : 'model', parts: [{ text: h.text }] });
       }
-      contents.push({ role: 'user', parts: [{ text: userPrompt }] });
+      const userParts = [{ text: userPrompt }];
+      for (const im of validImgs) {
+        if (im.dataUrl && im.dataUrl.includes(',')) {
+          const [meta, b64] = im.dataUrl.split(',');
+          const mime = (meta?.match(/data:(.*?);/) || [])[1] || 'image/jpeg';
+          if (im.label) userParts.push({ text: `[Attached Image: ${im.label}]` });
+          if (b64) userParts.push({ inlineData: { mimeType: mime, data: b64 } });
+        }
+      }
+      contents.push({ role: 'user', parts: userParts });
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents,
-          generationConfig: { temperature: 0.7, maxOutputTokens: 1200 }
+          generationConfig: { temperature: 0.7, maxOutputTokens: 1400 }
         })
       });
       if (res.ok) {
@@ -1492,11 +1505,20 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = []) 
   for (const h of history) {
     if (h.text) messages.push({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text });
   }
-  messages.push({ role: 'user', content: userPrompt });
+  if (validImgs.length && ['openrouter', 'openai', 'github'].includes(prov.id)) {
+    const contentArr = [{ type: 'text', text: userPrompt }];
+    validImgs.forEach(im => {
+      if (im.label) contentArr.push({ type: 'text', text: `[Attached Image: ${im.label}]` });
+      contentArr.push({ type: 'image_url', image_url: { url: im.dataUrl || im.url } });
+    });
+    messages.push({ role: 'user', content: contentArr });
+  } else {
+    messages.push({ role: 'user', content: userPrompt });
+  }
   const res = await fetch(prov.endpoint, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ model: prov.model, messages, temperature: 0.7, max_tokens: 1000 })
+    body: JSON.stringify({ model: prov.model, messages, temperature: 0.7, max_tokens: 1200 })
   });
   if (!res.ok) {
     const errBody = await res.text().catch(() => '');
@@ -1508,7 +1530,7 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = []) 
   return content;
 }
 
-async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', systemPrompt, userPrompt, history = [], demoFallbackFn }) {
+async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', systemPrompt, userPrompt, history = [], images = [], demoFallbackFn }) {
   const chain = pickProviderChain(taskType, preferredProvider);
   if (chain.length === 0) {
     return { text: demoFallbackFn(), providerUsed: 'Demo Mode (Add API Key in 24/7 Kit)' };
@@ -1516,7 +1538,7 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
   const errors = [];
   for (const prov of chain) {
     try {
-      const content = await callSingleProvider(prov, systemPrompt, userPrompt, history);
+      const content = await callSingleProvider(prov, systemPrompt, userPrompt, history, images);
       prov.status = 'ok';
       addLog('Master Manager', `Routed [${taskType}] to ${prov.name} (${prov.model})`, 'emerald');
       return { text: content, providerUsed: `${prov.name} (${prov.model})` };
@@ -1527,7 +1549,7 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
         await autoDiscoverBestFreeModel(prov);
         if (prov.model && prov.model !== prevModel) {
           saveState();
-          const retryContent = await callSingleProvider(prov, systemPrompt, userPrompt, history);
+          const retryContent = await callSingleProvider(prov, systemPrompt, userPrompt, history, images);
           prov.status = 'ok';
           addLog('Master Manager', `Auto-healed ${prov.name} -> ${prov.model}`, 'emerald');
           return { text: retryContent, providerUsed: `${prov.name} (${prov.model})` };
@@ -2803,6 +2825,304 @@ async function urlToCompressedDataUrl(url, maxDim = 960) {
   });
 }
 
+async function resolveThumbForVision(rawUrl, label = 'Thumbnail') {
+  const safeUrl = sanitizeImageUrl(rawUrl || '');
+  if (!safeUrl) return { label, url: '', dataUrl: '', pixelReadable: false };
+  if (safeUrl.startsWith('data:image/')) return { label, url: safeUrl, dataUrl: safeUrl, pixelReadable: true };
+  let dUrl = await urlToCompressedDataUrl(safeUrl, 800);
+  if (!dUrl && safeUrl.includes('i.ytimg.com/vi/')) {
+    const hqUrl = safeUrl.replace(/maxresdefault\.jpg|sddefault\.jpg/, 'hqdefault.jpg');
+    dUrl = await urlToCompressedDataUrl(hqUrl, 640);
+  }
+  return { label, url: safeUrl, dataUrl: dUrl, pixelReadable: Boolean(dUrl) };
+}
+
+async function inspectVideoThumbnailWithVision(video, onStepUpdate = () => {}) {
+  if (!video) return null;
+  onStepUpdate(1, 'थंबनेल इमेज लोड हो रही है...');
+  const imgObj = await resolveThumbForVision(video.thumbUrl, 'Current Video Thumbnail');
+  onStepUpdate(2, imgObj.pixelReadable ? 'AI Vision थंबनेल को देखकर CTR जाँच रहा है...' : 'AI मेटाडेटा व विज़ुअल सिग्नल जाँच रहा है...');
+
+  const visionPrompt = `You are a VidIQ/MrBeast-level YouTube Thumbnail CTR Vision Auditor.
+Analyze the attached thumbnail image (if visible) together with its Video Title "${video.title || ''}", Views: ${video.views || 0}, Retention: ${video.avgRetention || 0}%, CTR: ${video.ctrEstimated ? 'Unverified' : `${video.ctr}%`}.
+Evaluate strictly: (1) Mobile readability (2-4 words crisp contrast?), (2) Face emotion & focal clarity, (3) Color separation vs YouTube feed, (4) Title-Thumbnail Curiosity Gap.
+Return STRICT JSON ONLY:
+{
+  "score": 0-100,
+  "verdict": "strong" | "weak",
+  "badgeHindi": "short status badge",
+  "summaryHindi": "1-2 crisp sentences explaining exact visual reality",
+  "strengths": ["..."],
+  "weaknesses": ["specific visual flaw to counter in redesign"],
+  "counterSuggestion": "1 crisp counter direction (Format + 2-4 word hook idea)"
+}`;
+
+  const res = await runMasterAI({
+    taskType: 'vision',
+    systemPrompt: 'Return STRICT JSON ONLY. Be honest and strict: mediocre/cluttered thumbnails must score < 75 ("weak") so creator gets concrete redesign help; crisp high-CTR ones score >= 78 ("strong").',
+    userPrompt: visionPrompt,
+    images: imgObj.dataUrl || imgObj.url ? [imgObj] : [],
+    demoFallbackFn: () => {
+      const looksWeak = (video.ctr && video.ctr < 5.5) || (video.healthScore || 0) < 75;
+      return JSON.stringify({
+        score: looksWeak ? 58 : 84,
+        verdict: looksWeak ? 'weak' : 'strong',
+        badgeHindi: looksWeak ? '⚠️ CTR के लिए कमजोर — सुधार की ज़रूरत' : '✅ थंबनेल मजबूत है',
+        summaryHindi: looksWeak ? 'मोबाइल फ़ीड में टेक्स्ट और फ़ोकस ऑब्जेक्ट के बीच क्यूरियोसिटी कंट्रास्ट कम है।' : 'फ़ोकस, विषय-तालमेल और प्रस्तुति संतुलित दिख रही है।',
+        strengths: ['विषय स्पष्ट दिखाई दे रहा है'],
+        weaknesses: looksWeak ? ['टेक्स्ट ज़्यादा लंबा या हल्का कंट्रास्ट', 'चेहरे/सबूत पर स्पॉटलाइट ज़ूम की कमी'] : [],
+        counterSuggestion: '2–4 शब्दों के पीले-सफ़ेद हुक व -2.5 EV कोबाल्ट-गोल्ड रिम के साथ 6 नए काउंटर डिज़ाइन बनाएं।'
+      });
+    }
+  });
+  onStepUpdate(3, 'रिपोर्ट तैयार हो रही है...');
+  try {
+    const parsed = extractJsonFromAI(res.text);
+    const score = Math.max(20, Math.min(99, Number(parsed.score) || 65));
+    const verdict = score >= 78 ? 'strong' : 'weak';
+    video.thumbAudit = {
+      score,
+      verdict,
+      badgeHindi: parsed.badgeHindi || (verdict === 'strong' ? '✅ Thumbnail Strong (परफेक्ट)' : '⚠️ Weak Thumbnail for CTR'),
+      summaryHindi: String(parsed.summaryHindi || '').replace(/\*{2,}/g, ''),
+      strengths: Array.isArray(parsed.strengths) ? parsed.strengths.slice(0, 3) : [],
+      weaknesses: Array.isArray(parsed.weaknesses) ? parsed.weaknesses.slice(0, 3) : [],
+      counterSuggestion: String(parsed.counterSuggestion || ''),
+      pixelScanned: imgObj.pixelReadable,
+      providerUsed: res.providerUsed,
+      checkedAt: new Date().toISOString()
+    };
+  } catch (e) {
+    video.thumbAudit = {
+      score: 64,
+      verdict: 'weak',
+      badgeHindi: '⚠️ AI Audit Complete — Redesign Recommended',
+      summaryHindi: String(res.text || '').replace(/\*{2,}/g, '').slice(0, 220),
+      strengths: [],
+      weaknesses: ['मोबाइल फ़ीड पठनीयता और हुक कंट्रास्ट बढ़ाएं'],
+      counterSuggestion: 'Thumbnail Lab में 6 काउंटर कॉन्सेप्ट जनरेट करें',
+      pixelScanned: imgObj.pixelReadable,
+      providerUsed: res.providerUsed,
+      checkedAt: new Date().toISOString()
+    };
+  }
+  saveState();
+  return video.thumbAudit;
+}
+
+async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl, counterHint = '' }) {
+  const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
+  const activeSub = fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0];
+  const intentObj = getEffectiveThumbIntent(topicTitle, sourceFacts, tl);
+  tl.wikiQuery = extractWikiSearchKeywords(`${topicTitle} ${sourceFacts.slice(0, 300)}`);
+
+  const [wikiRes, aiRes] = await Promise.all([
+    fetchWikimediaFreeImages(tl.wikiQuery).catch(() => []),
+    runMasterAI({
+      taskType: 'reasoning',
+      systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
+{
+  "curiosityQuestion": "sharp viewer hook question",
+  "bestVisualAnchor": "strongest foreground visual proof + person",
+  "hooks": [
+    {"hindi":"2-4 words Line 1 | Line 2","hinglish":"2-4w","english":"2-4w","score":9.3},
+    {"hindi":"2-4 words question","hinglish":"...","english":"...","score":9.0},
+    {"hindi":"2-4 words twist","hinglish":"...","english":"...","score":8.8}
+  ],
+  "concepts": [
+    {"num":1,"title":"specific descriptive title","subStyleName":"${activeSub.name}","whatIsShown":"2 crisp English visual sentences","whatIsShownHindi":"2 सरल हिंदी वाक्य","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","hookHindi":"2-4 words","hookHinglish":"2-4 words","hookEnglish":"2-4 words"}
+  ]
+}
+STRICT RULES:
+1. "concepts" MUST have EXACTLY 6 distinct items covering diverse ${fmtObj.name} angles (${fmtObj.subStyles.slice(0, 6).map(s => s.name).join(', ')}).
+2. "hooks" MUST be **2–4 words TOTAL** (e.g. "4500 साल | DNA सच!" or "1 सवाल | जवाब गायब!"). NEVER use clichés like "असली सच", "सबसे बड़ा रहस्य", "99% लोग", "पूरा विश्लेषण".`,
+      userPrompt: `Title: ${topicTitle}\nFormat: ${fmtObj.name} (${activeSub.name})\nIntent: ${intentObj.label} (${intentObj.rule})\nNiche: ${cls.niche}\n${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Material:\n${sourceFacts.slice(0, 2600)}`,
+      demoFallbackFn: () => JSON.stringify({
+        curiosityQuestion: `${topicTitle} का असली प्रमाण क्या है?`,
+        bestVisualAnchor: activeSub.blueprint,
+        hooks: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj).slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: Number((9.3 - idx * 0.3).toFixed(1)) })),
+        concepts: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj)
+      })
+    })
+  ]);
+
+  if (Array.isArray(wikiRes) && wikiRes.length) tl.wikiImages = wikiRes;
+  const bannedCliche = /(क्या है असली सच|असली सच\?|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;
+  try {
+    const parsed = extractJsonFromAI(aiRes.text);
+    const rawConcepts = Array.isArray(parsed.concepts) && parsed.concepts.length ? parsed.concepts : buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj);
+    tl.concepts = rawConcepts.slice(0, 6).map((c, i) => ({
+      num: i + 1,
+      title: c.title || `Concept ${i + 1}`,
+      subStyleName: c.subStyleName || fmtObj.subStyles[i % fmtObj.subStyles.length]?.name || fmtObj.name,
+      subStyleBlueprint: fmtObj.subStyles.find(s => s.name === c.subStyleName)?.blueprint || activeSub.blueprint,
+      whatIsShown: c.whatIsShown || activeSub.blueprint,
+      whatIsShownHindi: c.whatIsShownHindi || c.whatIsShown || '',
+      whyItWorks: c.whyItWorks || '',
+      whyItWorksHindi: c.whyItWorksHindi || c.whyItWorks || '',
+      hookHindi: enforceThumbPunchlineCap(c.hookHindi, 4) || 'असली प्रमाण?',
+      hookHinglish: enforceThumbPunchlineCap(c.hookHinglish, 4) || 'REAL PROOF?',
+      hookEnglish: enforceThumbPunchlineCap(c.hookEnglish, 4) || 'REAL PROOF?'
+    }));
+    const rawHooks = Array.isArray(parsed.hooks) && parsed.hooks.length ? parsed.hooks : tl.concepts.slice(0, 3).map(c => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.0 }));
+    tl.hooksPreview = rawHooks.slice(0, 3).map(h => {
+      const hi = enforceThumbPunchlineCap(h.hindi, 4);
+      return {
+        hindi: (hi && !bannedCliche.test(hi)) ? hi : tl.concepts[0].hookHindi,
+        hinglish: enforceThumbPunchlineCap(h.hinglish, 4) || 'REAL PROOF?',
+        english: enforceThumbPunchlineCap(h.english, 4) || 'REAL PROOF?',
+        score: h.score || 9.0
+      };
+    });
+    tl.researchInsights = { curiosityQuestion: parsed.curiosityQuestion || '', bestVisualAnchor: parsed.bestVisualAnchor || activeSub.blueprint };
+    tl.detected = { ...cls, aiGenerated: !String(aiRes.providerUsed || '').includes('Demo'), summary: aiRes.providerUsed };
+  } catch (e) {
+    tl.concepts = buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj);
+    tl.hooksPreview = tl.concepts.slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.2 - idx * 0.2 }));
+    tl.detected = { ...cls, aiGenerated: false };
+  }
+
+  tl.selectedConceptIdx = 0;
+  tl.generatedImages = {};
+  tl.variants = buildDynamicThreeVariants(topicTitle, sourceFacts, cls, tl);
+  return aiRes.providerUsed;
+}
+
+async function handoffVideoToThumbnailLab(video) {
+  if (!video) return;
+  closeModal();
+  const tl = state.thumbLab;
+  state.selectedVideoId = video.id;
+  tl.inputMode = 'video';
+  tl.manualTitle = video.title || '';
+  tl.docText = (video.description || video.transcript || '').slice(0, 4000);
+  tl.sizeRatio = video.type === 'Short' ? '9:16' : '16:9';
+
+  const safeOldThumb = sanitizeImageUrl(video.thumbUrl);
+  if (tl.handoffVideoId !== video.id || !tl.slots[0]) {
+    tl.slots = [safeOldThumb || null, null, null];
+    tl.winnerSlot = 0;
+    tl.arenaReview = null;
+    tl.handoffVideoId = video.id;
+  }
+
+  const intentObj = detectThumbIntent(video.title || '', tl.docText, 'auto');
+  tl.formatId = intentObj.fmt || 'documentary';
+  tl.subStyleId = YT_THUMB_FORMATS_DB[tl.formatId]?.subStyles[0]?.id || '';
+  tl.intent = 'auto';
+  tl.handoffProgress = {
+    active: true, step: 1, videoTitle: video.title,
+    msg: '1/3: वीडियो डेटा व पुराना थंबनेल Slot A में लोड हो गया — अब AI Vision कमियों को काउंटर करने की रणनीति बना रहा है...'
+  };
+  tl.handoffBanner = '';
+  state.activeTab = 'thumbnail';
+  renderAll();
+
+  const updateProgressUi = (step, msg) => {
+    tl.handoffProgress = { active: true, step, videoTitle: video.title, msg };
+    const box = document.getElementById('thumbHandoffProgressBox');
+    if (box) {
+      const txtEl = box.querySelector('[data-hp-msg]');
+      const barEl = box.querySelector('[data-hp-bar]');
+      if (txtEl) txtEl.textContent = msg;
+      if (barEl) barEl.style.width = `${Math.round((step / 3) * 100)}%`;
+    }
+  };
+
+  try {
+    updateProgressUi(2, '2/3: AI पुराने थंबनेल के काउंटर में 6 नए कॉन्सेप्ट, 2–4 शब्द हुक्स व रेफ़रेंस फ़ोटो ढूँढ रहा है...');
+    const cls = autoClassifyTopicClient(`${video.title} ${tl.docText.slice(0, 500)}`, tl.formatId === 'debate' ? 'debate' : 'auto', tl.selectedFont);
+    const weaknesses = (video.thumbAudit?.weaknesses || []).join('; ');
+    const counterHint = weaknesses
+      ? `Old thumbnail flaws to COUNTER: ${weaknesses}. Suggestion: ${video.thumbAudit?.counterSuggestion || ''}`
+      : `Design fresh high-CTR counter-angles superior to the existing thumbnail of "${video.title}".`;
+    const provUsed = await generateThumbConceptsAndVariantsCore({
+      topicTitle: video.title,
+      sourceFacts: tl.docText || video.title,
+      cls, tl, counterHint
+    });
+    updateProgressUi(3, '3/3: विस्तृत DSLR प्रॉम्प्ट्स (Variants A, B, C) तैयार — अब नया थंबनेल बनाकर Slot B/C में जोड़ें!');
+    tl.handoffProgress = null;
+    tl.handoffBanner = weaknesses
+      ? `पुराने थंबनेल की कमियों (${weaknesses.slice(0, 120)}) को काउंटर करने के लिए 6 नए कॉन्सेप्ट व प्रॉम्प्ट तैयार हैं (${provUsed})।`
+      : `वीडियो डेटा व पुराना थंबनेल (Slot A) लोड हो गया — नीचे किसी वैरिएंट से ChatGPT/Gemini में नया बनाकर Slot B/C में लगाएँ!`;
+    addLog('Thumbnail Lab', `Loaded "${video.title.slice(0, 32)}" (Old Thumb → Slot A) & built 6 counter concepts`, 'emerald');
+    showToast('✅ Counter Strategy & Pro Prompts तैयार! ChatGPT/Gemini से नया बनाकर Slot B/C में अटैच करें।');
+  } catch (err) {
+    tl.handoffProgress = null;
+    showToast(`Handoff note: ${err.message}`, 'info');
+  }
+  renderAll();
+}
+
+async function compareArenaThumbnailsWithVision(onProgress = () => {}) {
+  const tl = state.thumbLab;
+  const v = getSelectedVideo();
+  const title = (tl.inputMode === 'video' && v?.title) ? v.title : (tl.manualTitle || 'YouTube Video');
+  const loaded = ['A', 'B', 'C'].map((ltr, idx) => ({
+    idx, ltr,
+    role: idx === 0 && tl.handoffVideoId ? 'Slot A (Old / Current)' : `Slot ${ltr} (New Design)`,
+    src: sanitizeImageUrl(tl.slots[idx])
+  })).filter(s => s.src);
+
+  if (loaded.length < 2) {
+    showToast('तुलना करने के लिए कम से कम 2 थंबनेल (जैसे Slot A पुराना + Slot B नया) लगाएँ!', 'info');
+    return null;
+  }
+  onProgress('तस्वीरें AI Vision के लिए तैयार हो रही हैं...');
+  const imgs = await Promise.all(loaded.map(s => resolveThumbForVision(s.src, s.role)));
+  onProgress(`AI Vision सभी ${loaded.length} थंबनेल एक साथ देखकर तुलना कर रहा है...`);
+
+  const res = await runMasterAI({
+    taskType: 'vision',
+    systemPrompt: `You are a YouTube A/B Thumbnail CTR Judge. Compare ALL attached thumbnails side-by-side for Video Title: "${title}".
+Return STRICT JSON ONLY:
+{
+  "winnerSlotLabel": "A" | "B" | "C",
+  "headlineHindi": "1 crisp sentence naming the winner and why it beats the old/other designs",
+  "slots": [
+    {"label":"A","score":0-100,"verdict":"Old / Current | Runner-Up | Best CTR Winner","reviewHindi":"2 short sentences: what works + any flaw/fix"}
+  ]
+}`,
+    userPrompt: `Compare these ${loaded.length} thumbnails for "${title}": ${loaded.map(s => s.role).join(' vs ')}.`,
+    images: imgs.filter(im => im.dataUrl || im.url),
+    demoFallbackFn: () => {
+      const winLtr = loaded[loaded.length - 1].ltr;
+      return JSON.stringify({
+        winnerSlotLabel: winLtr,
+        headlineHindi: `🏆 Slot ${winLtr} नया डिज़ाइन पुराने थंबनेल की तुलना में मोबाइल फ़ीड पर ज़्यादा साफ़ और क्लिक-योग्य दिखता है।`,
+        slots: loaded.map((s, i) => ({
+          label: s.ltr,
+          score: i === loaded.length - 1 ? 91 : (s.idx === 0 ? 58 : 83),
+          verdict: i === loaded.length - 1 ? '🏆 Best CTR Winner' : (s.idx === 0 ? 'Old / Current' : 'Strong Option'),
+          reviewHindi: i === loaded.length - 1 ? 'बड़ा फ़ॉन्ट, बेहतर कंट्रास्ट और साफ़ क्यूरियोसिटी हुक।' : 'तुलना में हल्का कंट्रास्ट या छोटा टेक्स्ट।'
+        }))
+      });
+    }
+  });
+
+  try {
+    const parsed = extractJsonFromAI(res.text);
+    const winIdx = Math.max(0, ['A', 'B', 'C'].indexOf(String(parsed.winnerSlotLabel || 'B').trim().toUpperCase()[0]));
+    tl.arenaReview = {
+      winnerSlot: winIdx,
+      headlineHindi: String(parsed.headlineHindi || '').replace(/\*{2,}/g, ''),
+      slots: Array.isArray(parsed.slots) ? parsed.slots : [],
+      providerUsed: res.providerUsed
+    };
+    tl.winnerSlot = winIdx;
+  } catch (e) {
+    tl.arenaReview = {
+      winnerSlot: loaded[loaded.length - 1].idx,
+      headlineHindi: String(res.text || '').replace(/\*{2,}/g, '').slice(0, 220),
+      slots: [],
+      providerUsed: res.providerUsed
+    };
+  }
+  saveState();
+  return tl.arenaReview;
+}
+
 async function fetchRealChannelAnalytics(token, days = 28) {
   if (!token) return null;
   try {
@@ -3688,6 +4008,48 @@ function openVideoStatusModal(video) {
   const ytLink = !String(video.id).startsWith('vid_') && !String(video.id).startsWith('studio_') && !String(video.id).startsWith('custom')
     ? (video.type === 'Short' ? `https://www.youtube.com/shorts/${video.id}` : `https://www.youtube.com/watch?v=${video.id}`)
     : '';
+  const renderModalThumbAuditInner = (audit) => {
+    if (!audit) {
+      return `
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-ink">👁️ AI Vision Thumbnail Inspection</span>
+            <span data-mva-step class="text-[10px] font-bold text-crimson">1/3 थंबनेल लोड हो रहा है...</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-stone-200 overflow-hidden">
+            <div data-mva-bar class="h-full bg-crimson transition-all duration-300" style="width:28%"></div>
+          </div>
+        </div>`;
+    }
+    const isStrong = audit.verdict === 'strong' || audit.score >= 78;
+    return `
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-extrabold ${isStrong ? 'text-emerald-800' : 'text-crimson'}">${escapeHtml(audit.badgeHindi || (isStrong ? '✅ Thumbnail Strong' : '⚠️ Weak for CTR'))} • <strong>${audit.score}/100</strong></span>
+          <div class="flex items-center gap-1.5">
+            <span class="text-[9px] font-mono text-muted">${audit.pixelScanned ? '👁️ Pixel Vision' : '📋 Metadata Audit'}</span>
+            <button type="button" id="modalRescanThumbBtn" class="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-warmborder hover:border-ink text-ink">↻ Re-Scan</button>
+          </div>
+        </div>
+        <p class="text-[11px] text-ink leading-snug">${escapeHtml(audit.summaryHindi || '')}</p>
+        ${(audit.weaknesses && audit.weaknesses.length) ? `
+          <div class="space-y-0.5 pt-0.5">
+            ${audit.weaknesses.map(w => `<div class="text-[10px] text-crimson font-semibold">• कमी: ${escapeHtml(w)}</div>`).join('')}
+          </div>
+        ` : (audit.strengths && audit.strengths.length) ? `
+          <div class="space-y-0.5 pt-0.5">
+            ${audit.strengths.map(s => `<div class="text-[10px] text-emerald-700 font-semibold">✓ मज़बूती: ${escapeHtml(s)}</div>`).join('')}
+          </div>
+        ` : ''}
+        <div class="pt-1 flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[10px] text-muted">${escapeHtml(audit.counterSuggestion || (isStrong ? 'थंबनेल बढ़िया है—चाहें तो A/B टेस्ट करें।' : 'इसे ठीक करने के लिए Thumbnail Lab में नया डिज़ाइन बनाएँ।'))}</span>
+          <button type="button" id="modalCounterRedesignBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold ${isStrong ? 'bg-ink text-white' : 'bg-crimson text-white shadow-xs'} hover:opacity-90 shrink-0">
+            ${isStrong ? '✨ Optional A/B in Lab →' : '⚡ Counter & Redesign in Thumbnail Lab →'}
+          </button>
+        </div>
+      </div>`;
+  };
+
   openModal(`VidIQ Video Status — ${video.type || 'Video'}`, `
     <div class="space-y-4">
       <div class="rounded-2xl overflow-hidden bg-zinc-950 border border-warmborder aspect-video w-full flex items-center justify-center relative">
@@ -3696,6 +4058,11 @@ function openVideoStatusModal(video) {
           : `<div class="p-6 text-center text-white font-bold text-sm">${escapeHtml(video.title || '')}</div>`}
         <span class="absolute top-2.5 left-2.5 text-[11px] font-bold px-2.5 py-1 rounded-lg ${video.type === 'Short' ? 'bg-crimson text-white' : video.type === 'Live' ? 'bg-amberpro text-white' : 'bg-black/80 text-white'}">${escapeHtml(video.type || 'Video')}</span>
         <span class="absolute bottom-2.5 right-2.5 text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-black/85 text-white">${escapeHtml(video.duration || '0:00')}</span>
+      </div>
+
+      <!-- AI VISION THUMBNAIL INSPECTOR CARD -->
+      <div id="modalThumbAuditBox" class="p-3 rounded-xl border ${video.thumbAudit ? (video.thumbAudit.score >= 78 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200') : 'bg-[#F7F6F2] border-warmborder'}">
+        ${renderModalThumbAuditInner(video.thumbAudit)}
       </div>
 
       <div>
@@ -3746,19 +4113,46 @@ function openVideoStatusModal(video) {
       <div class="flex flex-wrap gap-2 pt-1">
         <button id="modalGoXrayBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">📊 Deep Retention X-Ray</button>
         <button id="modalGoSeoBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">🪄 Fix in SEO Surgeon</button>
-        <button id="modalGoThumbBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">🖼️ Thumbnail Lab</button>
+        <button id="modalGoThumbBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">🖼️ Send to Thumbnail Lab</button>
         <button id="modalGoClipBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">✂️ Live Clipper</button>
         ${ytLink ? `<a href="${escapeHtml(ytLink)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">▶ Watch on YouTube</a>` : ''}
       </div>
     </div>
   `);
+
+  const bindModalAuditButtons = () => {
+    document.getElementById('modalRescanThumbBtn')?.addEventListener('click', () => runModalVisionScan());
+    document.getElementById('modalCounterRedesignBtn')?.addEventListener('click', () => handoffVideoToThumbnailLab(video));
+  };
+  const runModalVisionScan = async () => {
+    const box = document.getElementById('modalThumbAuditBox');
+    if (!box) return;
+    box.className = 'p-3 rounded-xl border bg-[#F7F6F2] border-warmborder';
+    box.innerHTML = renderModalThumbAuditInner(null);
+    const audit = await inspectVideoThumbnailWithVision(video, (st, msg) => {
+      const sEl = box.querySelector('[data-mva-step]');
+      const bEl = box.querySelector('[data-mva-bar]');
+      if (sEl) sEl.textContent = msg;
+      if (bEl) bEl.style.width = `${Math.round((st / 3) * 100)}%`;
+    });
+    const curBox = document.getElementById('modalThumbAuditBox');
+    if (curBox && audit) {
+      curBox.className = `p-3 rounded-xl border ${audit.score >= 78 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200'}`;
+      curBox.innerHTML = renderModalThumbAuditInner(audit);
+      bindModalAuditButtons();
+    }
+  };
+
+  if (video.thumbAudit) bindModalAuditButtons();
+  else runModalVisionScan();
+
   document.getElementById('modalGoXrayBtn')?.addEventListener('click', () => {
     closeModal();
     if (state.activeTab !== 'doctor') { state.activeTab = 'doctor'; renderAll(); }
     setTimeout(() => document.getElementById('doctorDeepXrayCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   });
   document.getElementById('modalGoSeoBtn')?.addEventListener('click', () => { closeModal(); state.activeTab = 'seo'; renderAll(); });
-  document.getElementById('modalGoThumbBtn')?.addEventListener('click', () => { closeModal(); state.activeTab = 'thumbnail'; renderAll(); });
+  document.getElementById('modalGoThumbBtn')?.addEventListener('click', () => handoffVideoToThumbnailLab(video));
   document.getElementById('modalGoClipBtn')?.addEventListener('click', () => { closeModal(); state.activeTab = 'clipper'; renderAll(); });
 }
 
@@ -5234,6 +5628,25 @@ function renderThumbnailView() {
       </div>
     `)}
 
+    <!-- LIVE PROGRESS / COUNTER-HANDOFF BANNER -->
+    ${tl.handoffProgress?.active ? `
+      <div id="thumbHandoffProgressBox" class="bento-card p-4 border-2 border-crimson bg-red-50/40 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-extrabold text-crimson">⏳ AI Counter-Redesign Pipeline Running...</span>
+          <span class="text-[10px] font-bold text-ink truncate max-w-xs">${escapeHtml(tl.handoffProgress.videoTitle || '')}</span>
+        </div>
+        <div data-hp-msg class="text-xs font-semibold text-ink">${escapeHtml(tl.handoffProgress.msg || '')}</div>
+        <div class="w-full h-2 rounded-full bg-stone-200 overflow-hidden">
+          <div data-hp-bar class="h-full bg-crimson transition-all duration-300" style="width:${Math.round(((tl.handoffProgress.step || 1) / 3) * 100)}%"></div>
+        </div>
+      </div>
+    ` : tl.handoffBanner ? `
+      <div class="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="text-emerald-950 font-medium">✅ ${escapeHtml(tl.handoffBanner)}</div>
+        <a href="#thumbArenaSection" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-700 shrink-0">↓ Old vs New Test Arena</a>
+      </div>
+    ` : ''}
+
     <!-- STEP 1: 6-SYSTEM FORMAT + SUB-STYLE + TOPIC/PDF + SMART INTENT -->
     <div class="bento-card p-4 sm:p-5 space-y-3.5">
       <!-- 6 Thumbnail Formats Clean Grid (No clutter) -->
@@ -5534,11 +5947,11 @@ function renderThumbnailView() {
     `}
 
     <!-- STEP 4: FULL-WIDTH PRO 3-SLOT YOUTUBE TEST ARENA (RESPONSIVE DESKTOP, TABLET & MOBILE) -->
-    <div class="bento-card p-4 sm:p-5 space-y-4">
+    <div id="thumbArenaSection" class="bento-card p-4 sm:p-5 space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-warmborder">
         <div>
-          <h2 class="text-sm sm:text-base font-bold text-ink">3-Slot YouTube Test Arena</h2>
-          <p class="text-[11px] text-muted">फाइनल A, B, C थंबनेल अपलोड करें, असली YouTube फ़ीड में तुलना करें और सीधे YouTube पर पुश करें।</p>
+          <h2 class="text-sm sm:text-base font-bold text-ink">3-Slot YouTube Test Arena (Old A vs New B &amp; C)</h2>
+          <p class="text-[11px] text-muted">पुराना थंबनेल <strong>Slot A</strong> में दिखेगा; ChatGPT/Gemini से बने नए थंबनेल <strong>Slot B/C</strong> में <strong>Upload या 📋 Paste</strong> करें और AI Vision से तीनों की तुलना देखें।</p>
         </div>
         <div class="grid grid-cols-3 sm:inline-flex gap-1 bg-stone-100 p-1 rounded-xl w-full sm:w-auto shrink-0">
           <button data-sim-view="mobile" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'mobile' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}">Mobile</button>
@@ -5548,39 +5961,70 @@ function renderThumbnailView() {
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <!-- LEFT 7 COLS: SPACIOUS A, B, C UPLOAD & WINNER CARDS -->
+        <!-- LEFT 7 COLS: SPACIOUS A (OLD), B (NEW 1), C (NEW 2) + AI VISION COMPARE -->
         <div class="lg:col-span-7 space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             ${['A', 'B', 'C'].map((ltr, idx) => {
               const slotSrc = sanitizeImageUrl(tl.slots[idx]);
               const isWin = tl.winnerSlot === idx;
+              const roleLbl = idx === 0 && (tl.handoffVideoId || slotSrc) ? `Slot ${ltr} • Old` : `Slot ${ltr} • New`;
               return `
-                <div class="p-3 rounded-2xl border-2 transition ${isWin ? 'border-emeraldpro bg-emerald-50/40 shadow-xs' : 'border-warmborder bg-[#F7F6F2]'} flex flex-col gap-2.5">
-                  <div class="flex items-center justify-between gap-2 min-w-0">
-                    <span class="text-xs font-extrabold text-ink whitespace-nowrap">Slot ${ltr}</span>
-                    <button data-pick-winner="${idx}" class="pick-winner-btn whitespace-nowrap shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-lg transition ${isWin ? 'bg-emeraldpro text-white shadow-xs' : 'bg-white text-ink border border-warmborder hover:border-ink'}">${isWin ? '✓ Winner' : 'Select'}</button>
+                <div class="p-3 rounded-2xl border-2 transition ${isWin ? 'border-emeraldpro bg-emerald-50/40 shadow-xs' : 'border-warmborder bg-[#F7F6F2]'} flex flex-col gap-2">
+                  <div class="flex items-center justify-between gap-1.5 min-w-0">
+                    <span class="text-[11px] font-extrabold text-ink truncate">${roleLbl}</span>
+                    <button data-pick-winner="${idx}" class="pick-winner-btn whitespace-nowrap shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-lg transition ${isWin ? 'bg-emeraldpro text-white shadow-xs' : 'bg-white text-ink border border-warmborder hover:border-ink'}">${isWin ? '✓ Winner' : 'Select'}</button>
                   </div>
                   <label class="cursor-pointer block group">
                     ${slotSrc
                       ? `<div class="w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-warmborder flex items-center justify-center"><img src="${escapeHtml(slotSrc)}" alt="Slot ${ltr}" class="w-full h-full object-contain" /></div>`
                       : `<div class="w-full aspect-video rounded-xl border-2 border-dashed border-stone-300 group-hover:border-ink bg-white flex flex-col items-center justify-center gap-1 text-center p-2 transition">
                            <i data-lucide="image-plus" class="w-4 h-4 text-muted group-hover:text-ink"></i>
-                           <span class="text-[11px] font-bold text-ink">+ Upload ${ltr}</span>
-                           <span class="text-[9px] text-muted">16:9 / PNG / JPG</span>
+                           <span class="text-[11px] font-bold text-ink">+ Attach ${ltr}</span>
+                           <span class="text-[9px] text-muted">PNG / JPG</span>
                          </div>`}
                     <input data-slot-upload="${idx}" type="file" accept="image/*" class="slot-upload-input hidden" />
                   </label>
-                  <div class="flex items-center justify-between text-[10px]">
-                    <span class="${slotSrc ? 'text-emerald-700 font-semibold' : 'text-muted'}">${slotSrc ? '● Image Loaded' : 'Empty Slot'}</span>
-                    <span class="text-muted">${isWin ? 'Active Test' : 'Tap to load'}</span>
+                  <div class="flex items-center justify-between gap-1 text-[10px]">
+                    <span class="${slotSrc ? 'text-emerald-700 font-semibold' : 'text-muted'} truncate">${slotSrc ? '● Loaded' : 'Empty'}</span>
+                    <button type="button" data-paste-slot="${idx}" class="paste-slot-btn px-2 py-0.5 rounded bg-white border border-warmborder hover:border-ink text-[10px] font-bold text-ink shrink-0">📋 Paste</button>
                   </div>
                 </div>
               `;
             }).join('')}
           </div>
-          <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-muted leading-relaxed">
-            💡 <strong>प्रो टिप:</strong> तीनों स्लॉट में A/B/C इमेज डालकर ऊपर <strong>Mobile / Dark / Sidebar</strong> व्यू में चेक करें कि छोटे स्क्रीन पर टेक्स्ट साफ़ पढ़ा जा रहा है या नहीं।
+
+          <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <div class="text-[11px] text-muted leading-snug flex-1 min-w-[200px]">
+              💡 <strong>1-क्लिक समीक्षा:</strong> ChatGPT/Gemini से बनी फोटो कॉपी करके <strong>📋 Paste</strong> दबाएँ (या <code>Ctrl+V</code>) — फिर तीनों थंबनेल का AI रिव्यू देखें।
+            </div>
+            <button type="button" id="compareArenaVisionBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink hover:bg-zinc-800 text-white shrink-0 shadow-xs">
+              ⚖️ AI Vision Compare All
+            </button>
           </div>
+
+          ${tl.arenaReview ? `
+            <div id="thumbArenaReviewBox" class="p-3.5 rounded-2xl bg-white border border-warmborder space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-extrabold text-emerald-700">🏆 AI Vision Verdict (${escapeHtml(tl.arenaReview.providerUsed || 'Vision')})</span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Recommended: Slot ${['A', 'B', 'C'][tl.arenaReview.winnerSlot || 0]}</span>
+              </div>
+              <p class="text-xs font-semibold text-ink leading-snug">${escapeHtml(tl.arenaReview.headlineHindi || '')}</p>
+              ${(tl.arenaReview.slots && tl.arenaReview.slots.length) ? `
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  ${tl.arenaReview.slots.map(s => `
+                    <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
+                      <div class="flex items-center justify-between text-[11px] font-extrabold text-ink">
+                        <span>Slot ${escapeHtml(s.label)}</span>
+                        <span class="${Number(s.score) >= 78 ? 'text-emerald-700' : 'text-crimson'}">${s.score}/100</span>
+                      </div>
+                      <div class="text-[10px] font-bold text-crimson">${escapeHtml(s.verdict || '')}</div>
+                      <div class="text-[10px] text-ink/90 leading-snug">${escapeHtml(s.reviewHindi || '')}</div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+          ` : `<div id="thumbArenaReviewStatus" class="hidden text-xs font-semibold text-crimson px-1"></div>`}
         </div>
 
         <!-- RIGHT 5 COLS: LIVE YOUTUBE FEED MONITOR + PUSH CTA -->
@@ -7538,80 +7982,13 @@ function bindViewEvents() {
       return;
     }
     const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
-    const activeSub = fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0];
-    const intentObj = getEffectiveThumbIntent(topicTitle, sourceFacts, tl);
-    tl.wikiQuery = extractWikiSearchKeywords(`${topicTitle} ${sourceFacts.slice(0, 300)}`);
-
-    const [wikiRes, aiRes] = await Promise.all([
-      fetchWikimediaFreeImages(tl.wikiQuery).catch(() => []),
-      runMasterAI({
-        taskType: 'reasoning',
-        systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
-{
-  "curiosityQuestion": "sharp viewer hook question",
-  "bestVisualAnchor": "strongest foreground visual proof + person",
-  "hooks": [
-    {"hindi":"2-4 words Line 1 | Line 2","hinglish":"2-4w","english":"2-4w","score":9.3},
-    {"hindi":"2-4 words question","hinglish":"...","english":"...","score":9.0},
-    {"hindi":"2-4 words twist","hinglish":"...","english":"...","score":8.8}
-  ],
-  "concepts": [
-    {"num":1,"title":"specific descriptive title","subStyleName":"${activeSub.name}","whatIsShown":"2 crisp English visual sentences","whatIsShownHindi":"2 सरल हिंदी वाक्य","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","hookHindi":"2-4 words","hookHinglish":"2-4 words","hookEnglish":"2-4 words"}
-  ]
-}
-STRICT RULES:
-1. "concepts" MUST have EXACTLY 6 distinct items covering diverse ${fmtObj.name} angles (${fmtObj.subStyles.slice(0, 6).map(s => s.name).join(', ')}).
-2. "hooks" MUST be **2–4 words TOTAL** (e.g. "4500 साल | DNA सच!" or "1 सवाल | जवाब गायब!"). NEVER use clichés like "असली सच", "सबसे बड़ा रहस्य", "99% लोग", "पूरा विश्लेषण".`,
-        userPrompt: `Title: ${topicTitle}\nFormat: ${fmtObj.name} (${activeSub.name})\nIntent: ${intentObj.label} (${intentObj.rule})\nNiche: ${cls.niche}\nMaterial:\n${sourceFacts.slice(0, 2600)}`,
-        demoFallbackFn: () => JSON.stringify({
-          curiosityQuestion: `${topicTitle} का असली प्रमाण क्या है?`,
-          bestVisualAnchor: activeSub.blueprint,
-          hooks: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj).slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: Number((9.3 - idx * 0.3).toFixed(1)) })),
-          concepts: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj)
-        })
-      })
-    ]);
-
-    if (Array.isArray(wikiRes) && wikiRes.length) tl.wikiImages = wikiRes;
-    const bannedCliche = /(क्या है असली सच|असली सच\?|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;
-    try {
-      const parsed = extractJsonFromAI(aiRes.text);
-      const rawConcepts = Array.isArray(parsed.concepts) && parsed.concepts.length ? parsed.concepts : buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj);
-      tl.concepts = rawConcepts.slice(0, 6).map((c, i) => ({
-        num: i + 1,
-        title: c.title || `Concept ${i + 1}`,
-        subStyleName: c.subStyleName || fmtObj.subStyles[i % fmtObj.subStyles.length]?.name || fmtObj.name,
-        subStyleBlueprint: fmtObj.subStyles.find(s => s.name === c.subStyleName)?.blueprint || activeSub.blueprint,
-        whatIsShown: c.whatIsShown || activeSub.blueprint,
-        whatIsShownHindi: c.whatIsShownHindi || c.whatIsShown || '',
-        whyItWorks: c.whyItWorks || '',
-        whyItWorksHindi: c.whyItWorksHindi || c.whyItWorks || '',
-        hookHindi: enforceThumbPunchlineCap(c.hookHindi, 4) || 'असली प्रमाण?',
-        hookHinglish: enforceThumbPunchlineCap(c.hookHinglish, 4) || 'REAL PROOF?',
-        hookEnglish: enforceThumbPunchlineCap(c.hookEnglish, 4) || 'REAL PROOF?'
-      }));
-      const rawHooks = Array.isArray(parsed.hooks) && parsed.hooks.length ? parsed.hooks : tl.concepts.slice(0, 3).map(c => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.0 }));
-      tl.hooksPreview = rawHooks.slice(0, 3).map(h => {
-        const hi = enforceThumbPunchlineCap(h.hindi, 4);
-        return {
-          hindi: (hi && !bannedCliche.test(hi)) ? hi : tl.concepts[0].hookHindi,
-          hinglish: enforceThumbPunchlineCap(h.hinglish, 4) || 'REAL PROOF?',
-          english: enforceThumbPunchlineCap(h.english, 4) || 'REAL PROOF?',
-          score: h.score || 9.0
-        };
-      });
-      tl.researchInsights = { curiosityQuestion: parsed.curiosityQuestion || '', bestVisualAnchor: parsed.bestVisualAnchor || activeSub.blueprint };
-      tl.detected = { ...cls, aiGenerated: !String(aiRes.providerUsed || '').includes('Demo'), summary: aiRes.providerUsed };
-    } catch (e) {
-      tl.concepts = buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj);
-      tl.hooksPreview = tl.concepts.slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.2 - idx * 0.2 }));
-      tl.detected = { ...cls, aiGenerated: false };
-    }
-
-    tl.selectedConceptIdx = 0;
-    tl.generatedImages = {};
-    tl.variants = buildDynamicThreeVariants(topicTitle, sourceFacts, cls, tl);
-    addLog('Thumbnail Lab', `Built 6 ${fmtObj.name} Concepts + A/B/C (${aiRes.providerUsed})`, 'emerald');
+    const curVid = getSelectedVideo();
+    const weaknesses = (tl.inputMode === 'video' && curVid?.thumbAudit?.weaknesses?.length)
+      ? `Old thumbnail flaws to COUNTER: ${curVid.thumbAudit.weaknesses.join('; ')}`
+      : '';
+    const provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl, counterHint: weaknesses });
+    tl.handoffBanner = '';
+    addLog('Thumbnail Lab', `Built 6 ${fmtObj.name} Concepts + A/B/C (${provUsed})`, 'emerald');
     showToast(`✅ 6 ${fmtObj.name} Concepts & A/B/C तैयार! (${tl.wikiImages.length} free photos found)`);
     renderAll();
   }));
@@ -7813,10 +8190,50 @@ STRICT RULES:
       const f = e.target.files?.[0];
       if (!f) return;
       const r = new FileReader();
-      r.onload = ev => { state.thumbLab.slots[idx] = ev.target.result; state.thumbLab.winnerSlot = idx; showToast(`Slot ${['A','B','C'][idx]} thumbnail loaded!`); renderAll(); };
+      r.onload = ev => { state.thumbLab.slots[idx] = ev.target.result; state.thumbLab.winnerSlot = idx; state.thumbLab.arenaReview = null; showToast(`Slot ${['A','B','C'][idx]} thumbnail loaded!`); renderAll(); };
       r.readAsDataURL(f);
     });
   });
+  document.querySelectorAll('.paste-slot-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const idx = Number(btn.getAttribute('data-paste-slot'));
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.read) throw new Error('Direct clipboard API unavailable');
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const imgType = item.types.find(t => t.startsWith('image/'));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            const r = new FileReader();
+            r.onload = ev => {
+              state.thumbLab.slots[idx] = ev.target.result;
+              state.thumbLab.winnerSlot = idx;
+              state.thumbLab.arenaReview = null;
+              showToast(`📋 Slot ${['A', 'B', 'C'][idx]} में इमेज पेस्ट हो गई!`);
+              renderAll();
+            };
+            r.readAsDataURL(blob);
+            return;
+          }
+        }
+        showToast('Clipboard में कोई इमेज नहीं मिली — पहले ChatGPT/Gemini से बनी फोटो Copy करें!', 'info');
+      } catch (err) {
+        showToast('सीधे Ctrl+V दबाएँ या "+ Attach" से फ़ोटो चुनें!', 'info');
+      }
+    });
+  });
+  const cmpBtn = document.getElementById('compareArenaVisionBtn');
+  if (cmpBtn) cmpBtn.addEventListener('click', () => withButtonLoading(cmpBtn, 'AI Vision Reviewing...', async () => {
+    const rev = await compareArenaThumbnailsWithVision((msg) => {
+      const stEl = document.getElementById('thumbArenaReviewStatus');
+      if (stEl) { stEl.classList.remove('hidden'); stEl.textContent = `⏳ ${msg}`; }
+    });
+    if (rev) {
+      addLog('Thumbnail Arena', `Vision Review picked Slot ${['A', 'B', 'C'][rev.winnerSlot]} (${rev.providerUsed})`, 'emerald');
+      showToast(`🏆 AI Vision समीक्षा तैयार! Recommended: Slot ${['A', 'B', 'C'][rev.winnerSlot]}`);
+      renderAll();
+    }
+  }));
   const pushWinBtn = document.getElementById('pushWinnerThumbBtn');
   if (pushWinBtn) pushWinBtn.addEventListener('click', () => withButtonLoading(pushWinBtn, 'Uploading to YouTube...', async () => {
     const idx = state.thumbLab.winnerSlot;
@@ -8836,6 +9253,28 @@ document.getElementById('installPwaBtn').addEventListener('click', async () => {
   `);
 });
 window.addEventListener('resize', () => { renderSidebarNav(); if (window.lucide) lucide.createIcons(); });
+// One-step Ctrl+V clipboard image paste into Test Arena Slots (B -> C -> A)
+document.addEventListener('paste', (ev) => {
+  if (state.activeTab !== 'thumbnail') return;
+  const activeTag = document.activeElement?.tagName?.toLowerCase();
+  if (activeTag === 'input' || activeTag === 'textarea') return;
+  const items = Array.from(ev.clipboardData?.items || []);
+  const imgItem = items.find(it => it.type && it.type.startsWith('image/'));
+  if (!imgItem) return;
+  const file = imgItem.getAsFile();
+  if (!file) return;
+  ev.preventDefault();
+  const targetIdx = !state.thumbLab.slots[1] ? 1 : (!state.thumbLab.slots[2] ? 2 : (!state.thumbLab.slots[0] ? 0 : 1));
+  const r = new FileReader();
+  r.onload = (e) => {
+    state.thumbLab.slots[targetIdx] = e.target.result;
+    state.thumbLab.winnerSlot = targetIdx;
+    state.thumbLab.arenaReview = null;
+    showToast(`📋 Pasted new thumbnail directly into Slot ${['A', 'B', 'C'][targetIdx]}!`);
+    renderAll();
+  };
+  r.readAsDataURL(file);
+});
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
