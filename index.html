@@ -1623,7 +1623,9 @@ function evaluateVideoActionWindow(v, avgViews = 2000) {
   }
   if (ageHrs < 24) {
     const waitH = Math.max(1, Math.ceil(24 - ageHrs));
-    return { code: 'testing', badge: `⏳ Testing (${Math.round(ageHrs)}h old) — Wait ${waitH}h`, tone: 'amber', shouldEdit: false, reason: 'Uploaded <24h ago. YouTube is still sampling initial audience; wait until 24h before changing Title/Tags.' };
+    const ageRounded = Math.round(ageHrs);
+    const pct = Math.min(95, Math.max(8, Math.round((ageHrs / 24) * 100)));
+    return { code: 'testing', badge: `⏳ Testing (${ageRounded}h old) — Wait ${waitH}h`, ageHrs: ageRounded, waitH, progressPct: pct, tone: 'amber', shouldEdit: false, reason: 'Uploaded <24h ago. YouTube is still sampling initial audience; wait until 24h before changing Title/Tags.' };
   }
   if (ageHrs <= 72) {
     return { code: 'rescue', badge: `🔥 Rescue Window (${Math.round(ageHrs)}h old)`, tone: 'crimson', shouldEdit: true, reason: '24–72h Rescue Window: views are below channel average — update Title/Thumbnail now to boost CTR.' };
@@ -5294,13 +5296,13 @@ function renderDashboardView() {
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
       <div class="lg:col-span-6 bento-card p-4 sm:p-5 flex flex-col justify-between gap-3.5">
         <div class="space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-sm font-bold text-ink flex items-center gap-2 min-w-0">
+          <div class="flex items-center justify-between gap-1.5">
+            <h2 class="text-[13px] sm:text-sm font-bold text-ink flex items-center gap-1.5 min-w-0">
               <span class="w-2 h-2 rounded-full bg-crimson shrink-0"></span>
               <span class="truncate">${state.videos[0]?.id === v.id ? 'Latest Video Diagnosis' : 'Video Diagnosis & Auto-Fix'}</span>
-              ${state.videos[0]?.id === v.id ? '<span class="px-2 py-0.5 rounded-full bg-crimson text-white text-[9px] font-extrabold uppercase tracking-wider shrink-0">Latest</span>' : ''}
+              ${state.videos[0]?.id === v.id ? '<span class="px-1.5 py-0.5 rounded-full bg-crimson text-white text-[9px] font-extrabold uppercase tracking-wider shrink-0">Latest</span>' : ''}
             </h2>
-            <span class="text-xs font-bold px-2.5 py-0.5 rounded-lg shrink-0 ${v.healthScore >= 75 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-crimson'}">Health ${v.healthScore}/100</span>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg shrink-0 ${v.healthScore >= 75 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-red-50 text-crimson border border-red-200/70'}">Health ${v.healthScore}/100</span>
           </div>
           <div class="space-y-2.5">
             <div id="dashThumbInspectBtn" class="cursor-pointer rounded-2xl overflow-hidden hover:ring-2 hover:ring-crimson transition" title="क्लिक करके पूरा थंबनेल और VidIQ स्टेटस देखें">
@@ -5317,27 +5319,74 @@ function renderDashboardView() {
             const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
             const win = evaluateVideoActionWindow(v, avgV);
             const hasDiff = v.optimizedTitle && v.optimizedTitle !== v.title;
+            const titleLen = (v.title || '').length;
+            const winTheme = win.tone === 'emerald'
+              ? { box: 'bg-gradient-to-br from-emerald-50 via-emerald-50/60 to-teal-50/40 border-emerald-200/90 text-emerald-900', iconBg: 'bg-emerald-100 text-emerald-700', pill: 'bg-emerald-600 text-white', icon: '🟢' }
+              : win.tone === 'amber'
+                ? { box: 'bg-gradient-to-br from-amber-50 via-amber-50/70 to-orange-50/50 border-amber-200/90 text-amber-950', iconBg: 'bg-amber-100 text-amber-700', pill: 'bg-amber-500 text-white', icon: '⏳' }
+                : win.tone === 'muted'
+                  ? { box: 'bg-gradient-to-br from-stone-100 to-stone-50 border-stone-200 text-ink', iconBg: 'bg-stone-200 text-stone-700', pill: 'bg-stone-700 text-white', icon: '🔒' }
+                  : { box: 'bg-gradient-to-br from-red-50 via-rose-50/70 to-orange-50/40 border-red-200/90 text-red-950', iconBg: 'bg-red-100 text-crimson', pill: 'bg-crimson text-white', icon: '🔥' };
+            const cleanBadge = win.badge.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\s]+/u, '');
+            const statusText = hasDiff
+              ? escapeHtml(v.optimizedTitle)
+              : (win.shouldEdit ? 'Click Re-Scan to generate a fresh higher-CTR title' : 'Title & tags look solid right now');
             return `
-              <div class="p-2.5 rounded-xl border ${win.tone === 'emerald' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : win.tone === 'amber' ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-red-50 border-red-200 text-crimson'} text-[11px] space-y-0.5">
-                <div class="font-bold">${escapeHtml(win.badge)}</div>
-                <div class="opacity-90">${escapeHtml(win.reason)}</div>
+              <div class="relative overflow-hidden p-3 rounded-2xl border ${winTheme.box} shadow-sm space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-6 h-6 rounded-lg ${winTheme.iconBg} flex items-center justify-center text-xs shrink-0">${winTheme.icon}</span>
+                    <span class="text-[11px] font-extrabold tracking-tight truncate">${win.code === 'testing' ? `Testing (${win.ageHrs}h old)` : escapeHtml(cleanBadge)}</span>
+                  </div>
+                  ${win.code === 'testing'
+                    ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${winTheme.pill} shrink-0">Wait ${win.waitH}h</span>`
+                    : `<span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider ${winTheme.pill} shrink-0">${escapeHtml(win.code)}</span>`}
+                </div>
+                <p class="text-[11px] leading-relaxed opacity-85">${escapeHtml(win.reason)}</p>
+                ${win.code === 'testing' ? `
+                  <div class="pt-0.5 space-y-1">
+                    <div class="h-1.5 w-full rounded-full bg-amber-200/70 overflow-hidden">
+                      <div class="h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-500 transition-all" style="width:${win.progressPct}%"></div>
+                    </div>
+                    <div class="flex justify-between text-[9px] font-bold uppercase tracking-wider text-amber-800/80">
+                      <span>Initial Sampling</span>
+                      <span>${win.ageHrs}h / 24h</span>
+                    </div>
+                  </div>
+                ` : ''}
               </div>
-              <div class="rounded-xl bg-[#F7F6F2] border border-warmborder p-3 space-y-2">
-                <div><div class="text-[10px] font-bold uppercase tracking-wider text-muted">Current Title</div><div class="text-xs font-medium text-ink mt-0.5">${escapeHtml(v.title)}</div></div>
-                <div class="pt-2 border-t border-warmborder">
-                  <div class="text-[10px] font-bold uppercase tracking-wider ${hasDiff ? 'text-emerald-700' : 'text-muted'}">${hasDiff ? 'AI Suggested Upgrade' : 'Status'}</div>
-                  <div class="text-xs font-bold text-ink mt-0.5">${hasDiff ? escapeHtml(v.optimizedTitle) : (win.shouldEdit ? 'Click Re-Scan to generate a fresh higher-CTR title' : 'Title & tags look solid right now')}</div>
+              <div class="rounded-2xl bg-[#F7F6F2] border border-warmborder p-3.5 space-y-2.5">
+                <div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[10px] font-extrabold uppercase tracking-wider text-muted">Current Title</span>
+                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-warmborder text-muted">${titleLen} chars</span>
+                  </div>
+                  <div class="text-[13px] font-semibold text-ink leading-snug mt-1">${escapeHtml(v.title)}</div>
+                </div>
+                <div class="pt-2.5 border-t border-warmborder/80">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[10px] font-extrabold uppercase tracking-wider ${hasDiff ? 'text-emerald-700' : 'text-muted'}">${hasDiff ? '✨ AI Suggested Upgrade' : 'Status'}</span>
+                    <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${hasDiff ? 'bg-emerald-100 text-emerald-800' : win.shouldEdit ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'}">
+                      <span class="w-1.5 h-1.5 rounded-full ${hasDiff || !win.shouldEdit ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
+                      ${hasDiff ? 'Ready to Apply' : (win.shouldEdit ? 'Needs Scan' : 'Healthy')}
+                    </span>
+                  </div>
+                  <div class="text-xs font-bold text-ink leading-snug mt-1">${statusText}</div>
                 </div>
               </div>
             `;
           })()}
         </div>
-        <div class="flex flex-wrap items-center gap-1.5 pt-1">
-          <button id="dashApplyFixBtn" class="py-1.5 px-3 rounded-xl text-[11px] font-bold ${v.applied ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">${v.applied ? 'Applied ✓' : 'Apply to YT'}</button>
-          <button id="dashRegenSeoBtn" class="py-1.5 px-3 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink transition">Re-Scan</button>
-          <button id="dashPasteBtn" class="py-1.5 px-3 rounded-xl text-[11px] font-semibold bg-white border border-warmborder hover:bg-stone-50 text-ink transition">Paste AI</button>
-          <button type="button" data-select-vid-tab="${escapeHtml(v.id)}|seo" class="dash-quick-vid-btn py-1.5 px-2.5 rounded-xl text-[11px] font-semibold bg-white border border-warmborder hover:border-ink text-ink transition ml-auto">SEO</button>
-          <button type="button" data-select-vid-tab="${escapeHtml(v.id)}|doctor" class="dash-quick-vid-btn py-1.5 px-2.5 rounded-xl text-[11px] font-semibold bg-ink text-white hover:bg-zinc-800 transition">Doctor</button>
+        <div class="flex items-center justify-between gap-1 pt-1">
+          <div class="flex items-center gap-1 min-w-0">
+            <button id="dashApplyFixBtn" class="py-1.5 px-2 sm:px-2.5 rounded-xl text-[10px] sm:text-[11px] font-bold whitespace-nowrap ${v.applied ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">${v.applied ? 'Applied ✓' : 'Apply to YT'}</button>
+            <button id="dashRegenSeoBtn" class="py-1.5 px-2 sm:px-2.5 rounded-xl text-[10px] sm:text-[11px] font-semibold whitespace-nowrap bg-stone-100 hover:bg-stone-200 text-ink transition">Re-Scan</button>
+            <button id="dashPasteBtn" class="py-1.5 px-2 sm:px-2.5 rounded-xl text-[10px] sm:text-[11px] font-semibold whitespace-nowrap bg-white border border-warmborder hover:bg-stone-50 text-ink transition">Paste AI</button>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" data-select-vid-tab="${escapeHtml(v.id)}|seo" class="dash-quick-vid-btn py-1.5 px-2 sm:px-2.5 rounded-xl text-[10px] sm:text-[11px] font-semibold whitespace-nowrap bg-white border border-warmborder hover:border-ink text-ink transition">SEO</button>
+            <button type="button" data-select-vid-tab="${escapeHtml(v.id)}|doctor" class="dash-quick-vid-btn py-1.5 px-2 sm:px-2.5 rounded-xl text-[10px] sm:text-[11px] font-semibold whitespace-nowrap bg-ink text-white hover:bg-zinc-800 transition">Doctor</button>
+          </div>
         </div>
       </div>
 
