@@ -409,6 +409,10 @@
 // CHANNEL OS — STATE, DEMO DATASET & PERSISTENCE
 // ============================================================================
 const STORAGE_KEY = 'ssiro_yt_os_v1_state';
+const CORE_STORAGE_KEY = 'ssiro_yt_os_v1_core';
+const MEDIA_STORAGE_KEY = 'ssiro_yt_os_v1_media';
+const IDB_NAME = 'ssiro_yt_os_db';
+const IDB_STORE = 'vault';
 const MAX_CONNECTED_CHANNELS = 5;
 
 const REVENUE_RPM_PRESETS = {
@@ -923,137 +927,294 @@ function normalizeCachedVideos(videos = [], channelTypeVersion = 0) {
   return typeof hydrateVideosWithFixHistory === 'function' ? hydrateVideosWithFixHistory(mapped) : mapped;
 }
 
+function openVaultIdb() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') { resolve(null); return; }
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        try {
+          if (!req.result.objectStoreNames.contains(IDB_STORE)) req.result.createObjectStore(IDB_STORE);
+        } catch (e) {}
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+}
+
+async function idbWriteSnapshot(payloadObj) {
+  const db = await openVaultIdb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put({ ts: Date.now(), data: payloadObj }, STORAGE_KEY);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch (e) { resolve(false); }
+  });
+}
+
+async function idbReadSnapshot() {
+  const db = await openVaultIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(STORAGE_KEY);
+      req.onsuccess = () => resolve(req.result?.data || null);
+      req.onerror = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+}
+
+async function idbClearSnapshot() {
+  const db = await openVaultIdb();
+  if (!db) return;
+  try {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).delete(STORAGE_KEY);
+  } catch (e) {}
+}
+
+function applySavedStateObj(saved) {
+  if (!saved || typeof saved !== 'object') return;
+  if (saved.providers && Array.isArray(saved.providers)) {
+    state.providers = AI_PROVIDERS_CATALOG.map(cat => {
+      const match = saved.providers.find(x => x.id === cat.id);
+      const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash'];
+      const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model;
+      const decKey = vaultDecryptStr(match?.apiKey || '');
+      return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? 'ready' : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
+    });
+  }
+  if (typeof saved.autopilot === 'boolean') state.autopilot = saved.autopilot;
+  if (saved.dailySafeCap) state.dailySafeCap = saved.dailySafeCap;
+  if (saved.scheduleHours) state.scheduleHours = saved.scheduleHours;
+  if (saved.oauth) {
+    state.oauth = {
+      ...state.oauth,
+      ...saved.oauth,
+      clientId: vaultDecryptStr(saved.oauth.clientId || ''),
+      ytApiKey: vaultDecryptStr(saved.oauth.ytApiKey || ''),
+      accessToken: '',
+      connected: false
+    };
+  }
+  if (saved.theme) state.theme = saved.theme;
+  if (saved.customLogo) state.customLogo = sanitizeImageUrl(saved.customLogo) || state.customLogo || null;
+  if (saved.hostPhoto) state.thumbLab.hostPhoto = sanitizeImageUrl(saved.hostPhoto) || state.thumbLab.hostPhoto || null;
+  if (Array.isArray(saved.chatMessages) && saved.chatMessages.length) state.chatMessages = saved.chatMessages.slice(-30);
+  if (typeof saved.scriptTopic === 'string') state.scriptTopic = saved.scriptTopic;
+  if (typeof saved.scriptResult === 'string') state.scriptResult = saved.scriptResult;
+  if (typeof saved.radarQuery === 'string') state.radarQuery = saved.radarQuery;
+  if (Array.isArray(saved.radarResults)) state.radarResults = saved.radarResults;
+  if (saved.repurposeMode) state.repurposeMode = saved.repurposeMode;
+  if (saved.repurposeTone) state.repurposeTone = saved.repurposeTone;
+  if (typeof saved.repurposeFocus === 'string') state.repurposeFocus = saved.repurposeFocus;
+  if (saved.repurposePosted && typeof saved.repurposePosted === 'object') state.repurposePosted = saved.repurposePosted;
+  if (saved.repurposeResult) state.repurposeResult = saved.repurposeResult;
+  if (saved.fixHistory && typeof saved.fixHistory === 'object') state.fixHistory = { ...state.fixHistory, ...saved.fixHistory };
+  if (saved.repliedComments && typeof saved.repliedComments === 'object') state.repliedComments = { ...state.repliedComments, ...saved.repliedComments };
+  if (saved.commentScope) state.commentScope = saved.commentScope;
+  if (saved.revenueNiche) state.revenueNiche = saved.revenueNiche;
+  if (saved.revenueCurrency) state.revenueCurrency = saved.revenueCurrency;
+  if (saved.clipperLab && typeof saved.clipperLab === 'object') {
+    state.clipperLab = { ...state.clipperLab, ...saved.clipperLab, localVideoUrl: null, localVideoName: '', previewRange: null };
+  }
+  if (saved.pcEngineUrl) state.pcEngine.url = saved.pcEngineUrl;
+  if (Array.isArray(saved.savedChannels) && saved.savedChannels.length) {
+    state.savedChannels = saved.savedChannels;
+    state.selectedChannel = saved.selectedChannel || saved.savedChannels[0].id;
+    const activeCh = state.savedChannels.find(x => x.id === state.selectedChannel) || state.savedChannels[0];
+    if (activeCh) {
+      state.videos = normalizeCachedVideos(activeCh.videos || [], activeCh.typeVerified || 0);
+      state.selectedVideoId = state.videos[0]?.id || null;
+      state.oauth.channelTitle = activeCh.title || '';
+    }
+  }
+}
+
 function loadState() {
   try {
+    // 1. Always read tiny Core Vault first (keys, OAuth, fixHistory, repliedComments)
+    const rawCore = localStorage.getItem(CORE_STORAGE_KEY);
+    if (rawCore) applySavedStateObj(JSON.parse(rawCore));
+    // 2. Read full localStorage state (channels & videos)
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
-    const saved = JSON.parse(raw);
-    if (saved.providers && Array.isArray(saved.providers)) {
-      state.providers = AI_PROVIDERS_CATALOG.map(cat => {
-        const match = saved.providers.find(x => x.id === cat.id);
-        const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash'];
-        const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model;
-        const decKey = vaultDecryptStr(match?.apiKey || '');
-        return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? 'ready' : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
-      });
-    }
-    if (typeof saved.autopilot === 'boolean') state.autopilot = saved.autopilot;
-    if (saved.dailySafeCap) state.dailySafeCap = saved.dailySafeCap;
-    if (saved.scheduleHours) state.scheduleHours = saved.scheduleHours;
-    if (saved.oauth) {
-      // Never assume OAuth token is still live after reload (GIS tokens are volatile RAM-only)
-      state.oauth = {
-        ...state.oauth,
-        ...saved.oauth,
-        clientId: vaultDecryptStr(saved.oauth.clientId || ''),
-        ytApiKey: vaultDecryptStr(saved.oauth.ytApiKey || ''),
-        accessToken: '',
-        connected: false
-      };
-    }
-    if (saved.theme) state.theme = saved.theme;
-    if (saved.customLogo) state.customLogo = sanitizeImageUrl(saved.customLogo) || null;
-    if (saved.hostPhoto) state.thumbLab.hostPhoto = sanitizeImageUrl(saved.hostPhoto) || null;
-    if (Array.isArray(saved.chatMessages) && saved.chatMessages.length) state.chatMessages = saved.chatMessages.slice(-30);
-    if (typeof saved.scriptTopic === 'string') state.scriptTopic = saved.scriptTopic;
-    if (typeof saved.scriptResult === 'string') state.scriptResult = saved.scriptResult;
-    if (typeof saved.radarQuery === 'string') state.radarQuery = saved.radarQuery;
-    if (Array.isArray(saved.radarResults)) state.radarResults = saved.radarResults;
-    if (saved.repurposeMode) state.repurposeMode = saved.repurposeMode;
-    if (saved.repurposeTone) state.repurposeTone = saved.repurposeTone;
-    if (typeof saved.repurposeFocus === 'string') state.repurposeFocus = saved.repurposeFocus;
-    if (saved.repurposePosted && typeof saved.repurposePosted === 'object') state.repurposePosted = saved.repurposePosted;
-    if (saved.repurposeResult) state.repurposeResult = saved.repurposeResult;
-    if (saved.fixHistory && typeof saved.fixHistory === 'object') state.fixHistory = saved.fixHistory;
-    if (saved.repliedComments && typeof saved.repliedComments === 'object') state.repliedComments = saved.repliedComments;
-    if (saved.commentScope) state.commentScope = saved.commentScope;
-    if (saved.revenueNiche) state.revenueNiche = saved.revenueNiche;
-    if (saved.revenueCurrency) state.revenueCurrency = saved.revenueCurrency;
-    if (saved.clipperLab && typeof saved.clipperLab === 'object') {
-      state.clipperLab = { ...state.clipperLab, ...saved.clipperLab, localVideoUrl: null, localVideoName: '', previewRange: null };
-    }
-    if (saved.pcEngineUrl) state.pcEngine.url = saved.pcEngineUrl;
+    if (raw) applySavedStateObj(JSON.parse(raw));
+    // 3. Read isolated Media cache (hostPhoto / customLogo) so large PNGs never block keys/channels
+    const rawMedia = localStorage.getItem(MEDIA_STORAGE_KEY);
+    if (rawMedia) applySavedStateObj(JSON.parse(rawMedia));
     try {
       const sesPin = sessionStorage.getItem('ssiro_pc_pin');
       if (sesPin) state.pcEngine.pin = sesPin;
     } catch (e) {}
-    if (Array.isArray(saved.savedChannels) && saved.savedChannels.length) {
-      state.savedChannels = saved.savedChannels;
-      state.selectedChannel = saved.selectedChannel || saved.savedChannels[0].id;
-      const activeCh = state.savedChannels.find(x => x.id === state.selectedChannel) || state.savedChannels[0];
-      if (activeCh) {
-        state.videos = normalizeCachedVideos(activeCh.videos || [], activeCh.typeVerified || 0);
-        state.selectedVideoId = state.videos[0]?.id || null;
-        state.oauth.channelTitle = activeCh.title || '';
-      }
-    }
   } catch (e) { /* sandbox-safe fallback */ }
 }
 
-function saveState() {
+async function restoreFromIndexedDbIfNeeded() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      autopilot: state.autopilot,
-      dailySafeCap: state.dailySafeCap,
-      scheduleHours: state.scheduleHours,
-      providers: state.providers.map(p => ({ id: p.id, apiKey: vaultEncryptStr(p.apiKey), model: p.model, enabled: p.enabled })),
-      theme: state.theme,
-      customLogo: state.customLogo,
-      hostPhoto: state.thumbLab.hostPhoto,
-      selectedChannel: state.selectedChannel,
-      chatMessages: (state.chatMessages || []).slice(-30),
-      scriptTopic: state.scriptTopic,
-      scriptResult: (state.scriptResult || '').slice(0, 8000),
-      radarQuery: state.radarQuery,
-      radarResults: (state.radarResults || []).slice(0, 6),
-      repurposeMode: state.repurposeMode,
-      repurposeTone: state.repurposeTone,
-      repurposeFocus: (state.repurposeFocus || '').slice(0, 140),
-      repurposePosted: Object.fromEntries(Object.entries(state.repurposePosted || {}).slice(-7)),
-      repurposeResult: state.repurposeResult,
-      fixHistory: state.fixHistory || {},
-      repliedComments: Object.fromEntries(Object.entries(state.repliedComments || {}).slice(-250)),
-      commentScope: state.commentScope || 'channel',
-      pcEngineUrl: state.pcEngine.url,
-      clipperLab: {
-        platform: state.clipperLab.platform,
-        outputDir: state.clipperLab.outputDir,
-        sourceUrl: state.clipperLab.sourceUrl,
-        clipFormat: state.clipperLab.clipFormat,
-        compressTargetMb: state.clipperLab.compressTargetMb,
-        voicePolish: state.clipperLab.voicePolish,
-        watermarkText: state.clipperLab.watermarkText || '',
-        burnCaptions: Boolean(state.clipperLab.burnCaptions),
-        fadeEdges: state.clipperLab.fadeEdges !== false,
-        studioTimestamps: state.clipperLab.studioTimestamps,
-        smartBleep: state.clipperLab.smartBleep,
-        autoRecommendStyle: state.clipperLab.autoRecommendStyle,
-        selectedSkills: state.clipperLab.selectedSkills
-      },
-      revenueNiche: state.revenueNiche,
-      revenueCurrency: state.revenueCurrency,
-      savedChannels: state.savedChannels.map(ch => ({
-        id: ch.id,
-        title: ch.title,
-        email: ch.email || '',
-        avatar: ch.avatar || '',
-        subs: ch.subs || '',
-        typeVerified: ch.typeVerified || 0,
-        realAnalytics: ch.realAnalytics || null,
-        channelBrain: ch.channelBrain || null,
-        auditHistory: (ch.auditHistory || []).slice(-14),
-        videos: (ch.videos || []).slice(0, 150).map(vid => ({ ...vid, transcript: String(vid.transcript || '').slice(0, 2500) }))
-      })),
-      oauth: {
-        clientId: vaultEncryptStr(state.oauth.clientId),
-        ytApiKey: vaultEncryptStr(state.oauth.ytApiKey),
-        quickHandle: state.oauth.quickHandle,
-        connected: false,
-        channelTitle: state.oauth.channelTitle
-      }
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+    const idbData = await idbReadSnapshot();
+    if (!idbData) return;
+    const curKeys = state.providers.filter(p => (p.apiKey || '').trim().length > 6).length;
+    const idbKeys = (idbData.providers || []).filter(p => vaultDecryptStr(p.apiKey || '').trim().length > 6).length;
+    const needChannels = (!state.savedChannels || state.savedChannels.length === 0) && (idbData.savedChannels || []).length > 0;
+    const needKeys = curKeys === 0 && idbKeys > 0;
+    const needOauth = !state.oauth.clientId && Boolean(idbData.oauth?.clientId);
+    const needMedia = (!state.thumbLab.hostPhoto && Boolean(idbData.hostPhoto)) || (!state.customLogo && Boolean(idbData.customLogo));
+    const needHist = Object.keys(state.fixHistory || {}).length === 0 && Object.keys(idbData.fixHistory || {}).length > 0;
+    if (needChannels || needKeys || needOauth || needMedia || needHist) {
+      applySavedStateObj(idbData);
+      saveState();
+      renderAll();
+      if (needChannels || needKeys) showToast('📱 Phone Vault restored safely from IndexedDB backup!');
+    }
+  } catch (e) {}
+}
+
+function buildCompactVideoForStorage(vid, descLimit = 420) {
+  const defTx = 'Paste video transcript here for AI timestamp clipping...';
+  const sameOptDesc = !vid.optimizedDescription || vid.optimizedDescription === vid.description;
+  const out = {
+    id: vid.id,
+    channelId: vid.channelId,
+    categoryId: vid.categoryId,
+    defaultLanguage: vid.defaultLanguage,
+    defaultAudioLanguage: vid.defaultAudioLanguage,
+    thumbUrl: vid.thumbUrl,
+    isLive: vid.isLive,
+    liveConfirmed: vid.liveConfirmed,
+    typeVerified: vid.typeVerified,
+    title: vid.title,
+    optimizedTitle: vid.optimizedTitle,
+    description: String(vid.description || '').slice(0, descLimit),
+    tags: (vid.tags || []).slice(0, 15),
+    optimizedTags: (vid.optimizedTags || []).slice(0, 15),
+    views: vid.views,
+    likes: vid.likes,
+    commentCount: vid.commentCount,
+    ctr: vid.ctr,
+    ctrEstimated: vid.ctrEstimated,
+    avgRetention: vid.avgRetention,
+    publishedAt: vid.publishedAt,
+    duration: vid.duration,
+    type: vid.type,
+    healthScore: vid.healthScore,
+    status: vid.status,
+    issues: (vid.issues || []).slice(0, 4),
+    applied: vid.applied,
+    lastEditedAt: vid.lastEditedAt
+  };
+  if (!sameOptDesc) out.optimizedDescription = String(vid.optimizedDescription).slice(0, descLimit);
+  if (vid.transcript && vid.transcript !== defTx) out.transcript = String(vid.transcript).slice(0, 1200);
+  return out;
+}
+
+function saveState() {
+  const corePayload = {
+    autopilot: state.autopilot,
+    dailySafeCap: state.dailySafeCap,
+    scheduleHours: state.scheduleHours,
+    providers: state.providers.map(p => ({ id: p.id, apiKey: vaultEncryptStr(p.apiKey), model: p.model, enabled: p.enabled })),
+    theme: state.theme,
+    selectedChannel: state.selectedChannel,
+    repurposeMode: state.repurposeMode,
+    repurposeTone: state.repurposeTone,
+    repurposeFocus: (state.repurposeFocus || '').slice(0, 140),
+    repurposePosted: Object.fromEntries(Object.entries(state.repurposePosted || {}).slice(-7)),
+    fixHistory: state.fixHistory || {},
+    repliedComments: Object.fromEntries(Object.entries(state.repliedComments || {}).slice(-250)),
+    commentScope: state.commentScope || 'channel',
+    pcEngineUrl: state.pcEngine.url,
+    revenueNiche: state.revenueNiche,
+    revenueCurrency: state.revenueCurrency,
+    oauth: {
+      clientId: vaultEncryptStr(state.oauth.clientId),
+      ytApiKey: vaultEncryptStr(state.oauth.ytApiKey),
+      quickHandle: state.oauth.quickHandle,
+      connected: false,
+      channelTitle: state.oauth.channelTitle
+    }
+  };
+  const fullChannelsForIdb = state.savedChannels.map(ch => ({
+    id: ch.id,
+    title: ch.title,
+    email: ch.email || '',
+    avatar: ch.avatar || '',
+    subs: ch.subs || '',
+    typeVerified: ch.typeVerified || 0,
+    realAnalytics: ch.realAnalytics || null,
+    channelBrain: ch.channelBrain || null,
+    auditHistory: (ch.auditHistory || []).slice(-14),
+    videos: (ch.videos || []).slice(0, 200).map(vid => buildCompactVideoForStorage(vid, 1500))
+  }));
+  const fullIdbPayload = {
+    ...corePayload,
+    customLogo: state.customLogo,
+    hostPhoto: state.thumbLab.hostPhoto,
+    chatMessages: (state.chatMessages || []).slice(-30),
+    scriptTopic: state.scriptTopic,
+    scriptResult: (state.scriptResult || '').slice(0, 8000),
+    radarQuery: state.radarQuery,
+    radarResults: (state.radarResults || []).slice(0, 6),
+    repurposeResult: state.repurposeResult,
+    clipperLab: {
+      platform: state.clipperLab.platform,
+      outputDir: state.clipperLab.outputDir,
+      sourceUrl: state.clipperLab.sourceUrl,
+      clipFormat: state.clipperLab.clipFormat,
+      compressTargetMb: state.clipperLab.compressTargetMb,
+      voicePolish: state.clipperLab.voicePolish,
+      watermarkText: state.clipperLab.watermarkText || '',
+      burnCaptions: Boolean(state.clipperLab.burnCaptions),
+      fadeEdges: state.clipperLab.fadeEdges !== false,
+      studioTimestamps: state.clipperLab.studioTimestamps,
+      smartBleep: state.clipperLab.smartBleep,
+      autoRecommendStyle: state.clipperLab.autoRecommendStyle,
+      selectedSkills: state.clipperLab.selectedSkills
+    },
+    savedChannels: fullChannelsForIdb
+  };
+
+  // Mirror complete state in IndexedDB (high capacity & survives mobile localStorage pressure)
+  idbWriteSnapshot(fullIdbPayload).catch(() => {});
+
+  // Guarantee Core Vault (API Keys, OAuth Client ID, Fix History) saves FIRST in localStorage
+  try { localStorage.setItem(CORE_STORAGE_KEY, JSON.stringify(corePayload)); } catch (e) {}
+
+  // Save base64 images separately so quota overflow on a large photo never kills API keys or channels
+  try {
+    localStorage.setItem(MEDIA_STORAGE_KEY, JSON.stringify({
+      customLogo: state.customLogo || null,
+      hostPhoto: state.thumbLab.hostPhoto || null
     }));
-  } catch (e) {
-    showToast('Browser storage full — please clear old cache or use smaller logo/photo.', 'error');
+  } catch (e) { /* keep in IndexedDB if too large for localStorage */ }
+
+  // Save slimmed main state to localStorage with automatic progressive video cap if quota is tight
+  const lsPayload = {
+    ...fullIdbPayload,
+    customLogo: null,
+    hostPhoto: null,
+    savedChannels: state.savedChannels.map(ch => ({
+      ...fullChannelsForIdb.find(x => x.id === ch.id),
+      videos: (ch.videos || []).slice(0, 80).map(vid => buildCompactVideoForStorage(vid, 360))
+    }))
+  };
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(lsPayload));
+  } catch (e1) {
+    try {
+      lsPayload.savedChannels = lsPayload.savedChannels.map(ch => ({
+        ...ch,
+        videos: (ch.videos || []).slice(0, 30).map(vid => buildCompactVideoForStorage(vid, 120))
+      }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(lsPayload));
+    } catch (e2) {
+      // Core Vault + IndexedDB still preserved safely!
+    }
   }
 }
 
@@ -1328,7 +1489,7 @@ function getVideoFixStatus(v, fixEntry = null) {
       verdict: 'unfixed',
       verdictLabel: 'Pending Review',
       verdictTone: 'amber',
-      needsRecheck: true
+      needsRecheck: false
     };
   }
   const fixedMs = new Date(rec.fixedAt || Date.now()).getTime();
@@ -1425,8 +1586,9 @@ function getAutoFixQueueVideos(videos = state.videos) {
     if (v.applied && !st.needsRecheck) return false;
     const win = evaluateVideoActionWindow(v, avgViews);
     if (win.code === 'cooldown' || win.code === 'winner' || win.code === 'testing') return false;
-    const hasProblem = v.status === 'critical' || (v.healthScore || 0) < 76 || (v.issues || []).some(i => /low|weak|missing|drop|no chapters|ctr/i.test(i));
-    return hasProblem || st.needsRecheck;
+    const realIssues = (v.issues || []).filter(i => i !== 'Healthy Metadata' && !i.startsWith('Updated by') && !i.startsWith('SEO Score'));
+    const hasProblem = v.status === 'critical' || (v.healthScore || 0) < 70 || realIssues.some(i => /low|weak|missing|drop|needs seo|review hook|ctr/i.test(i));
+    return hasProblem || Boolean(st.needsRecheck);
   });
 }
 
@@ -5129,21 +5291,26 @@ function renderDashboardView() {
       </button>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <div class="lg:col-span-6 bento-card p-4 sm:p-5 flex flex-col justify-between gap-4">
-        <div class="space-y-3.5">
-          <div class="flex items-center justify-between">
-            <h2 class="text-sm font-bold text-ink flex items-center gap-2">
-              <span class="w-2 h-2 rounded-full bg-crimson"></span> Video Diagnosis &amp; Auto-Fix
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+      <div class="lg:col-span-6 bento-card p-4 sm:p-5 flex flex-col justify-between gap-3.5">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-ink flex items-center gap-2 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-crimson shrink-0"></span>
+              <span class="truncate">${state.videos[0]?.id === v.id ? 'Latest Video Diagnosis' : 'Video Diagnosis & Auto-Fix'}</span>
+              ${state.videos[0]?.id === v.id ? '<span class="px-2 py-0.5 rounded-full bg-crimson text-white text-[9px] font-extrabold uppercase tracking-wider shrink-0">Latest</span>' : ''}
             </h2>
-            <span class="text-xs font-bold px-2 py-0.5 rounded-lg ${v.healthScore >= 75 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-crimson'}">Health ${v.healthScore}/100</span>
+            <span class="text-xs font-bold px-2.5 py-0.5 rounded-lg shrink-0 ${v.healthScore >= 75 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-crimson'}">Health ${v.healthScore}/100</span>
           </div>
-          <div class="space-y-3">
-            <div id="dashThumbInspectBtn" class="cursor-pointer rounded-xl overflow-hidden hover:ring-2 hover:ring-crimson transition" title="क्लिक करके पूरा थंबनेल और VidIQ स्टेटस देखें">
+          <div class="space-y-2.5">
+            <div id="dashThumbInspectBtn" class="cursor-pointer rounded-2xl overflow-hidden hover:ring-2 hover:ring-crimson transition" title="क्लिक करके पूरा थंबनेल और VidIQ स्टेटस देखें">
               ${renderThumbnailArt(v, v.applied, false)}
             </div>
             <div class="flex flex-wrap gap-1.5 content-start">
-              ${v.issues.map(iss => `<span class="text-[11px] font-semibold px-2.5 py-1 rounded-lg ${v.applied ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${escapeHtml(iss)}</span>`).join('')}
+              ${v.issues.map(iss => {
+                const isOk = v.applied || iss === 'Healthy Metadata' || iss.startsWith('Updated by');
+                return `<span class="text-[11px] font-semibold px-2.5 py-1 rounded-lg ${isOk ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${escapeHtml(iss)}</span>`;
+              }).join('')}
             </div>
           </div>
           ${(() => {
@@ -5155,32 +5322,52 @@ function renderDashboardView() {
                 <div class="font-bold">${escapeHtml(win.badge)}</div>
                 <div class="opacity-90">${escapeHtml(win.reason)}</div>
               </div>
-              <div class="rounded-xl bg-[#F7F6F2] border border-warmborder p-3 space-y-2.5">
-                <div><div class="text-[10px] font-bold uppercase tracking-wider text-muted">Current Title</div><div class="text-xs text-ink mt-0.5">${escapeHtml(v.title)}</div></div>
+              <div class="rounded-xl bg-[#F7F6F2] border border-warmborder p-3 space-y-2">
+                <div><div class="text-[10px] font-bold uppercase tracking-wider text-muted">Current Title</div><div class="text-xs font-medium text-ink mt-0.5">${escapeHtml(v.title)}</div></div>
                 <div class="pt-2 border-t border-warmborder">
                   <div class="text-[10px] font-bold uppercase tracking-wider ${hasDiff ? 'text-emerald-700' : 'text-muted'}">${hasDiff ? 'AI Suggested Upgrade' : 'Status'}</div>
-                  <div class="text-xs font-bold text-ink mt-0.5">${hasDiff ? escapeHtml(v.optimizedTitle) : (win.shouldEdit ? 'Click Re-Scan to generate a fresh higher-CTR title' : 'No title change needed right now')}</div>
+                  <div class="text-xs font-bold text-ink mt-0.5">${hasDiff ? escapeHtml(v.optimizedTitle) : (win.shouldEdit ? 'Click Re-Scan to generate a fresh higher-CTR title' : 'Title & tags look solid right now')}</div>
                 </div>
               </div>
             `;
           })()}
         </div>
-        <div class="flex flex-wrap gap-1.5">
+        <div class="flex flex-wrap items-center gap-1.5 pt-1">
           <button id="dashApplyFixBtn" class="py-1.5 px-3 rounded-xl text-[11px] font-bold ${v.applied ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">${v.applied ? 'Applied ✓' : 'Apply to YT'}</button>
           <button id="dashRegenSeoBtn" class="py-1.5 px-3 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink transition">Re-Scan</button>
           <button id="dashPasteBtn" class="py-1.5 px-3 rounded-xl text-[11px] font-semibold bg-white border border-warmborder hover:bg-stone-50 text-ink transition">Paste AI</button>
+          <button type="button" data-select-vid-tab="${escapeHtml(v.id)}|seo" class="dash-quick-vid-btn py-1.5 px-2.5 rounded-xl text-[11px] font-semibold bg-white border border-warmborder hover:border-ink text-ink transition ml-auto">SEO</button>
+          <button type="button" data-select-vid-tab="${escapeHtml(v.id)}|doctor" class="dash-quick-vid-btn py-1.5 px-2.5 rounded-xl text-[11px] font-semibold bg-ink text-white hover:bg-zinc-800 transition">Doctor</button>
         </div>
       </div>
 
-      <div class="lg:col-span-6 flex flex-col gap-4">
-        <div class="bento-card p-4 sm:p-5 space-y-3">
+      <div class="lg:col-span-6 flex flex-col gap-4 h-full">
+        <div class="bento-card p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
           <div class="flex items-center justify-between gap-2">
             <div><h2 class="text-sm font-bold text-ink">${v.type === 'Live' || v.type === 'Live Stream' ? 'Live Stream Cut &amp; Viral Shorts' : v.type === 'Short' ? 'Short Retention &amp; Clip Breakdown' : 'Video Retention Curve &amp; Clips'}</h2><p class="text-[11px] text-muted">Audience Retention Curve (${escapeHtml(v.type || 'Video')} • ${escapeHtml(v.duration || '0:00')})</p></div>
             <button id="dashGoClipperBtn" class="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800 transition shrink-0">FFmpeg Clips</button>
           </div>
-          <div class="relative h-44 w-full"><canvas id="dashRetentionCanvas"></canvas></div>
+          <div class="grid grid-cols-4 gap-2 text-center">
+            <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+              <div class="text-[10px] text-muted">Views</div>
+              <div class="text-xs sm:text-sm font-extrabold text-ink">${Number(v.views || 0).toLocaleString()}</div>
+            </div>
+            <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+              <div class="text-[10px] text-muted">CTR</div>
+              <div class="text-xs sm:text-sm font-extrabold text-ink">${v.ctr || 0}%</div>
+            </div>
+            <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+              <div class="text-[10px] text-muted">Retention</div>
+              <div class="text-xs sm:text-sm font-extrabold text-ink">${v.avgRetention || 0}%</div>
+            </div>
+            <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+              <div class="text-[10px] text-muted">Score</div>
+              <div class="text-xs sm:text-sm font-extrabold text-emerald-700">${computeVideoPerformanceScore(v)}/100</div>
+            </div>
+          </div>
+          <div class="relative flex-1 min-h-[210px] lg:min-h-[260px] w-full"><canvas id="dashRetentionCanvas"></canvas></div>
         </div>
-        <div class="bento-card p-4 flex items-center justify-between gap-3">
+        <div class="bento-card p-4 shrink-0 flex items-center justify-between gap-3">
           <div><div class="text-xs font-bold text-ink">Thumbnail Studio (A/B/C)</div><p class="text-[11px] text-muted">Build &amp; test 3 variations for this video.</p></div>
           <button id="dashOpenThumbLab" class="px-3 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 shrink-0">Open Thumbnail Lab</button>
         </div>
@@ -5189,8 +5376,6 @@ function renderDashboardView() {
 
     ${(() => {
       const sortedRecent = [...state.videos].sort((a, b) => new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0));
-      const latestVid = sortedRecent[0] || v;
-      const latestPosterUrl = latestVid.thumbUrl || `https://i.ytimg.com/vi/${latestVid.id}/maxresdefault.jpg`;
       const showIdx = ((state.dashShowcaseIdx || 0) % Math.max(1, sortedRecent.length));
       const showcaseSlice = [];
       for (let i = 0; i < Math.min(3, sortedRecent.length); i++) showcaseSlice.push(sortedRecent[(showIdx + i) % sortedRecent.length]);
@@ -5200,49 +5385,7 @@ function renderDashboardView() {
       for (let i = 0; i < Math.min(3, fixQueue.length); i++) fixSlice.push(fixQueue[(fixIdx + i) % fixQueue.length]);
 
       return `
-        <!-- 1. RECENT VIDEO — LARGE HERO POSTER -->
-        <div class="bento-card overflow-hidden">
-          <div class="grid grid-cols-1 lg:grid-cols-12">
-            <div class="lg:col-span-7 relative bg-black aspect-video overflow-hidden group cursor-pointer" data-select-vid-tab="${escapeHtml(latestVid.id)}|doctor">
-              <img src="${escapeHtml(latestPosterUrl)}" alt="${escapeHtml(latestVid.title)}" class="w-full h-full object-cover group-hover:scale-[1.02] transition duration-500" onerror="this.src='https://i.ytimg.com/vi/${escapeHtml(latestVid.id)}/hqdefault.jpg'" />
-              <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent flex flex-col justify-between p-4">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="px-2.5 py-1 rounded-full bg-crimson text-white text-[10px] font-extrabold uppercase tracking-wider shadow">Latest Release • ${escapeHtml(latestVid.type || 'Video')}</span>
-                  <span class="px-2.5 py-1 rounded-full bg-black/70 text-white text-[11px] font-bold backdrop-blur-sm">Health ${latestVid.healthScore}/100</span>
-                </div>
-                <div class="text-white space-y-1">
-                  <div class="text-sm sm:text-lg font-extrabold leading-snug line-clamp-2 drop-shadow">${escapeHtml(latestVid.title)}</div>
-                  <div class="text-[11px] text-white/80 flex flex-wrap items-center gap-3">
-                    <span>👁️ ${Number(latestVid.views || 0).toLocaleString()} views</span>
-                    <span>• CTR ${latestVid.ctr || 0}%</span>
-                    <span>• Retention ${latestVid.avgRetention || 0}%</span>
-                    <span>• Score ${computeVideoPerformanceScore(latestVid)}/100</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="lg:col-span-5 p-4 sm:p-5 flex flex-col justify-between gap-4 bg-[#F7F6F2]/50">
-              <div class="space-y-2.5">
-                <div class="flex items-center justify-between">
-                  <span class="text-[10px] font-bold uppercase tracking-wider text-crimson">Recent Video Spotlight</span>
-                  <span class="text-[10px] text-muted">${latestVid.publishedAt ? new Date(latestVid.publishedAt).toLocaleDateString() : 'Latest Sync'}</span>
-                </div>
-                <h3 class="text-sm font-bold text-ink leading-snug">${escapeHtml(latestVid.title)}</h3>
-                <div class="flex flex-wrap gap-1.5">
-                  ${(latestVid.issues || []).slice(0, 4).map(iss => `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-white border border-warmborder text-ink">${escapeHtml(iss)}</span>`).join('')}
-                </div>
-              </div>
-              <div class="grid grid-cols-2 gap-2 pt-2 border-t border-warmborder">
-                <button type="button" data-select-vid-tab="${escapeHtml(latestVid.id)}|doctor" class="dash-quick-vid-btn py-2 px-3 rounded-xl bg-ink text-white text-[11px] font-bold hover:bg-zinc-800 transition">🩺 Doctor X-Ray</button>
-                <button type="button" data-select-vid-tab="${escapeHtml(latestVid.id)}|seo" class="dash-quick-vid-btn py-2 px-3 rounded-xl bg-crimson text-white text-[11px] font-bold hover:bg-red-600 transition">✏️ SEO Fix</button>
-                <button type="button" data-select-vid-tab="${escapeHtml(latestVid.id)}|thumbnail" class="dash-quick-vid-btn py-2 px-3 rounded-xl bg-white border border-warmborder text-ink text-[11px] font-bold hover:border-ink transition">🖼️ Thumb Lab</button>
-                <button type="button" data-select-vid-tab="${escapeHtml(latestVid.id)}|repurpose" class="dash-quick-vid-btn py-2 px-3 rounded-xl bg-white border border-warmborder text-ink text-[11px] font-bold hover:border-ink transition">📣 Social</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 2. MOVING CHANNEL VIDEOS SHOWCASE (AUTO-CYCLES EVERY FEW SECONDS) -->
+        <!-- 1. MOVING CHANNEL VIDEOS FEED (RIGHT BELOW BALANCED BENTO, NO DUPLICATE POSTER) -->
         <div id="dashMovingVideos" class="bento-card p-3.5 sm:p-4 space-y-3">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
@@ -5255,7 +5398,7 @@ function renderDashboardView() {
               <button type="button" id="dashShowcaseNext" class="w-7 h-7 rounded-lg bg-[#F7F6F2] border border-warmborder hover:border-ink text-xs font-bold">›</button>
             </div>
           </div>
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 ssiro-slide-in">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 ssiro-slide-in">
             ${showcaseSlice.map(sv => {
               const st = getVideoFixStatus(sv);
               return `
@@ -5275,7 +5418,7 @@ function renderDashboardView() {
           </div>
         </div>
 
-        <!-- 3. COMPACT MOVING FIX-QUEUE STRIP (EXCLUDES ALREADY-FIXED IN 14D COOLDOWN) -->
+        <!-- 2. COMPACT MOVING FIX-QUEUE STRIP (ONLY GENUINELY WEAK VIDEOS OUTSIDE 14D COOLDOWN) -->
         <div id="dashFixQueueSection" class="bento-card p-3.5 sm:p-4 space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
@@ -5293,29 +5436,33 @@ function renderDashboardView() {
           </div>
 
           ${fixQueue.length ? `
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 ssiro-slide-in">
-              ${fixSlice.map(fv => `
-                <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-crimson transition space-y-2 min-w-0">
-                  <div class="flex items-start gap-2.5">
-                    <img src="${escapeHtml(fv.thumbUrl || `https://i.ytimg.com/vi/${fv.id}/mqdefault.jpg`)}" alt="" class="w-20 aspect-video rounded-lg object-cover shrink-0 bg-black" />
-                    <div class="min-w-0 flex-1">
-                      <div class="text-[11px] font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(fv.title)}</div>
-                      <div class="mt-1 flex items-center gap-1.5 text-[10px]">
-                        <span class="font-bold text-crimson">Health ${fv.healthScore}/100</span>
-                        <span class="text-muted">• CTR ${fv.ctr || 0}%</span>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 ssiro-slide-in">
+              ${fixSlice.map(fv => {
+                const realIss = (fv.issues || []).filter(i => i !== 'Healthy Metadata' && !i.startsWith('Updated by'));
+                const displayIss = realIss.length ? realIss : [`Health ${fv.healthScore}/100 Low`];
+                return `
+                  <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-crimson transition space-y-2 min-w-0">
+                    <div class="flex items-start gap-2.5">
+                      <img src="${escapeHtml(fv.thumbUrl || `https://i.ytimg.com/vi/${fv.id}/mqdefault.jpg`)}" alt="" class="w-20 aspect-video rounded-lg object-cover shrink-0 bg-black" />
+                      <div class="min-w-0 flex-1">
+                        <div class="text-[11px] font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(fv.title)}</div>
+                        <div class="mt-1 flex items-center gap-1.5 text-[10px]">
+                          <span class="font-bold text-crimson">Health ${fv.healthScore}/100</span>
+                          <span class="text-muted">• CTR ${fv.ctr || 0}%</span>
+                        </div>
                       </div>
                     </div>
+                    <div class="flex flex-wrap gap-1">
+                      ${displayIss.slice(0, 2).map(iss => `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-red-50 text-crimson border border-red-200 truncate max-w-[140px]">${escapeHtml(iss)}</span>`).join('')}
+                    </div>
+                    <div class="flex items-center gap-1.5 pt-1 border-t border-warmborder/70">
+                      <button type="button" data-dash-fix-now="${escapeHtml(fv.id)}" class="dash-fix-now-btn flex-1 py-1 px-2 rounded-lg bg-crimson text-white text-[10px] font-bold hover:bg-red-600 transition">Fix Now</button>
+                      <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|seo" class="dash-quick-vid-btn py-1 px-2 rounded-lg bg-white border border-warmborder text-ink text-[10px] font-bold hover:border-ink">SEO</button>
+                      <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|thumbnail" class="dash-quick-vid-btn py-1 px-2 rounded-lg bg-white border border-warmborder text-ink text-[10px] font-bold hover:border-ink">Thumb</button>
+                    </div>
                   </div>
-                  <div class="flex flex-wrap gap-1">
-                    ${(fv.issues || []).slice(0, 2).map(iss => `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-red-50 text-crimson border border-red-200 truncate max-w-[140px]">${escapeHtml(iss)}</span>`).join('')}
-                  </div>
-                  <div class="flex items-center gap-1.5 pt-1 border-t border-warmborder/70">
-                    <button type="button" data-dash-fix-now="${escapeHtml(fv.id)}" class="dash-fix-now-btn flex-1 py-1 px-2 rounded-lg bg-crimson text-white text-[10px] font-bold hover:bg-red-600 transition">Fix Now</button>
-                    <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|seo" class="dash-quick-vid-btn py-1 px-2 rounded-lg bg-white border border-warmborder text-ink text-[10px] font-bold hover:border-ink">SEO</button>
-                    <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|thumbnail" class="dash-quick-vid-btn py-1 px-2 rounded-lg bg-white border border-warmborder text-ink text-[10px] font-bold hover:border-ink">Thumb</button>
-                  </div>
-                </div>
-              `).join('')}
+                `;
+              }).join('')}
             </div>
           ` : `
             <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -8872,13 +9019,21 @@ function bindViewEvents() {
   });
   const wipeBtn = document.getElementById('wipeAllDataBtn');
   if (wipeBtn) wipeBtn.addEventListener('click', () => {
-    try { localStorage.removeItem(STORAGE_KEY); sessionStorage.removeItem('ssiro_pc_pin'); } catch (e) {}
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(CORE_STORAGE_KEY);
+      localStorage.removeItem(MEDIA_STORAGE_KEY);
+      sessionStorage.removeItem('ssiro_pc_pin');
+    } catch (e) {}
+    idbClearSnapshot();
     state.providers.forEach(p => { p.apiKey = ''; p.status = 'idle'; });
     state.oauth = { clientId: '', accessToken: '', connected: false, channelTitle: '', ytApiKey: '', quickHandle: '' };
     state.customLogo = null;
     state.thumbLab.hostPhoto = null;
     state.savedChannels = [];
     state.videos = [];
+    state.fixHistory = {};
+    state.repliedComments = {};
     state.chatMessages = [];
     showToast('All local app data wiped cleanly!');
     renderAll();
@@ -10857,6 +11012,7 @@ try {
   }
 } catch (e) { /* ignore invalid hash */ }
 renderAll();
+restoreFromIndexedDbIfNeeded();
 let deferredPwaPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
