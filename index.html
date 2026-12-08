@@ -1129,16 +1129,23 @@ async function restoreFromIndexedDbIfNeeded() {
     const needOauth = !state.oauth.clientId && Boolean(idbData.oauth?.clientId);
     const needMedia = (!state.thumbLab.hostPhoto && Boolean(idbData.hostPhoto)) || (!state.customLogo && Boolean(idbData.customLogo));
     const needHist = Object.keys(state.fixHistory || {}).length === 0 && Object.keys(idbData.fixHistory || {}).length > 0;
-    if (needChannels || needKeys || needOauth || needMedia || needHist) {
+    const idbHasFullerDesc = (idbData.savedChannels || []).some(ic => {
+      const sc = (state.savedChannels || []).find(x => x.id === ic.id);
+      return sc && (ic.videos || []).some(iv => {
+        const sv = (sc.videos || []).find(v => v.id === iv.id);
+        return sv && String(iv.description || '').length > String(sv.description || '').length + 40;
+      });
+    });
+    if (needChannels || needKeys || needOauth || needMedia || needHist || idbHasFullerDesc) {
       applySavedStateObj(idbData);
-      saveState();
+      if (needChannels || needKeys || needOauth || needMedia || needHist) saveState();
       renderAll();
       if (needChannels || needKeys) showToast('📱 Phone Vault restored safely from IndexedDB backup!');
     }
   } catch (e) {}
 }
 
-function buildCompactVideoForStorage(vid, descLimit = 420) {
+function buildCompactVideoForStorage(vid, descLimit = 5000) {
   const defTx = 'Paste video transcript here for AI timestamp clipping...';
   const sameOptDesc = !vid.optimizedDescription || vid.optimizedDescription === vid.description;
   const out = {
@@ -1153,6 +1160,7 @@ function buildCompactVideoForStorage(vid, descLimit = 420) {
     typeVerified: vid.typeVerified,
     title: vid.title,
     optimizedTitle: vid.optimizedTitle,
+    aiSuggestedTitle: vid.aiSuggestedTitle || '',
     description: String(vid.description || '').slice(0, descLimit),
     tags: (vid.tags || []).slice(0, 15),
     optimizedTags: (vid.optimizedTags || []).slice(0, 15),
@@ -1247,7 +1255,7 @@ function saveState() {
     realAnalytics: ch.realAnalytics || null,
     channelBrain: ch.channelBrain || null,
     auditHistory: (ch.auditHistory || []).slice(-14),
-    videos: (ch.videos || []).slice(0, 200).map(vid => buildCompactVideoForStorage(vid, 1500))
+    videos: (ch.videos || []).slice(0, 200).map(vid => buildCompactVideoForStorage(vid, 5000))
   }));
   const fullIdbPayload = {
     ...corePayload,
@@ -1298,7 +1306,7 @@ function saveState() {
     hostPhoto: null,
     savedChannels: state.savedChannels.map(ch => ({
       ...fullChannelsForIdb.find(x => x.id === ch.id),
-      videos: (ch.videos || []).slice(0, 80).map(vid => buildCompactVideoForStorage(vid, 360))
+      videos: (ch.videos || []).slice(0, 80).map(vid => buildCompactVideoForStorage(vid, 2500))
     }))
   };
   try {
@@ -7437,8 +7445,9 @@ function renderSeoView() {
   const tg = state.seoToggles || { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false };
   const tagsChanged = Array.isArray(v.optimizedTags) && v.optimizedTags.length > 0 && JSON.stringify(v.optimizedTags) !== JSON.stringify(v.tags || []);
   const displayNewTags = tagsChanged ? v.optimizedTags : [];
+  const afterDescText = v.optimizedDescription || v.aiSuggestedDescription || '';
   const pushOk = (state.seoPushSuccess && state.seoPushSuccess.videoId === v.id) ? state.seoPushSuccess : null;
-  const descLinesCount = Math.max(8, Math.ceil((v.optimizedDescription || '').length / 54) + ((v.optimizedDescription || '').match(/\n/g) || []).length + 1);
+  const descLinesCount = Math.max(8, Math.ceil(afterDescText.length / 54) + (afterDescText.match(/\n/g) || []).length + 1);
   const tagLinesCount = Math.max(3, Math.ceil((displayNewTags.join(', ')).length / 54) + 1);
 
   return `
@@ -7503,7 +7512,7 @@ function renderSeoView() {
             <label class="text-[11px] font-semibold text-muted">Title (${(v.title || '').length})</label>
             <span class="text-[10px] font-bold ${beforeAudit.titleScore >= 80 ? 'text-emerald-700' : beforeAudit.titleScore >= 56 ? 'text-amber-700' : 'text-crimson'}">${beforeAudit.titleScore}/100 • ${beforeAudit.titleVerdict}</span>
           </div>
-          <div class="mt-1 p-3 rounded-xl bg-stone-50 border border-warmborder text-xs text-ink leading-relaxed break-words">${escapeHtml(v.title)}</div>
+          <div class="mt-1 p-3 rounded-xl bg-stone-50 border border-warmborder text-xs text-ink leading-relaxed whitespace-pre-wrap break-words">${escapeHtml(v.title)}</div>
           ${beforeAudit.titleIssues.length ? `<div class="mt-1 text-[10px] text-amber-800">Fix: ${escapeHtml(beforeAudit.titleIssues.join(' • '))}</div>` : ''}
         </div>
         <div>
@@ -7541,16 +7550,22 @@ function renderSeoView() {
             <label class="text-[11px] font-semibold text-ink">Title</label>
             <span id="seoTitleRankBadge" class="text-[10px] font-bold ${afterAudit.titleScore >= 80 ? 'text-emerald-700' : afterAudit.titleScore >= 56 ? 'text-amber-700' : 'text-crimson'}">${afterAudit.titleVerdict} ${afterAudit.titleScore}/100</span>
           </div>
+          ${(v.aiSuggestedTitle && v.aiSuggestedTitle !== v.optimizedTitle) ? `
+            <div class="mt-1 mb-1.5 p-2 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-emerald-950 leading-snug break-words">✨ <strong>AI Suggest:</strong> ${escapeHtml(v.aiSuggestedTitle)}</span>
+              <button type="button" id="applyAiSuggestedTitleBtn" class="px-2.5 py-1 rounded-lg bg-emeraldpro text-white text-[10px] font-bold shrink-0 hover:bg-emerald-600">Apply</button>
+            </div>
+          ` : ''}
           <textarea id="seoTitleInput" rows="2" class="seo-autogrow mt-1 w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs font-semibold leading-snug resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(v.optimizedTitle)}</textarea>
         </div>
 
         <div>
           <button type="button" data-seo-toggle="afterDesc" class="seo-toggle-btn w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition text-left">
-            <span class="text-[11px] font-bold text-ink">${tg.afterDesc ? '▲' : '▼'} Description (${(v.optimizedDescription || '').length})</span>
+            <span class="text-[11px] font-bold text-ink">${tg.afterDesc ? '▲' : '▼'} Description (${afterDescText.length}) ${v.aiSuggestedDescription && (!v.optimizedDescription || v.optimizedDescription === v.description) ? '• ✨ AI Draft' : ''}</span>
             <span id="seoDescAuditBadge" class="text-[10px] font-bold ${afterAudit.descPassed ? 'text-emerald-700' : 'text-amber-700'}">${afterAudit.descPassed ? `Passed ✓ (${afterAudit.descScore})` : `${afterAudit.descScore}/100 • Add: ${afterAudit.descMissing.join(', ')}`}</span>
           </button>
           <div class="${tg.afterDesc ? 'mt-1.5' : 'hidden'}">
-            <textarea id="seoDescInput" rows="${descLinesCount}" class="seo-autogrow w-full p-3 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(v.optimizedDescription)}</textarea>
+            <textarea id="seoDescInput" rows="${descLinesCount}" class="seo-autogrow w-full p-3 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(afterDescText)}</textarea>
           </div>
         </div>
 
@@ -10029,6 +10044,65 @@ function bindViewEvents() {
     });
   };
   if (state.activeTab === 'seo') setTimeout(autoGrowSeoBoxes, 10);
+
+  // Auto-restore full YouTube snippet if truncated (<450 chars) & auto-suggest AI Title + Description once per video
+  if (state.activeTab === 'seo' && v && !String(v.id || '').startsWith('vid_')) {
+    if (!v._fullSnippetFetched && (v.description || '').length <= 450 && (state.oauth.accessToken || state.oauth.ytApiKey)) {
+      v._fullSnippetFetched = true;
+      (async () => {
+        try {
+          const url = state.oauth.accessToken
+            ? `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${encodeURIComponent(v.id)}`
+            : `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${encodeURIComponent(v.id)}&key=${encodeURIComponent(state.oauth.ytApiKey)}`;
+          const hdrs = state.oauth.accessToken ? { Authorization: `Bearer ${state.oauth.accessToken}` } : {};
+          const r = await fetch(url, { headers: hdrs });
+          if (r.ok) {
+            const d = await r.json();
+            const sn = d?.items?.[0]?.snippet;
+            if (sn && sn.description && sn.description.length > (v.description || '').length) {
+              v.title = sn.title || v.title;
+              v.description = sn.description;
+              if (Array.isArray(sn.tags)) v.tags = sn.tags;
+              saveState();
+              if (state.activeTab === 'seo' && state.selectedVideoId === v.id) renderAll();
+            }
+          }
+        } catch (e) {}
+      })();
+    }
+    if (!v._seoAutoSuggested && getActiveProviders().length > 0 && (!v.aiSuggestedTitle || !v.optimizedDescription || v.optimizedDescription === v.description)) {
+      v._seoAutoSuggested = true;
+      (async () => {
+        try {
+          const { systemPrompt, userPrompt } = buildProSeoPrompts(v, v.title, v.description, v.tags || [], false);
+          const res = await runMasterAI({ taskType: 'seo', systemPrompt, userPrompt, demoFallbackFn: () => '{}' });
+          const parsed = extractJsonFromAI(res.text);
+          let changed = false;
+          if (parsed.title) {
+            v.aiSuggestedTitle = String(parsed.title).replace(/\*{2,}/g, '').trim().slice(0, 98);
+            changed = true;
+          }
+          if (parsed.description) {
+            const fullD = mergeChannelKitIntoDescription(parsed.description, v.description || '');
+            v.aiSuggestedDescription = fullD;
+            if (!v.optimizedDescription || v.optimizedDescription === v.description) v.optimizedDescription = fullD;
+            changed = true;
+          }
+          if (changed) {
+            saveState();
+            if (state.activeTab === 'seo' && state.selectedVideoId === v.id) renderAll();
+          }
+        } catch (e) {}
+      })();
+    }
+  }
+  document.getElementById('applyAiSuggestedTitleBtn')?.addEventListener('click', () => {
+    if (!v.aiSuggestedTitle) return;
+    v.optimizedTitle = v.aiSuggestedTitle;
+    saveState();
+    renderAll();
+    showToast('✅ AI Suggested Title लागू हो गया!');
+  });
   if (document.getElementById('seoRevenueChartCanvas') && state.videos.length) {
     renderSeoRevenueChart('seoRevenueChartCanvas', state.videos, v.id, state.revenueNiche, state.revenueCurrency);
   }
