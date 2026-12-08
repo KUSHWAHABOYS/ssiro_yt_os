@@ -637,6 +637,8 @@ let state = {
   playlistClusters: [],
   commentScope: 'channel',
   fullAuditReport: null,
+  seoToggles: { beforeDesc: false, beforeTags: false, afterDesc: true, afterTags: false },
+  seoPushSuccess: null,
   radarQuery: '',
   radarResults: [],
   scriptTopic: '',
@@ -1572,22 +1574,30 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
 // ============================================================================
 function buildBridgePrompt(video, purpose = 'Full Diagnosis & SEO Fix') {
   if (!video) video = { title: state.thumbLab?.manualTitle || 'My YouTube Channel', type: 'Video', duration: 'N/A', views: 0, ctr: 0, avgRetention: 0, issues: [], description: '', tags: [], transcript: state.clipperLab?.customTranscript || '' };
-  return `You are my YouTube Growth & Algorithm Expert for SSIRO YT OS (SSIRO YT Solution).
+  return `You are my YouTube Editorial Strategist & Scriptwriter (Claude-style natural, thoughtful human writer — NEVER sound like robotic ChatGPT/AI).
 Task: ${purpose}
 Video Title: ${video.title}
 Video Type: ${video.type} | Duration: ${video.duration}
 Current Metrics: Views=${video.views}, CTR=${video.ctr}%, Avg Retention=${video.avgRetention}%
 Detected Issues: ${video.issues.join(', ')}
-Current Description: ${video.description}
+Current Description:
+${video.description}
+
 Current Tags: ${video.tags.join(', ')}
 Transcript Excerpt:
 ${video.transcript}
 
-Please return:
-1. 3 High-CTR Hindi/Hinglish Titles
-2. SEO Description with Timestamps/Chapters & Hashtags
-3. 10 High-Search Tags
-4. Exact Timestamps to CUT (boring parts) and KEEP/EXTRACT as Viral Shorts.`;
+WRITING RULES (100% HUMANIZED, ZERO AI VIBES):
+• Write natural, crisp conversational Hindi/Hinglish like an experienced documentary creator speaking directly to thoughtful viewers.
+• NEVER use robotic AI clichés ("आज हम जानेंगे", "प्रमाणित विश्लेषण", "गहन विश्लेषण", "99% लोग", "मुख्य बिंदु", excessive emojis, or markdown ** asterisks).
+• Keep descriptions cleanly spaced (Claude editorial style): a compelling 2-line human story/context opener, clean Timestamps (00:00), brief References if relevant, a genuine 1-line viewer question, and 3-4 organic #hashtags.
+• Tags must sound like real searches viewers type on YouTube India.
+
+Please return cleanly:
+1. 3 Natural High-CTR Hindi/Hinglish Titles
+2. Clean, Humanized SEO Description (with 00:00 Chapters & Hashtags)
+3. 10 Real-Search YouTube Tags (comma-separated)
+4. Exact Timestamps to CUT (slow parts) vs EXTRACT as Shorts.`;
 }
 
 function sendToChromeBridgeExtension(target, prompt, images = []) {
@@ -1681,7 +1691,8 @@ async function applyFixToYouTube(videoId) {
   const safeTags = trimTagsForYouTube(v.optimizedTags || v.tags || []);
   if (!safeTitle) { showToast('Title cannot be empty!', 'error'); return; }
 
-  if (state.oauth.connected && state.oauth.accessToken && !v.id.startsWith('vid_') && !v.id.startsWith('studio_')) {
+  const isLivePush = Boolean(state.oauth.connected && state.oauth.accessToken && !v.id.startsWith('vid_') && !v.id.startsWith('studio_'));
+  if (isLivePush) {
     try {
       const snippetBody = {
         title: safeTitle,
@@ -1703,14 +1714,14 @@ async function applyFixToYouTube(videoId) {
         throw new Error('OAuth token expired (401) — reconnect Google Auth in 24/7 Kit');
       }
       if (!res.ok) throw new Error(`YouTube API ${res.status}`);
-      showToast('Live YouTube video updated via OAuth!');
+      showToast('Fix Complete! Updated live on YouTube — you can check now.');
     } catch (err) {
       showToast(`OAuth push error (${err.message})`, 'error');
       renderAll();
       return;
     }
   } else {
-    showToast('Saved locally! (Connect Google OAuth in 24/7 Kit to push live to YouTube)', 'info');
+    showToast('Fix Saved Locally! Connect Google Auth in 24/7 Kit to push live to YouTube.', 'info');
   }
   v.title = safeTitle;
   v.optimizedTitle = safeTitle;
@@ -1724,6 +1735,16 @@ async function applyFixToYouTube(videoId) {
   v.issues = ['Updated by SSIRO YT OS', `SEO Score ${v.healthScore}/100`];
   v.applied = true;
   v.lastEditedAt = new Date().toISOString();
+  state.seoPushSuccess = {
+    videoId: v.id,
+    videoTitle: safeTitle,
+    liveUpdated: isLivePush,
+    ytUrl: isLivePush ? (v.type === 'Short' ? `https://www.youtube.com/shorts/${v.id}` : `https://www.youtube.com/watch?v=${v.id}`) : '',
+    message: isLivePush
+      ? 'Fix Complete! Your updated Title, Description & Tags are now live on YouTube — you can check and verify them right now.'
+      : 'Fix Saved Locally! Connect Google Auth in 24/7 Kit whenever you are ready to push directly to YouTube.',
+    time: new Date().toLocaleTimeString()
+  };
   saveState();
   addLog('SEO Surgeon', `Updated Title, Description & Tags on "${v.title.slice(0, 34)}..."`, 'emerald');
   renderAll();
@@ -4854,6 +4875,10 @@ function renderSeoView() {
     return { min: acc.min + e.minRev, max: acc.max + e.maxRev };
   }, { min: 0, max: 0 });
   const cp = state.chapterPinResult;
+  const tg = state.seoToggles || { beforeDesc: false, beforeTags: false, afterDesc: true, afterTags: false };
+  const pushOk = (state.seoPushSuccess && state.seoPushSuccess.videoId === v.id) ? state.seoPushSuccess : null;
+  const descLinesCount = Math.max(8, Math.ceil((v.optimizedDescription || '').length / 54) + ((v.optimizedDescription || '').match(/\n/g) || []).length + 1);
+  const tagLinesCount = Math.max(4, Math.ceil(((v.optimizedTags || []).join(', ')).length / 54) + 1);
 
   return `
     ${moduleHeader('seo', `
@@ -4862,6 +4887,20 @@ function renderSeoView() {
       </select>
     `)}
 
+    ${pushOk ? `
+      <div class="bento-card p-6 sm:p-8 border-2 border-emeraldpro bg-emerald-50/40 text-center space-y-4">
+        <div class="w-12 h-12 rounded-2xl bg-emeraldpro text-white flex items-center justify-center mx-auto text-xl shadow-xs">✓</div>
+        <div class="space-y-1.5 max-w-xl mx-auto">
+          <h2 class="text-base sm:text-lg font-extrabold text-ink">${pushOk.liveUpdated ? 'Fix Complete! Your SEO Update Is Live on YouTube' : 'Fix Saved Locally!'}</h2>
+          <p class="text-xs sm:text-sm text-ink/80 leading-relaxed">${escapeHtml(pushOk.message)}</p>
+          <div class="text-[11px] font-semibold text-emerald-700 pt-1">Updated Video: ${escapeHtml(pushOk.videoTitle)} (${escapeHtml(pushOk.time || '')})</div>
+        </div>
+        <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+          ${pushOk.ytUrl ? `<a href="${escapeHtml(pushOk.ytUrl)}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 shadow-xs transition">▶ Check Live on YouTube</a>` : ''}
+          <button type="button" id="reopenSeoEditorBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder hover:border-ink text-ink transition">Edit Again / Re-Open SEO Editor</button>
+        </div>
+      </div>
+    ` : `
     <!-- SEO SCORE & RATIO STRIP -->
     <div class="bento-card p-3 sm:p-4 space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -4891,11 +4930,11 @@ function renderSeoView() {
       </div>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <!-- BEFORE CARD -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+      <!-- BEFORE CARD (FULL-HEIGHT TOGGLES — ZERO CLIPPED SCROLLBOXES) -->
       <div class="bento-card p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-bold uppercase tracking-wider text-muted">Before</span>
+          <span class="text-xs font-bold uppercase tracking-wider text-muted">Before (Original)</span>
           <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${beforeAudit.descPassed ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}">Desc ${beforeAudit.descScore}/100</span>
         </div>
         <div>
@@ -4903,28 +4942,30 @@ function renderSeoView() {
             <label class="text-[11px] font-semibold text-muted">Title (${(v.title || '').length})</label>
             <span class="text-[10px] font-bold ${beforeAudit.titleScore >= 80 ? 'text-emerald-700' : beforeAudit.titleScore >= 56 ? 'text-amber-700' : 'text-crimson'}">${beforeAudit.titleScore}/100 • ${beforeAudit.titleVerdict}</span>
           </div>
-          <div class="mt-1 p-2.5 rounded-xl bg-stone-50 border border-warmborder text-xs text-ink">${escapeHtml(v.title)}</div>
+          <div class="mt-1 p-3 rounded-xl bg-stone-50 border border-warmborder text-xs text-ink leading-relaxed break-words">${escapeHtml(v.title)}</div>
           ${beforeAudit.titleIssues.length ? `<div class="mt-1 text-[10px] text-amber-800">Fix: ${escapeHtml(beforeAudit.titleIssues.join(' • '))}</div>` : ''}
         </div>
         <div>
-          <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-muted">Description (${(v.description || '').length})</label>
+          <button type="button" data-seo-toggle="beforeDesc" class="seo-toggle-btn w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition text-left">
+            <span class="text-[11px] font-bold text-ink">${tg.beforeDesc ? '▲' : '▼'} Description (${(v.description || '').length} chars)</span>
             <span class="text-[10px] font-bold ${beforeAudit.descPassed ? 'text-emerald-700' : 'text-crimson'}">${beforeAudit.descPassed ? 'Passed ✓' : `Missing: ${beforeAudit.descMissing.join(', ')}`}</span>
-          </div>
-          <div class="mt-1 p-2.5 rounded-xl bg-stone-50 border border-warmborder text-xs text-muted whitespace-pre-line max-h-40 overflow-y-auto scrollbar-thin">${escapeHtml(v.description || '—')}</div>
+          </button>
+          ${tg.beforeDesc
+            ? `<div class="mt-1.5 p-3 rounded-xl bg-stone-50 border border-warmborder text-xs text-ink/90 whitespace-pre-line leading-relaxed break-words">${escapeHtml(v.description || '—')}</div>`
+            : `<div class="mt-1 px-2 text-[11px] text-muted truncate">${escapeHtml((v.description || '—').replace(/\n+/g, ' '))}</div>`}
         </div>
         <div>
-          <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-muted">Current Tags (${beforeAudit.tagCount})</label>
+          <button type="button" data-seo-toggle="beforeTags" class="seo-toggle-btn w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition text-left">
+            <span class="text-[11px] font-bold text-ink">${tg.beforeTags ? '▲' : '▼'} Current Tags (${beforeAudit.tagCount})</span>
             <span class="text-[10px] font-bold text-muted">${beforeAudit.tagChars}/500</span>
-          </div>
-          <div class="mt-1 flex flex-wrap gap-1.5 max-h-36 overflow-y-auto scrollbar-thin p-2 rounded-xl bg-stone-50 border border-warmborder">
-            ${beforeAudit.rankedTags.length ? beforeAudit.rankedTags.map(rt => renderRankedTagPill(rt, false)).join('') : '<span class="text-[11px] text-muted">No tags</span>'}
-          </div>
+          </button>
+          ${tg.beforeTags
+            ? `<div class="mt-1.5 flex flex-wrap gap-1.5 p-3 rounded-xl bg-stone-50 border border-warmborder">${beforeAudit.rankedTags.length ? beforeAudit.rankedTags.map(rt => renderRankedTagPill(rt, false)).join('') : '<span class="text-[11px] text-muted">No tags</span>'}</div>`
+            : `<div class="mt-1 px-2 text-[11px] text-muted truncate">${escapeHtml((v.tags || []).slice(0, 4).join(', ') || 'No tags')}</div>`}
         </div>
       </div>
 
-      <!-- AFTER EDITOR CARD -->
+      <!-- AFTER EDITOR CARD (FULL-HEIGHT EXPANDABLE TOGGLES — ZERO INNER SCROLLING) -->
       <div class="bento-card p-4 space-y-3 border-emerald-200">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-bold uppercase tracking-wider text-emerald-700">After (Editable)</span>
@@ -4936,45 +4977,52 @@ function renderSeoView() {
 
         <div>
           <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-ink">Title</label>
+            <label class="text-[11px] font-semibold text-ink">Title (Full View)</label>
             <span id="seoTitleRankBadge" class="text-[10px] font-bold ${afterAudit.titleScore >= 80 ? 'text-emerald-700' : afterAudit.titleScore >= 56 ? 'text-amber-700' : 'text-crimson'}">${afterAudit.titleVerdict} ${afterAudit.titleScore}/100</span>
           </div>
-          <input id="seoTitleInput" type="text" value="${escapeHtml(v.optimizedTitle)}" class="mt-1 w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs font-semibold focus:outline-none focus:border-ink" />
+          <textarea id="seoTitleInput" rows="2" class="seo-autogrow mt-1 w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs font-semibold leading-snug resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(v.optimizedTitle)}</textarea>
         </div>
 
         <div>
-          <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-ink">Description</label>
+          <button type="button" data-seo-toggle="afterDesc" class="seo-toggle-btn w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition text-left">
+            <span class="text-[11px] font-bold text-ink">${tg.afterDesc ? '▲' : '▼'} Description Editor (${(v.optimizedDescription || '').length} chars)</span>
             <span id="seoDescAuditBadge" class="text-[10px] font-bold ${afterAudit.descPassed ? 'text-emerald-700' : 'text-amber-700'}">${afterAudit.descPassed ? `Passed ✓ (${afterAudit.descScore})` : `${afterAudit.descScore}/100 • Add: ${afterAudit.descMissing.join(', ')}`}</span>
+          </button>
+          <div class="${tg.afterDesc ? 'mt-1.5' : 'hidden'}">
+            <textarea id="seoDescInput" rows="${descLinesCount}" class="seo-autogrow w-full p-3 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(v.optimizedDescription)}</textarea>
           </div>
-          <textarea id="seoDescInput" rows="5" class="mt-1 w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(v.optimizedDescription)}</textarea>
+          ${!tg.afterDesc ? `<div class="mt-1 px-2 text-[11px] text-muted truncate">${escapeHtml((v.optimizedDescription || '—').replace(/\n+/g, ' '))}</div>` : ''}
         </div>
 
         <div>
-          <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-ink">Tags</label>
+          <button type="button" data-seo-toggle="afterTags" class="seo-toggle-btn w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition text-left">
+            <span class="text-[11px] font-bold text-ink">${tg.afterTags ? '▲' : '▼'} Tags &amp; Rank Check</span>
             <span id="seoTagStatsBadge" class="text-[10px] font-bold ${afterAudit.tagChars > 500 ? 'text-crimson' : 'text-muted'}">${afterAudit.tagCount} Tags • ${afterAudit.tagChars}/500</span>
-          </div>
-          <textarea id="seoTagsInput" rows="4" placeholder="comma से अलग टैग्स लिखें..." class="mt-1 w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml((v.optimizedTags || []).join(', '))}</textarea>
-          <div class="mt-1.5 space-y-1">
-            <div class="text-[10px] text-muted flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-              <span class="text-emerald-700 font-semibold">🟢 High (75+)</span>
-              <span class="text-amber-800 font-semibold">🟡 Mid (50–74)</span>
-              <span class="text-crimson font-semibold">🔴 Weak (&lt;50) — बदलें/हटाएँ</span>
+          </button>
+          <div class="${tg.afterTags ? 'mt-1.5 space-y-2' : 'hidden'}">
+            <textarea id="seoTagsInput" rows="${tagLinesCount}" placeholder="comma से अलग टैग्स लिखें..." class="seo-autogrow w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml((v.optimizedTags || []).join(', '))}</textarea>
+            <div class="space-y-1">
+              <div class="text-[10px] text-muted flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                <span class="text-emerald-700 font-semibold">🟢 High (75+)</span>
+                <span class="text-amber-800 font-semibold">🟡 Mid (50–74)</span>
+                <span class="text-crimson font-semibold">🔴 Weak (&lt;50) — बदलें/हटाएँ</span>
+              </div>
+              <div id="seoRankedTagsGrid" class="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+                ${afterAudit.rankedTags.length ? afterAudit.rankedTags.map(rt => renderRankedTagPill(rt, true)).join('') : '<span class="text-[11px] text-muted">No tags</span>'}
+              </div>
             </div>
-            <div id="seoRankedTagsGrid" class="flex flex-wrap gap-1.5 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder max-h-48 overflow-y-auto scrollbar-thin">
-              ${afterAudit.rankedTags.length ? afterAudit.rankedTags.map(rt => renderRankedTagPill(rt, true)).join('') : '<span class="text-[11px] text-muted">No tags</span>'}
-            </div>
           </div>
+          ${!tg.afterTags ? `<div class="mt-1 px-2 text-[11px] text-muted truncate">${escapeHtml((v.optimizedTags || []).slice(0, 5).join(', ') || 'Click above to view & edit all tags')}</div>` : ''}
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 pt-1">
-          <button id="seoPushBtn" class="px-3.5 py-1.5 rounded-xl text-[11px] font-bold bg-crimson hover:bg-red-600 text-white transition">Push to YT</button>
-          <button id="seoBridgeGemini" class="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink">Gemini</button>
-          <button id="seoBridgeChatGPT" class="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink">ChatGPT</button>
+          <button id="seoPushBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition shadow-xs">Push to YT</button>
+          <button id="seoBridgeGemini" class="px-3 py-2 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink">↗ Gemini</button>
+          <button id="seoBridgeChatGPT" class="px-3 py-2 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink">↗ ChatGPT</button>
         </div>
       </div>
     </div>
+    `}
 
     <!-- PERFORMANCE-BASED GRAPHICAL REVENUE ESTIMATOR + A/B TITLE LAB -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -5062,7 +5110,7 @@ function renderSeoView() {
               <span class="text-xs font-bold text-ink">⏱️ Chapters</span>
               <button id="insertChaptersBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">+ Add to Desc</button>
             </div>
-            <pre class="text-xs text-ink whitespace-pre-wrap font-sans bg-white p-2.5 rounded-xl border border-warmborder max-h-36 overflow-y-auto">${escapeHtml(cp.chapters)}</pre>
+            <pre class="text-xs text-ink whitespace-pre-wrap font-sans bg-white p-2.5 rounded-xl border border-warmborder">${escapeHtml(cp.chapters)}</pre>
           </div>
           <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -6910,7 +6958,24 @@ function bindViewEvents() {
 
   // SEO Surgeon events
   const seoPick = document.getElementById('seoVideoPicker');
-  if (seoPick) seoPick.addEventListener('change', e => { state.selectedVideoId = e.target.value; renderAll(); });
+  if (seoPick) seoPick.addEventListener('change', e => { state.selectedVideoId = e.target.value; state.seoPushSuccess = null; renderAll(); });
+  document.getElementById('reopenSeoEditorBtn')?.addEventListener('click', () => { state.seoPushSuccess = null; renderAll(); });
+  document.querySelectorAll('.seo-toggle-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const k = btn.getAttribute('data-seo-toggle');
+      if (!state.seoToggles) state.seoToggles = { beforeDesc: false, beforeTags: false, afterDesc: true, afterTags: false };
+      state.seoToggles[k] = !state.seoToggles[k];
+      renderAll();
+    });
+  });
+  const autoGrowSeoBoxes = () => {
+    document.querySelectorAll('.seo-autogrow').forEach(ta => {
+      if (ta.offsetParent === null) return;
+      ta.style.height = 'auto';
+      ta.style.height = `${Math.max(44, ta.scrollHeight)}px`;
+    });
+  };
+  if (state.activeTab === 'seo') setTimeout(autoGrowSeoBoxes, 10);
   if (document.getElementById('seoRevenueChartCanvas') && state.videos.length) {
     renderSeoRevenueChart('seoRevenueChartCanvas', state.videos, v.id, state.revenueNiche, state.revenueCurrency);
   }
@@ -6963,7 +7028,13 @@ function bindViewEvents() {
   bindDropTagButtons();
   ['seoTitleInput', 'seoDescInput', 'seoTagsInput'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.addEventListener('input', refreshLiveSeoScore);
+    if (el) el.addEventListener('input', () => {
+      if (id === 'seoTitleInput') v.optimizedTitle = el.value;
+      if (id === 'seoDescInput') v.optimizedDescription = el.value;
+      if (id === 'seoTagsInput') v.optimizedTags = el.value.split(',').map(s => s.trim()).filter(Boolean);
+      autoGrowSeoBoxes();
+      refreshLiveSeoScore();
+    });
   });
   const seoPush = document.getElementById('seoPushBtn');
   if (seoPush) seoPush.addEventListener('click', () => {
@@ -6982,24 +7053,24 @@ function bindViewEvents() {
     const descInstruction = curAud.descPassed
       ? 'Keep the current description unchanged (it already passed SEO checks).'
       : (surgicalOnly
-        ? `Refine ONLY the missing gaps in the description (${curAud.descMissing.join(', ')}) while keeping existing links, credits, and good paragraphs intact.`
-        : 'Write a modern, cleanly structured SEO description with UI icons (🔍 Opening Hook, 📌 Key Highlights with ▸ bullets, ⏱️ Chapters 00:00, 🔔 Subscribe CTA, and 4 #hashtags). ZERO markdown asterisks (**).');
+        ? `Refine ONLY the missing gaps in the description (${curAud.descMissing.join(', ')}) naturally while preserving the creator voice, existing links, credits, and paragraphs intact.`
+        : 'Write a clean, thoughtful, Claude-style humanized YouTube description: start with 2 natural human sentences speaking directly to curious viewers, leave clean blank spacing, add crisp 00:00 Timestamps, a genuine 1-line viewer question, and 3-4 organic #hashtags. ZERO robotic AI phrases, ZERO bullet clutter on every line, ZERO markdown asterisks (**).');
 
     const res = await runMasterAI({
       taskType: 'seo',
-      systemPrompt: 'You are a VidIQ-level Hindi YouTube SEO expert. Return STRICT JSON ONLY with keys: title (punchy high-CTR Hindi/Hinglish 45-85 chars; include max 1 crisp contextual symbol ONLY when high-impact/investigative such as 🔍, ⚠️, 📜, ⚡, ⚔️ — NEVER goofy/laughing smileys), description (modern cleanly spaced YouTube format with clean symbols 🔍, 📌, 📜, ⏱️, 🔔, ZERO markdown ** asterisks), tags (array of 10-14 high-relevance long-tail tags <= 450 total chars).',
+      systemPrompt: 'You are a human YouTube Creator & Editorial Strategist (Claude-style natural clarity — NEVER sound like generic AI). Return STRICT JSON ONLY with keys: title (natural, high-CTR Hindi/Hinglish 45-85 chars written like a human creator; optional max 1 clean symbol ONLY if genuinely punchy such as 🔍, ⚠️, 📜, ⚡ — NEVER laughing smileys or formulaic filler), description (cleanly spaced, calm human narrative + 00:00 chapters + genuine CTA + #hashtags — ZERO markdown **, ZERO robotic clichés like "आज हम जिस सच को" or "प्रमाणित विश्लेषण"), tags (array of 10-14 natural real-user YouTube search phrases <= 450 chars).',
       userPrompt: `Video Title: ${v.title}\nCurrent Edited Title: ${curTitle} (Score: ${curAud.titleScore}/100)\nDescription Rule: ${descInstruction}\nCurrent Description:\n${curDesc.slice(0, 2200)}\nCurrent Tags: ${curTags.join(', ')}\nTranscript Hint: ${String(v.transcript || '').slice(0, 1200)}`,
       demoFallbackFn: () => {
         let nextDesc = curDesc;
         if (!curAud.descPassed) {
-          const addChap = !/\b\d{1,2}:\d{2}\b/.test(nextDesc) ? `\n\n⏱️ Chapters:\n00:00 मुख्य विषय व परिचय\n02:30 प्रमाण और गहन विश्लेषण\n06:00 प्रमुख निष्कर्ष` : '';
-          const addHash = (nextDesc.match(/#[\w\u0900-\u097F]+/g) || []).length < 3 ? `\n\n#SSIRO #YouTubeIndia #Documentary` : '';
-          nextDesc = (nextDesc.length < 90 ? `🔍 ${v.title} — पूरा तथ्य और प्रमाणित विश्लेषण।\n\n📌 इस वीडियो के मुख्य बिंदु:\n▸ ऐतिहासिक और तार्किक प्रमाण\n▸ मुख्य सवालों का सीधा जवाब` : nextDesc) + addChap + addHash;
+          const addChap = !/\b\d{1,2}:\d{2}\b/.test(nextDesc) ? `\n\nTimestamps:\n00:00 संदर्भ और मुख्य सवाल\n02:30 ऐतिहासिक साक्ष्य और तुलना\n06:00 मुख्य बात और निष्कर्ष` : '';
+          const addHash = (nextDesc.match(/#[\w\u0900-\u097F]+/g) || []).length < 3 ? `\n\n#History #India #Documentary` : '';
+          nextDesc = (nextDesc.length < 90 ? `${v.title} — इस विषय से जुड़े मूल तथ्य, किताबों के संदर्भ और शांत विश्लेषण इस वीडियो में साझा किए गए हैं।\n\nअगर इस प्रसंग पर आपका कोई सवाल या संदर्भ हो, तो नीचे कमेंट में ज़रूर लिखें।` : nextDesc) + addChap + addHash;
         }
         return JSON.stringify({
-          title: (curAud.titleScore >= 82 && surgicalOnly) ? curTitle : `🔍 ${v.title.slice(0, 60)} — पूरा सच और प्रमाण`,
+          title: (curAud.titleScore >= 82 && surgicalOnly) ? curTitle : `${v.title.slice(0, 62)} — मूल तथ्य और पूरा संदर्भ`,
           description: nextDesc,
-          tags: curTags.length >= 10 ? curTags : [...new Set([...curTags, v.title.split(/\s+/).slice(0, 3).join(' '), 'hindi explainer', 'fact check', 'history documentary', 'youtube india', 'indian heritage'])]
+          tags: curTags.length >= 10 ? curTags : [...new Set([...curTags, v.title.split(/\s+/).slice(0, 3).join(' '), 'indian history hindi', 'historical facts', 'documentary hindi', 'ancient india history'])]
         });
       }
     });
@@ -7022,12 +7093,14 @@ function bindViewEvents() {
         document.getElementById('seoTagsInput').value = v.optimizedTags.join(', ');
       }
       refreshLiveSeoScore();
+      autoGrowSeoBoxes();
       saveState();
       if (!curAud.descPassed) showToast(`${surgicalOnly ? '✨ Weak parts refined' : 'Full SEO refreshed'} via ${res.providerUsed}`);
     } catch (e) {
       const cleanT = res.text.replace(/^["']|["']$/g, '').slice(0, 98);
       if (cleanT) document.getElementById('seoTitleInput').value = cleanT;
       refreshLiveSeoScore();
+      autoGrowSeoBoxes();
       showToast(`Updated title via ${res.providerUsed}`, 'info');
     }
   };
@@ -7050,12 +7123,12 @@ function bindViewEvents() {
   if (genAbBtn) genAbBtn.addEventListener('click', () => withButtonLoading(genAbBtn, 'Generating...', async () => {
     const res = await runMasterAI({
       taskType: 'seo',
-      systemPrompt: 'Generate 3 high-CTR YouTube titles in Hindi/Hinglish as STRICT JSON array of objects: [{"angle":"Curiosity","title":"..."},{"angle":"Hard Proof","title":"..."},{"angle":"Question Hook","title":"..."}]. Use max 1 sharp contextual symbol ONLY when impactful (🔍, ⚠️, 📜, ⚡) — NEVER laughing/smiley emojis. Each title <= 88 chars.',
+      systemPrompt: 'Write 3 natural, humanized high-CTR YouTube titles in Hindi/Hinglish (Claude-style calm authenticity — ZERO clickbait AI clichés). Optional max 1 symbol only if genuinely punchy. Return STRICT JSON array: [{"angle":"Curiosity","title":"..."},{"angle":"Evidence","title":"..."},{"angle":"Question","title":"..."}]. Each title <= 88 chars.',
       userPrompt: `Original Title: ${v.title}\nDescription: ${(v.description || '').slice(0, 400)}`,
       demoFallbackFn: () => JSON.stringify([
-        { angle: 'Curiosity Gap', title: `⚠️ ${v.title.slice(0, 50)} — वो सच जो अनकहा रहा!` },
-        { angle: 'Hard Evidence', title: `📜 ${v.title.slice(0, 50)} | प्रमाण और पूरा विश्लेषण` },
-        { angle: 'Direct Question', title: `🔍 क्या सच में ${v.title.slice(0, 56)}? (Full Proof)` }
+        { angle: 'Curiosity', title: `${v.title.slice(0, 52)} — वो पहलू जिस पर कम बात हुई` },
+        { angle: 'Evidence', title: `📜 ${v.title.slice(0, 50)} | मूल स्रोत और संदर्भ` },
+        { angle: 'Question', title: `🔍 ${v.title.slice(0, 56)}? (साक्ष्यों की पड़ताल)` }
       ])
     });
     try {
@@ -7076,6 +7149,7 @@ function bindViewEvents() {
       const tIn = document.getElementById('seoTitleInput');
       if (tIn) tIn.value = v.optimizedTitle;
       refreshLiveSeoScore();
+      autoGrowSeoBoxes();
       saveState();
       showToast('Selected A/B Title applied to SEO Editor!');
     });
@@ -7085,11 +7159,11 @@ function bindViewEvents() {
   if (genCpBtn) genCpBtn.addEventListener('click', () => withButtonLoading(genCpBtn, 'Generating...', async () => {
     const res = await runMasterAI({
       taskType: 'seo',
-      systemPrompt: 'Return STRICT JSON ONLY with keys: chapters (multiline string with 00:00 timestamps in Hindi/Hinglish, zero markdown asterisks), pinnedComment (1 short engaging Hindi/Hinglish question + timestamp CTA with clean 📌/⏱️ icon, no smiley faces).',
+      systemPrompt: 'Return STRICT JSON ONLY with keys: chapters (natural crisp Hindi/Hinglish 00:00 timestamps, zero markdown asterisks), pinnedComment (1 warm conversational Hindi/Hinglish question + timestamp nudge, zero cliché phrases).',
       userPrompt: `Title: ${v.title}\nDuration: ${v.duration}\nTranscript: ${String(v.transcript || v.description || '').slice(0, 1800)}`,
       demoFallbackFn: () => JSON.stringify({
-        chapters: `00:00 मुख्य सवाल और परिचय\n02:30 ऐतिहासिक प्रमाण और तथ्य\n06:15 सबसे बड़ा खुलासा\n10:00 अंतिम निष्कर्ष`,
-        pinnedComment: `📌 इस विषय पर आपकी क्या राय है? कमेंट में ज़रूर लिखें!\n⏱️ सबसे ज़रूरी प्रमाण देखने के लिए सीधे 02:30 पर जाएँ।`
+        chapters: `00:00 परिचय और संदर्भ\n02:30 ऐतिहासिक साक्ष्य व तुलना\n06:15 मुख्य बात\n10:00 अंतिम विचार`,
+        pinnedComment: `📌 इस विषय पर आपके क्या विचार हैं? नीचे ज़रूर लिखें।\n⏱️ मुख्य ऐतिहासिक साक्ष्य सीधे 02:30 पर देखें।`
       })
     });
     try {
@@ -7112,6 +7186,7 @@ function bindViewEvents() {
     if (dIn) dIn.value = updated;
     v.optimizedDescription = updated;
     refreshLiveSeoScore();
+    autoGrowSeoBoxes();
     saveState();
     showToast('Chapters inserted into Description!');
   });
