@@ -925,6 +925,53 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json({"error": "Unauthorized (send valid X-SSIRO-PIN header)"}, 401)
             return
 
+        if parsed.path == "/api/nvidia-proxy":
+            length = self._read_content_length(2 * 1024 * 1024)
+            if length is None:
+                self._json({"error": "Invalid or too large Content-Length"}, 413)
+                return
+            try:
+                req_data = json.loads(self.rfile.read(length).decode("utf-8"))
+            except Exception:
+                self._json({"error": "Invalid JSON body"}, 400)
+                return
+            sub_path = str(req_data.get("path") or "chat/completions").lstrip("/")
+            if sub_path not in ("chat/completions", "models"):
+                self._json({"error": "Unsupported NVIDIA endpoint"}, 400)
+                return
+            api_key = str(req_data.get("apiKey") or "").strip()
+            if not api_key:
+                self._json({"error": "Missing NVIDIA API key"}, 400)
+                return
+            method = "GET" if str(req_data.get("method") or "POST").upper() == "GET" else "POST"
+            url = f"https://integrate.api.nvidia.com/v1/{sub_path}"
+            headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+            body_bytes = None
+            if method == "POST":
+                headers["Content-Type"] = "application/json"
+                body_bytes = json.dumps(req_data.get("payload") or {}).encode("utf-8")
+            try:
+                req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+                with urllib.request.urlopen(req, timeout=45) as resp:
+                    raw = resp.read()
+                    self.send_response(resp.status)
+                    self._cors()
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+            except urllib.error.HTTPError as he:
+                raw = he.read() if he.fp else b'{"error":"NVIDIA HTTP error"}'
+                self.send_response(he.code)
+                self._cors()
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+            except Exception as ex:
+                self._json({"error": f"NVIDIA proxy error: {str(ex)}"}, 502)
+            return
+
         if parsed.path == "/api/upload_raw":
             length = self._read_content_length(MAX_UPLOAD_BYTES)
             if length is None:

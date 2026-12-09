@@ -54,7 +54,7 @@ async function autoDiscoverBestFreeModel(prov) {
         if (hit) prov.model = hit;
       }
     } else if (prov.id === 'nvidia') {
-      const res = await fetch('https://integrate.api.nvidia.com/v1/models', { headers: { 'Authorization': `Bearer ${key}` } });
+      const res = await nvidiaFetch('models', { method: 'GET', apiKey: key, timeoutMs: 15000 });
       if (res.ok) {
         const data = await res.json();
         const ids = (data.data || []).map(m => m.id);
@@ -65,6 +65,25 @@ async function autoDiscoverBestFreeModel(prov) {
     }
   } catch (e) { /* keep current model if /models fails */ }
   return prov.model;
+}
+
+async function nvidiaFetch(subPath, { method = 'POST', apiKey, payload = null, timeoutMs = 30000, signal = null } = {}) {
+  const pcUrl = String(state.pcEngine?.url || '').trim().replace(/\/+$/, '');
+  const pcPin = String(state.pcEngine?.pin || '').trim();
+  if (state.pcEngine?.connected && pcUrl && pcPin) {
+    return fetchWithTimeout(`${pcUrl}/api/nvidia-proxy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-SSIRO-PIN': pcPin },
+      body: JSON.stringify({ path: subPath, method, apiKey, payload })
+    }, timeoutMs, signal);
+  }
+  const headers = { 'Authorization': `Bearer ${apiKey}` };
+  if (method === 'POST') headers['Content-Type'] = 'application/json';
+  return fetchWithTimeout(`https://integrate.api.nvidia.com/v1/${subPath}`, {
+    method,
+    headers,
+    body: method === 'POST' ? JSON.stringify(payload || {}) : undefined
+  }, timeoutMs, signal);
 }
 
 const PROVIDER_HEALTH = {}; // id -> { coolUntil, ewma, discovered }
@@ -169,11 +188,14 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
   } else {
     messages.push({ role: 'user', content: userPrompt });
   }
-  const res = await fetchWithTimeout(prov.endpoint, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ model: prov.model, messages, temperature: opts.temperature ?? 0.7, max_tokens: opts.maxTokens || 1800 })
-  }, tMs, sig);
+  const reqBody = { model: prov.model, messages, temperature: opts.temperature ?? 0.7, max_tokens: opts.maxTokens || 1800 };
+  const res = prov.id === 'nvidia'
+    ? await nvidiaFetch('chat/completions', { method: 'POST', apiKey: key, payload: reqBody, timeoutMs: tMs, signal: sig })
+    : await fetchWithTimeout(prov.endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(reqBody)
+    }, tMs, sig);
   if (!res.ok) {
     const errBody = await res.text().catch(() => '');
     throw providerHttpError(`${prov.name} HTTP ${res.status} ${errBody.slice(0, 120)}`, res.status);
