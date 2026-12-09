@@ -93,8 +93,7 @@ function openLockSettings() {
   const hrs = (sel, lb) => Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === Number(sel) ? 'selected' : ''}>${lb} ${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}</option>`).join('');
   const L = window.SSIRO_LOCK, inp = 'w-full px-3 py-2 rounded-xl border border-warmborder text-xs', btn = 'w-full py-2 rounded-full text-xs font-bold';
   if (!L.enabled()) {
-    openModal('🔒 App Lock', `${typeof hasSyncPass === 'function' && hasSyncPass() ? `<button id="lkUseSync" class="${btn} bg-ink text-white mb-3">🔗 Use my Sync password</button>` : ''}<input id="lkNew" type="password" placeholder="New password (min 4)" class="${inp}" /><input id="lkNew2" type="password" placeholder="Repeat password" class="${inp} mt-2" /><button id="lkEnable" class="${btn} bg-crimson text-white mt-3">Enable</button>`);
-    document.getElementById('lkUseSync')?.addEventListener('click', async () => { await L.set(syncPass()); L.setLinked(true); closeModal(); showToast('App Lock on — same as Sync password'); try { renderAll(); } catch (e) {} });
+    openModal('🔒 App Lock', `<input id="lkNew" type="password" placeholder="New password (min 4)" class="${inp}" /><input id="lkNew2" type="password" placeholder="Repeat password" class="${inp} mt-2" /><button id="lkEnable" class="${btn} bg-crimson text-white mt-3">Enable</button>`);
     document.getElementById('lkEnable').onclick = async () => {
       const a = document.getElementById('lkNew').value.trim(), b = document.getElementById('lkNew2').value.trim();
       if (a.length < 4) { showToast('Min 4 characters', 'error'); return; }
