@@ -60,7 +60,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v109';
+const APP_VERSION = 'v110';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -1855,6 +1855,14 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const b = (state.thumbLab.hostBank || [])[Number(sel.getAttribute('data-bank-tag'))];
     if (b) { b.tag = sel.value; saveState(); renderAll(); }
   }));
+  document.querySelectorAll('.bank-pin').forEach(el => el.addEventListener('click', e => {
+    if (e.target.closest('.bank-del-btn')) return;
+    const b = (state.thumbLab.hostBank || [])[Number(el.getAttribute('data-bank-pin'))];
+    if (!b || b.tag === 'chart') return;
+    state.thumbLab.pinnedKey = thumbBankKey(b); state.thumbLab.repick = 0; saveState(); renderAll();
+  }));
+  document.getElementById('faceRepickBtn')?.addEventListener('click', () => { const tl = state.thumbLab; tl.pinnedKey = ''; tl.repick = (tl.repick || 0) + 1; saveState(); renderAll(); });
+  document.getElementById('faceAutoBtn')?.addEventListener('click', () => { const tl = state.thumbLab; tl.pinnedKey = ''; tl.repick = 0; saveState(); renderAll(); });
   document.querySelectorAll('.bank-del-btn').forEach(btn => btn.addEventListener('click', () => {
     const tl = state.thumbLab, i = Number(btn.getAttribute('data-bank-del'));
     const removed = (tl.hostBank || []).splice(i, 1)[0];

@@ -993,12 +993,21 @@ function renderThumbnailView() {
           <button type="button" id="dlFontSpecBtn" class="text-[11px] font-bold text-ink bg-[#F7F6F2] hover:bg-stone-200 border border-warmborder px-3 py-1.5 rounded-full">⬇ Font Blueprint</button>
         </div>
 
+        ${(tl.hostBank || []).filter(b => b.tag !== 'chart').length ? (() => { const hp = getThumbHostPick(tl); return `
+          <div class="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <span class="text-[11px] font-bold ${hp.pinned ? 'text-crimson' : 'text-emerald-700'}">${hp.pinned ? '📌 You picked this photo' : '✨ AI auto-picked: ' + (THUMB_BANK_TAGS[hp.tag] || 'photo')}</span>
+            <span class="flex-1"></span>
+            ${hp.total > 1 ? '<button type="button" id="faceRepickBtn" class="px-3 py-1 rounded-full text-[11px] font-bold bg-ink text-white">🔄 Re-pick pose</button>' : ''}
+            ${(hp.pinned || tl.repick) ? '<button type="button" id="faceAutoBtn" class="px-3 py-1 rounded-full text-[11px] font-bold bg-white border border-warmborder">✨ Back to Auto</button>' : ''}
+          </div>
+          <div class="text-[10px] text-muted">Tap any photo to use it for the thumbnail.</div>`; })() : ''}
         ${(tl.hostBank || []).length ? `
           <div class="grid grid-cols-4 sm:grid-cols-6 gap-1.5 max-h-56 overflow-y-auto scrollbar-thin p-2 rounded-xl bg-amber-50/50 border border-amber-200">
             ${(tl.hostBank || []).map((b, i) => `
               <div class="min-w-0 space-y-1">
-                <div class="relative aspect-square w-full rounded-lg overflow-hidden border ${getThumbHostPick(tl).photo === b.dataUrl ? 'border-emeraldpro border-2' : 'border-warmborder'} bg-white">
+                <div data-bank-pin="${i}" class="bank-pin relative aspect-square w-full rounded-lg overflow-hidden border cursor-pointer ${getThumbHostPick(tl).photo === b.dataUrl ? 'border-emeraldpro border-2' : 'border-warmborder'} bg-white">
                   <img src="${escapeHtml(sanitizeImageUrl(b.dataUrl) || '')}" class="w-full h-full object-cover" />
+                  ${getThumbHostPick(tl).photo === b.dataUrl ? '<span class="absolute bottom-0 left-0 right-0 text-center text-[8px] font-bold bg-emerald-600 text-white">IN USE</span>' : ''}
                   <button type="button" data-bank-del="${i}" class="bank-del-btn absolute top-0.5 right-0.5 w-4 h-4 rounded bg-black/65 text-white text-[9px] font-bold flex items-center justify-center">✕</button>
                 </div>
                 <select data-bank-tag="${i}" class="bank-tag-sel w-full px-1 py-0.5 rounded border border-warmborder bg-white text-[9px] truncate">

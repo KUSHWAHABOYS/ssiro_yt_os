@@ -838,6 +838,7 @@ const THUMB_EXPRESSION_BY_INTENT = {
 const THUMB_BANK_TAGS = { shock: '😲 चौंका हुआ', confident: '👉 आत्मविश्वासी', curious: '🤔 जिज्ञासु', smile: '🙂 मुस्कुराता', serious: '😐 गंभीर', chart: '🗂️ फ़ोटो चार्ट', auto: '❔ पहचानना बाकी' };
 const THUMB_INTENT_TO_TAG = { shock: 'shock', exposing: 'confident', debate: 'confident', tribute: 'smile', documentary: 'curious' };
 // Picks the creator photo whose expression fits the topic; also returns the full photo chart (identity reference) if uploaded
+const thumbBankKey = (b) => String((b.dataUrl || '').length) + ':' + String(b.dataUrl || '').slice(-48);
 function getThumbHostPick(tl, intentId = null) {
   const bank = Array.isArray(tl.hostBank) ? tl.hostBank : [];
   if (!intentId) {
@@ -849,10 +850,14 @@ function getThumbHostPick(tl, intentId = null) {
   const singles = bank.filter(b => b.tag !== 'chart');
   const order = [want, 'confident', 'curious', 'serious', 'smile', 'shock', 'auto'];
   let best = null;
-  for (const t of order) { best = singles.find(b => b.tag === t); if (best) break; }
+  const rank = [...singles].sort((a, b) => { const ia = order.indexOf(a.tag), ib = order.indexOf(b.tag); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
+  const pinned = tl.pinnedKey ? singles.find(b => thumbBankKey(b) === tl.pinnedKey) : null;
+  if (pinned) best = pinned;
+  else if ((tl.repick || 0) > 0 && rank.length) best = rank[tl.repick % rank.length];
+  else for (const t of order) { best = singles.find(b => b.tag === t); if (best) break; }
   const chart = bank.find(b => b.tag === 'chart')?.dataUrl || null;
   const photo = best?.dataUrl || tl.hostPhoto || null;
-  return { photo, chart, matched: Boolean(best && best.tag === want), tag: best?.tag || null };
+  return { photo, chart, matched: Boolean(best && best.tag === want), tag: best?.tag || null, pinned: Boolean(pinned), total: singles.length };
 }
 
 const THUMB_SENSITIVITY_RULES = 'Respect every community, religion, caste, region and person: no mocking or caricature of real people, no insulting depiction of deities or sacred symbols, no gore or violence, no party flags or political logos unless they are in the attached evidence, no fake quotes.';
@@ -949,7 +954,7 @@ ${overlayText ? `6. NO TEXT IN THE IMAGE
 - Do NOT write any text, letters, numbers, captions or logos anywhere. The exact Hindi headline "${h1}${h2 ? ' / ' + h2 : ''}" will be added afterwards in the real font, so keep its area clean (see section 4).` : `6. HEADLINE TEXT — render character-perfect
 ${h2 ? `- Line 1: "${h1}" — ${bkP.enabled ? `brand colour ${bkP.line1Color}` : 'accent colour of the chosen palette (default golden yellow #FFD700)'}\n- Line 2: "${h2}" — ${bkP.enabled ? `brand colour ${bkP.line2Color}` : 'pure white #FFFFFF'}` : `- Single line only: "${h1}" — ${bkP.enabled ? `brand colour ${bkP.line1Color}` : 'accent colour (default golden yellow #FFD700)'}. Do not add a second line.`}
 - Copy the text EXACTLY: same Devanagari letters, every matra, half-letter and nukta, same punctuation. No translation, no extra words.
-- Style: CHANNEL BRAND FONT — ${typo}, exactly like the font sheet${bkP.enabled ? ` (this is fixed for every thumbnail; do not swap it for another font even if the design reference uses a different one)` : ''}; thick ${bkP.enabled ? bkP.strokeColor : 'dark'} outline + soft drop shadow; line 1 height ≈ ${isVertical ? '9–11' : '18–22'}% of the image height; aligned to the empty side; never covering faces or the key evidence.
+- Style: CHANNEL BRAND FONT — ${typo}, exactly like the font sheet${bkP.enabled ? ` (this is fixed for every thumbnail; do not swap it for another font even if the design reference uses a different one)` : ''}; thick ${bkP.enabled ? bkP.strokeColor : 'dark'} outline + soft drop shadow; line 1 height ≈ ${isVertical ? '12–14' : '26–32'}% of the image height and line 2 ≈ 22–26% (EXTRA BOLD, fills the headline area edge to edge; must read instantly at phone size); aligned to the empty side; never covering faces or the key evidence.
 - No other text anywhere in the image.`}
 
 7. AVOID
@@ -982,8 +987,8 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
     side = detail(0) <= detail(Math.round(W * 0.58)) ? 'left' : 'right';
   }
   const lines = [String(line1 || '').trim(), String(line2 || '').trim()].filter(Boolean);
-  const boxW = vertical ? W * 0.88 : W * 0.46;
-  const startY = vertical ? H * 0.60 : H * 0.22;
+  const boxW = vertical ? W * 0.92 : W * 0.54;
+  const startY = vertical ? H * 0.56 : H * 0.14;
   // readability scrim
   const g = vertical ? ctx.createLinearGradient(0, H * 0.45, 0, H) : (side === 'left' ? ctx.createLinearGradient(0, 0, W * 0.6, 0) : ctx.createLinearGradient(W, 0, W * 0.4, 0));
   g.addColorStop(0, 'rgba(0,0,0,0.62)'); g.addColorStop(1, 'rgba(0,0,0,0)');
@@ -994,7 +999,7 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
   try { if (bkC.enabled) await Promise.all([document.fonts.load(`700 120px "${bkC.hindiFont}"`, lines.join('')), document.fonts.load(`700 120px "${bkC.englishFont}"`, 'AB12')]); } catch (e) {}
   lines.forEach((txt, i) => {
     const lineFont = bkC.enabled ? brandFontFor(txt) : fontFam;
-    let size = Math.round(H * (vertical ? 0.10 : (i === 0 ? 0.20 : 0.17)));
+    let size = Math.round(H * (vertical ? 0.13 : (i === 0 ? 0.28 : 0.24)));
     ctx.font = `700 ${size}px "${lineFont}", "Noto Sans Devanagari", sans-serif`;
     while (ctx.measureText(txt).width > boxW && size > 24) { size -= 4; ctx.font = `700 ${size}px "${lineFont}", "Noto Sans Devanagari", sans-serif`; }
     const tw = ctx.measureText(txt).width;
@@ -1002,7 +1007,7 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
     y += size;
     ctx.lineJoin = 'round';
     ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = size * 0.18; ctx.shadowOffsetY = size * 0.06;
-    ctx.lineWidth = Math.max(6, size * 0.13); ctx.strokeStyle = bkC.enabled ? bkC.strokeColor : '#000000'; ctx.strokeText(txt, x, y);
+    ctx.lineWidth = Math.max(8, size * 0.17); ctx.strokeStyle = bkC.enabled ? bkC.strokeColor : '#000000'; ctx.strokeText(txt, x, y);
     ctx.shadowColor = 'transparent';
     ctx.fillStyle = colors[i] || '#FFFFFF'; ctx.fillText(txt, x, y);
     y += size * 0.12;
