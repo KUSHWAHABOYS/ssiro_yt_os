@@ -1886,7 +1886,7 @@ function moduleHeader(modId, extraRightHtml = '') {
   return `
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
       <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-9 h-9 rounded-xl bg-white border border-warmborder flex items-center justify-center text-crimson shrink-0">
+        <div class="ssiro-mod-icon w-9 h-9 rounded-2xl flex items-center justify-center shrink-0">
           <i data-lucide="${m.icon}" class="w-4 h-4"></i>
         </div>
         <div class="min-w-0">

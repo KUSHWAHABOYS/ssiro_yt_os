@@ -92,11 +92,32 @@
     }
     .nav-item {
       transition: all 0.16s ease;
+      border: 1px solid transparent;
     }
     .nav-item.active {
-      background: var(--bg-hover);
-      color: var(--text-ink);
+      background: rgba(230, 57, 70, 0.10);
+      color: #E63946;
+      border-color: rgba(230, 57, 70, 0.25);
       font-weight: 600;
+    }
+    body.dark-mode .nav-item.active {
+      background: rgba(230, 57, 70, 0.18);
+      color: #FCA5A5;
+      border-color: rgba(230, 57, 70, 0.42);
+    }
+    .ssiro-mod-icon {
+      background: rgba(230, 57, 70, 0.09);
+      border: 1px solid rgba(230, 57, 70, 0.22);
+      color: #E63946;
+    }
+    body.dark-mode .ssiro-mod-icon {
+      background: rgba(230, 57, 70, 0.18);
+      border-color: rgba(230, 57, 70, 0.38);
+      color: #FCA5A5;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: #E63946 !important;
+      outline: none;
     }
     body.dark-mode header, body.dark-mode #mobileDrawer, body.dark-mode #mobileBottomNav {
       background-color: rgba(11, 13, 20, 0.94) !important;

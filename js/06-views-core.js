@@ -866,7 +866,7 @@ function renderFullAuditView() {
       </div>
       <div class="flex flex-col sm:flex-row gap-2 pt-1">
         <input id="auditBrainNotesIn" type="text" value="${escapeHtml(brain.customNotes || '')}" placeholder="Channel goal / rules…" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
-        <button id="saveBrainNoteBtn" class="px-3.5 py-2 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Train Brain</button>
+        <button id="saveBrainNoteBtn" class="px-3.5 py-2 rounded-full text-[11px] font-bold bg-crimson text-white hover:bg-red-600 shrink-0">Train Brain</button>
       </div>
     </div>
 
@@ -977,7 +977,7 @@ function renderDoctorView() {
     ` : ''}
 
     <div class="flex flex-wrap items-center gap-1.5">
-      ${docTabs.map(f => `<button data-doc-filter="${f}" class="doc-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold ${activeDocFilter === f ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted'}">${f} (${state.videos.filter(x => matchDoctorFilter(x, f)).length})</button>`).join('')}
+      ${docTabs.map(f => `<button data-doc-filter="${f}" class="doc-filter-btn px-3 py-1.5 rounded-full text-xs font-bold ${activeDocFilter === f ? 'bg-crimson text-white border border-crimson shadow-xs' : 'bg-white border border-warmborder text-ink hover:border-crimson/60'}">${f} (${state.videos.filter(x => matchDoctorFilter(x, f)).length})</button>`).join('')}
     </div>
     ${filteredDocVideos.length === 0 ? `
       <div class="bento-card p-6 text-center space-y-1.5">
@@ -1010,7 +1010,7 @@ function renderDoctorView() {
     <div id="doctorDeepXrayCard" class="bento-card p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-sm font-bold text-ink truncate max-w-xl">X-Ray: ${escapeHtml(v.title)}</h2>
-        <button id="runDoctorAiBtn" class="text-xs font-semibold px-3.5 py-2 rounded-xl bg-ink text-white hover:bg-zinc-800 flex items-center gap-1.5">
+        <button id="runDoctorAiBtn" class="text-xs font-bold px-3.5 py-2 rounded-full bg-crimson text-white hover:bg-red-600 flex items-center gap-1.5">
           <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Run AI X-Ray
         </button>
       </div>
@@ -1026,7 +1026,7 @@ function renderDoctorView() {
     <div class="bento-card p-4 sm:p-5 space-y-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-sm font-bold text-ink">Smart Topic Playlist Organizer</h2>
-        <button id="genPlaylistClustersBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition shrink-0">Auto-Group Playlists</button>
+        <button id="genPlaylistClustersBtn" class="px-3.5 py-2 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">Auto-Group Playlists</button>
       </div>
       ${(state.playlistClusters && state.playlistClusters.length) ? `
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1174,7 +1174,7 @@ function renderSeoView() {
           <span class="text-xs font-bold uppercase tracking-wider text-emerald-700">After (Editable)</span>
           <div class="flex flex-wrap gap-1.5">
             <button id="seoSurgicalBtn" class="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-emeraldpro text-white hover:bg-emerald-600 transition shrink-0">✨ Fix Weak</button>
-            <button id="seoGenerateBtn" class="text-[11px] font-semibold px-2.5 py-1 rounded-xl bg-ink text-white hover:bg-zinc-800 shrink-0">Full AI SEO</button>
+            <button id="seoGenerateBtn" class="text-[11px] font-bold px-3 py-1 rounded-full bg-crimson text-white hover:bg-red-600 shrink-0">Full AI SEO</button>
           </div>
         </div>
 
@@ -1236,7 +1236,7 @@ function renderSeoView() {
                   <label class="text-[10px] font-bold uppercase text-muted block mb-1">Disclaimer</label>
                   <textarea id="kitDisclaimerIn" rows="2" class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${escapeHtml(kit.disclaimer)}</textarea>
                 </div>
-                <button type="button" id="saveChannelKitBtn" class="px-3 py-1.5 rounded-lg bg-ink text-white text-[11px] font-bold hover:bg-zinc-800">Save Kit</button>
+                <button type="button" id="saveChannelKitBtn" class="px-3.5 py-1.5 rounded-full bg-crimson text-white text-[11px] font-bold hover:bg-red-600 hover:bg-zinc-800">Save Kit</button>
               </div>
             `;
           })()}
@@ -1286,7 +1286,7 @@ function renderSeoView() {
           <div>
             <h2 class="text-sm font-bold text-ink">A/B Title Lab</h2>
           </div>
-          <button id="genAbTitlesBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">3 Titles</button>
+          <button id="genAbTitlesBtn" class="px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-crimson text-white hover:bg-red-600 shrink-0">3 Titles</button>
         </div>
         ${(state.abTitles && state.abTitles.length) ? `
           <div class="space-y-2">
@@ -1322,7 +1322,7 @@ function renderSeoView() {
           <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-bold text-ink">⏱️ Chapters</span>
-              <button id="insertChaptersBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">+ Add to Desc</button>
+              <button id="insertChaptersBtn" class="px-3 py-1 rounded-full text-[11px] font-bold bg-crimson text-white hover:bg-red-600">+ Add to Desc</button>
             </div>
             <pre class="text-xs text-ink whitespace-pre-wrap font-sans bg-white p-2.5 rounded-xl border border-warmborder">${escapeHtml(cp.chapters)}</pre>
           </div>
@@ -1436,7 +1436,7 @@ function renderClipperView() {
       <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
         <input id="pcEngineUrlIn" type="url" value="${escapeHtml(state.pcEngine.url)}" placeholder="http://127.0.0.1:5050" class="sm:col-span-5 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
         <input id="pcEnginePinIn" type="password" value="${escapeHtml(state.pcEngine.pin)}" placeholder="6-Digit PIN (studio_config.json)" class="sm:col-span-3 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
-        <button id="pcEngineConnectBtn" class="sm:col-span-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">Connect PC</button>
+        <button id="pcEngineConnectBtn" class="sm:col-span-2 px-3 py-1.5 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600">Connect PC</button>
         <button id="pcEngineAnalyzeBtn" class="sm:col-span-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600">Subtitles</button>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -1490,7 +1490,7 @@ function renderClipperView() {
             <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
               <input id="clipVoicePolishCb" type="checkbox" ${cl.voicePolish ? 'checked' : ''} class="rounded" /> Pro Studio Voice
             </label>
-            <button id="parseStudioTsBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Apply Timestamps</button>
+            <button id="parseStudioTsBtn" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-crimson text-white hover:bg-red-600">Apply Timestamps</button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-center pt-1">
             <input id="clipWatermarkIn" type="text" value="${escapeHtml(cl.watermarkText || '')}" placeholder="Watermark (@Channel)..." class="px-2.5 py-1 rounded-lg border border-warmborder text-[11px] bg-white" />
@@ -1562,7 +1562,7 @@ function renderClipperView() {
               Load Video
               <input id="clipLocalVideoIn" type="file" accept="video/*" class="hidden" />
             </label>
-            <button id="analyzeTranscriptBtn" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800">✨ Find Clips</button>
+            <button id="analyzeTranscriptBtn" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-crimson text-white hover:bg-red-600">✨ Find Clips</button>
           </div>
         </div>
         ${cl.localVideoUrl ? `
@@ -1649,7 +1649,7 @@ function renderClipperView() {
           </button>
           <div class="grid grid-cols-2 gap-2">
             <button id="copyFfmpegCmdBtn" class="py-2 px-3 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink transition">📋 FFmpeg</button>
-            <button id="downloadCleanupBatBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Clean .bat</button>
+            <button id="downloadCleanupBatBtn" class="py-2 px-3 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Clean .bat</button>
           </div>
           <button id="clearPreviewMemBtn" class="w-full py-1.5 px-3 rounded-xl text-[11px] font-semibold text-crimson hover:bg-red-50 transition">Clear Preview</button>
         </div>

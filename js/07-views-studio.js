@@ -1685,7 +1685,7 @@ function renderRadarView() {
       <h2 class="text-sm font-bold text-ink">📈 Trend Reader</h2>
       <div class="flex flex-col sm:flex-row gap-2">
         <input id="radarNicheInput" type="text" placeholder="${escapeHtml(MY_NICHE_DEFAULT)} (comma separated)" value="${escapeHtml(state.radarQuery || '')}" class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs" />
-        <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Scan Trends</button>
+        <button id="runRadarBtn" class="px-4 py-2.5 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 shrink-0">Scan Trends</button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
         ${ideas.map((it, i) => {
@@ -1908,14 +1908,14 @@ function renderCommentsView() {
               ${cm.draftReply ? `
                 <div class="space-y-1.5 pt-1">
                   <textarea data-reply-input="${cm.id}" rows="2" class="w-full px-3 py-2 rounded-xl bg-white border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(cm.draftReply)}</textarea>
-                  <button data-post-reply="${cm.id}" class="post-reply-btn px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Post Reply</button>
+                  <button data-post-reply="${cm.id}" class="post-reply-btn px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-crimson text-white hover:bg-zinc-800">Post Reply</button>
                 </div>
               ` : ''}
             ` : `
               <div class="space-y-1.5 pt-0.5">
                 <textarea data-reply-input="${cm.id}" rows="2" class="w-full px-3 py-2 rounded-xl bg-white border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(cm.draftReply)}</textarea>
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <button data-post-reply="${cm.id}" class="post-reply-btn px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Post Reply</button>
+                  <button data-post-reply="${cm.id}" class="post-reply-btn px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-crimson text-white hover:bg-zinc-800">Post Reply</button>
                   <button data-ai-reply="${cm.id}" class="ai-single-reply-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">✨ Rewrite Human Reply</button>
                   ${(cm.category === 'question' || cm.category === 'criticism') ? `<button data-idea-from-cm="${escapeHtml(stripHtmlPlain(cm.text))}" class="idea-from-cm-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100">+ Script Idea</button>` : ''}
                 </div>
@@ -2121,7 +2121,7 @@ function renderSsiroSmartView() {
             <input id="smBotNameIn" type="text" value="${escapeHtml(sm.botName)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-bold" />
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button id="smConnectBotBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">${sm.botToken ? '✓ Bot' : 'Bot Login'}</button>
+            <button id="smConnectBotBtn" class="py-2 px-3 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600">${sm.botToken ? '✓ Bot' : 'Bot Login'}</button>
             <button id="smDetectLiveBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink">Detect Live</button>
           </div>
           <div>
@@ -2141,7 +2141,7 @@ function renderSsiroSmartView() {
             </label>
           </div>
           <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] font-bold">
-            <button type="button" data-sm-mode="suggest" class="sm-mode-btn py-1.5 rounded-lg ${sm.mode !== 'auto' ? 'bg-ink text-white' : 'text-muted'}">✋ Approve</button>
+            <button type="button" data-sm-mode="suggest" class="sm-mode-btn py-1.5 rounded-full ${sm.mode !== 'auto' ? 'bg-crimson text-white' : 'text-muted'}">✋ Approve</button>
             <button type="button" data-sm-mode="auto" class="sm-mode-btn py-1.5 rounded-lg ${sm.mode === 'auto' ? 'bg-crimson text-white' : 'text-muted'}">⚡ Auto</button>
           </div>
           <button id="smToggleRunBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold ${sm.running ? 'bg-zinc-800 text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">
@@ -2550,11 +2550,11 @@ function renderAutopilotView() {
           ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 Stay signed in</div>' : ''}
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button id="googleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth</button>
-            <button id="saveOauthBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save ID</button>
+            <button id="saveOauthBtn" class="py-2.5 px-3 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Save ID</button>
           </div>
           ${hasSyncAccount() ? `<div class="flex items-center gap-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
             <span class="flex-1 min-w-0 text-[11px] font-semibold text-ink truncate">☁ Sync: ${escapeHtml(syncAuth().email || 'connected')}</span>
-            <button id="syncNowBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-ink text-white">Sync now</button>
+            <button id="syncNowBtn" class="px-3 py-1 rounded-full text-[10px] font-bold bg-crimson text-white hover:bg-red-600">Sync now</button>
             <button id="syncOffBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-muted">✕</button>
           </div>` : `<button id="syncConnectBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">☁ Connect Sync Account</button>`}
         </div>
@@ -2583,7 +2583,7 @@ function renderAutopilotView() {
             </div>
             <div class="flex flex-wrap gap-1.5">
               <button id="copyMobileSyncBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">PC ↔ Mobile Sync</button>
-              <button id="pasteMobileSyncBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white">Paste Sync</button>
+              <button id="pasteMobileSyncBtn" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-crimson text-white hover:bg-red-600">Paste Sync</button>
               <button id="exportVaultBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 text-ink">Export</button>
               <label class="cursor-pointer px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 text-ink">Import<input id="importVaultIn" type="file" accept=".json" class="hidden" /></label>
               <button id="wipeAllDataBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-red-50 text-crimson">Wipe All</button>
@@ -2626,7 +2626,7 @@ function renderAutopilotView() {
             <span>1. Workflow</span>
             <span class="text-[10px] opacity-80 font-mono">.yml</span>
           </button>
-          <button id="dlAgentPyBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition flex items-center justify-between">
+          <button id="dlAgentPyBtn" class="w-full py-2.5 px-4 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 transition flex items-center justify-between">
             <span>2. Cloud Agent</span>
             <span class="text-[10px] opacity-80 font-mono">.py</span>
           </button>
