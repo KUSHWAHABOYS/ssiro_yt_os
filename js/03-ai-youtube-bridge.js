@@ -55,24 +55,23 @@ async function autoDiscoverBestFreeModel(prov) {
       }
     } else if (prov.id === 'nvidia') {
       const NVIDIA_BEST_MODELS = [
-        'deepseek-ai/deepseek-r1',
-        'meta/llama-3.1-405b-instruct',
-        'meta/llama-3.3-70b-instruct',
-        'qwen/qwen2.5-72b-instruct',
-        'meta/llama-3.1-70b-instruct',
-        'qwen/qwen2.5-coder-32b-instruct',
-        'mistralai/mixtral-8x22b-instruct-v0.1',
-        'mistralai/mixtral-8x7b-instruct-v0.1',
-        'google/gemma-2-27b-it',
-        'meta/llama-3.1-8b-instruct'
+        'nvidia/nemotron-3-ultra-550b-a55b',
+        'mistralai/mistral-large-4-1t-a52b',
+        'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        'moonshotai/kimi-k3.1-pro',
+        'nvidia/nemotron-3.5-lightning-30b-a3b',
+        'google/gemma-3-12b-it',
+        'google/gemma-3-4b-it',
+        'minimaxai/minimax-m3.1-flash',
+        'z-ai/glm-5.3-flash'
       ];
       const res = await nvidiaFetch('models', { method: 'GET', apiKey: key, timeoutMs: 15000 });
       if (res.ok) {
         const data = await res.json();
         const ids = (data.data || []).map(m => m.id).filter(Boolean);
-        const chatIds = ids.filter(id => !/embed|rerank|guard|shield|riva|whisper|parakeet|clip|dino|flux|sdxl|diffusion|retriever|neva|cosmos|vila|deplot|paligemma/i.test(id));
+        const chatIds = ids.filter(id => !/embed|rerank|guard|shield|riva|whisper|parakeet|clip|dino|flux|sdxl|diffusion|retriever|neva|cosmos|vila|deplot|paligemma|safety|pii|detector|calibration/i.test(id));
         const hit = NVIDIA_BEST_MODELS.find(p => chatIds.includes(p))
-          || chatIds.find(id => /deepseek|405b|70b|72b|instruct|chat|llama|qwen|mistral|gemma/i.test(id))
+          || chatIds.find(id => /nemotron|mistral|gemma|kimi|minimax|glm|instruct|chat/i.test(id))
           || chatIds[0] || ids[0];
         if (hit) prov.model = hit;
       }
@@ -215,7 +214,8 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
     throw providerHttpError(`${prov.name} HTTP ${res.status} ${errBody.slice(0, 120)}`, res.status);
   }
   const data = await res.json();
-  const content = data?.choices?.[0]?.message?.content;
+  const msgObj = data?.choices?.[0]?.message || {};
+  const content = msgObj.content || msgObj.reasoning_content || '';
   if (!content) throw new Error('Empty AI response');
   return content;
 }
@@ -1685,7 +1685,7 @@ function providerFix(p, err) {
     }
     return ['Could not reach the server', ['Check internet / turn off VPN or ad-blocker', 'Try again in a minute']];
   }
-  return ['Unexpected error', ['Press Save to retest', 'If it repeats, create a new key']];
+  return ['Unexpected error', [msg ? `Error: ${msg}` : 'Press Save to retest', 'If it repeats, create a new key']];
 }
 function showProviderFix(p, err) {
   const [title, steps] = providerFix(p, err), link = PROV_LINKS[p.id];
@@ -1702,23 +1702,22 @@ async function testAllProviders() {
       try {
         await callSingleProvider(p, 'Reply with OK.', 'Say OK');
       } catch (e1) {
-        if (p.id === 'nvidia' && e1?.status === 404) {
+        if (p.id === 'nvidia' && (e1?.status === 404 || e1?.status === 400 || e1?.status === 422 || /Empty AI response/i.test(String(e1?.message || '')))) {
           const fallbacks = [
-            'deepseek-ai/deepseek-r1',
-            'meta/llama-3.1-405b-instruct',
-            'meta/llama-3.3-70b-instruct',
-            'qwen/qwen2.5-72b-instruct',
-            'meta/llama-3.1-70b-instruct',
-            'qwen/qwen2.5-coder-32b-instruct',
-            'mistralai/mixtral-8x22b-instruct-v0.1',
-            'mistralai/mixtral-8x7b-instruct-v0.1',
-            'google/gemma-2-27b-it',
-            'meta/llama-3.1-8b-instruct'
+            'nvidia/nemotron-3-ultra-550b-a55b',
+            'mistralai/mistral-large-4-1t-a52b',
+            'nvidia/nemotron-3.5-super-vl-120b-a12b',
+            'moonshotai/kimi-k3.1-pro',
+            'nvidia/nemotron-3.5-lightning-30b-a3b',
+            'google/gemma-3-12b-it',
+            'google/gemma-3-4b-it',
+            'minimaxai/minimax-m3.1-flash',
+            'z-ai/glm-5.3-flash'
           ].filter(m => m !== p.model);
           let ok = false;
           for (const m of fallbacks) {
             p.model = m;
-            try { await callSingleProvider(p, 'Reply with OK.', 'Say OK'); ok = true; break; } catch (e2) { if (e2?.status !== 404) throw e2; }
+            try { await callSingleProvider(p, 'Reply with OK.', 'Say OK'); ok = true; break; } catch (e2) { if (e2?.status === 401 || e2?.status === 403 || e2?.status === 429) throw e2; }
           }
           if (!ok) throw e1;
         } else {

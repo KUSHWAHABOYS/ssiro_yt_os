@@ -945,7 +945,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             method = "GET" if str(req_data.get("method") or "POST").upper() == "GET" else "POST"
             url = f"https://integrate.api.nvidia.com/v1/{sub_path}"
-            headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+            headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json", "User-Agent": "SSIRO-YT-OS/1.0"}
             body_bytes = None
             if method == "POST":
                 headers["Content-Type"] = "application/json"
