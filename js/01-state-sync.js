@@ -7,6 +7,7 @@ const MEDIA_STORAGE_KEY = 'ssiro_yt_os_v1_media';
 const IDB_NAME = 'ssiro_yt_os_db';
 const IDB_STORE = 'vault';
 const MAX_CONNECTED_CHANNELS = 5;
+const MEDIA_BANK_MAX = 30;
 
 const REVENUE_RPM_PRESETS = {
   indology_edu: {
@@ -741,7 +742,7 @@ function applySavedStateObj(saved) {
   if (saved.theme) state.theme = saved.theme;
   if (saved.customLogo) state.customLogo = sanitizeImageUrl(saved.customLogo) || state.customLogo || null;
   if (saved.hostPhoto) state.thumbLab.hostPhoto = sanitizeImageUrl(saved.hostPhoto) || state.thumbLab.hostPhoto || null;
-  if (Array.isArray(saved.hostBank) && saved.hostBank.length) state.thumbLab.hostBank = saved.hostBank.filter(b => b && sanitizeImageUrl(b.dataUrl)).slice(0, 12);
+  if (Array.isArray(saved.hostBank) && saved.hostBank.length) state.thumbLab.hostBank = saved.hostBank.filter(b => b && sanitizeImageUrl(b.dataUrl)).slice(0, MEDIA_BANK_MAX);
   if (Array.isArray(saved.chatMessages) && saved.chatMessages.length) state.chatMessages = saved.chatMessages.slice(-30);
   if (typeof saved.scriptTopic === 'string') state.scriptTopic = saved.scriptTopic;
   if (typeof saved.scriptResult === 'string') state.scriptResult = saved.scriptResult;
@@ -1095,7 +1096,8 @@ async function driveSyncFileId() {
   const j = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,modifiedTime)&pageSize=1`)).json();
   return j.files?.[0]?.id || '';
 }
-async function cloudSyncPull({ silent = true } = {}) {
+async function cloudSyncPull(opts = {}) { await cloudSyncPullData(opts); try { await cloudMediaPull(); } catch (e) {} }
+async function cloudSyncPullData({ silent = true } = {}) {
   if (SYNC.busy || !hasSyncAccount() || !hasSyncPass()) { SYNC.ready = true; return; }
   SYNC.busy = true;
   try {
@@ -1155,6 +1157,70 @@ async function cloudSyncPush() {
     setSyncMeta({ pushedAt: m.at });
   } catch (e) { addLog?.('Cloud Sync', e.message, 'amber'); }
   SYNC.busy = false;
+}
+
+// ===== Media sync: expression bank, host photo, logo → separate password-encrypted Drive file =====
+const SYNC_MEDIA_FILE = 'ssiro_media.json', SYNC_MEDIA_META = 'ssiro_sync_media_meta';
+const MEDIA_SYNC = { busy: false, timer: null, applying: false };
+const mMeta = () => { try { return JSON.parse(localStorage.getItem(SYNC_MEDIA_META)) || {}; } catch (e) { return {}; } };
+const setMMeta = (m) => { try { localStorage.setItem(SYNC_MEDIA_META, JSON.stringify({ ...mMeta(), ...m })); } catch (e) {} };
+function mediaSig() { const tl = state.thumbLab || {}; return syncHash(JSON.stringify([(tl.hostBank || []).map(b => [b.id, b.tag, (b.dataUrl || '').length]), (tl.hostPhoto || '').length, (state.customLogo || '').length])); }
+function mediaPayload() { const tl = state.thumbLab || {}; return { hostBank: tl.hostBank || [], hostPhoto: tl.hostPhoto || null, customLogo: state.customLogo || null }; }
+function cloudMediaMarkDirty() {
+  if (MEDIA_SYNC.applying) return;
+  const h = mediaSig(), m = mMeta(); if (h === m.hash) return;
+  setMMeta({ hash: h, at: Date.now() });
+  if (SYNC.ready) { clearTimeout(MEDIA_SYNC.timer); MEDIA_SYNC.timer = setTimeout(cloudMediaPush, 8000); }
+}
+async function mediaFileId() {
+  const q = encodeURIComponent(`name='${SYNC_MEDIA_FILE}'`);
+  return (await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id)&pageSize=1`)).json()).files?.[0]?.id || '';
+}
+async function cloudMediaPush() {
+  if (MEDIA_SYNC.busy || SYNC.blocked || !hasSyncAccount() || !hasSyncPass()) return;
+  const m = mMeta(); if (!m.at || (m.pushedAt || 0) >= m.at) return;
+  MEDIA_SYNC.busy = true;
+  try {
+    const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(mediaPayload()), syncPass()) });
+    const id = await mediaFileId();
+    if (id) await driveSyncFetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+    else {
+      const fd = new FormData();
+      fd.append('metadata', new Blob([JSON.stringify({ name: SYNC_MEDIA_FILE, parents: ['appDataFolder'] })], { type: 'application/json' }));
+      fd.append('file', new Blob([body], { type: 'application/json' }));
+      await driveSyncFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', body: fd });
+    }
+    setMMeta({ pushedAt: m.at });
+  } catch (e) { addLog?.('Cloud Sync', 'media: ' + e.message, 'amber'); }
+  MEDIA_SYNC.busy = false;
+}
+async function cloudMediaPull() {
+  if (MEDIA_SYNC.busy || SYNC.blocked || !hasSyncAccount() || !hasSyncPass()) return;
+  MEDIA_SYNC.busy = true;
+  let push = false;
+  try {
+    const id = await mediaFileId(), m = mMeta(), tl = state.thumbLab, has = () => (tl.hostBank || []).length || tl.hostPhoto || state.customLogo;
+    if (!id) { setMMeta({ synced: true }); if (has()) { setMMeta({ at: Date.now(), pushedAt: 0 }); push = true; } }
+    else {
+      const remote = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
+      let data; try { data = JSON.parse(await aesDecryptPayload(remote.enc, syncPass())); } catch (e) { SYNC.blocked = true; showToast('Sync: wrong password — tap 🔐', 'error'); throw e; }
+      const apply = (fn) => { MEDIA_SYNC.applying = true; fn(); saveState(); MEDIA_SYNC.applying = false; try { renderAll(); } catch (e) {} };
+      if (!m.synced) { // first sync on this device: merge, keep photos from both
+        apply(() => {
+          const all = [...(data.hostBank || []), ...(tl.hostBank || [])];
+          tl.hostBank = all.filter((b, i) => all.findIndex(x => x.id === b.id) === i).slice(-MEDIA_BANK_MAX);
+          if (!tl.hostPhoto && data.hostPhoto) tl.hostPhoto = data.hostPhoto;
+          if (!state.customLogo && data.customLogo) state.customLogo = data.customLogo;
+        });
+        setMMeta({ synced: true, hash: mediaSig(), at: Date.now(), pushedAt: 0 }); push = true;
+      } else if ((remote.updatedAt || 0) > (m.at || 0)) {
+        apply(() => { tl.hostBank = (data.hostBank || []).slice(-MEDIA_BANK_MAX); tl.hostPhoto = data.hostPhoto || null; state.customLogo = data.customLogo || null; });
+        setMMeta({ synced: true, hash: mediaSig(), at: remote.updatedAt, pushedAt: remote.updatedAt });
+      } else if ((m.at || 0) > (m.pushedAt || 0)) push = true;
+    }
+  } catch (e) { MEDIA_SYNC.applying = false; addLog?.('Cloud Sync', 'media: ' + e.message, 'amber'); }
+  MEDIA_SYNC.busy = false;
+  if (push) await cloudMediaPush();
 }
 function saveState() {
   if (!VAULT_READY) return;
@@ -1319,5 +1385,6 @@ function saveState() {
     }
   }
   try { cloudSyncMarkDirty(); } catch (e) {}
+  try { cloudMediaMarkDirty(); } catch (e) {}
 }
 

@@ -1774,7 +1774,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   });
   const bankUp = document.getElementById('tlHostBankInput');
   if (bankUp) bankUp.addEventListener('change', async e => {
-    const files = Array.from(e.target.files || []).slice(0, 10);
+    const files = Array.from(e.target.files || []).slice(0, MEDIA_BANK_MAX);
     if (!files.length) return;
     const tl = state.thumbLab;
     tl.hostBank = Array.isArray(tl.hostBank) ? tl.hostBank : [];
@@ -1798,7 +1798,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         tl.hostBank.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), dataUrl, tag });
       } catch (err) {}
     }
-    tl.hostBank = tl.hostBank.slice(-12);
+    tl.hostBank = tl.hostBank.slice(-MEDIA_BANK_MAX);
     if (!tl.hostPhoto) tl.hostPhoto = (tl.hostBank.find(b => b.tag !== 'chart') || {}).dataUrl || null;
     saveState(); renderAll();
     showToast(canVision ? 'Expression bank ready' : 'Photos added — tag expressions manually');
