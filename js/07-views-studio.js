@@ -1959,9 +1959,34 @@ function findBestChannelVideoForTopic(queryText, loose = false) {
 // ---- Live voice: "I made a video on this" → post that video; source/book talk → Archive.org references ----
 const SM_VID_CUE = /(वीडियो\s*(बना|बनाई|बनाया|डाल|डाली|है)|video\s*(bana|banai|banayi|banaya|hai)|पहले\s*(बता|बताया|समझाया)|विस्तार\s*से|detail\s*(me|में))/i;
 const SM_SRC_CUE = /(किताब|पुस्तक|ग्रंथ|book|स्रोत|source|reference|संदर्भ|archive|के\s*अनुसार|लिखा\s*है|लिखते\s*हैं|अनुवाद|translation)/i;
+// ---- Quota-aware live schedule: welcome at start, quiet middle (rotating promos), active ending ----
+function smPhase() {
+  const sm = state.ssiroSmart, el = (Date.now() - (sm.startedAt || Date.now())) / 60000, tot = Number(sm.liveMins) || 120;
+  return el < 8 ? 'start' : el >= tot - 15 ? 'end' : 'mid';
+}
+function smScheduled() {
+  const sm = state.ssiroSmart, sc = sm.sched = sm.sched || { w: 0, wAt: 0, pAt: 0, pi: 0, e1: 0, e2: 0, e3: 0 };
+  const el = (Date.now() - (sm.startedAt || Date.now())) / 60000, tot = Number(sm.liveMins) || 120, ph = smPhase();
+  const names = [...new Set((sm.greeters || []).slice(-6))].slice(-3).map(n => '@' + n).join(' ');
+  const send = (t) => smEmit('promo', '⏰ Schedule', '', t);
+  if (ph === 'start' && sc.w < 3 && Date.now() - sc.wAt > (sc.w ? 170000 : 15000)) {
+    sc.wAt = Date.now();
+    send([`🙏 सभी साथियों का स्वागत है! ${names} आप सबका धन्यवाद जो लाइव से जुड़े। बने रहिए, सवाल कमेंट में पूछिए।`,
+      `❤️ ${names} जैसे साथियों का साथ ही हमारी ताक़त है। लाइक करें और अपने मित्रों को भी बुलाइए 🙏`,
+      `🙏 जो भी नए साथी जुड़ रहे हैं, आपका स्वागत है! ${names} आपकी उपस्थिति के लिए आभार।`][sc.w].replace(/\s+/g, ' ').trim());
+    sc.w++;
+  }
+  const promos = String(sm.promoText || '').split('\n').map(s => s.trim()).filter(Boolean);
+  if (ph !== 'start' && promos.length && el > 12 && Date.now() - sc.pAt > 25 * 60000) { sc.pAt = Date.now(); send(promos[sc.pi++ % promos.length].slice(0, 190)); }
+  if (ph === 'end') {
+    if (!sc.e1 && el >= tot - 12) { sc.e1 = 1; send('⏳ लाइव अब समापन की ओर है — जिन्हें कोई सवाल पूछना है, अभी पूछ लें 🙏'); }
+    if (!sc.e2 && el >= tot - 4) { sc.e2 = 1; send('🙏 अंतिम सवाल अभी कमेंट में लिख दें, हम कोशिश करेंगे सबका जवाब दें।'); }
+    if (!sc.e3 && el >= tot - 0.5) { sc.e3 = 1; send(`❤️ ${names} और सभी साथियों का बहुत-बहुत धन्यवाद! चैनल सब्सक्राइब करें, शेयर करें। जय हिंद 🙏`.replace(/\s+/g, ' ')); }
+  }
+}
 function smEmit(kind, viewer, comment, reply) {
   const sm = state.ssiroSmart;
-  if (sm.mode === 'auto' && Date.now() - (sm.lastReplyAt || 0) > 15000) { smPostChat(reply); sm.modLogs = [{ viewer, comment, reply, kind }, ...(sm.modLogs || [])].slice(0, 60); }
+  if (sm.mode === 'auto' && (kind === 'promo' || Date.now() - (sm.lastReplyAt || 0) > 15000)) { smPostChat(reply); sm.modLogs = [{ viewer, comment, reply, kind }, ...(sm.modLogs || [])].slice(0, 60); }
   else sm.pending = [{ id: `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`, at: Date.now(), viewer, comment, kind, reply }, ...(sm.pending || [])].slice(0, 40);
   smRerender();
 }
@@ -1977,7 +2002,7 @@ async function smHandleSpeech(spoken) {
   const now = Date.now();
   // 1) own video
   const cue = SM_VID_CUE.test(spoken);
-  const vid = findBestChannelVideoForTopic(cue ? ctx : spoken, cue);
+  const vid = cue ? findBestChannelVideoForTopic(ctx, true) : null; // only when the host says he made a video
   if (vid && now - (sm.voiceLinks[vid.id] || 0) > 15 * 60000) {
     sm.voiceLinks[vid.id] = now;
     smEmit('link', '🎙 Your voice', spoken, `📌 इसी विषय पर हमारा वीडियो: "${String(vid.title).slice(0, 80)}" 👉 https://youtu.be/${vid.id}`);
@@ -2008,6 +2033,7 @@ function smQuotaAdd(u) {
 async function smPostChat(text) {
   const sm = state.ssiroSmart; const tok = smToken();
   if (!tok || !sm.liveChatId) { showToast('Detect live first', 'info'); return false; }
+  if ((sm.quotaUsed || 0) + 50 > (sm.quotaBudget || 5000)) return false; // never overspend the live budget
   const r = await fetch('https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet', {
     method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'textMessageEvent', textMessageDetails: { messageText: String(text).slice(0, 195) } } })
@@ -2058,6 +2084,8 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
       else queue({ kind: 'ban', reply: `⏱ 5 मिनट timeout (${strike} बार)` });
     } else {
       const warn = `@${author} कृपया चैट में अभद्र भाषा या प्रचार लिंक न डालें 🙏`;
+      if (auto && Date.now() - (sm.lastWarnAt || 0) < 45000) return;
+      sm.lastWarnAt = Date.now();
       if (auto) { await smPostChat(warn); log('warn', warn); } else queue({ kind: 'warn', reply: warn });
     }
     return;
@@ -2065,8 +2093,8 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
   // 2) Read like a human: questions always considered; other longer messages sometimes (AI decides, else SKIP)
   sm.recent = [...(sm.recent || []), `${author}: ${msg}`.slice(0, 140)].slice(-8);
   const isQ = LIVE_QUESTION.test(msg);
-  if (!isQ) { if (msg.length < 14 || Date.now() - (sm.lastTriageAt || 0) < 10000) return; sm.lastTriageAt = Date.now(); }
-  const vid = findBestChannelVideoForTopic(msg);
+  if (!isQ) { if (smPhase() === 'mid' || msg.length < 14 || Date.now() - (sm.lastTriageAt || 0) < 10000) return; sm.lastTriageAt = Date.now(); }
+  const vid = findBestChannelVideoForTopic(msg) || findBestChannelVideoForTopic(`${msg} ${sm.lastSpoken || ''}`, true);
   const wantsLink = /(लिंक|link|वीडियो|video|देखें|dekh)/i.test(msg);
   if (isQ && vid && wantsLink) { // answered locally — no AI call
     const reply = `@${author} इस विषय पर हमारा वीडियो: "${String(vid.title).slice(0, 70)}" 👉 https://youtu.be/${vid.id}`;
@@ -2079,6 +2107,7 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
 ${typeof cbPromptContext === 'function' ? cbPromptContext() : ''}
 Sound exactly like the host himself: natural, warm, human — never robotic, never say you are a bot.
 Write ONE short reply (max 170 characters) in the viewer's language, starting with @${author}.
+Live phase: ${smPhase()}. Quota is limited, so in the 'mid' phase reply ONLY when a viewer clearly needs an answer or a link; otherwise SKIP.
 Think like a real host reading chat: reply only if a person would genuinely want an answer or a short human response. For greetings, slogans, praise, repeated or idle chatter that a host would let pass, output exactly SKIP (an occasional brief thanks to real appreciation is fine).
 What the host is saying on the live right now: ${(sm.lastSpoken || '-').slice(-250)}
 Recent chat:\n${(sm.recent || []).slice(-6).join('\n')}
@@ -2096,7 +2125,7 @@ ${vid ? `Relevant channel video: "${vid.title}" https://youtu.be/${vid.id}` : ''
 async function smPollOnce() {
   const sm = state.ssiroSmart; const tok = smToken();
   if (!tok || !sm.liveChatId) { showToast('Detect live first', 'info'); return 0; }
-  if ((sm.quotaUsed || 0) > 8500) { smStop(); showToast('Daily quota nearly used — live assistant stopped', 'error'); return 0; }
+  if ((sm.quotaUsed || 0) >= (sm.quotaBudget || 5000)) { smStop(); showToast('Live quota budget reached — assistant stopped', 'error'); return 0; }
   const url = `https://www.googleapis.com/youtube/v3/liveChat/messages?liveChatId=${encodeURIComponent(sm.liveChatId)}&part=snippet,authorDetails&maxResults=200${sm.nextPageToken ? `&pageToken=${encodeURIComponent(sm.nextPageToken)}` : ''}`;
   const r = await fetch(url, { headers: { Authorization: `Bearer ${tok}` } });
   smQuotaAdd(5);
@@ -2105,7 +2134,7 @@ async function smPollOnce() {
   if (!r.ok) throw new Error(`LiveChat ${r.status}`);
   const data = await r.json();
   sm.nextPageToken = data.nextPageToken || sm.nextPageToken;
-  sm.pollMs = Math.max(10000, Number(data.pollingIntervalMillis) || 10000);
+  sm.pollMs = Math.max(smPhase() === 'mid' ? 25000 : 10000, Number(data.pollingIntervalMillis) || 10000);
   const items = data.items || [];
   if (sm.skipBacklog) { // first poll after start: ignore old messages
     sm.skipBacklog = false;
@@ -2118,9 +2147,11 @@ async function smPollOnce() {
     sm.seenMsgIds.push(item.id); if (sm.seenMsgIds.length > 300) sm.seenMsgIds.shift();
     const a = item.authorDetails || {};
     if (a.isChatOwner || a.isChatModerator) continue;
+    if (a.displayName && smPhase() !== 'mid') { sm.greeters = [...(sm.greeters || []), a.displayName].slice(-12); }
     await smProcessMessage(a.displayName || 'Viewer', item.snippet?.displayMessage || '', a.channelId || null);
     handled++;
   }
+  smScheduled();
   if (handled) smRerender();
   return handled;
 }
@@ -2140,7 +2171,7 @@ function smStart() {
   const sm = state.ssiroSmart;
   if (!sm.liveChatId || !smToken()) { showToast('Detect live first', 'info'); return; }
   stopSsiroSmartLoops();
-  sm.running = true; sm.skipBacklog = true; sm.nextPageToken = ''; sm.voiceLinks = {};
+  sm.running = true; sm.skipBacklog = true; sm.nextPageToken = ''; sm.voiceLinks = {}; sm.startedAt = Date.now(); sm.sched = null; sm.greeters = [];
   smLoop();
   if (sm.voiceListen) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -2190,6 +2221,14 @@ function renderSsiroSmartView() {
           <div>
             <label class="text-[10px] font-bold uppercase text-muted block mb-1">Live URL or ID</label>
             <input id="smLiveVideoIn" type="text" value="${escapeHtml(sm.liveVideoInput)}" placeholder="Paste Live Video URL or ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <select id="smMinsSel" class="px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[60, 90, 120, 180, 240].map(m => `<option value="${m}" ${Number(sm.liveMins) === m ? 'selected' : ''}>Live ~${m} min</option>`).join('')}</select>
+            <select id="smBudgetSel" class="px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[3000, 5000, 7000].map(m => `<option value="${m}" ${Number(sm.quotaBudget) === m ? 'selected' : ''}>Quota ${m}</option>`).join('')}</select>
+          </div>
+          <div>
+            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Promo Lines (rotate ~25 min)</label>
+            <textarea id="smPromoIn" rows="2" placeholder="WhatsApp channel: https://...&#10;Our 2nd channel: https://..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.promoText || '')}</textarea>
           </div>
           <div>
             <label class="text-[10px] font-bold uppercase text-muted block mb-1">Fixed Answers</label>

@@ -331,6 +331,9 @@ let state = {
     quotaUsed: 0,
     channelKnowledge: '',
     quickText: '',
+    promoText: '',
+    liveMins: 120,
+    quotaBudget: 5000,
     strikes: {},
     modLogs: []
   }
@@ -1279,6 +1282,9 @@ function saveState() {
       botName: state.ssiroSmart.botName,
       channelKnowledge: (state.ssiroSmart.channelKnowledge || '').slice(0, 1500),
       quickText: (state.ssiroSmart.quickText || '').slice(0, 2000),
+      promoText: (state.ssiroSmart.promoText || '').slice(0, 1500),
+      liveMins: state.ssiroSmart.liveMins,
+      quotaBudget: state.ssiroSmart.quotaBudget,
       autoBanOnRepeat: state.ssiroSmart.autoBanOnRepeat,
       cooldownSec: state.ssiroSmart.cooldownSec
     },
