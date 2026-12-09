@@ -1110,9 +1110,16 @@ async function cloudSyncPush() {
   try {
     const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(syncPayload()), syncPass()) });
     await driveUploadJson(await driveSyncFileId(), SYNC_FILE, body);
-    setSyncMeta({ pushedAt: m.at });
-  } catch (e) { syncLog('', e); }
-  SYNC.busy = false;
+    setSyncMeta({ pushedAt: m.at }); SYNC.okAt = Date.now(); SYNC.err = '';
+  } catch (e) { SYNC.err = syncLog('', e); }
+  SYNC.busy = false; try { paintSyncBtn(); } catch (e) {}
+}
+function paintSyncBtn() {
+  const b = document.getElementById('syncNowBtn'); if (!b) return;
+  const err = SYNC.err || MEDIA_SYNC.err, ok = SYNC.okAt;
+  const t = ok ? new Date(ok).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  b.className = 'px-3 py-1 rounded-full text-[10px] font-bold text-white ' + (err ? 'bg-crimson' : ok ? 'bg-emerald-600' : 'bg-slate-500');
+  b.textContent = err ? '⚠ Failed · retry' : ok ? '✓ Synced ' + t : 'Sync now';
 }
 
 // ===== Media sync: expression bank, host photo, logo → separate password-encrypted Drive file =====
@@ -1140,8 +1147,8 @@ async function cloudMediaPush() {
     const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(mediaPayload()), syncPass()) });
     await driveUploadJson(await mediaFileId(), SYNC_MEDIA_FILE, body);
     setMMeta({ pushedAt: m.at });
-  } catch (e) { syncLog('media: ', e); }
-  MEDIA_SYNC.busy = false;
+  } catch (e) { MEDIA_SYNC.err = syncLog('media: ', e); }
+  MEDIA_SYNC.busy = false; try { paintSyncBtn(); } catch (e) {}
 }
 async function cloudMediaPull() {
   if (MEDIA_SYNC.busy || SYNC.blocked || !hasSyncAccount() || !hasSyncPass()) return;

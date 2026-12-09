@@ -21,7 +21,7 @@ function lightenInlineImages(html) {
   return html.replace(/src="(data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]{20000,})"/g, (m, d) => `src="${dataUrlToBlobUrl(d)}"`);
 }
 
-const APP_VERSION = 'v90';
+const APP_VERSION = 'v91';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -3248,7 +3248,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   document.getElementById('syncOffBtn')?.addEventListener('click', () => { if (confirm('Remove Sync account from this device?')) disconnectSyncAccount(); });
   document.getElementById('appLockBtn')?.addEventListener('click', openLockSettings);
   const syncNow = document.getElementById('syncNowBtn');
-  if (syncNow) syncNow.addEventListener('click', () => withButtonLoading(syncNow, '...', async () => { SYNC.warned = false; await cloudSyncPull({ silent: false }); await cloudSyncPush(); showToast(SYNC.err || MEDIA_SYNC.err ? '⚠ ' + (SYNC.err || MEDIA_SYNC.err) : `☁ Synced · photos ${(state.thumbLab.hostBank || []).length}/${MEDIA_SYNC.cloud ?? '?'} · ${APP_VERSION}`, SYNC.err || MEDIA_SYNC.err ? 'error' : undefined); try { renderAll(); } catch (e) {} }));
+  if (syncNow) { paintSyncBtn(); syncNow.addEventListener('click', async () => { syncNow.textContent = 'Syncing…'; syncNow.className = 'px-3 py-1 rounded-full text-[10px] font-bold text-white bg-amber-500'; SYNC.warned = false; SYNC.err = ''; MEDIA_SYNC.err = ''; try { await cloudSyncPull({ silent: false }); const m = syncMeta(); setSyncMeta({ pushedAt: 0 }); if (!m.at) setSyncMeta({ at: Date.now() }); await cloudSyncPush(); const mm = mMeta(); setMMeta({ pushedAt: 0 }); if (!mm.at) setMMeta({ at: Date.now() }); await cloudMediaPush(); } catch (e) { SYNC.err = SYNC.err || 'Failed'; } if (!(SYNC.err || MEDIA_SYNC.err)) SYNC.okAt = Date.now(); paintSyncBtn(); showToast(SYNC.err || MEDIA_SYNC.err ? '⚠ ' + (SYNC.err || MEDIA_SYNC.err) : `☁ Synced · photos ${(state.thumbLab.hostBank || []).length}/${MEDIA_SYNC.cloud ?? '?'}`, SYNC.err || MEDIA_SYNC.err ? 'error' : undefined); }); }
   const saveOauth = document.getElementById('saveOauthBtn');
   if (saveOauth) saveOauth.addEventListener('click', () => {
     state.oauth.clientId = document.getElementById('oauthClientIdInput').value.trim();
