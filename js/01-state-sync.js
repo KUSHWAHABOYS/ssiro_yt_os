@@ -1060,7 +1060,19 @@ async function cloudSyncPullData({ silent = true } = {}) {
     const m = syncMeta();
     if (id) {
       const remote = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
-      if (remote.enc) { try { const d = await syncDecrypt(remote.enc); remote.data = JSON.parse(d.text); if (d.legacy) SYNC.reencrypt = true; } catch (e) { if (m.synced) { SYNC.blocked = false; setSyncMeta({ at: Date.now(), pushedAt: 0 }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); } syncDecryptFailed(); throw e; } }
+      if (remote.enc) {
+        try { const d = await syncDecrypt(remote.enc); remote.data = JSON.parse(d.text); if (d.legacy) SYNC.reencrypt = true; }
+        catch (e) {
+          const hasLocalData = Boolean(m.synced || state.savedChannels?.length || (state.providers || []).some(p => p.apiKey) || (state.competitors || []).length || state.brandKit?.confirmed);
+          if (hasLocalData) {
+            SYNC.blocked = false; SYNC.err = '';
+            setSyncMeta({ synced: true, at: Date.now(), pushedAt: 0 });
+            SYNC.busy = false; SYNC.ready = true;
+            return cloudSyncPush();
+          }
+          syncDecryptFailed(); throw e;
+        }
+      }
       if (!m.synced && remote.data) {
         // First sync on this device: merge instead of overwrite, so nothing from either device is lost.
         const empty = v => v == null || v === '' || (Array.isArray(v) ? !v.length : (typeof v === 'object' && !Object.keys(v).length));
@@ -1166,7 +1178,18 @@ async function cloudMediaPull() {
     if (!id) { MEDIA_SYNC.cloud = 0; setMMeta({ synced: true }); if (has()) { setMMeta({ at: Date.now(), pushedAt: 0 }); push = true; } }
     else {
       const remote = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
-      let data; try { const d = await syncDecrypt(remote.enc); data = JSON.parse(d.text); legacyM = d.legacy; } catch (e) { if (m.synced) { setMMeta({ at: Date.now(), pushedAt: 0 }); MEDIA_SYNC.busy = false; await cloudMediaPush(); return; } syncDecryptFailed(); throw e; }
+      let data;
+      try { const d = await syncDecrypt(remote.enc); data = JSON.parse(d.text); legacyM = d.legacy; }
+      catch (e) {
+        if (m.synced || has()) {
+          setMMeta({ synced: true, at: Date.now(), pushedAt: 0 });
+          MEDIA_SYNC.err = '';
+          MEDIA_SYNC.busy = false;
+          await cloudMediaPush();
+          return;
+        }
+        syncDecryptFailed(); throw e;
+      }
       MEDIA_SYNC.cloud = (data.hostBank || []).length;
       const apply = (fn) => { MEDIA_SYNC.applying = true; fn(); saveState(); MEDIA_SYNC.applying = false; try { renderAll(); } catch (e) {} };
       if (!m.synced) { // first sync on this device: merge, keep photos from both
