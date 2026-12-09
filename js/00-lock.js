@@ -11,6 +11,12 @@
   const L = window.SSIRO_LOCK = {
     enabled: () => !!get()?.h,
     minutes: () => get()?.m || 5,
+    night: () => get()?.n || { on: false, from: 23, to: 6 },
+    setNight(on, from, to) { const g = get(); if (g) { g.n = { on: !!on, from: Number(from), to: Number(to) }; localStorage.setItem(K, JSON.stringify(g)); } },
+    inNight() { const n = L.night(); if (!n.on) return false; const h = new Date().getHours(); return n.from > n.to ? (h >= n.from || h < n.to) : (h >= n.from && h < n.to); },
+    limit() { return L.inNight() ? Math.min(L.minutes(), 3) : L.minutes(); }, // night = lock after 3 idle minutes
+    busy() { try { return !!state.ssiroSmart?.running; } catch (e) { return false; } }, // live bot running hands-free → don't lock out the screen
+    lockedAt: 0,
     async set(pin, minutes) { const salt = b64(crypto.getRandomValues(new Uint8Array(16))); localStorage.setItem(K, JSON.stringify({ salt, h: await hashPin(pin, salt), m: minutes || get()?.m || 5 })); localStorage.removeItem(KA); },
     setMinutes(m) { const g = get(); if (g) { g.m = m; localStorage.setItem(K, JSON.stringify(g)); } },
     async verify(pin) {
@@ -35,11 +41,18 @@
         <div id="lkErr" style="color:#d92d20;font-size:12px;min-height:18px;margin:6px 0"></div>
         <button id="lkGo" style="width:100%;padding:12px;border:0;border-radius:999px;background:#d92d20;color:#fff;font-weight:700;font-size:14px">Unlock</button>
         <button id="lkForgot" style="margin-top:14px;background:none;border:0;color:#78716c;font-size:12px">Forgot PIN</button></div>`;
+      if (!L.lockedAt) L.lockedAt = Date.now();
       document.body.appendChild(el);
       const pin = el.querySelector('#lkPin'), err = el.querySelector('#lkErr'); pin.focus();
       const go = async () => {
         const a = att(); if (Date.now() < a.until) { err.textContent = `Wait ${Math.ceil((a.until - Date.now()) / 1000)}s`; return; }
-        if (await L.verify(pin.value)) { el.remove(); L.touch(); } else { pin.value = ''; const b = att(); err.textContent = Date.now() < b.until ? `Too many tries · wait ${Math.ceil((b.until - Date.now()) / 1000)}s` : 'Wrong PIN'; }
+        if (await L.verify(pin.value)) {
+          el.remove(); L.touch();
+          if (L.lockedAt && Date.now() - L.lockedAt > 30 * 60000) { // long absence (e.g. overnight): refresh data from Drive
+            try { if (typeof hasSyncAccount === 'function' && hasSyncAccount()) cloudSyncPull({ silent: true }).then(() => { try { renderAll(); } catch (e) {} }).catch(() => {}); } catch (e) {}
+          }
+          L.lockedAt = 0;
+        } else { pin.value = ''; const b = att(); err.textContent = Date.now() < b.until ? `Too many tries · wait ${Math.ceil((b.until - Date.now()) / 1000)}s` : 'Wrong PIN'; }
       };
       el.querySelector('#lkGo').onclick = go; pin.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
       el.querySelector('#lkForgot').onclick = () => { if (confirm('This erases app data on THIS device (your Drive backup stays). Continue?')) L.wipeAndReset(); };
@@ -51,13 +64,14 @@
   document.addEventListener('visibilitychange', () => {
     if (!L.enabled()) return;
     if (document.hidden) L.hiddenAt = Date.now();
-    else if (L.hiddenAt && Date.now() - L.hiddenAt > L.minutes() * 60000) L.show();
+    else if (L.hiddenAt && !L.busy() && Date.now() - L.hiddenAt > L.limit() * 60000) L.show();
   });
-  setInterval(() => { if (L.enabled() && Date.now() - L.last > L.minutes() * 60000) L.show(); }, 20000);
+  setInterval(() => { if (L.enabled() && !L.busy() && Date.now() - L.last > L.limit() * 60000) L.show(); }, 20000);
   if (L.enabled()) { if (document.body) L.show(); else document.addEventListener('DOMContentLoaded', () => L.show()); }
 })();
 
 function openLockSettings() {
+  const hrs = (sel, lb) => Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === Number(sel) ? 'selected' : ''}>${lb} ${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}</option>`).join('');
   const L = window.SSIRO_LOCK, inp = 'w-full px-3 py-2 rounded-xl border border-warmborder text-xs', btn = 'w-full py-2 rounded-full text-xs font-bold';
   if (!L.enabled()) {
     openModal('🔒 App Lock', `<input id="lkNew" type="password" inputmode="numeric" placeholder="New PIN (min 4 digits)" class="${inp}" /><input id="lkNew2" type="password" inputmode="numeric" placeholder="Repeat PIN" class="${inp} mt-2" /><button id="lkEnable" class="${btn} bg-crimson text-white mt-3">Enable</button>`);
@@ -72,9 +86,15 @@ function openLockSettings() {
   openModal('🔒 App Lock', `
     <select id="lkMin" class="${inp} bg-white">${[1, 5, 15, 60].map(m => `<option value="${m}" ${L.minutes() === m ? 'selected' : ''}>Auto-lock after ${m} min</option>`).join('')}</select>
     <button id="lkNow" class="${btn} bg-ink text-white mt-2">Lock now</button>
+    <div class="mt-3 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
+      <label class="flex items-center gap-1.5 text-[11px] font-bold text-ink"><input id="lkNightOn" type="checkbox" ${L.night().on ? 'checked' : ''} /> Night lock (locks after 3 min idle)</label>
+      <div class="grid grid-cols-2 gap-2"><select id="lkFrom" class="${inp} bg-white">${hrs(L.night().from, 'From')}</select><select id="lkTo" class="${inp} bg-white">${hrs(L.night().to, 'To')}</select></div>
+    </div>
     <input id="lkOld" type="password" inputmode="numeric" placeholder="Current PIN" class="${inp} mt-3" />
     <input id="lkNew" type="password" inputmode="numeric" placeholder="New PIN (to change)" class="${inp} mt-2" />
     <div class="grid grid-cols-2 gap-2 mt-2"><button id="lkChange" class="${btn} bg-white border border-warmborder text-ink">Change PIN</button><button id="lkOff" class="${btn} bg-white border border-red-200 text-crimson">Turn off</button></div>`);
+  const nSave = () => L.setNight(document.getElementById('lkNightOn').checked, document.getElementById('lkFrom').value, document.getElementById('lkTo').value);
+  ['lkNightOn', 'lkFrom', 'lkTo'].forEach(i => document.getElementById(i).onchange = nSave);
   document.getElementById('lkMin').onchange = (e) => L.setMinutes(Number(e.target.value));
   document.getElementById('lkNow').onclick = () => { closeModal(); L.show(); };
   const old = () => document.getElementById('lkOld').value.trim();
