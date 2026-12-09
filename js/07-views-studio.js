@@ -578,48 +578,52 @@ function renderThumbStepNav(activeTitle) {
     </nav>`;
 }
 function renderBrandKitCard() {
+  const tl = state.thumbLab;
   const bk = getBrandKit();
   const opts = (sel, devaOnly) => THUMB_FONT_CATALOG.filter(f => !devaOnly || f.deva).map(f => `<option value="${escapeHtml(f.id)}" ${sel === f.id ? 'selected' : ''}>${escapeHtml(f.id)} — ${escapeHtml(f.note)}</option>`).join('');
-  if (bk.confirmed && !state.thumbLab.brandOpen) {
-    return `
-      <div class="bento-card p-3.5 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0">
-          ${thumbStepBadge(3, true)}
-          <span class="text-xs font-bold text-ink">Brand Font</span>
-          <span class="text-[11px] text-muted truncate"><span style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:15px" class="text-ink">${escapeHtml(bk.hindiFont)} Hindi</span> + <span style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:15px" class="text-ink">${escapeHtml(bk.englishFont)} English</span></span>
-        </div>
-        <button type="button" id="brandEditBtn" class="px-2.5 py-1 rounded-lg bg-[#F7F6F2] border border-warmborder text-[11px] font-bold text-ink">Edit</button>
-      </div>`;
-  }
+  const isOpen = Boolean(tl.brandOpen || !bk.confirmed);
   return `
-    <div class="bento-card p-4 space-y-3 ${bk.confirmed ? '' : 'ring-2 ring-amber-300'}">
-      <div class="flex items-center gap-2">${thumbStepBadge(3, bk.confirmed)}<h2 class="text-sm font-bold text-ink">Brand Font</h2>${bk.confirmed ? '' : '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">Confirm</span>'}</div>
-      
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <label class="text-[11px] font-bold text-muted">Hindi font
-          <select id="bkHindiFont" class="mt-1 w-full text-xs bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2 text-ink">${opts(bk.hindiFont, true)}</select>
-        </label>
-        <label class="text-[11px] font-bold text-muted">English / numbers font
-          <select id="bkEnglishFont" class="mt-1 w-full text-xs bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2 text-ink">${opts(bk.englishFont, false)}</select>
-        </label>
+    <details id="thumbBrandAcc" data-acc-key="brandOpen" class="bento-card thumb-acc overflow-hidden ${bk.confirmed ? '' : 'ring-2 ring-amber-300'}" ${isOpen ? 'open' : ''}>
+      <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
+        <span class="flex items-center gap-2.5 min-w-0">
+          ${thumbStepBadge(3, bk.confirmed)}
+          <span class="min-w-0">
+            <span class="text-xs sm:text-sm font-bold text-ink">Brand Font</span>
+            <span class="text-[11px] text-muted ml-2 hidden sm:inline">Headline: ${escapeHtml(bk.hindiFont)} | English: ${escapeHtml(bk.englishFont)}</span>
+          </span>
+        </span>
+        <span class="flex items-center gap-2 shrink-0">
+          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${escapeHtml(bk.hindiFont)} (${tl.lineMode === '1line' ? '1-Line' : '2-Line'})</span>
+          <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4 text-muted"></i>
+        </span>
+      </summary>
+      <div class="p-4 pt-2 border-t border-warmborder space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label class="text-[11px] font-bold text-muted">Hindi font
+            <select id="bkHindiFont" class="mt-1 w-full text-xs bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2 text-ink">${opts(bk.hindiFont, true)}</select>
+          </label>
+          <label class="text-[11px] font-bold text-muted">English / numbers font
+            <select id="bkEnglishFont" class="mt-1 w-full text-xs bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2 text-ink">${opts(bk.englishFont, false)}</select>
+          </label>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-[11px] font-bold text-muted">
+          <label class="flex items-center gap-1.5">Line 1 <input id="bkLine1Color" type="color" value="${escapeHtml(bk.line1Color)}" class="w-8 h-7 rounded border border-warmborder"></label>
+          <label class="flex items-center gap-1.5">Line 2 <input id="bkLine2Color" type="color" value="${escapeHtml(bk.line2Color)}" class="w-8 h-7 rounded border border-warmborder"></label>
+          <label class="flex items-center gap-1.5">Outline <input id="bkStrokeColor" type="color" value="${escapeHtml(bk.strokeColor)}" class="w-8 h-7 rounded border border-warmborder"></label>
+          <label class="flex items-center gap-1.5"><input id="bkSendFontFile" type="checkbox" ${bk.sendFontFile ? 'checked' : ''} class="rounded"> Also send font file (.ttf)</label>
+        </div>
+        <div class="rounded-xl bg-[#0b1220] p-3 text-center leading-tight">
+          <div style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:34px;color:${escapeHtml(bk.line1Color)};-webkit-text-stroke:1.5px ${escapeHtml(bk.strokeColor)};paint-order:stroke fill">असली प्रमाण</div>
+          <div style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:30px;color:${escapeHtml(bk.line2Color)};-webkit-text-stroke:1.5px ${escapeHtml(bk.strokeColor)};paint-order:stroke fill">2300 YEARS OLD PROOF</div>
+        </div>
+        ${infoToggle('Font की असली .ttf files app के साथ आती हैं। <b>Desktop (Chrome Bridge):</b>  <b>Phone:</b> share में सिर्फ़ फ़ोटो जा सकती हैं, इसलिए "⬇ Font" से file save करके ChatGPT में attach करें। Gemini और Claude font file नहीं लेते — उन्हें आपके font में बनी Typography image जाती है।', 'Font file कैसे जाती है')}
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="brandSaveBtn" class="px-4 py-2 rounded-xl bg-crimson text-white text-xs font-bold">✓ Set as brand font</button>
+          <button type="button" id="brandDlFontBtn" class="px-3 py-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs font-bold text-ink">⬇ Font files</button>
+          <label class="flex items-center gap-1.5 text-[11px] text-muted"><input id="bkEnabled" type="checkbox" ${bk.enabled ? 'checked' : ''} class="rounded"> Brand font set</label>
+        </div>
       </div>
-      <div class="flex flex-wrap items-center gap-3 text-[11px] font-bold text-muted">
-        <label class="flex items-center gap-1.5">Line 1 <input id="bkLine1Color" type="color" value="${escapeHtml(bk.line1Color)}" class="w-8 h-7 rounded border border-warmborder"></label>
-        <label class="flex items-center gap-1.5">Line 2 <input id="bkLine2Color" type="color" value="${escapeHtml(bk.line2Color)}" class="w-8 h-7 rounded border border-warmborder"></label>
-        <label class="flex items-center gap-1.5">Outline <input id="bkStrokeColor" type="color" value="${escapeHtml(bk.strokeColor)}" class="w-8 h-7 rounded border border-warmborder"></label>
-        <label class="flex items-center gap-1.5"><input id="bkSendFontFile" type="checkbox" ${bk.sendFontFile ? 'checked' : ''} class="rounded"> Also send font file (.ttf)</label>
-      </div>
-      <div class="rounded-xl bg-[#0b1220] p-3 text-center leading-tight">
-        <div style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:34px;color:${escapeHtml(bk.line1Color)};-webkit-text-stroke:1.5px ${escapeHtml(bk.strokeColor)};paint-order:stroke fill">असली प्रमाण</div>
-        <div style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:30px;color:${escapeHtml(bk.line2Color)};-webkit-text-stroke:1.5px ${escapeHtml(bk.strokeColor)};paint-order:stroke fill">2300 YEARS OLD PROOF</div>
-      </div>
-      ${infoToggle('Font की असली .ttf files app के साथ आती हैं। <b>Desktop (Chrome Bridge):</b>  <b>Phone:</b> share में सिर्फ़ फ़ोटो जा सकती हैं, इसलिए "⬇ Font" से file save करके ChatGPT में attach करें। Gemini और Claude font file नहीं लेते — उन्हें आपके font में बनी Typography image जाती है।', 'Font file कैसे जाती है')}
-      <div class="flex flex-wrap gap-2">
-        <button type="button" id="brandSaveBtn" class="px-4 py-2 rounded-xl bg-crimson text-white text-xs font-bold">✓ Set as brand font</button>
-        <button type="button" id="brandDlFontBtn" class="px-3 py-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs font-bold text-ink">⬇ Font files</button>
-        <label class="flex items-center gap-1.5 text-[11px] text-muted"><input id="bkEnabled" type="checkbox" ${bk.enabled ? 'checked' : ''} class="rounded"> Brand font set</label>
-      </div>
-    </div>`;
+    </details>`;
 }
 function thumbStepBadge(n, done) {
   return `<span class="w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-extrabold ${done ? 'bg-emeraldpro text-white' : 'bg-ink text-white'}">${done ? '✓' : n}</span>`;
@@ -645,15 +649,30 @@ function renderRefLibraryCard(activeTitle, facts) {
         <span class="shrink-0">${r.outlier ? `${r.outlier}×` : r.views ? fmtCount(r.views) : ''}${r.dna ? '' : ' ·DNA?'}</span>
       </div>
     </div>`;
+  const refOpen = Boolean(tl.refAccOpen || tl.refLibOpen);
   return `
-    <div id="thumbRefSection" class="bento-card p-4 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">${thumbStepBadge(2, Boolean(active) || tl.refId === 'none')}<h2 class="text-sm font-bold text-ink">Design Reference</h2><span class="text-[10px] text-muted">${REF_STATE.list.length} saved</span></div>
-        <div class="flex items-center gap-1.5">
-          <button type="button" id="refNoneBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold ${tl.refId === 'none' ? 'bg-ink text-white' : 'bg-[#F7F6F2] border border-warmborder text-muted'}">Skip</button>
-          <button type="button" id="refToggleLibBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#F7F6F2] border border-warmborder text-ink">${showLib ? 'Close Library' : 'Library'}</button>
+    <details id="thumbRefSection" data-acc-key="refAccOpen" class="bento-card thumb-acc overflow-hidden" ${refOpen ? 'open' : ''}>
+      <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
+        <span class="flex items-center gap-2.5 min-w-0">
+          ${thumbStepBadge(2, Boolean(active) || tl.refId === 'none')}
+          <span class="min-w-0">
+            <span class="text-xs sm:text-sm font-bold text-ink">Design Reference</span>
+            <span class="text-[11px] text-muted ml-2 hidden sm:inline truncate">${active ? escapeHtml(active.title || 'Reference selected') : 'Add reference links or images'}</span>
+          </span>
+        </span>
+        <span class="flex items-center gap-2 shrink-0">
+          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${REF_STATE.list.length} Saved</span>
+          <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4 text-muted"></i>
+        </span>
+      </summary>
+      <div class="p-4 pt-2 border-t border-warmborder space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[11px] text-muted">${REF_STATE.list.length} saved</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="refNoneBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold ${tl.refId === 'none' ? 'bg-ink text-white' : 'bg-[#F7F6F2] border border-warmborder text-muted'}">Skip</button>
+            <button type="button" id="refToggleLibBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#F7F6F2] border border-warmborder text-ink">${showLib ? 'Close Library' : 'Library'}</button>
+          </div>
         </div>
-      </div>
 
       ${active ? `
         <div class="flex gap-3 p-2.5 rounded-xl bg-red-50/40 border border-red-200">
@@ -693,7 +712,8 @@ function renderRefLibraryCard(activeTitle, facts) {
             : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-dashed border-warmborder text-center text-[11px] text-muted">${REF_STATE.loaded ? 'Empty' : 'Loading…'}</div>`}
           ${infoToggle('Auto-Collect आपके Competitor Watch channels के सबसे ज़्यादा चले videos (उनके औसत से 1.5× ऊपर) और आपकी niche के top videos से thumbnails लाता है — YouTube की सबसे बड़ी quality 1280×720 में। हर reference को AI Vision एक बार पढ़कर उसका "Design DNA" (layout, रंग, text कहाँ, क्यों चलता है) save करता है। Topic डालते ही मेल खाते references ऊपर दिखते हैं। कुछ भी अपने-आप delete नहीं होता — ✕ से आप ही हटाते हैं, और हटाया हुआ दोबारा auto-collect नहीं होता।', 'यह कैसे काम करता है')}
         </div>` : ''}
-    </div>`;
+      </div>
+    </details>`;
 }
 async function refUiRun(label, fn) {
   REF_STATE.busy = label;
@@ -837,8 +857,18 @@ function renderThumbnailView() {
     ${renderThumbStepNav(activeTitle)}
 
     <!-- STEP 1: 6-SYSTEM FORMAT + SUB-STYLE + TOPIC/PDF + SMART INTENT -->
-    <div id="thumbStep1" class="bento-card p-4 sm:p-5 space-y-3.5">
-      <div class="flex items-center gap-2">${thumbStepBadge(1, Boolean(tl.concepts?.length))}<h2 class="text-sm font-bold text-ink">Topic &amp; Format</h2></div>
+    <details id="thumbStep1" data-acc-key="step1AccOpen" class="bento-card thumb-acc overflow-hidden" ${tl.step1AccOpen === false ? '' : 'open'}>
+      <summary class="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
+        <span class="flex items-center gap-2.5 min-w-0">
+          ${thumbStepBadge(1, Boolean(tl.concepts?.length))}
+          <span class="text-sm font-bold text-ink truncate">Topic &amp; Format</span>
+        </span>
+        <span class="flex items-center gap-2 shrink-0">
+          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-red-50 text-crimson border border-red-200/70">⚡ ${escapeHtml(fmtObj.name.split('/')[0].trim())}</span>
+          <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4 text-muted"></i>
+        </span>
+      </summary>
+      <div class="p-4 sm:p-5 pt-2 border-t border-warmborder space-y-3.5">
       <!-- 6 Thumbnail Formats Clean Grid (No clutter) -->
       <div class="space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -924,7 +954,8 @@ function renderThumbnailView() {
           </div>
         </details>
       </div>
-    </div>
+      </div>
+    </details>
 
     <!-- STEP 2: DESIGN REFERENCE -->
     ${renderRefLibraryCard(activeTitle, tl.docText || v.transcript || '')}
@@ -933,9 +964,22 @@ function renderThumbnailView() {
     <div id="thumbBrandSection">${renderBrandKitCard()}</div>
 
     <!-- STEP 4: YOUR PHOTOS & FACE LOCK -->
-    <div id="thumbPhotosSection" class="bento-card p-4 space-y-3">
+    <details id="thumbPhotosSection" data-acc-key="photosAccOpen" class="bento-card thumb-acc overflow-hidden" ${tl.photosAccOpen ? 'open' : ''}>
+      <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
+        <span class="flex items-center gap-2.5 min-w-0">
+          ${thumbStepBadge(4, Boolean(tl.hostPhoto))}
+          <span class="min-w-0">
+            <span class="text-xs sm:text-sm font-bold text-ink">Your Photos &amp; Face Lock</span>
+            <span class="text-[11px] text-muted ml-2 hidden sm:inline">Add your photos, face lock and elements</span>
+          </span>
+        </span>
+        <span class="flex items-center gap-2 shrink-0">
+          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${tl.hostPhoto ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-[#F7F6F2] border border-warmborder text-ink'}">${tl.hostPhoto ? '1 Photo' : '0 Photos'}${tl.strictPhotoLock ? ' • Lock' : ''}</span>
+          <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4 text-muted"></i>
+        </span>
+      </summary>
+      <div class="p-4 pt-2 border-t border-warmborder space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">${thumbStepBadge(4, Boolean(tl.hostPhoto))}<h2 class="text-sm font-bold text-ink">Your Photos &amp; Face Lock</h2></div>
         <div class="flex items-center gap-3">
           <button type="button" id="dlFontSpecBtn" class="text-[11px] font-bold text-ink bg-[#F7F6F2] hover:bg-stone-200 border border-warmborder px-2.5 py-1 rounded-lg">⬇ Font Blueprint</button>
           <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
@@ -1062,12 +1106,26 @@ function renderThumbnailView() {
           ` : ''}
         </div>
       ` : ''}
-    </div>
+      </div>
+    </details>
 
-    <!-- STEP 3: 2-4 WORD PUNCHLINE HOOKS + 6 CONCEPTS SWITCHER (CLEAN TABBED BENTO) -->
+    <!-- STEP 5: 2-4 WORD PUNCHLINE HOOKS + 6 CONCEPTS SWITCHER (COLLAPSIBLE ACCORDION) -->
     ${(tl.concepts && tl.concepts.length) ? `
-      <div id="thumbHooksSection" class="bento-card p-4 sm:p-5 space-y-3">
-        <div class="flex items-center gap-2">${thumbStepBadge(5, Boolean(tl.variants?.length))}<h2 class="text-sm font-bold text-ink">Hook &amp; Concept</h2></div>
+      <details id="thumbHooksSection" data-acc-key="hooksAccOpen" class="bento-card thumb-acc overflow-hidden" ${tl.hooksAccOpen ? 'open' : ''}>
+        <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
+          <span class="flex items-center gap-2.5 min-w-0">
+            ${thumbStepBadge(5, Boolean(tl.variants?.length))}
+            <span class="min-w-0">
+              <span class="text-xs sm:text-sm font-bold text-ink">Hook &amp; Concept</span>
+              <span class="text-[11px] text-muted ml-2 hidden sm:inline">Set hook, angle and concept</span>
+            </span>
+          </span>
+          <span class="flex items-center gap-2 shrink-0">
+            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${tl.concepts.length} Concepts</span>
+            <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4 text-muted"></i>
+          </span>
+        </summary>
+        <div class="p-4 sm:p-5 pt-2 border-t border-warmborder space-y-3">
         <!-- 3 AI Topic-Unique Hooks -->
         ${(tl.hooksPreview && tl.hooksPreview.length) ? `
           <div class="space-y-2">
@@ -1132,10 +1190,11 @@ function renderThumbnailView() {
             </div>
           ` : ''}
         </div>
-      </div>
+        </div>
+      </details>
     ` : ''}
 
-    <!-- STEP 4: THUMBNAIL STUDIO, FONT BLUEPRINT & SAFE-ZONE DISPATCH -->
+    <!-- STEP 6: PROMPT & SEND (COLLAPSIBLE ACCORDION) -->
     ${tl.variants.length ? (() => {
       const vr = tl.variants[0];
       const genImg = sanitizeImageUrl(tl.generatedImages?.[vr.id] || '');
@@ -1144,12 +1203,23 @@ function renderThumbnailView() {
       const szRule = YT_THUMB_SIZES_DB[tl.sizeRatio]?.safeZone || 'Keep bottom-right corner clear for duration timestamp.';
       const extActive = typeof document !== 'undefined' && document.documentElement?.dataset?.ssiroBridge === '1';
       return `
-      <div id="thumbStudioSection" class="bento-card p-4 sm:p-5 space-y-3.5">
+      <details id="thumbStudioSection" data-acc-key="studioAccOpen" class="bento-card thumb-acc overflow-hidden" ${tl.studioAccOpen ? 'open' : ''}>
+        <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
+          <span class="flex items-center gap-2.5 min-w-0">
+            ${thumbStepBadge(6, Boolean(genImg))}
+            <span class="min-w-0">
+              <span class="text-xs sm:text-sm font-bold text-ink">Prompt &amp; Send</span>
+              <span class="text-[11px] text-muted ml-2 hidden sm:inline">Advanced settings, prompts and AI dispatch</span>
+            </span>
+          </span>
+          <span class="flex items-center gap-2 shrink-0">
+            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${genImg ? 'Generated' : 'Expanded Tools'}</span>
+            <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4 text-muted"></i>
+          </span>
+        </summary>
+        <div class="p-4 sm:p-5 pt-2 border-t border-warmborder space-y-3.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            ${thumbStepBadge(6, Boolean(genImg))}<h2 class="text-sm font-bold text-ink">Prompt &amp; Send</h2>
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">${escapeHtml(fontFam)} • ${escapeHtml(tl.sizeRatio)}</span>
-          </div>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">${escapeHtml(fontFam)} • ${escapeHtml(tl.sizeRatio)}</span>
           <span class="text-[10px] font-semibold ${extActive ? 'text-emerald-700' : 'text-amber-700'}">${extActive ? '🟢 Extension Active (Auto-Attach Photos)' : '🟡 ChatGPT: Prompt via URL + Photos via Ctrl+V'}</span>
         </div>
 
@@ -1208,12 +1278,13 @@ function renderThumbnailView() {
           <summary class="cursor-pointer font-bold text-ink select-none">Full Prompt (${escapeHtml(tl.sizeRatio)})</summary>
           <pre id="varPromptText_${vr.id}" class="mt-2 text-[10px] text-muted font-mono whitespace-pre-wrap leading-relaxed bg-white p-2 rounded-lg border border-warmborder max-h-40 overflow-y-auto scrollbar-thin">${escapeHtml(vr.prompt)}</pre>
         </details>
-      </div>
+        </div>
+      </details>
       `;
     })() : `
-      <div ${tl.concepts?.length ? '' : 'id="thumbHooksSection"'} class="bento-card p-4 flex items-center justify-between gap-3">
-        <span class="flex items-center gap-2">${thumbStepBadge(5, false)}<span class="text-sm font-bold text-ink whitespace-nowrap">Hook &amp; Concept</span></span>
-        <span class="text-[11px] text-muted">Click <strong>Build 6 Concepts + A/B/C</strong> above to generate</span>
+      <div ${tl.concepts?.length ? '' : 'id="thumbHooksSection"'} class="bento-card p-3.5 flex items-center justify-between gap-3">
+        <span class="flex items-center gap-2">${thumbStepBadge(5, false)}<span class="text-xs sm:text-sm font-bold text-ink whitespace-nowrap">Hook &amp; Concept</span></span>
+        <span class="text-[11px] text-muted truncate">Click <strong>Build 6 Concepts</strong> above to generate</span>
       </div>
     `}
 
@@ -1222,9 +1293,9 @@ function renderThumbnailView() {
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-warmborder">
         <div class="flex items-center gap-2">${thumbStepBadge(7, Boolean((tl.slots || []).some(Boolean)))}<h2 class="text-sm font-bold text-ink">Test &amp; Upload <span class="font-normal text-muted text-xs">(A vs B vs C)</span></h2></div>
         <div class="grid grid-cols-3 sm:inline-flex gap-1 bg-stone-100 p-1 rounded-xl w-full sm:w-auto shrink-0">
-          <button data-sim-view="mobile" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'mobile' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}">Mobile</button>
-          <button data-sim-view="dark" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'dark' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}">Dark</button>
-          <button data-sim-view="sidebar" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'sidebar' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}">Sidebar</button>
+          <button data-sim-view="mobile" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'mobile' ? 'bg-crimson text-white shadow-xs' : 'text-muted hover:text-ink'}">📱 Mobile</button>
+          <button data-sim-view="dark" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'dark' ? 'bg-crimson text-white shadow-xs' : 'text-muted hover:text-ink'}">🌙 Dark</button>
+          <button data-sim-view="sidebar" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'sidebar' ? 'bg-crimson text-white shadow-xs' : 'text-muted hover:text-ink'}">▥ Sidebar</button>
         </div>
       </div>
 

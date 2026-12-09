@@ -1611,6 +1611,21 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     showToast(`Downloaded ${fontFam} Font Blueprint PNG (IMAGE #2)!`);
   });
 
+  document.querySelectorAll('.thumb-acc[data-acc-key]').forEach(det => {
+    det.addEventListener('toggle', () => {
+      const k = det.getAttribute('data-acc-key');
+      if (k) state.thumbLab[k] = det.open;
+    });
+  });
+  document.querySelectorAll('.thumb-step-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      const targetId = (chip.getAttribute('href') || '').replace(/^#/, '');
+      const el = targetId ? document.getElementById(targetId) : null;
+      if (el && el.tagName === 'DETAILS' && !el.open) el.open = true;
+      const nested = el?.querySelector?.('details.thumb-acc');
+      if (nested && !nested.open) nested.open = true;
+    });
+  });
   document.querySelectorAll('.tl-mode-btn').forEach(btn => {
     btn.addEventListener('click', () => { state.thumbLab.inputMode = btn.getAttribute('data-tl-mode'); renderAll(); });
   });

@@ -379,3 +379,19 @@ body.dark-mode .fix-score-track {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ── Thumbnail Lab Accordions ── */
+.thumb-acc > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.thumb-acc > summary::-webkit-details-marker {
+  display: none;
+}
+.thumb-acc-chev {
+  transition: transform 0.2s ease;
+}
+.thumb-acc[open] > summary .thumb-acc-chev {
+  transform: rotate(180deg);
+}
