@@ -1549,49 +1549,50 @@ function renderRadarView() {
 
       <!-- Expanded Header -->
       <div id="compExpandedHeader" class="flex items-center justify-between gap-2">
-        <h2 class="text-sm font-bold text-ink flex items-center gap-1.5">👥 Competitors · <span class="px-1.5 py-0.5 rounded-lg bg-crimson text-white text-[11px]">${comps.length}/8</span></h2>
-        ${comps.length ? `<button id="scanCompBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white shrink-0">↻ Scan</button>` : ''}
+        <h2 class="text-sm font-bold text-ink flex items-center gap-1.5">👥 Competitors · <span class="px-2 py-0.5 rounded-full bg-crimson text-white text-[11px] font-bold">${comps.length}/8</span></h2>
+        ${comps.length ? `<button id="scanCompBtn" class="px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-ink text-white shrink-0">↻ Scan</button>` : ''}
       </div>
 
       <!-- Expanded Body -->
       <div id="compExpandedBody" class="space-y-3">
-        ${comps.length && !COMP_UI.list ? `<div id="compStrip" class="flex gap-1.5 overflow-x-auto pb-1" style="scrollbar-width:none">${comps.map((c, i) => `
-          <div class="relative flex flex-col items-center w-[54px] shrink-0">
-            ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-10 h-10 rounded-full object-cover border-2 ${i === 0 ? 'border-crimson' : 'border-warmborder'}" />` : `<div class="w-10 h-10 rounded-full bg-[#F7F6F2] border-2 border-warmborder flex items-center justify-center text-xs font-bold text-ink">${escapeHtml((c.title || '?').slice(0, 1))}</div>`}
-            <span class="mt-1 w-full text-center text-[10px] font-semibold text-ink leading-tight line-clamp-2 break-words">${escapeHtml(c.title)}</span>
-            ${COMP_UI.manage ? `<button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn absolute -top-1 right-0 w-4 h-4 rounded-full bg-crimson text-white text-[9px] leading-none">✕</button>` : ''}
+        ${comps.length && !COMP_UI.list ? `<div id="compStrip" class="flex items-center gap-2 overflow-x-auto py-0.5" style="scrollbar-width:none">${comps.map((c, i) => `
+          <div class="relative shrink-0">
+            ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" title="${escapeHtml(c.title)}" class="w-10 h-10 rounded-full object-cover border-2 ${i === 0 ? 'border-crimson' : 'border-warmborder'} shadow-xs" />` : `<div title="${escapeHtml(c.title)}" class="w-10 h-10 rounded-full bg-[#F7F6F2] border-2 border-warmborder flex items-center justify-center text-xs font-bold text-ink">${escapeHtml((c.title || '?').slice(0, 1))}</div>`}
+            ${COMP_UI.manage ? `<button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn absolute -top-1 -right-1 w-4 h-4 rounded-full bg-crimson text-white text-[9px] leading-none shadow-xs">✕</button>` : ''}
           </div>`).join('')}</div>
         <div class="flex justify-center"><div class="relative w-10 h-1 rounded-full bg-[#E7E5DF] overflow-hidden"><div id="compStripBar" class="absolute inset-y-0 left-0 w-1/2 rounded-full bg-crimson transition-transform"></div></div></div>` : ''}
-        ${comps.length && COMP_UI.list ? `<div class="divide-y divide-warmborder rounded-xl border border-warmborder max-h-64 overflow-y-auto scrollbar-thin">${comps.map(c => `
+        ${comps.length && COMP_UI.list ? `<div class="divide-y divide-warmborder rounded-2xl border border-warmborder max-h-64 overflow-y-auto scrollbar-thin">${comps.map(c => `
           <div class="flex items-center gap-2.5 px-3 py-2">
-            ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-7 h-7 rounded-full shrink-0" />` : ''}
-            <span class="flex-1 min-w-0 text-[11px] font-semibold text-ink truncate">${escapeHtml(c.title)}</span>
-            <span class="text-[10px] text-muted shrink-0">${fmtCount(c.subs)}</span>
-            ${COMP_UI.manage ? `<button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn text-muted hover:text-crimson text-[11px] shrink-0">✕</button>` : ''}
+            ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-8 h-8 rounded-full object-cover shrink-0 border border-warmborder" />` : `<div class="w-8 h-8 rounded-full bg-[#F7F6F2] border border-warmborder flex items-center justify-center text-[11px] font-bold text-ink shrink-0">${escapeHtml((c.title || '?').slice(0, 1))}</div>`}
+            <span class="flex-1 min-w-0 text-xs font-semibold text-ink truncate">${escapeHtml(c.title)}</span>
+            <span class="text-[11px] font-semibold text-muted shrink-0">${fmtCount(c.subs)}</span>
+            ${COMP_UI.manage ? `<button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn text-muted hover:text-crimson text-xs shrink-0">✕</button>` : ''}
           </div>`).join('')}</div>` : ''}
         <div class="flex gap-2">
-          <input id="compAddInput" type="text" placeholder="Channel link or @handle" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          <input id="compAddInput" type="text" placeholder="Channel link or @handle" class="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-warmborder text-xs" />
         </div>
-        <button id="compAddBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-crimson text-white">+ Add Competitor</button>
-        ${comps.length ? `<div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#F1F0EC]">
-          <button id="compListBtn" class="py-1.5 rounded-xl text-[11px] font-bold text-ink ${COMP_UI.list ? 'bg-white shadow-sm' : ''}">☰ List View</button>
-          <button id="compManageBtn" class="py-1.5 rounded-xl text-[11px] font-bold text-ink ${COMP_UI.manage ? 'bg-white shadow-sm' : ''}">${COMP_UI.manage ? '✓ Done' : '⚙ Manage'}</button>
+        <button id="compAddBtn" class="w-full py-2.5 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white shadow-xs transition">+ Add Competitor</button>
+        ${comps.length ? `<div class="grid grid-cols-2 gap-1 p-1 rounded-full bg-[#F1F0EC]">
+          <button id="compListBtn" class="py-1.5 rounded-full text-[11px] font-bold text-ink transition ${COMP_UI.list ? 'bg-white shadow-xs' : ''}">☰ List View</button>
+          <button id="compManageBtn" class="py-1.5 rounded-full text-[11px] font-bold text-ink transition ${COMP_UI.manage ? 'bg-white shadow-xs' : ''}">${COMP_UI.manage ? '✓ Done' : '⚙ Manage'}</button>
         </div>` : ''}
       </div>
     </div>
 
     ${cvids.length ? `
-      <div class="space-y-2.5">
-        <div class="text-[11px] text-muted px-1">Scanned ${state.compScannedAt ? new Date(state.compScannedAt).toLocaleString() : '—'} · 🔥 ${comps.length || 8} channels avg. (2x+ trending)</div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">${cvids.map(v => `
-          <div class="bento-card p-3 flex gap-2.5 items-start">
-            ${v.thumb ? `<img src="${escapeHtml(v.thumb)}" class="w-28 h-16 object-cover rounded-lg shrink-0" />` : ''}
-            <div class="min-w-0 flex-1 space-y-1">
-              <a href="https://www.youtube.com/watch?v=${escapeHtml(v.id)}" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-ink leading-snug line-clamp-2 hover:underline block">${escapeHtml(v.title)}</a>
-              <div class="text-[11px] text-muted">${escapeHtml(v.channel)} • ${fmtCount(v.views)} views • ${v.ageDays}d ${v.isViral ? `• <b class="text-crimson">🔥 ${v.outlier}x</b>` : ''}${v.isRecent ? ' • 🆕' : ''}</div>
-              <button data-xray-vid="${escapeHtml(v.id)}" class="xray-btn px-2.5 py-0.5 rounded-lg text-[10px] font-bold ${state.videoXray?.[v.id] ? 'bg-emeraldpro text-white' : 'bg-white border border-warmborder text-ink'}">${state.videoXray?.[v.id] ? '✅ X-Ray' : '🔍 X-Ray'}</button>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+        ${cvids.map(v => `
+          <div class="bento-card p-3 rounded-2xl flex gap-3 items-start">
+            <div class="relative w-32 aspect-video rounded-xl overflow-hidden shrink-0 bg-black">
+              ${v.thumb ? `<img src="${escapeHtml(v.thumb)}" class="w-full h-full object-cover" loading="lazy" />` : ''}
+              ${v.duration && v.duration !== '0:00' ? `<span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-white text-[10px] font-bold leading-none">${escapeHtml(v.duration)}</span>` : ''}
             </div>
-          </div>`).join('')}</div>
+            <div class="min-w-0 flex-1 space-y-1.5">
+              <a href="https://www.youtube.com/watch?v=${escapeHtml(v.id)}" target="_blank" rel="noopener noreferrer" class="text-[13px] font-bold text-ink leading-snug line-clamp-2 hover:underline block">${escapeHtml(v.title)}</a>
+              <div class="text-[11px] text-muted">${escapeHtml(v.channel)} · ${fmtCount(v.views)} views · ${v.ageDays}d ${v.isViral ? `· <b class="text-crimson">🔥 ${v.outlier}x</b>` : ''}${v.isRecent ? ' · 🆕' : ''}</div>
+              <button data-xray-vid="${escapeHtml(v.id)}" class="xray-btn px-3 py-1 rounded-full text-[11px] font-bold ${state.videoXray?.[v.id] ? 'bg-emeraldpro text-white' : 'bg-white border border-warmborder text-ink'}">${state.videoXray?.[v.id] ? '✅ X-Ray' : '🔍 X-Ray'}</button>
+            </div>
+          </div>`).join('')}
       </div>` : `<div class="px-1 text-[11px] text-muted">${comps.length ? 'Tap Scan.' : 'Add 2–5 channels from your niche.'}</div>`}
 
     <div class="bento-card p-5 space-y-4">
