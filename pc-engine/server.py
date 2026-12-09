@@ -744,6 +744,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with PIN_LOCK:
             if ok:
                 PIN_ATTEMPTS.pop(client_ip, None)
+                if CFG.get("paired") is not True:
+                    CFG["paired"] = True
+                    try:
+                        save_cfg()
+                    except Exception:
+                        pass
             else:
                 rec = PIN_ATTEMPTS.setdefault(client_ip, {"fails": 0, "locked_until": 0.0})
                 rec["fails"] += 1
@@ -918,6 +924,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         qs = urllib.parse.parse_qs(parsed.query)
+        if parsed.path == "/api/pair":  # one-time auto pairing: only until a PIN has been used successfully
+            try:
+                n = self._read_content_length(2048)
+                np = str(json.loads(self.rfile.read(n).decode("utf-8")).get("pin", "")).strip() if n else ""
+            except Exception:
+                np = ""
+            if CFG.get("paired") is True or not is_allowed_origin(self.headers.get("Origin", "")) or not re.fullmatch(r"\d{6}", np):
+                self._json({"error": "Pairing not allowed"}, 403)
+                return
+            CFG["pin"] = np
+            CFG["paired"] = True
+            save_cfg()
+            self._json({"ok": True})
+            return
         ok, locked = self._pin_check()
         if locked:
             self._json({"error": "Too many failed PIN attempts. Try again in 5 minutes."}, 429)
