@@ -448,33 +448,38 @@ async function channelOutlierVideos(channelInput, limit = 6) {
   return longs.map(v => ({ ...v, outlier: +(v.views / median).toFixed(1), channel: v.channel || ch.title }))
     .filter(v => v.outlier >= 1.5).sort((a, b) => b.outlier - a.outlier).slice(0, limit);
 }
-// Auto-Collect: viral thumbnails from your competitor channels + niche search. Adds only; never deletes.
-async function autoCollectRefs({ silent = false } = {}) {
+// Topic-driven viral reference finder: fetches at most 3 viral thumbnails for the active topic (never random clutter)
+async function findTopicViralRefs(topicTitle, { max = 3, silent = false } = {}) {
+  const q = String(topicTitle || '').trim();
+  if (!q || q === 'Your Video Title') return { added: 0 };
   if (!hasYtAccess()) { if (!silent) showToast('Connect YouTube or add API key', 'info'); return { added: 0 }; }
   await loadRefLibrary();
   const dismissed = new Set(state.refDismissed || []);
   const have = new Set(REF_STATE.list.map(r => r.videoId).filter(Boolean));
   const pool = new Map();
-  for (const c of (state.competitors || []).slice(0, 6)) {
-    try { (await channelOutlierVideos(c, 4)).forEach(v => pool.set(v.id, v)); } catch (e) {}
-  }
-  const terms = String(state.refNicheQuery || MY_NICHE_DEFAULT).split(/[,|]/).map(x => x.trim()).filter(Boolean).slice(0, 2);
-  for (const q of terms) {
-    try {
-      const sr = await ytApiGet('search', { part: 'snippet', type: 'video', order: 'viewCount', videoDuration: 'medium', publishedAfter: new Date(Date.now() - 120 * 86400000).toISOString(), maxResults: 10, q, regionCode: 'IN', relevanceLanguage: 'hi' });
-      const vids = await ytVideosByIds((sr.items || []).map(x => x.id?.videoId).filter(Boolean));
-      vids.forEach(v => { if (!pool.has(v.id)) pool.set(v.id, { ...v, outlier: null }); });
-    } catch (e) {}
-  }
-  const picks = [...pool.values()].filter(v => !have.has(v.id) && !dismissed.has(v.id))
-    .sort((a, b) => ((b.outlier || 0) * 1e6 + b.views) - ((a.outlier || 0) * 1e6 + a.views)).slice(0, 10);
+  try {
+    const sr = await ytApiGet('search', { part: 'snippet', type: 'video', order: 'viewCount', videoDuration: 'medium', maxResults: 8, q, regionCode: 'IN', relevanceLanguage: 'hi' });
+    const vids = await ytVideosByIds((sr.items || []).map(x => x.id?.videoId).filter(Boolean));
+    vids.forEach(v => { if (!pool.has(v.id)) pool.set(v.id, v); });
+  } catch (e) {}
+  const picks = [...pool.values()]
+    .filter(v => !have.has(v.id) && !dismissed.has(v.id))
+    .sort((a, b) => (b.views || 0) - (a.views || 0))
+    .slice(0, max);
   const meta = Object.fromEntries(picks.map(v => [v.id, v]));
-  const res = picks.length ? await addYoutubeRefs(picks.map(v => v.id), { source: 'auto', meta }) : { added: 0, failed: 0 };
-  state.refAutoAt = Date.now();
-  saveState();
-  if (!silent) showToast(res.added ? `✅ ${res.added} thumbnails added` : 'No new thumbnails', res.added ? 'success' : 'info');
-  if (res.added) analyzePendingRefs({ silent: true });
+  const res = picks.length ? await addYoutubeRefs(picks.map(v => v.id), { source: 'auto', niche: q.slice(0, 40), meta }) : { added: 0, failed: 0 };
+  if (res.added) {
+    state.thumbLab.refId = 'auto';
+    saveState();
+    await analyzePendingRefs({ silent: true });
+  }
+  if (!silent) showToast(res.added ? `✅ Found ${res.added} viral ref(s) for topic` : 'Using matching saved refs', res.added ? 'success' : 'info');
   return res;
+}
+async function autoCollectRefs({ silent = false } = {}) {
+  const tl = state.thumbLab || {};
+  const topic = tl.inputMode === 'video' ? (getSelectedVideo()?.title || '') : (tl.manualTitle || tl.docName || '');
+  return findTopicViralRefs(topic || state.refNicheQuery || MY_NICHE_DEFAULT, { max: 3, silent });
 }
 // Vision "Design DNA": read each reference once and store a reusable composition recipe
 async function analyzePendingRefs({ silent = false, ids = null } = {}) {
@@ -558,12 +563,13 @@ ${d.recipe ? `- Recipe: ${d.recipe}` : ''}${d.layout ? `\n- Layout: ${d.layout}`
 function renderThumbStepNav(activeTitle) {
   const tl = state.thumbLab;
   const steps = [
-    ['thumbStep1', 'Topic', Boolean(tl.concepts?.length)],
+    ['thumbStep1', 'Topic', Boolean(tl.manualTitle || tl.docText || tl.inputMode === 'video')],
+    ['thumbFormatSection', 'Format', Boolean(tl.formatId)],
     ['thumbRefSection', 'Reference', Boolean(tl.refId)],
     ['thumbBrandSection', 'Font', getBrandKit().confirmed],
-    ['thumbPhotosSection', 'Photos', Boolean(tl.hostPhoto)],
+    ['thumbMyFaceSection', 'My Face', Boolean(getThumbHostPick(tl).photo)],
+    ['thumbPhotosSection', 'Search', Boolean(tl.selectedWikiUrls?.length)],
     ['thumbHooksSection', 'Hook', Boolean(tl.variants?.length)],
-    ['thumbStudioSection', 'Send', Boolean(Object.keys(tl.generatedImages || {}).length)],
     ['thumbArenaSection', 'Test', Boolean((tl.slots || []).some(Boolean))]
   ];
   const next = steps.findIndex(x => !x[2]);
@@ -802,11 +808,6 @@ function bindRefAndBrandEvents() {
   document.getElementById('refAutoCollectBtn')?.addEventListener('click', () => refUiRun('Collecting viral thumbnails…', () => autoCollectRefs()));
   document.getElementById('refAnalyzeBtn')?.addEventListener('click', () => refUiRun('Analyzing…', () => analyzePendingRefs()));
   document.getElementById('refAnalyzeOneBtn')?.addEventListener('click', (e) => refUiRun('Analyzing…', () => analyzePendingRefs({ ids: [e.target.getAttribute('data-ref-id')] })));
-  // Weekly auto-collect (adds only), and keep the selected reference image ready for instant sending
-  if (state.refAutoCollect !== false && hasYtAccess() && (state.competitors || []).length && Date.now() - (state.refAutoAt || 0) > 7 * 86400000 && !REF_STATE.busy) {
-    state.refAutoAt = Date.now(); saveState();
-    setTimeout(() => autoCollectRefs({ silent: true }).then(r => { if (r?.added && state.activeTab === 'thumbnail') rerender(); }), 2500);
-  }
   const act = getActiveRef(tl); if (act) getRefFull(act.id);
   warmBrandFonts();
 }
@@ -868,47 +869,12 @@ function renderThumbnailView() {
 
     ${renderThumbStepNav(activeTitle)}
 
-    <!-- STEP 1: 6-SYSTEM FORMAT + SUB-STYLE + TOPIC/PDF + SMART INTENT -->
-    <details id="thumbStep1" data-acc-key="step1AccOpen" class="bento-card thumb-acc overflow-hidden" ${tl.step1AccOpen === false ? '' : 'open'}>
-      <summary class="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
-        <span class="flex items-center gap-2.5 min-w-0">
+    <!-- STEP 1: TOPIC & SOURCE (ALWAYS OPEN AT TOP) -->
+    <div id="thumbStep1" class="bento-card p-4 sm:p-5 space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
           ${thumbStepBadge(1, Boolean(tl.concepts?.length))}
-          <span class="text-sm font-bold text-ink truncate">Topic &amp; Format</span>
-        </span>
-        <span class="flex items-center gap-2 shrink-0">
-          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-red-50 text-crimson border border-red-200/70">⚡ ${escapeHtml(fmtObj.name.split('/')[0].trim())}</span>
-          <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4 text-muted"></i>
-        </span>
-      </summary>
-      <div class="p-4 sm:p-5 pt-2 border-t border-warmborder space-y-3.5">
-      <!-- 6 Thumbnail Formats Clean Grid (No clutter) -->
-      <div class="space-y-2">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-[11px] font-extrabold uppercase tracking-wider text-muted">Format</span>
-          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${escapeHtml(effectiveIntent.label)}</span>
-        </div>
-        <div class="flex flex-wrap gap-1.5">
-          ${Object.values(YT_THUMB_FORMATS_DB).map(f => {
-            const act = f.id === fmtObj.id;
-            return `<button type="button" data-thumb-fmt="${f.id}" class="thumb-fmt-pill flex-auto px-3 py-2 rounded-xl text-[11px] font-bold border transition text-center ${act ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white text-ink border-warmborder hover:border-crimson/60'}">${f.icon} ${escapeHtml(f.name.split('/')[0].trim())}</button>`;
-          }).join('')}
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center pt-0.5">
-          <div class="sm:col-span-12">
-            <select id="thumbSubStyleSel" class="w-full text-xs font-semibold bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2">
-              ${fmtObj.subStyles.map(s => `<option value="${s.id}" ${s.id === activeSub?.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
-            </select>
-          </div>
-
-        </div>
-      </div>
-
-      <!-- Input Mode + Primary Action -->
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-warmborder">
-        <div class="flex flex-nowrap gap-1 min-w-0">
-          <button data-tl-mode="title" class="tl-mode-btn px-2 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap border transition ${tl.inputMode === 'title' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">1. Title</button>
-          <button data-tl-mode="doc" class="tl-mode-btn px-2 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap border transition ${tl.inputMode === 'doc' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">2. PDF / Word</button>
-          <button data-tl-mode="video" class="tl-mode-btn px-2 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap border transition ${tl.inputMode === 'video' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">3. Channel Video</button>
+          <h2 class="text-sm font-bold text-ink">Topic &amp; Source</h2>
         </div>
         <div class="flex flex-wrap gap-1.5 w-full sm:w-auto">
           <button id="runAgentThumbPipelineBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
@@ -918,6 +884,12 @@ function renderThumbnailView() {
             🚀 Auto-Pilot
           </button>
         </div>
+      </div>
+
+      <div class="flex flex-wrap gap-1.5">
+        <button data-tl-mode="title" class="tl-mode-btn px-3 py-1.5 rounded-full text-xs font-bold border transition ${tl.inputMode === 'title' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">1. Title</button>
+        <button data-tl-mode="doc" class="tl-mode-btn px-3 py-1.5 rounded-full text-xs font-bold border transition ${tl.inputMode === 'doc' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">2. PDF / Word</button>
+        <button data-tl-mode="video" class="tl-mode-btn px-3 py-1.5 rounded-full text-xs font-bold border transition ${tl.inputMode === 'video' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">3. Channel Video</button>
       </div>
 
       ${tl.inputMode === 'video' ? `
@@ -939,8 +911,26 @@ function renderThumbnailView() {
           <textarea id="tlDocTextPreview" rows="3" placeholder="Document summary or script…" class="md:col-span-7 w-full p-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(tl.docText.slice(0, 1200))}</textarea>
         </div>
       `}
+    </div>
 
-      <!-- Compact Intent + Collapsible Mood & Pattern Controls (Zero clutter) -->
+    <!-- STEP 2: FORMAT, SUB-STYLE & INTENT (ALWAYS OPEN BELOW TOPIC) -->
+    <div id="thumbFormatSection" class="bento-card p-4 sm:p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          ${thumbStepBadge(2, Boolean(tl.formatId))}
+          <h2 class="text-sm font-bold text-ink">Format &amp; Style</h2>
+        </div>
+        <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-red-50 text-crimson border border-red-200/70">${escapeHtml(effectiveIntent.label)}</span>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        ${Object.values(YT_THUMB_FORMATS_DB).map(f => {
+          const act = f.id === fmtObj.id;
+          return `<button type="button" data-thumb-fmt="${f.id}" class="thumb-fmt-pill flex-auto px-3 py-2 rounded-xl text-[11px] font-bold border transition text-center ${act ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white text-ink border-warmborder hover:border-crimson/60'}">${f.icon} ${escapeHtml(f.name.split('/')[0].trim())}</button>`;
+        }).join('')}
+      </div>
+      <select id="thumbSubStyleSel" class="w-full text-xs font-semibold bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2">
+        ${fmtObj.subStyles.map(s => `<option value="${s.id}" ${s.id === activeSub?.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+      </select>
       <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div class="flex flex-wrap items-center gap-1">
           <span class="text-[10px] font-bold text-muted mr-1">Intent:</span>
@@ -966,8 +956,7 @@ function renderThumbnailView() {
           </div>
         </details>
       </div>
-      </div>
-    </details>
+    </div>
 
     <!-- STEP 2: DESIGN REFERENCE -->
     ${renderRefLibraryCard(activeTitle, tl.docText || v.transcript || '')}
@@ -975,60 +964,103 @@ function renderThumbnailView() {
     <!-- STEP 3: BRAND FONT -->
     <div id="thumbBrandSection">${renderBrandKitCard()}</div>
 
-    <!-- STEP 4: YOUR PHOTOS & FACE LOCK -->
-    <details id="thumbPhotosSection" data-acc-key="photosAccOpen" class="bento-card thumb-acc overflow-hidden" ${tl.photosAccOpen ? 'open' : ''}>
+    <!-- STEP 4A: MY FACE STACK (SEPARATE SECTION FOR YOUR PHOTOS & EXPRESSIONS) -->
+    <details id="thumbMyFaceSection" data-acc-key="myFaceAccOpen" class="bento-card thumb-acc overflow-hidden" ${tl.myFaceAccOpen ? 'open' : ''}>
       <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
         <span class="flex items-center gap-2 min-w-0">
           <span class="thumb-step-icon-box"><i data-lucide="scan-face" class="w-3.5 h-3.5"></i></span>
           ${thumbStepBadge(4, Boolean(getThumbHostPick(tl).photo))}
           <span class="min-w-0 truncate">
-            <span class="text-xs sm:text-sm font-bold text-ink">Your Photos &amp; Face Lock</span>
-            <span class="text-[11px] text-muted ml-2 hidden sm:inline">Add your photos, face lock and elements</span>
+            <span class="text-xs sm:text-sm font-bold text-ink">My Face Stack</span>
+            <span class="text-[11px] text-muted ml-2 hidden sm:inline">Upload your face expressions &amp; 2nd person</span>
           </span>
         </span>
         <span class="flex items-center gap-2 shrink-0">
-          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${getThumbHostPick(tl).photo ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-white border border-warmborder text-ink'}">${(tl.hostBank || []).length || (tl.hostPhoto ? 1 : 0)} Photos</span>
+          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${getThumbHostPick(tl).photo ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-white border border-warmborder text-ink'}">${(tl.hostBank || []).length || (tl.hostPhoto ? 1 : 0)} Saved</span>
           <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4"></i>
         </span>
       </summary>
       <div class="p-4 pt-2 border-t border-warmborder space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-3">
-          <button type="button" id="dlFontSpecBtn" class="text-[11px] font-bold text-ink bg-[#F7F6F2] hover:bg-stone-200 border border-warmborder px-2.5 py-1 rounded-lg">⬇ Font Blueprint</button>
+        <div class="flex flex-wrap items-center gap-2">
+          ${(tl.hostBank || []).length ? '' : `<label class="cursor-pointer px-3.5 py-2 rounded-full text-xs font-bold bg-white border border-warmborder hover:border-crimson text-ink shrink-0">
+            ${tl.hostPhoto ? '✓ Change Face Photo' : '+ Upload My Face'}
+            <input id="tlHostPhotoInput" type="file" accept="image/*" class="hidden" />
+          </label>`}
+          <label class="cursor-pointer px-3.5 py-2 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 shrink-0" title="Add multiple expressions — best match picked per topic">
+            📸 Add Face Stack (${(tl.hostBank || []).length})
+            <input id="tlHostBankInput" type="file" accept="image/*" multiple class="hidden" />
+          </label>
+          <button type="button" id="dlFontSpecBtn" class="text-[11px] font-bold text-ink bg-[#F7F6F2] hover:bg-stone-200 border border-warmborder px-3 py-1.5 rounded-full">⬇ Font Blueprint</button>
         </div>
-      </div>
 
-      <div class="flex flex-col sm:flex-row gap-2">
-        <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery)}" placeholder="Search free internet photos (e.g. Gautam Buddha sculpture, Ashoka Pillar, Nalanda, Scene)..." class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
-        <button id="wikiSearchBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Find Free Photos</button>
-        ${(tl.hostBank || []).length ? '' : `<label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink text-center shrink-0">
-          ${tl.hostPhoto ? '✓ Change Face Photo' : '+ Upload My Face'}
-          <input id="tlHostPhotoInput" type="file" accept="image/*" class="hidden" />
-        </label>`}
-        <label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-100 hover:bg-amber-200 text-ink text-center shrink-0" title="Add face photos — the right expression is picked automatically per topic">
-          📸 My Face Photos (${(tl.hostBank || []).length})
-          <input id="tlHostBankInput" type="file" accept="image/*" multiple class="hidden" />
-        </label>
+        ${(tl.hostBank || []).length ? `
+          <div class="flex flex-wrap gap-2 p-2.5 rounded-xl bg-amber-50/50 border border-amber-200">
+            ${(tl.hostBank || []).map((b, i) => `
+              <div class="w-[88px] space-y-1">
+                <div class="relative w-[88px] h-[88px] rounded-xl overflow-hidden border ${getThumbHostPick(tl).photo === b.dataUrl ? 'border-emeraldpro border-2' : 'border-warmborder'} bg-white">
+                  <img src="${escapeHtml(sanitizeImageUrl(b.dataUrl) || '')}" class="w-full h-full object-cover" />
+                  <button type="button" data-bank-del="${i}" class="bank-del-btn absolute top-0.5 right-0.5 w-5 h-5 rounded bg-black/65 text-white text-[10px] font-bold">✕</button>
+                </div>
+                <select data-bank-tag="${i}" class="bank-tag-sel w-full px-1 py-0.5 rounded border border-warmborder bg-white text-[10px]">
+                  ${Object.entries(THUMB_BANK_TAGS).map(([k, lbl]) => `<option value="${k}" ${b.tag === k ? 'selected' : ''}>${lbl}</option>`).join('')}
+                </select>
+              </div>`).join('')}
+          </div>` : (getThumbHostPick(tl).photo ? `
+          <div class="flex items-center gap-2.5">
+            <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-emeraldpro bg-black shrink-0">
+              <img src="${escapeHtml(sanitizeImageUrl(getThumbHostPick(tl).photo) || '')}" class="w-full h-full object-cover" />
+              <button type="button" id="tlClearHostPhotoBtn" title="Remove Face" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white text-[9px] font-bold flex items-center justify-center">×</button>
+            </div>
+            <span class="text-[11px] font-semibold text-emerald-700">✓ Active Face Photo attached</span>
+          </div>` : '')}
+
+        ${(fmtObj.id === 'debate' || effectiveIntent.id === 'debate' || effectiveIntent.id === 'exposing') ? `
+          <div class="pt-2.5 border-t border-warmborder flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[11px] font-bold text-crimson">2-Person Split:</span>
+              <button data-debate-mode="both" class="debate-mode-btn px-2.5 py-1 rounded-full text-[10px] font-bold ${tl.debatePhotoMode === 'both' ? 'bg-crimson text-white' : 'bg-white border border-warmborder text-ink'}">Both Photos</button>
+              <button data-debate-mode="my_plus_ai" class="debate-mode-btn px-2.5 py-1 rounded-full text-[10px] font-bold ${tl.debatePhotoMode === 'my_plus_ai' ? 'bg-crimson text-white' : 'bg-white border border-warmborder text-ink'}">My Photo + AI</button>
+              <button data-debate-mode="symbolic" class="debate-mode-btn px-2.5 py-1 rounded-full text-[10px] font-bold ${tl.debatePhotoMode === 'symbolic' ? 'bg-crimson text-white' : 'bg-white border border-warmborder text-ink'}">Symbolic VS</button>
+            </div>
+            ${tl.debatePhotoMode === 'both' ? `
+              <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F7F6F2] border border-warmborder text-[11px] font-semibold">
+                ${tl.opponentPhoto ? '✓ 2nd Person Attached' : '+ Upload 2nd Person'}
+                <input id="tlOpponentPhotoInput" type="file" accept="image/*" class="hidden" />
+              </label>
+            ` : tl.debatePhotoMode === 'my_plus_ai' ? `
+              <input id="tlOpponentAiPromptInput" type="text" value="${escapeHtml(tl.opponentAiPrompt)}" placeholder="AI 2nd person description..." class="flex-1 min-w-[180px] px-2.5 py-1 rounded-lg border border-warmborder text-[11px]" />
+            ` : ''}
+          </div>
+        ` : ''}
       </div>
-      ${(tl.hostBank || []).length ? `
-        <div class="flex flex-wrap gap-2 p-2 rounded-xl bg-amber-50/60 border border-amber-200">
-          ${(tl.hostBank || []).map((b, i) => `
-            <div class="w-[92px] space-y-1">
-              <div class="relative w-[92px] h-[92px] rounded-lg overflow-hidden border ${getThumbHostPick(tl).photo === b.dataUrl ? 'border-emeraldpro border-2' : 'border-warmborder'} bg-white">
-                <img src="${escapeHtml(sanitizeImageUrl(b.dataUrl) || '')}" class="w-full h-full object-cover" />
-                <button type="button" data-bank-del="${i}" class="bank-del-btn absolute top-0.5 right-0.5 w-5 h-5 rounded bg-black/60 text-white text-[10px] font-bold">✕</button>
-              </div>
-              <select data-bank-tag="${i}" class="bank-tag-sel w-full px-1 py-0.5 rounded border border-warmborder bg-white text-[10px]">
-                ${Object.entries(THUMB_BANK_TAGS).map(([k, lbl]) => `<option value="${k}" ${b.tag === k ? 'selected' : ''}>${lbl}</option>`).join('')}
-              </select>
-            </div>`).join('')}
-          
-        </div>` : ''}
+    </details>
+
+    <!-- STEP 4B: SEARCH INTERNET PHOTOS (SEPARATE SECTION FOR FREE TOPIC PHOTOS) -->
+    <details id="thumbPhotosSection" data-acc-key="photosAccOpen" class="bento-card thumb-acc overflow-hidden" ${tl.photosAccOpen ? 'open' : ''}>
+      <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
+        <span class="flex items-center gap-2 min-w-0">
+          <span class="thumb-step-icon-box"><i data-lucide="search" class="w-3.5 h-3.5"></i></span>
+          ${thumbStepBadge(5, Boolean(tl.selectedWikiUrls?.length))}
+          <span class="min-w-0 truncate">
+            <span class="text-xs sm:text-sm font-bold text-ink">Search Internet Photos</span>
+            <span class="text-[11px] text-muted ml-2 hidden sm:inline">Find free evidence &amp; background photos</span>
+          </span>
+        </span>
+        <span class="flex items-center gap-2 shrink-0">
+          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${tl.selectedWikiUrls?.length ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-white border border-warmborder text-ink'}">${tl.selectedWikiUrls?.length || 0} Selected</span>
+          <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4"></i>
+        </span>
+      </summary>
+      <div class="p-4 pt-2 border-t border-warmborder space-y-3">
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery)}" placeholder="Search free internet photos (e.g. Gautam Buddha sculpture, Ashoka Pillar, Nalanda)..." class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+        <button id="wikiSearchBtn" class="px-4 py-2 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 shrink-0">Find Free Photos</button>
+      </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1">
           ${[['all', '🌐 All'], ['sculpture', '🗿 Sculpture'], ['portrait', '👤 Historical Person'], ['monument', '🏛️ Monument'], ['manuscript', '📜 Proof / Text'], ['scene', '🌄 Scene']].map(([ck, clbl]) => `
-            <button type="button" data-photo-cat="${ck}" class="photo-cat-pill px-2 py-1 rounded-lg text-[10px] font-bold transition ${(tl.photoCategory || 'all') === ck ? 'bg-ink text-white' : 'bg-[#F7F6F2] text-muted border border-warmborder hover:text-ink'}">${clbl}</button>
+            <button type="button" data-photo-cat="${ck}" class="photo-cat-pill px-2.5 py-1 rounded-full text-[10px] font-bold transition ${(tl.photoCategory || 'all') === ck ? 'bg-crimson text-white' : 'bg-white text-ink border border-warmborder hover:border-crimson/60'}">${clbl}</button>
           `).join('')}
         </div>
         <details class="text-[10px]">
@@ -1036,7 +1068,7 @@ function renderThumbnailView() {
           <div class="mt-1.5 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap gap-1.5">
             <input id="tlPixabayKeyIn" type="password" value="${escapeHtml(tl.pixabayKey || '')}" placeholder="Free Pixabay API Key" class="px-2 py-1 rounded-lg border border-warmborder text-[11px] bg-white w-40" />
             <input id="tlPexelsKeyIn" type="password" value="${escapeHtml(tl.pexelsKey || '')}" placeholder="Free Pexels API Key" class="px-2 py-1 rounded-lg border border-warmborder text-[11px] bg-white w-40" />
-            <button type="button" id="savePhotoKeysBtn" class="px-2.5 py-1 rounded-lg bg-ink text-white font-bold text-[10px]">Save</button>
+            <button type="button" id="savePhotoKeysBtn" class="px-2.5 py-1 rounded-full bg-crimson text-white font-bold text-[10px]">Save</button>
           </div>
         </details>
       </div>
@@ -1044,26 +1076,13 @@ function renderThumbnailView() {
       ${tl.photoSearchStatus ? `<div class="text-[10px] text-emerald-700 font-semibold">🔎 Query: ${escapeHtml(tl.photoSearchStatus)}</div>` : ''}
       ${tl.personSceneContext?.secondPersonName ? `<div class="text-[10px] font-bold text-ink bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg inline-block">🎯 Scene: ${escapeHtml(tl.personSceneContext.mode.replace(/_/g, ' '))} — ${escapeHtml(tl.personSceneContext.secondPersonName)}</div>` : ''}
 
-      ${(getThumbHostPick(tl).photo || tl.opponentPhoto || tl.selectedWikiUrls.length) ? `
+      ${tl.selectedWikiUrls.length ? `
         <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
           <div class="flex items-center justify-between text-[10px] font-bold text-ink">
-            <span>✅ Auto-attached to the prompt</span>
-            ${tl.selectedWikiUrls.length ? `<button type="button" id="tlClearWikiBtn" class="text-crimson hover:underline">Clear Internet Photos</button>` : ''}
+            <span>✅ Attached Internet Photos (${tl.selectedWikiUrls.length})</span>
+            <button type="button" id="tlClearWikiBtn" class="text-crimson hover:underline">Clear Internet Photos</button>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            ${getThumbHostPick(tl).photo ? `
-              <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-emeraldpro bg-black shrink-0">
-                <img src="${escapeHtml(sanitizeImageUrl(getThumbHostPick(tl).photo) || '')}" class="w-full h-full object-cover" />
-                <span class="absolute bottom-0 inset-x-0 bg-emerald-700/90 text-white text-[8px] font-bold text-center py-0.5 truncate">${(tl.hostBank || []).length ? 'Auto · ' + escapeHtml(THUMB_BANK_TAGS[getThumbHostPick(tl).tag] || 'Face') : 'My Face'}</span>
-                ${(tl.hostBank || []).length ? '' : `<button type="button" id="tlClearHostPhotoBtn" title="Remove Face" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white text-[9px] font-bold flex items-center justify-center">×</button>`}
-              </div>
-            ` : ''}
-            ${tl.opponentPhoto ? `
-              <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-amber-500 bg-black shrink-0">
-                <img src="${escapeHtml(tl.opponentPhoto)}" class="w-full h-full object-cover" />
-                <span class="absolute bottom-0 inset-x-0 bg-amber-600/90 text-white text-[8px] font-bold text-center py-0.5">2nd Person</span>
-              </div>
-            ` : ''}
             ${tl.selectedWikiUrls.map((u, idx) => `
               <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-ink bg-black shrink-0">
                 <img src="${escapeHtml(u)}" class="w-full h-full object-cover" />
@@ -1091,25 +1110,6 @@ function renderThumbnailView() {
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
           <span>${tl.selectedWikiUrls.length} internet photo(s) attached as Evidence</span>
           <button id="dlRefSheetBtn" class="font-bold text-crimson hover:underline">Download Combined Reference Sheet PNG</button>
-        </div>
-      ` : ''}
-
-      ${(fmtObj.id === 'debate' || effectiveIntent.id === 'debate' || effectiveIntent.id === 'exposing') ? `
-        <div class="pt-2.5 border-t border-warmborder flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-[11px] font-bold text-crimson">2-Person Split:</span>
-            <button data-debate-mode="both" class="debate-mode-btn px-2 py-1 rounded-lg text-[10px] font-semibold ${tl.debatePhotoMode === 'both' ? 'bg-crimson text-white' : 'bg-stone-100'}">Both Photos</button>
-            <button data-debate-mode="my_plus_ai" class="debate-mode-btn px-2 py-1 rounded-lg text-[10px] font-semibold ${tl.debatePhotoMode === 'my_plus_ai' ? 'bg-crimson text-white' : 'bg-stone-100'}">My Photo + AI</button>
-            <button data-debate-mode="symbolic" class="debate-mode-btn px-2 py-1 rounded-lg text-[10px] font-semibold ${tl.debatePhotoMode === 'symbolic' ? 'bg-crimson text-white' : 'bg-stone-100'}">Symbolic VS</button>
-          </div>
-          ${tl.debatePhotoMode === 'both' ? `
-            <label class="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F7F6F2] border border-warmborder text-[11px] font-semibold">
-              ${tl.opponentPhoto ? '✓ 2nd Person Attached' : '+ Upload 2nd Person'}
-              <input id="tlOpponentPhotoInput" type="file" accept="image/*" class="hidden" />
-            </label>
-          ` : tl.debatePhotoMode === 'my_plus_ai' ? `
-            <input id="tlOpponentAiPromptInput" type="text" value="${escapeHtml(tl.opponentAiPrompt)}" placeholder="AI 2nd person description..." class="flex-1 min-w-[180px] px-2.5 py-1 rounded-lg border border-warmborder text-[11px]" />
-          ` : ''}
         </div>
       ` : ''}
       </div>

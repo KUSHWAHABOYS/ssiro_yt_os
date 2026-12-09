@@ -1909,6 +1909,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const weaknesses = (tl.inputMode === 'video' && curVid?.thumbAudit?.weaknesses?.length)
       ? `Old thumbnail flaws to COUNTER: ${curVid.thumbAudit.weaknesses.join('; ')}`
       : '';
+    if (tl.refId !== 'none') {
+      try { await findTopicViralRefs(topicTitle, { max: 3, silent: true }); } catch (e) {}
+    }
     const provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl, counterHint: weaknesses });
     tl.handoffBanner = '';
     addLog('Thumbnail Lab', `Built 6 ${fmtObj.name} Concepts + A/B/C (${provUsed})`, 'emerald');
@@ -1923,6 +1926,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     if (!topicTitle && !sourceFacts) {
       showToast('Enter a title or add a document', 'error');
       return;
+    }
+    if (tl.refId !== 'none') {
+      try { await findTopicViralRefs(topicTitle, { max: 3, silent: true }); } catch (e) {}
     }
     const provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl });
     if (Array.isArray(tl.hooksPreview) && tl.hooksPreview.length) {
