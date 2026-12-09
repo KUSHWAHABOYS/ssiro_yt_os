@@ -187,6 +187,20 @@ function bindViewEvents() {
     state.dashShowcaseIdx = ((state.dashShowcaseIdx || 0) + 1) % Math.max(1, state.videos.length);
     renderAll();
   });
+  document.getElementById('dashViralToggle')?.addEventListener('click', () => {
+    state.dashViralOpen = !state.dashViralOpen;
+    renderAll();
+  });
+  document.getElementById('dashFixToggle')?.addEventListener('click', () => {
+    state.dashFixOpen = state.dashFixOpen === false;
+    renderAll();
+  });
+  document.querySelectorAll('.fix-filter-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.dashFixFilter = btn.getAttribute('data-fix-filter') || 'all';
+      renderAll();
+    });
+  });
   document.getElementById('dashFixPrev')?.addEventListener('click', () => {
     const qLen = Math.max(1, getAutoFixQueueVideos(state.videos).length);
     state.dashFixTickerIdx = ((state.dashFixTickerIdx || 0) - 1 + qLen) % qLen;

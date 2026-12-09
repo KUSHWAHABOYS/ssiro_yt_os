@@ -294,3 +294,59 @@ img, canvas, video, iframe {
   opacity: 1;
   pointer-events: auto;
 }
+
+/* ── Viral Videos & Videos Needing Fix (Light + Dark Theme) ── */
+.viral-banner-card {
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.08) 0%, var(--bg-surface) 60%);
+}
+body.dark-mode .viral-banner-card {
+  background: linear-gradient(90deg, rgba(230, 57, 70, 0.14) 0%, var(--bg-surface) 70%);
+}
+.fix-queue-header-bar {
+  background: linear-gradient(90deg, rgba(230, 57, 70, 0.08) 0%, transparent 70%);
+}
+body.dark-mode .fix-queue-header-bar {
+  background: linear-gradient(90deg, rgba(230, 57, 70, 0.16) 0%, transparent 75%);
+}
+.fix-video-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-warm);
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+.fix-video-card:hover {
+  border-color: #E63946;
+}
+.fix-filter-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid var(--border-warm);
+  background: var(--bg-surface);
+  color: var(--text-ink);
+  transition: all 0.15s ease;
+}
+.fix-filter-pill.is-active {
+  border-color: #E63946;
+  background: rgba(230, 57, 70, 0.10);
+  color: #E63946;
+}
+body.dark-mode .fix-filter-pill.is-active {
+  background: rgba(230, 57, 70, 0.22);
+  color: #FCA5A5;
+  border-color: rgba(230, 57, 70, 0.75);
+}
+.fix-score-track {
+  background: rgba(100, 98, 93, 0.2);
+}
+body.dark-mode .fix-score-track {
+  background: rgba(255, 255, 255, 0.12);
+}
+.fix-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  white-space: nowrap !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

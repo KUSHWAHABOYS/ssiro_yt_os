@@ -347,63 +347,149 @@ function renderDashboardView() {
           </div>
         </div>
 
-        <!-- 2. COMPACT MOVING FIX-QUEUE STRIP (ONLY GENUINELY WEAK VIDEOS OUTSIDE 14D COOLDOWN) -->
-        <div id="dashFixQueueSection" class="bento-card p-3.5 sm:p-4 space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <span class="w-2 h-2 rounded-full ${fixQueue.length ? 'bg-crimson animate-pulse' : 'bg-emeraldpro'}"></span>
-              <h2 class="text-xs sm:text-sm font-bold text-ink">Videos Needing Fix (${fixQueue.length})</h2>
-              <span class="text-[10px] text-muted hidden sm:inline">${healthCounts.real ? 'YouTube Analytics · 28d' : 'Approx'}</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              ${fixQueue.length > 1 ? `
-                <button type="button" id="dashFixPrev" class="w-8 h-8 rounded-lg bg-[#F7F6F2] border border-warmborder text-sm font-bold hover:border-ink">‹</button>
-                <button type="button" id="dashFixNext" class="w-8 h-8 rounded-lg bg-[#F7F6F2] border border-warmborder text-sm font-bold hover:border-ink">›</button>
-              ` : ''}
-              <button type="button" data-quick-go="impact" class="quick-go-btn px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#F7F6F2] border border-warmborder hover:border-ink text-ink">📈 Impact &amp; Fixed (${fixedTotalCount})</button>
-            </div>
-          </div>
-
-          ${fixQueue.length ? `
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 ssiro-slide-in">
-              ${fixSlice.map(fv => {
-                const lock = getVideoFixLock(fv);
-                const h = fv.health || {};
-                const why = lock.refix ? (lock.st?.impact?.reasons || [])[0] || '' : ((h.reasons || [])[h.real && (h.reasons || []).length > 1 ? 1 : 0] || '');
-                return `
-                  <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder hover:border-crimson transition space-y-2 min-w-0">
-                    <div class="flex sm:flex-col items-start sm:items-stretch gap-2.5 sm:gap-2">
-                      <img src="${escapeHtml(lightThumbUrl(fv) || `https://i.ytimg.com/vi/${fv.id}/mqdefault.jpg`)}" alt="" loading="lazy" class="w-32 sm:w-full aspect-video rounded-lg object-cover shrink-0 bg-black" />
+        <!-- 1B. VIRAL VIDEOS COLLAPSIBLE BANNER -->
+        ${(() => {
+          const avgV = Math.max(200, Math.round(state.videos.reduce((s, x) => s + (Number(x.views) || 0), 0) / Math.max(1, state.videos.length)));
+          const viralList = state.videos.filter(x => x.health?.code === 'growing' || (Number(x.views) || 0) >= avgV * 1.5 || x.isViral)
+            .sort((a, b) => (Number(b.views) || 0) - (Number(a.views) || 0));
+          const viralOpen = Boolean(state.dashViralOpen);
+          return `
+            <div id="dashViralSection" class="bento-card viral-banner-card overflow-hidden">
+              <button type="button" id="dashViralToggle" class="w-full px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2 text-left">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="w-6 h-6 rounded-full bg-emerald-500/15 text-emeraldpro flex items-center justify-center shrink-0 text-xs">🔥</span>
+                  <span class="text-xs sm:text-sm font-bold text-ink truncate">Viral Videos (${viralList.length})</span>
+                </span>
+                <i data-lucide="${viralOpen ? 'chevron-down' : 'chevron-right'}" class="w-4 h-4 text-crimson shrink-0"></i>
+              </button>
+              ${viralOpen ? `
+                <div class="px-3.5 sm:px-4 pb-3.5 pt-1 border-t border-warmborder space-y-2">
+                  ${viralList.length ? viralList.slice(0, 6).map(vv => `
+                    <div class="fix-video-card rounded-xl p-2.5 flex items-center gap-2.5">
+                      <img src="${escapeHtml(lightThumbUrl(vv) || `https://i.ytimg.com/vi/${vv.id}/mqdefault.jpg`)}" alt="" loading="lazy" class="w-20 aspect-video rounded-lg object-cover shrink-0 bg-black" />
                       <div class="min-w-0 flex-1">
-                        <div class="text-[13px] font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(fv.title)}</div>
-                        <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
-                          <span class="font-bold ${h.code === 'dead' ? 'text-crimson' : 'text-amber-800'}">${escapeHtml(h.label || 'Weak')}</span>
-                          ${fv.a28 ? `<span class="text-muted">${fmtCount(fv.a28.v28)} views/28d</span>` : `<span class="text-muted">${fmtCount(fv.views)} views</span>`}
-                          ${!fv.ctrEstimated && fv.ctr > 0 ? `<span class="text-muted">CTR ${fv.ctr}%</span>` : ''}
-                        </div>
+                        <div class="text-xs font-bold text-ink line-clamp-1">${escapeHtml(vv.title)}</div>
+                        <div class="text-[10px] text-muted">${fmtCount(vv.views)} views • Score ${Math.round(vv.healthScore ?? videoSeoScore(vv) ?? 0)}/100</div>
+                      </div>
+                      <button type="button" data-select-vid-tab="${escapeHtml(vv.id)}|seo" class="dash-quick-vid-btn px-2.5 py-1 rounded-lg bg-white border border-warmborder text-[10px] font-bold text-ink shrink-0">SEO</button>
+                    </div>
+                  `).join('') : '<div class="text-xs text-muted py-1">No breakout viral videos detected yet.</div>'}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        })()}
+
+        <!-- 2. VIDEOS NEEDING FIX (COMPACT CARDS + CATEGORY FILTERS + SCORE BARS) -->
+        ${(() => {
+          const fixOpen = state.dashFixOpen !== false;
+          const activeFilter = state.dashFixFilter || 'all';
+          const classifyFix = (fv) => {
+            if (fv.thumbAudit?.verdict === 'weak' || (fv.issues || []).some(i => /thumb/i.test(i))) return 'thumb';
+            if (fv.health?.code === 'dead' || (fv.health?.reasons || []).some(r => /metadata|description|hook/i.test(r))) return 'metadata';
+            return 'seo';
+          };
+          const metaList = fixQueue.filter(fv => classifyFix(fv) === 'metadata');
+          const thumbList = fixQueue.filter(fv => classifyFix(fv) === 'thumb');
+          const seoList = fixQueue.filter(fv => classifyFix(fv) === 'seo');
+          const filteredFix = activeFilter === 'metadata' ? metaList
+            : activeFilter === 'thumb' ? thumbList
+            : activeFilter === 'seo' ? seoList
+            : fixQueue;
+
+          return `
+            <div id="dashFixQueueSection" class="bento-card overflow-hidden">
+              <button type="button" id="dashFixToggle" class="fix-queue-header-bar w-full px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2 text-left">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="w-5 h-5 rounded-full ${fixQueue.length ? 'bg-crimson text-white' : 'bg-emeraldpro text-white'} flex items-center justify-center shrink-0 text-[11px] font-extrabold">${fixQueue.length ? '!' : '✓'}</span>
+                  <span class="text-xs sm:text-sm font-bold text-ink truncate">Videos Needing Fix (${fixQueue.length})</span>
+                </span>
+                <i data-lucide="${fixOpen ? 'chevron-down' : 'chevron-right'}" class="w-4 h-4 text-crimson shrink-0"></i>
+              </button>
+
+              ${fixOpen ? `
+                <div class="p-3.5 sm:p-4 pt-2.5 space-y-3">
+                  <!-- Category Filter Bar -->
+                  <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    <button type="button" data-quick-go="impact" title="Impact &amp; Fixed (${fixedTotalCount})" class="quick-go-btn w-8 h-8 rounded-xl border border-warmborder bg-white flex items-center justify-center text-ink shrink-0 hover:border-ink">
+                      <i data-lucide="list-filter" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <button type="button" data-fix-filter="all" class="fix-filter-pill px-3 py-1 rounded-full text-[11px] font-bold ${activeFilter === 'all' ? 'is-active' : ''}">All (${fixQueue.length})</button>
+                    <button type="button" data-fix-filter="metadata" class="fix-filter-pill px-3 py-1 rounded-full text-[11px] font-bold ${activeFilter === 'metadata' ? 'is-active' : ''}">Metadata (${metaList.length})</button>
+                    <button type="button" data-fix-filter="thumb" class="fix-filter-pill px-3 py-1 rounded-full text-[11px] font-bold ${activeFilter === 'thumb' ? 'is-active' : ''}">Thumb (${thumbList.length})</button>
+                    <button type="button" data-fix-filter="seo" class="fix-filter-pill px-3 py-1 rounded-full text-[11px] font-bold ${activeFilter === 'seo' ? 'is-active' : ''}">SEO (${seoList.length})</button>
+                  </div>
+
+                  ${filteredFix.length ? `
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 ssiro-slide-in">
+                      ${filteredFix.slice(0, 12).map(fv => {
+                        const h = fv.health || {};
+                        const cat = classifyFix(fv);
+                        const seoSc = Math.max(0, Math.min(100, Math.round(fv.healthScore ?? videoSeoScore(fv) ?? 0)));
+                        const barColor = seoSc < 40 ? '#E63946' : seoSc < 70 ? '#F59E0B' : '#10B981';
+                        const reasonLabel = cat === 'thumb' ? 'Weak thumbnail' : cat === 'metadata' ? 'Weak metadata' : 'Weak SEO';
+                        const viewsTxt = fv.a28 ? `${fmtCount(fv.a28.v28)} views /28d` : `${fmtCount(fv.views)} views`;
+                        return `
+                          <div class="fix-video-card rounded-2xl p-3 space-y-2.5 min-w-0">
+                            <div class="flex items-start gap-2.5 min-w-0">
+                              <div class="relative w-28 sm:w-32 aspect-video rounded-xl overflow-hidden shrink-0 bg-black">
+                                <img src="${escapeHtml(lightThumbUrl(fv) || `https://i.ytimg.com/vi/${fv.id}/mqdefault.jpg`)}" alt="" loading="lazy" class="w-full h-full object-cover" />
+                                ${fv.duration && fv.duration !== '0:00' ? `<span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-white text-[10px] font-bold leading-none">${escapeHtml(fv.duration)}</span>` : ''}
+                              </div>
+                              <div class="min-w-0 flex-1 space-y-1">
+                                <div class="text-[13px] font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(fv.title)}</div>
+                                <div class="flex flex-wrap items-center gap-1 text-[11px]">
+                                  <span class="font-bold ${h.code === 'dead' ? 'text-crimson' : 'text-amber-600'}">${escapeHtml(h.label || 'Weak')}</span>
+                                  <span class="text-muted">• ${viewsTxt}</span>
+                                </div>
+                              </div>
+                              <button type="button" data-dash-fix-now="${escapeHtml(fv.id)}" class="dash-fix-now-btn p-1 rounded-lg text-muted hover:text-ink shrink-0" title="Details">
+                                <i data-lucide="more-vertical" class="w-4 h-4"></i>
+                              </button>
+                            </div>
+
+                            <div class="flex items-center justify-between gap-2.5 pt-0.5">
+                              <span class="text-[11px] font-semibold text-ink/90 truncate flex items-center gap-1.5">
+                                <i data-lucide="trending-up" class="w-3.5 h-3.5 ${seoSc < 40 ? 'text-crimson' : 'text-amber-500'} shrink-0"></i>
+                                <span>${reasonLabel} — SEO ${seoSc}/100</span>
+                              </span>
+                              <div class="fix-score-track w-20 sm:w-24 h-1.5 rounded-full overflow-hidden shrink-0">
+                                <div class="h-full rounded-full transition-all" style="width:${Math.max(6, seoSc)}%; background:${barColor};"></div>
+                              </div>
+                            </div>
+
+                            <div class="grid grid-cols-3 gap-2 pt-0.5">
+                              <button type="button" data-dash-fix-now="${escapeHtml(fv.id)}" class="fix-action-btn dash-fix-now-btn rounded-xl bg-crimson hover:bg-red-600 text-white text-[11px] font-bold transition">
+                                <i data-lucide="wrench" class="w-3.5 h-3.5 shrink-0"></i>
+                                <span>Fix Now</span>
+                              </button>
+                              <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|seo" class="fix-action-btn dash-quick-vid-btn rounded-xl bg-white border border-warmborder hover:border-ink text-ink text-[11px] font-bold transition">
+                                <i data-lucide="bar-chart-2" class="w-3.5 h-3.5 shrink-0"></i>
+                                <span>SEO</span>
+                              </button>
+                              <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|thumbnail" class="fix-action-btn dash-quick-vid-btn rounded-xl bg-white border border-warmborder hover:border-ink text-ink text-[11px] font-bold transition">
+                                <i data-lucide="image" class="w-3.5 h-3.5 shrink-0"></i>
+                                <span>Thumb</span>
+                              </button>
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  ` : `
+                    <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1 text-xs">
+                      <div class="font-bold text-emerald-800">✅ All good${activeFilter !== 'all' ? ` in ${activeFilter}` : ''} — no fixes needed</div>
+                      <div class="text-[11px] text-emerald-800 leading-relaxed">
+                        ${healthCounts.real ? 'No weak titles, descriptions, tags or thumbnails found.' : 'No major metadata issues. Connect Analytics for real views/CTR.'}
+                        ${cooldownSummary.count ? ` ${cooldownSummary.count} fixed videos in tracking (next check in ${cooldownSummary.minDaysLeft}d).` : ''}
                       </div>
                     </div>
-                    ${why ? `<div class="text-[10px] text-ink leading-snug line-clamp-2">${escapeHtml(why)}</div>` : ''}
-                    <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-warmborder/70">
-                      <button type="button" data-dash-fix-now="${escapeHtml(fv.id)}" class="dash-fix-now-btn py-1.5 rounded-lg bg-crimson text-white text-[11px] font-bold hover:bg-red-600 transition">Fix Now</button>
-                      <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|seo" class="dash-quick-vid-btn py-1.5 rounded-lg bg-white border border-warmborder text-ink text-[11px] font-bold hover:border-ink">SEO</button>
-                      <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|thumbnail" class="dash-quick-vid-btn py-1.5 rounded-lg bg-white border border-warmborder text-ink text-[11px] font-bold hover:border-ink">Thumb</button>
-                    </div>
-                  </div>
-                `;
-              }).join('')}
+                  `}
+                </div>
+              ` : ''}
             </div>
-          ` : `
-            <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5 text-xs">
-              <div class="font-bold text-emerald-800">✅ All good — no fixes needed</div>
-              <div class="text-[11px] text-emerald-800 leading-relaxed">
-                ${healthCounts.real ? 'No weak titles, descriptions, tags or thumbnails found.' : 'No major metadata issues. Connect Analytics for real views/CTR.'}
-                ${cooldownSummary.count ? ` ${cooldownSummary.count} fixed videos in tracking (next check in ${cooldownSummary.minDaysLeft}d).` : ''}
-                ${healthCounts.contentOnly ? ` ${healthCounts.contentOnly} videos lose viewers early — a content/hook issue (see Doctor).` : ''}
-              </div>
-            </div>
-          `}
-        </div>
+          `;
+        })()}
       `;
     })()}
   `;
