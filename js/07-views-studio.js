@@ -1000,7 +1000,11 @@ function renderThumbnailView() {
             ${hp.total > 1 ? '<button type="button" id="faceRepickBtn" class="px-3 py-1 rounded-full text-[11px] font-bold bg-ink text-white">🔄 Re-pick pose</button>' : ''}
             ${(hp.pinned || tl.repick) ? '<button type="button" id="faceAutoBtn" class="px-3 py-1 rounded-full text-[11px] font-bold bg-white border border-warmborder">✨ Back to Auto</button>' : ''}
           </div>
-          <div class="text-[10px] text-muted">Tap any photo to use it for the thumbnail.</div>`; })() : ''}
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[10px] font-bold uppercase text-muted mr-1">Expression</span>
+            ${[['auto', '✨ Auto']].concat(Object.entries(THUMB_BANK_TAGS).filter(([k]) => !['chart', 'auto'].includes(k))).map(([k, lbl]) => `<button type="button" data-expr="${k}" class="expr-pill px-2.5 py-1 rounded-full text-[10px] font-bold border ${(tl.expressionOverride || 'auto') === k ? 'bg-crimson text-white border-crimson' : 'bg-white text-ink border-warmborder'}">${lbl}</button>`).join('')}
+          </div>
+          <div class="text-[10px] text-muted">Tap any photo below to use it, or pick an expression and the best matching photo is used.</div>`; })() : ''}
         ${(tl.hostBank || []).length ? `
           <div class="grid grid-cols-4 sm:grid-cols-6 gap-1.5 max-h-56 overflow-y-auto scrollbar-thin p-2 rounded-xl bg-amber-50/50 border border-amber-200">
             ${(tl.hostBank || []).map((b, i) => `

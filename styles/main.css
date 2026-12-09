@@ -444,3 +444,12 @@ button.bg-crimson, .bg-crimson {
 button.bg-crimson:hover {
   background-color: #D62839;
 }
+
+/* Touch reliability: no tap delay, bigger tap targets on phones/tablets */
+button, summary, label, select, input[type=checkbox], input[type=radio], [role=button], .bank-pin { touch-action: manipulation; -webkit-tap-highlight-color: rgba(220, 38, 38, .12); }
+@media (pointer: coarse) {
+  #mainContent button:not(.bank-del-btn):not([class*="w-4"]):not([class*="w-5"]) { min-height: 36px; }
+  #mainContent summary { min-height: 44px; }
+  #mainContent .photo-cat-pill, #mainContent .expr-pill, #mainContent .pick-concept-pill, #mainContent .debate-mode-btn { padding-top: 8px; padding-bottom: 8px; }
+  #mainContent input[type=checkbox], #mainContent input[type=radio] { width: 20px; height: 20px; }
+}

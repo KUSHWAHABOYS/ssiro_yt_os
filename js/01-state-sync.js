@@ -1242,7 +1242,7 @@ function saveState() {
     autoClean: state.autoClean !== false,
     lastAutoCleanAt: state.lastAutoCleanAt || 0,
     thumbLabMeta: {
-      pinnedKey: state.thumbLab.pinnedKey || '', repick: state.thumbLab.repick || 0,
+      pinnedKey: state.thumbLab.pinnedKey || '', repick: state.thumbLab.repick || 0, expressionOverride: state.thumbLab.expressionOverride || 'auto',
       inputMode: state.thumbLab.inputMode,
       manualTitle: (state.thumbLab.manualTitle || '').slice(0, 220),
       sizeRatio: state.thumbLab.sizeRatio,
