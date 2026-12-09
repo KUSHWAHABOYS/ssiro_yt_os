@@ -2549,7 +2549,6 @@ function renderAutopilotView() {
         ` : ''}
 
         <div class="space-y-2">
-          <button id="setupWizardBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🧭 Setup Guide</button>
           <input id="oauthClientIdInput" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           <input id="oauthSecretInput" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (stay signed in)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 Stay signed in</div>' : ''}
