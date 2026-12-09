@@ -942,7 +942,8 @@ ${imgLines.join('\n')}
 - Photorealistic high-end editorial photo, like the best documentary channels on YouTube. NOT cartoon, NOT painting, NOT 3D render, NOT plastic AI skin.
 - Pin-sharp focus on eyes and on the evidence detail; natural skin texture and true skin tones.
 - Professional colour grade: deep clean blacks (no milky haze), strong but natural contrast, vivid accent colour, gentle vignette.
-- Full-HD clarity: no noise, no blur, no compression artifacts, no watermark, no logo, no border.
+- Full-HD clarity: no noise, no blur, no compression artifacts, no border.
+- ZERO AI WATERMARKS OR LOGOS (CRITICAL): Do NOT place any Gemini sparkle/star logo, ChatGPT logo, AI badge, corner watermark, signature, or brand mark anywhere on the thumbnail (especially bottom-right corner must remain 100% clean).
 
 ${overlayText ? `6. NO TEXT IN THE IMAGE
 - Do NOT write any text, letters, numbers, captions or logos anywhere. The exact Hindi headline "${h1}${h2 ? ' / ' + h2 : ''}" will be added afterwards in the real font, so keep its area clean (see section 4).` : `6. HEADLINE TEXT — render character-perfect

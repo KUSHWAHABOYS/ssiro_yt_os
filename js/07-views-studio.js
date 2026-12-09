@@ -994,14 +994,14 @@ function renderThumbnailView() {
         </div>
 
         ${(tl.hostBank || []).length ? `
-          <div class="flex flex-wrap gap-2 p-2.5 rounded-xl bg-amber-50/50 border border-amber-200">
+          <div class="grid grid-cols-4 sm:grid-cols-6 gap-1.5 max-h-56 overflow-y-auto scrollbar-thin p-2 rounded-xl bg-amber-50/50 border border-amber-200">
             ${(tl.hostBank || []).map((b, i) => `
-              <div class="w-[88px] space-y-1">
-                <div class="relative w-[88px] h-[88px] rounded-xl overflow-hidden border ${getThumbHostPick(tl).photo === b.dataUrl ? 'border-emeraldpro border-2' : 'border-warmborder'} bg-white">
+              <div class="min-w-0 space-y-1">
+                <div class="relative aspect-square w-full rounded-lg overflow-hidden border ${getThumbHostPick(tl).photo === b.dataUrl ? 'border-emeraldpro border-2' : 'border-warmborder'} bg-white">
                   <img src="${escapeHtml(sanitizeImageUrl(b.dataUrl) || '')}" class="w-full h-full object-cover" />
-                  <button type="button" data-bank-del="${i}" class="bank-del-btn absolute top-0.5 right-0.5 w-5 h-5 rounded bg-black/65 text-white text-[10px] font-bold">✕</button>
+                  <button type="button" data-bank-del="${i}" class="bank-del-btn absolute top-0.5 right-0.5 w-4 h-4 rounded bg-black/65 text-white text-[9px] font-bold flex items-center justify-center">✕</button>
                 </div>
-                <select data-bank-tag="${i}" class="bank-tag-sel w-full px-1 py-0.5 rounded border border-warmborder bg-white text-[10px]">
+                <select data-bank-tag="${i}" class="bank-tag-sel w-full px-1 py-0.5 rounded border border-warmborder bg-white text-[9px] truncate">
                   ${Object.entries(THUMB_BANK_TAGS).map(([k, lbl]) => `<option value="${k}" ${b.tag === k ? 'selected' : ''}>${lbl}</option>`).join('')}
                 </select>
               </div>`).join('')}
