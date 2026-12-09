@@ -916,10 +916,26 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
 // ===== CLOUD SYNC (Google Drive appDataFolder): same Google account → same data on phone & PC. Keys/tokens never synced. =====
 const SYNC_KEYS = ['competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments'];
 const SYNC_FILE = 'ssiro_sync.json', SYNC_META_KEY = 'ssiro_sync_meta';
-const SYNC = { busy: false, ready: false, timer: null, warned: false, applying: false };
+const SYNC = { blocked: false, busy: false, ready: false, timer: null, warned: false, applying: false };
 const syncMeta = () => { try { return JSON.parse(localStorage.getItem(SYNC_META_KEY)) || {}; } catch (e) { return {}; } };
 const setSyncMeta = (m) => { try { localStorage.setItem(SYNC_META_KEY, JSON.stringify({ ...syncMeta(), ...m })); } catch (e) {} };
-function syncPayload() { const o = {}; SYNC_KEYS.forEach(k => { if (state[k] !== undefined) o[k] = state[k]; }); return o; }
+function syncPayload() {
+  const o = {}; SYNC_KEYS.forEach(k => { if (state[k] !== undefined) o[k] = state[k]; });
+  // Secrets travel only inside the password-encrypted blob (never plain in Drive).
+  o._sec = {
+    providers: (state.providers || []).filter(p => p.apiKey).map(p => ({ id: p.id, apiKey: p.apiKey, model: p.model, enabled: p.enabled })),
+    oauth: { clientId: state.oauth.clientId || '', clientSecret: state.oauth.clientSecret || '', ytApiKey: state.oauth.ytApiKey || '', refreshToken: state.oauth.refreshToken || '', quickHandle: state.oauth.quickHandle || '' },
+    pixabayKey: state.thumbLab?.pixabayKey || '', pexelsKey: state.thumbLab?.pexelsKey || ''
+  };
+  return o;
+}
+function applySyncSecrets(sec, overwrite) {
+  if (!sec) return;
+  (sec.providers || []).forEach(rp => { const lp = (state.providers || []).find(x => x.id === rp.id); if (lp && rp.apiKey && (overwrite || !lp.apiKey)) { lp.apiKey = rp.apiKey; if (rp.model) lp.model = rp.model; if (rp.enabled != null) lp.enabled = rp.enabled; } });
+  Object.entries(sec.oauth || {}).forEach(([k, v]) => { if (v && (overwrite || !state.oauth[k])) state.oauth[k] = v; });
+  if (sec.pixabayKey && (overwrite || !state.thumbLab.pixabayKey)) state.thumbLab.pixabayKey = sec.pixabayKey;
+  if (sec.pexelsKey && (overwrite || !state.thumbLab.pexelsKey)) state.thumbLab.pexelsKey = sec.pexelsKey;
+}
 function syncHash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return `${str.length}_${h >>> 0}`; }
 function cloudSyncMarkDirty() {
   if (SYNC.applying) return;
@@ -933,7 +949,24 @@ const SYNC_AUTH_KEY = 'ssiro_sync_auth';
 const SYNC_TOK = { at: '', exp: 0 };
 const syncAuth = () => { try { return JSON.parse(localStorage.getItem(SYNC_AUTH_KEY)) || {}; } catch (e) { return {}; } };
 const hasSyncAccount = () => Boolean(syncAuth().rt);
-const syncPass = () => `ssiro-sync|${state.oauth.clientId}|${state.oauth.clientSecret}|${syncAuth().email}`;
+const SYNC_PW_KEY = 'ssiro_sync_pw';
+const syncPass = () => { try { return vdec(localStorage.getItem(SYNC_PW_KEY) || '', 'sync_pw'); } catch (e) { return ''; } };
+const hasSyncPass = () => syncPass().length >= 6;
+function openSyncPasswordModal(after) {
+  openModal('🔐 Sync Password', `
+    <p class="text-xs text-muted">Same password on every device. It encrypts your keys &amp; data in Drive. If you forget it, the cloud copy cannot be opened.</p>
+    <input id="syncPwIn" type="password" placeholder="Sync password (min 6)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+    <div class="flex justify-end gap-2 pt-2"><button id="syncPwSaveBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Save</button></div>`);
+  document.getElementById('syncPwSaveBtn').addEventListener('click', async () => {
+    const v = (document.getElementById('syncPwIn')?.value || '').trim();
+    if (v.length < 6) { showToast('Min 6 characters', 'error'); return; }
+    localStorage.setItem(SYNC_PW_KEY, venc(v, 'sync_pw'));
+    SYNC.blocked = false; SYNC.warned = false; setSyncMeta({ synced: false, pushedAt: 0 });
+    closeModal();
+    await cloudSyncPull({ silent: false }); try { renderAll(); } catch (e) {}
+    if (after) after();
+  });
+}
 async function syncAccessToken() {
   if (SYNC_TOK.at && Date.now() < SYNC_TOK.exp - 120000) return SYNC_TOK.at;
   const a = syncAuth(), rt = vdec(a.rt || '', 'sync_rt');
@@ -964,12 +997,13 @@ function connectSyncAccount() {
         SYNC_TOK.at = j.access_token; SYNC_TOK.exp = Date.now() + (j.expires_in || 3600) * 1000;
         SYNC.warned = false; setSyncMeta({ synced: false, pushedAt: 0 });
         showToast(`☁ Sync account: ${u.email || 'connected'}`);
-        await cloudSyncPull({ silent: false }); try { renderAll(); } catch (e) {}
+        try { renderAll(); } catch (e) {}
+        openSyncPasswordModal();
       } catch (e) { showToast('Sync: ' + e.message, 'error'); }
     }
   }).requestCode();
 }
-function disconnectSyncAccount() { localStorage.removeItem(SYNC_AUTH_KEY); SYNC_TOK.at = ''; setSyncMeta({ synced: false, pushedAt: 0 }); showToast('Sync account removed'); try { renderAll(); } catch (e) {} }
+function disconnectSyncAccount() { localStorage.removeItem(SYNC_AUTH_KEY); localStorage.removeItem(SYNC_PW_KEY); SYNC_TOK.at = ''; setSyncMeta({ synced: false, pushedAt: 0 }); showToast('Sync account removed'); try { renderAll(); } catch (e) {} }
 async function driveSyncFetch(url, opts = {}) {
   const tok = await syncAccessToken();
   const r = await __origFetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${tok}` } });
@@ -989,14 +1023,14 @@ async function driveSyncFileId() {
   return j.files?.[0]?.id || '';
 }
 async function cloudSyncPull({ silent = true } = {}) {
-  if (SYNC.busy || !hasSyncAccount()) { SYNC.ready = true; return; }
+  if (SYNC.busy || !hasSyncAccount() || !hasSyncPass()) { SYNC.ready = true; return; }
   SYNC.busy = true;
   try {
     const id = await driveSyncFileId();
     const m = syncMeta();
     if (id) {
       const remote = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
-      if (remote.enc) { try { remote.data = JSON.parse(await aesDecryptPayload(remote.enc, syncPass())); } catch (e) { if (!SYNC.warned) { SYNC.warned = true; showToast('Sync: key mismatch — use same Client ID/Secret on both devices', 'error'); } throw e; } }
+      if (remote.enc) { try { remote.data = JSON.parse(await aesDecryptPayload(remote.enc, syncPass())); } catch (e) { SYNC.blocked = true; showToast('Sync: wrong password — tap ☁ Password', 'error'); throw e; } }
       if (!m.synced && remote.data) {
         // First sync on this device: merge instead of overwrite, so nothing from either device is lost.
         const empty = v => v == null || v === '' || (Array.isArray(v) ? !v.length : (typeof v === 'object' && !Object.keys(v).length));
@@ -1006,6 +1040,7 @@ async function cloudSyncPull({ silent = true } = {}) {
           if (k === 'competitors') { const all = [...(remote.data.competitors || []), ...(state.competitors || [])]; state.competitors = all.filter((c, i) => all.findIndex(x => x.id === c.id) === i).slice(0, 8); }
           else if (empty(state[k])) state[k] = remote.data[k];
         });
+        applySyncSecrets(remote.data._sec, false);
         saveState(); SYNC.applying = false;
         setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: Date.now(), pushedAt: 0 });
         try { renderAll(); } catch (e) {}
@@ -1016,6 +1051,7 @@ async function cloudSyncPull({ silent = true } = {}) {
       if ((remote.updatedAt || 0) > (m.at || 0) && remote.data) {
         SYNC.applying = true;
         SYNC_KEYS.forEach(k => { if (k in remote.data) state[k] = remote.data[k]; });
+        applySyncSecrets(remote.data._sec, true);
         saveState();
         SYNC.applying = false;
         setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: remote.updatedAt, pushedAt: remote.updatedAt });
@@ -1027,7 +1063,7 @@ async function cloudSyncPull({ silent = true } = {}) {
   SYNC.busy = false; SYNC.ready = true;
 }
 async function cloudSyncPush() {
-  if (SYNC.busy || !hasSyncAccount()) return;
+  if (SYNC.busy || SYNC.blocked || !hasSyncAccount() || !hasSyncPass()) return;
   const m = syncMeta();
   if (!m.at || (m.pushedAt || 0) >= m.at) return;
   SYNC.busy = true;
