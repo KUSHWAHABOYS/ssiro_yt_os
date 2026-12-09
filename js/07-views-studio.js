@@ -1942,7 +1942,7 @@ const LIVE_STOP = new Set(['है','हैं','का','की','के','क�
 const LIVE_ABUSE = /(चूतिया|चुतिया|मादरचोद|बहनचोद|भोसड|गांडू|गाँडू|हरामी|रंडी|कमीने|madarchod|behenchod|bhenchod|chutiya|bhosd|gandu|harami|randi|\bmc\b|\bbc\b|fuck|bitch)/i;
 const LIVE_PROMO = /(https?:\/\/(?!(www\.)?(youtube\.com|youtu\.be))|bit\.ly|t\.me\/|wa\.me|whatsapp\s*(me|करो|number)|telegram\s*(join|link)|earn\s*\$|free\s*money|paisa\s*kamao|crypto|investment\s*plan|सब्सक्राइब\s*करो\s*मेरा|sub\s*4\s*sub)/i;
 const LIVE_QUESTION = /(\?|क्या|कौन|कब|कहाँ|कहां|क्यों|कैसे|किस|कितने|कितना|बताइए|बताओ|बताएं|प्रमाण|proof|source|स्रोत|लिंक|link|वीडियो दो|video do|kya|kaun|kab|kyon|kyu|kaise|why|what|when|where|which|how)/i;
-function findBestChannelVideoForTopic(queryText) {
+function findBestChannelVideoForTopic(queryText, loose = false) {
   const qWords = [...new Set(String(queryText || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2 && !LIVE_STOP.has(w)))];
   if (!state.videos.length || !qWords.length) return null;
   let best = null, bestScore = 0;
@@ -1954,7 +1954,50 @@ function findBestChannelVideoForTopic(queryText) {
     if (sc > bestScore) { bestScore = sc; best = vid; }
   }
   // needs a real match: at least two title words, or most of the query
-  return bestScore >= Math.max(3, Math.ceil(qWords.length * 0.8)) ? best : null;
+  return bestScore >= (loose ? 3 : Math.max(3, Math.ceil(qWords.length * 0.8))) ? best : null;
+}
+// ---- Live voice: "I made a video on this" → post that video; source/book talk → Archive.org references ----
+const SM_VID_CUE = /(वीडियो\s*(बना|बनाई|बनाया|डाल|डाली|है)|video\s*(bana|banai|banayi|banaya|hai)|पहले\s*(बता|बताया|समझाया)|विस्तार\s*से|detail\s*(me|में))/i;
+const SM_SRC_CUE = /(किताब|पुस्तक|ग्रंथ|book|स्रोत|source|reference|संदर्भ|archive|के\s*अनुसार|लिखा\s*है|लिखते\s*हैं|अनुवाद|translation)/i;
+function smEmit(kind, viewer, comment, reply) {
+  const sm = state.ssiroSmart;
+  if (sm.mode === 'auto' && Date.now() - (sm.lastReplyAt || 0) > 15000) { smPostChat(reply); sm.modLogs = [{ viewer, comment, reply, kind }, ...(sm.modLogs || [])].slice(0, 60); }
+  else sm.pending = [{ id: `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`, at: Date.now(), viewer, comment, kind, reply }, ...(sm.pending || [])].slice(0, 40);
+  smRerender();
+}
+async function smArchiveRefs(terms) {
+  const q = encodeURIComponent(`(${terms}) AND mediatype:texts`);
+  const r = await fetch(`https://archive.org/advancedsearch.php?q=${q}&fl[]=identifier&fl[]=title&sort[]=downloads+desc&rows=3&output=json`);
+  if (!r.ok) throw new Error('archive ' + r.status);
+  return ((await r.json()).response?.docs || []).map(d => ({ id: d.identifier, title: String(Array.isArray(d.title) ? d.title[0] : d.title || d.identifier) }));
+}
+async function smHandleSpeech(spoken) {
+  const sm = state.ssiroSmart; sm.voiceLinks = sm.voiceLinks || {};
+  const ctx = `${sm.lastSpoken || ''} ${spoken}`.trim(); sm.lastSpoken = ctx.slice(-350);
+  const now = Date.now();
+  // 1) own video
+  const cue = SM_VID_CUE.test(spoken);
+  const vid = findBestChannelVideoForTopic(cue ? ctx : spoken, cue);
+  if (vid && now - (sm.voiceLinks[vid.id] || 0) > 15 * 60000) {
+    sm.voiceLinks[vid.id] = now;
+    smEmit('link', '🎙 Your voice', spoken, `📌 इसी विषय पर हमारा वीडियो: "${String(vid.title).slice(0, 80)}" 👉 https://youtu.be/${vid.id}`);
+    return;
+  }
+  // 2) books / sources on Archive.org (max once per 90 s)
+  if (!SM_SRC_CUE.test(spoken) || now - (sm.lastSrcAt || 0) < 90000) return;
+  sm.lastSrcAt = now;
+  try {
+    const res = await runMasterAI({ taskType: 'general', maxTokens: 40, systemPrompt: 'From what the speaker says, output 2-4 English keywords (book/text name, author or topic; use common English or transliterated Sanskrit spellings) to find the cited book on archive.org. Output keywords only, space separated. If no specific book or text topic is being discussed, output NONE.', userPrompt: ctx.slice(-300), demoFallbackFn: () => 'NONE' });
+    if (!aiOk(res)) return;
+    const terms = String(res.text).replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).slice(0, 4).join(' AND ');
+    if (!terms || /^NONE$/i.test(terms)) return;
+    let n = 0;
+    for (const b of await smArchiveRefs(terms)) {
+      if (n >= 2 || now - (sm.voiceLinks['a:' + b.id] || 0) < 30 * 60000) continue;
+      sm.voiceLinks['a:' + b.id] = now; n++;
+      smEmit('link', '🎙 Your voice', spoken, `📚 संदर्भ (Archive.org): ${b.title.slice(0, 55)} 👉 https://archive.org/details/${b.id}`);
+    }
+  } catch (e) { console.warn('smArchive', e); }
 }
 function smToken() { return state.ssiroSmart.botToken || state.oauth.accessToken; }
 function smQuotaAdd(u) {
@@ -2019,11 +2062,13 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
     }
     return;
   }
-  // 2) Only real questions / link requests get an answer (saves quota, no chat flooding)
-  if (!LIVE_QUESTION.test(msg)) return;
+  // 2) Read like a human: questions always considered; other longer messages sometimes (AI decides, else SKIP)
+  sm.recent = [...(sm.recent || []), `${author}: ${msg}`.slice(0, 140)].slice(-8);
+  const isQ = LIVE_QUESTION.test(msg);
+  if (!isQ) { if (msg.length < 14 || Date.now() - (sm.lastTriageAt || 0) < 10000) return; sm.lastTriageAt = Date.now(); }
   const vid = findBestChannelVideoForTopic(msg);
   const wantsLink = /(लिंक|link|वीडियो|video|देखें|dekh)/i.test(msg);
-  if (vid && wantsLink) { // answered locally — no AI call
+  if (isQ && vid && wantsLink) { // answered locally — no AI call
     const reply = `@${author} इस विषय पर हमारा वीडियो: "${String(vid.title).slice(0, 70)}" 👉 https://youtu.be/${vid.id}`;
     if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('link', reply); } else queue({ kind: 'link', reply });
     return;
@@ -2034,6 +2079,9 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
 ${typeof cbPromptContext === 'function' ? cbPromptContext() : ''}
 Sound exactly like the host himself: natural, warm, human — never robotic, never say you are a bot.
 Write ONE short reply (max 170 characters) in the viewer's language, starting with @${author}.
+Think like a real host reading chat: reply only if a person would genuinely want an answer or a short human response. For greetings, slogans, praise, repeated or idle chatter that a host would let pass, output exactly SKIP (an occasional brief thanks to real appreciation is fine).
+What the host is saying on the live right now: ${(sm.lastSpoken || '-').slice(-250)}
+Recent chat:\n${(sm.recent || []).slice(-6).join('\n')}
 Rules: answer only if you are sure from the facts below or well-established scholarship; otherwise say the host will answer this point in the live. Never invent dates, quotes or sources. No hashtags, no emojis except one at most.
 Host facts (Research Vault): ${rsFactsForBot(msg) || '-'}
 ${vid ? `Relevant channel video: "${vid.title}" https://youtu.be/${vid.id}` : ''}`,
@@ -2042,6 +2090,7 @@ ${vid ? `Relevant channel video: "${vid.title}" https://youtu.be/${vid.id}` : ''
   });
   if (!aiOk(res)) return; // no AI available → stay silent instead of posting a canned line
   const reply = String(res.text).replace(/\s+/g, ' ').trim().slice(0, 190);
+  if (!reply || /^@?\S*\s*SKIP\b/i.test(reply) || /^SKIP/i.test(reply)) return;
   if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('reply', reply); } else queue({ kind: 'reply', reply });
 }
 async function smPollOnce() {
@@ -2101,12 +2150,7 @@ function smStart() {
       rec.onresult = (ev) => {
         if (!sm.running) return;
         const spoken = ev.results?.[ev.results.length - 1]?.[0]?.transcript || '';
-        const match = findBestChannelVideoForTopic(spoken);
-        if (!match || (Date.now() - (sm.voiceLinks[match.id] || 0)) < 15 * 60000) return; // same video at most every 15 min
-        sm.voiceLinks[match.id] = Date.now();
-        const reply = `📌 संदर्भ वीडियो: "${String(match.title).slice(0, 80)}" 👉 https://youtu.be/${match.id}`;
-        sm.pending = [{ id: `v${Date.now()}`, at: Date.now(), viewer: '🎙 Your voice', comment: spoken, kind: 'link', reply }, ...(sm.pending || [])].slice(0, 40);
-        smRerender();
+        smHandleSpeech(spoken);
       };
       rec.onend = () => { if (sm.running && sm.voiceListen) { try { rec.start(); } catch (e) {} } };
       window.__ssiroSmartRec = rec;
