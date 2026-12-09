@@ -3666,8 +3666,9 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     .then(reg => { reg.update().catch(() => {}); })
     .catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadCtrl && !sessionStorage.getItem('ssiro_sw_reloaded_v56')) {
-      sessionStorage.setItem('ssiro_sw_reloaded_v56', '1');
+    const last = Number(sessionStorage.getItem('ssiro_sw_reloaded_at') || 0);
+    if (hadCtrl && Date.now() - last > 8000) {
+      sessionStorage.setItem('ssiro_sw_reloaded_at', String(Date.now()));
       location.reload();
     }
   });

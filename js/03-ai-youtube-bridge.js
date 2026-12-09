@@ -1439,6 +1439,7 @@ function renderRetentionChart(canvasId, video) {
   }
 
   if (!window.Chart) return;
+  const isDark = document.body.classList.contains('dark-mode');
   const chart = new Chart(ctx, {
     type: 'line',
     data: {
@@ -1446,7 +1447,7 @@ function renderRetentionChart(canvasId, video) {
       datasets: [{
         label: 'Audience Retention (%)',
         data: curve,
-        borderColor: '#18181B',
+        borderColor: isDark ? '#F4F4F5' : '#18181B',
         borderWidth: 2.2,
         tension: 0.42,
         fill: true,

@@ -1,8 +1,8 @@
-const CACHE_NAME = 'ssiro-yt-os-v56';
+const CACHE_NAME = 'ssiro-yt-os-v57';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
-  './styles/main.css?v=56',
-  './js/01-state-sync.js?v=56', './js/02-utils-analytics.js?v=56', './js/03-ai-youtube-bridge.js?v=56', './js/04-thumbnail-engine.js?v=56',
-  './js/05-comment-repurpose-nav.js?v=56', './js/06-views-core.js?v=56', './js/07-views-studio.js?v=56', './js/08-app-init.js?v=56',
+  './styles/main.css?v=57',
+  './js/01-state-sync.js?v=57', './js/02-utils-analytics.js?v=57', './js/03-ai-youtube-bridge.js?v=57', './js/04-thumbnail-engine.js?v=57',
+  './js/05-comment-repurpose-nav.js?v=57', './js/06-views-core.js?v=57', './js/07-views-studio.js?v=57', './js/08-app-init.js?v=57',
   './vendor/tailwind.min.css', './vendor/chart.umd.min.js', './vendor/lucide.min.js', './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/mammoth.browser.min.js', './fonts/Khand-Bold.ttf', './fonts/Teko-Bold.ttf', './fonts/poppins-devanagari-400-normal.woff2', './fonts/poppins-devanagari-500-normal.woff2', './fonts/poppins-devanagari-600-normal.woff2', './fonts/poppins-latin-400-normal.woff2', './fonts/poppins-latin-500-normal.woff2', './fonts/poppins-latin-600-normal.woff2'];
 
 self.addEventListener('install', (e) => {
