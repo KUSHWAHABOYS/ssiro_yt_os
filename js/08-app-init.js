@@ -37,6 +37,7 @@ function renderAll() {
     clipper: renderClipperView,
     thumbnail: renderThumbnailView,
     planner: renderPlannerView,
+    research: renderResearchView,
     radar: renderRadarView,
     script: renderScriptView,
     comments: renderCommentsView,

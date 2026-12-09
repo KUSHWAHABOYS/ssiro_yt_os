@@ -1,0 +1,111 @@
+// ===== Research: Evidence Vault (own-channel evidence) + Debate Prep + Fact-check =====
+const RS = { tab: 'vault', q: '', topic: '', script: '', busy: false, debate: null, facts: null };
+const rsList = () => (state.evidence = Array.isArray(state.evidence) ? state.evidence : []);
+const rsId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+const RS_STOP = new Set(['और', 'का', 'की', 'के', 'में', 'है', 'हैं', 'से', 'को', 'यह', 'वह', 'पर', 'ही', 'भी', 'the', 'and', 'for', 'was', 'are', 'that', 'this', 'with', 'from']);
+const rsTok = (t) => (String(t).toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || []).filter(w => w.length >= 3 && !RS_STOP.has(w));
+function rsMatch(text, limit = 3) {
+  const a = new Set(rsTok(text)); if (!a.size) return [];
+  return rsList().map(e => { const b = rsTok(`${e.title} ${e.source} ${e.note || ''}`); const hit = b.filter(w => a.has(w)).length; return { e, s: hit }; })
+    .filter(x => x.s >= 2).sort((x, y) => y.s - x.s).slice(0, limit).map(x => x.e);
+}
+const rsCite = (e) => `${e.title} — ${e.source}${e.ref ? ', ' + e.ref : ''}${e.videoId ? ' · https://www.youtube.com/watch?v=' + e.videoId : ''}`;
+
+function renderResearchView() {
+  const tabs = [['vault', '🗄 Vault'], ['debate', '⚔ Debate'], ['fact', '✔ Fact-check']];
+  const inp = 'w-full px-3 py-2 rounded-xl border border-warmborder text-xs';
+  let body = '';
+  if (RS.tab === 'vault') {
+    const q = rsTok(RS.q), list = rsList().filter(e => !q.length || q.every(w => rsTok(`${e.title} ${e.source} ${e.ref || ''} ${e.note || ''}`).includes(w)));
+    const vids = (state.videos || []).slice(0, 200);
+    body = `
+      <div class="bento-card p-4 sm:p-5 space-y-2">
+        <h2 class="text-sm font-bold text-ink">+ New evidence</h2>
+        <input id="rsTitle" class="${inp}" placeholder="Claim / finding" />
+        <input id="rsSource" class="${inp}" placeholder="Source (book, inscription, site)" />
+        <input id="rsRef" class="${inp}" placeholder="Page / line / location" />
+        <select id="rsVid" class="${inp} bg-white"><option value="">Video (own channel) — optional</option>${vids.map(v => `<option value="${v.id}">${escapeHtml(v.title)}</option>`).join('')}</select>
+        <textarea id="rsNote" rows="2" class="${inp}" placeholder="Note"></textarea>
+        <button data-rs="add" class="w-full py-2 rounded-full text-xs font-bold bg-crimson text-white">Save</button>
+      </div>
+      <input data-rs-f="q" value="${escapeHtml(RS.q)}" class="${inp}" placeholder="Search ${rsList().length} entries" />
+      ${list.map(e => `<div class="bento-card p-3.5 space-y-1.5">
+        <div class="flex items-start gap-2"><div class="flex-1 min-w-0 text-xs font-bold text-ink leading-snug">${escapeHtml(e.title)}</div>
+          <button data-rs="copy" data-id="${e.id}" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder shrink-0">Copy</button>
+          <button data-rs="del" data-id="${e.id}" class="text-muted hover:text-crimson text-xs shrink-0">✕</button></div>
+        <div class="text-[11px] text-ink/80">${escapeHtml(e.source)}${e.ref ? ' · ' + escapeHtml(e.ref) : ''}</div>
+        ${e.note ? `<div class="text-[11px] text-muted">${escapeHtml(e.note)}</div>` : ''}
+        ${e.videoId ? `<a href="https://www.youtube.com/watch?v=${escapeHtml(e.videoId)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-crimson font-semibold">▶ ${escapeHtml(e.videoTitle || 'Video')}</a>` : ''}
+      </div>`).join('') || '<div class="bento-card p-5 text-center text-xs text-muted">Empty</div>'}`;
+  } else if (RS.tab === 'debate') {
+    const d = RS.debate, ev = RS.topic ? rsMatch(RS.topic, 5) : [];
+    body = `
+      <div class="bento-card p-4 sm:p-5 space-y-2">
+        <textarea data-rs-f="topic" rows="3" class="${inp}" placeholder="Debate topic / opponent's claim">${escapeHtml(RS.topic)}</textarea>
+        <button data-rs="debate" class="w-full py-2 rounded-full text-xs font-bold bg-crimson text-white">${RS.busy ? '...' : 'Prepare'}</button>
+      </div>
+      ${ev.length ? `<div class="bento-card p-4 space-y-1.5"><div class="text-[10px] font-bold text-muted">YOUR EVIDENCE</div>${ev.map(e => `<div class="text-[11px] font-semibold text-ink">• ${escapeHtml(rsCite(e))}</div>`).join('')}</div>` : ''}
+      ${d ? `<div class="bento-card p-4 space-y-3">${(d.questions || []).map(x => `<div class="space-y-1"><div class="text-xs font-bold text-ink">Q. ${escapeHtml(x.q || '')}</div><div class="text-[11px] text-ink/80">${escapeHtml(x.answer || '')}</div>${x.gap ? `<div class="text-[10px] font-bold text-crimson">Need: ${escapeHtml(x.gap)}</div>` : ''}</div>`).join('')}
+        ${(d.weak || []).length ? `<div class="text-[10px] font-bold text-muted pt-1">WEAK POINTS</div>${d.weak.map(w => `<div class="text-[11px] text-ink">⚠ ${escapeHtml(w)}</div>`).join('')}` : ''}</div>` : ''}`;
+  } else {
+    const f = RS.facts;
+    body = `
+      <div class="bento-card p-4 sm:p-5 space-y-2">
+        <textarea data-rs-f="script" rows="6" class="${inp}" placeholder="Paste script">${escapeHtml(RS.script)}</textarea>
+        <button data-rs="fact" class="w-full py-2 rounded-full text-xs font-bold bg-crimson text-white">${RS.busy ? '...' : 'Check'}</button>
+      </div>
+      ${f ? `<div class="space-y-2">${f.map(c => `<div class="bento-card p-3.5 space-y-1">
+        <div class="text-xs font-semibold text-ink leading-snug">${escapeHtml(c.text)}</div>
+        ${c.match.length ? `<div class="text-[10px] font-bold text-emerald-700">✓ ${c.match.length} source${c.match.length > 1 ? 's' : ''}</div>${c.match.map(e => `<div class="text-[10px] text-muted">${escapeHtml(rsCite(e))}</div>`).join('')}` : '<div class="text-[10px] font-bold text-crimson">✗ No source in Vault</div>'}
+        ${c.why ? `<div class="text-[10px] text-muted">${escapeHtml(c.why)}</div>` : ''}</div>`).join('')}</div>` : ''}`;
+  }
+  return `
+    ${moduleHeader('research')}
+    <div class="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#F1F0EC]">${tabs.map(([k, l]) => `<button data-rs="tab" data-k="${k}" class="py-1.5 rounded-full text-[11px] font-bold text-ink ${RS.tab === k ? 'bg-white shadow-xs' : ''}">${l}</button>`).join('')}</div>
+    ${body}`;
+}
+
+async function rsDebate() {
+  const topic = RS.topic.trim(); if (!topic) { showToast('Add a topic', 'error'); return; }
+  RS.busy = true; renderAll();
+  const ev = rsMatch(topic, 8);
+  try {
+    const res = await runMasterAI({ taskType: 'reasoning', json: true, maxTokens: 2500, demoFallbackFn: () => '{}',
+      systemPrompt: 'You prepare a Hindi history researcher for a live debate. Use ONLY the evidence list given; never invent sources. Return STRICT JSON: {"questions":[{"q":"likely hard question from opponent (Hindi)","answer":"short evidence-based reply (Hindi) citing the given evidence","gap":"evidence still needed, or empty"}],"weak":["weak points in my position"]}. 5 to 6 questions.',
+      userPrompt: `Topic/claim: ${topic}\nMy evidence:\n${ev.map((e, i) => `${i + 1}. ${rsCite(e)} ${e.note || ''}`).join('\n') || '(none)'}` });
+    RS.debate = extractJsonFromAI(res.text) || { questions: [], weak: ['AI unavailable'] };
+  } catch (e) { RS.debate = { questions: [], weak: [e.message] }; }
+  RS.busy = false; renderAll();
+}
+async function rsFact() {
+  const script = RS.script.trim(); if (!script) { showToast('Paste script', 'error'); return; }
+  RS.busy = true; renderAll();
+  let claims = [];
+  try {
+    const res = await runMasterAI({ taskType: 'reasoning', json: true, maxTokens: 3000, demoFallbackFn: () => '{}',
+      systemPrompt: 'Extract the checkable factual claims (dates, names, quotes, inscriptions, texts, numbers) from a Hindi history script. Return STRICT JSON: {"claims":[{"text":"claim as written","why":"what must be sourced"}]}. Max 25.',
+      userPrompt: script.slice(0, 9000) });
+    claims = (extractJsonFromAI(res.text)?.claims || []).slice(0, 25);
+  } catch (e) {}
+  if (!claims.length) claims = script.split(/[।!?\n]+|(?<=[a-z]{3})\.\s+/).map(s => s.trim()).filter(s => s.length > 15 && /\d|शिलालेख|ग्रंथ|ई\.?\s?पू|BCE|CE|inscription|manuscript/i.test(s)).slice(0, 25).map(text => ({ text, why: '' }));
+  RS.facts = claims.map(c => ({ text: c.text || '', why: c.why || '', match: rsMatch(c.text || '', 3) }));
+  RS.busy = false; renderAll();
+}
+if (!window.__rsBound) {
+  window.__rsBound = true;
+  document.addEventListener('input', (e) => { const f = e.target.getAttribute?.('data-rs-f'); if (!f) return; RS[f] = e.target.value; if (f === 'q') { renderAll(); const el = document.querySelector('[data-rs-f="q"]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } } });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest?.('[data-rs]'); if (!b) return; const a = b.getAttribute('data-rs'), id = b.getAttribute('data-id');
+    if (a === 'tab') { RS.tab = b.getAttribute('data-k'); renderAll(); }
+    else if (a === 'add') {
+      const g = (i) => (document.getElementById(i)?.value || '').trim(), title = g('rsTitle'), source = g('rsSource');
+      if (!title || !source) { showToast('Claim + source needed', 'error'); return; }
+      const videoId = g('rsVid'), v = (state.videos || []).find(x => x.id === videoId);
+      rsList().unshift({ id: rsId(), title, source, ref: g('rsRef'), note: g('rsNote'), videoId, videoTitle: v?.title || '' });
+      saveState(); renderAll(); showToast('Saved');
+    } else if (a === 'del') { state.evidence = rsList().filter(x => x.id !== id); saveState(); renderAll(); }
+    else if (a === 'copy') { const x = rsList().find(y => y.id === id); if (x) { try { navigator.clipboard.writeText(rsCite(x)); showToast('Copied'); } catch (err) {} } }
+    else if (a === 'debate') rsDebate();
+    else if (a === 'fact') rsFact();
+  });
+}
