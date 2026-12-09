@@ -977,11 +977,11 @@ async function newRecoveryKey(pw) {
   document.getElementById('recDoneBtn').addEventListener('click', closeModal);
   cloudSyncPush();
 }
-function openSyncPasswordMenu() {
-  if (!hasSyncPass()) { openSyncPasswordModal(); return; }
+function openSyncPasswordMenu(force) {
+  if (!hasSyncPass() && !force) { openSyncPasswordModal(); return; }
   openModal('🔐 Sync Password', `
     <div class="space-y-2">
-      ${SYNC.blocked ? '<div class="text-[11px] font-semibold text-amber-800">Saved password does not match the cloud.</div>' : '<button id="spChangeBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">Change password</button>'}
+      ${!hasSyncPass() ? '' : SYNC.blocked ? '<div class="text-[11px] font-semibold text-amber-800">Saved password does not match the cloud.</div>' : '<button id="spChangeBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">Change password</button>'}
       <button id="spEnterBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">Enter a different password</button>
       <button id="spRecoverBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">Forgot? Use recovery key</button>
       <button id="spResetBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-red-200 text-crimson">Reset cloud data</button>
@@ -1029,14 +1029,20 @@ function openSyncPasswordMenu() {
     } catch (e) { showToast('Reset failed: ' + e.message, 'error'); }
   });
 }
-function openSyncPasswordModal(after) {
-  openModal('🔐 Sync Password', `
-    <p class="text-xs text-muted">Same password on every device. It encrypts your keys &amp; data in Drive. If you forget it, the cloud copy cannot be opened.</p>
-    <input id="syncPwIn" type="password" placeholder="Sync password (min 6)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-    <div class="flex justify-end gap-2 pt-2"><button id="syncPwSaveBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Save</button></div>`);
+async function openSyncPasswordModal(after) {
+  let exists = false;
+  try { exists = Boolean(await driveSyncFileId()); } catch (e) {}
+  const inp = 'w-full px-3 py-2 rounded-xl border border-warmborder text-xs';
+  openModal(exists ? '🔐 Enter Sync Password' : '🔐 Create Sync Password', `
+    <p class="text-xs text-muted">${exists ? 'Your Drive already has synced data. Enter the same password you created on your first device (PC).' : 'First device: create a password. Enter this same password on your other devices.'}</p>
+    <input id="syncPwIn" type="password" placeholder="${exists ? 'Sync password' : 'New password (min 6)'}" class="${inp}" />
+    ${exists ? '' : `<input id="syncPwIn2" type="password" placeholder="Repeat password" class="${inp} mt-2" />`}
+    <div class="flex justify-end gap-2 pt-2">${exists ? '<button id="syncPwForgotBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">Forgot?</button>' : ''}<button id="syncPwSaveBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">${exists ? 'Unlock' : 'Create'}</button></div>`);
+  document.getElementById('syncPwForgotBtn')?.addEventListener('click', () => { closeModal(); openSyncPasswordMenu(true); });
   document.getElementById('syncPwSaveBtn').addEventListener('click', async () => {
     const v = (document.getElementById('syncPwIn')?.value || '').trim();
     if (v.length < 6) { showToast('Min 6 characters', 'error'); return; }
+    if (!exists && v !== (document.getElementById('syncPwIn2')?.value || '').trim()) { showToast('Passwords differ', 'error'); return; }
     localStorage.setItem(SYNC_PW_KEY, venc(v, 'sync_pw'));
     SYNC.blocked = false; SYNC.warned = false; setSyncMeta({ synced: false, pushedAt: 0 });
     closeModal();
