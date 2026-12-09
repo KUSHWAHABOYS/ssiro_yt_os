@@ -68,9 +68,9 @@ async function autoDiscoverBestFreeModel(prov) {
 }
 
 async function nvidiaFetch(subPath, { method = 'POST', apiKey, payload = null, timeoutMs = 30000, signal = null } = {}) {
-  const pcUrl = String(state.pcEngine?.url || '').trim().replace(/\/+$/, '');
+  const pcUrl = String(state.pcEngine?.url || 'http://127.0.0.1:5050').trim().replace(/\/+$/, '');
   const pcPin = String(state.pcEngine?.pin || '').trim();
-  if (state.pcEngine?.connected && pcUrl && pcPin) {
+  if ((state.pcEngine?.connected || pcPin) && pcUrl && pcPin) {
     return fetchWithTimeout(`${pcUrl}/api/nvidia-proxy`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-SSIRO-PIN': pcPin },
@@ -1665,7 +1665,12 @@ function providerFix(p, err) {
   if (st === 403) return ['Key blocked or no permission', ['Check the key is enabled and not restricted', 'Create a fresh key and Save it', p.id === 'gemini' ? 'In Google AI Studio make sure the key has Gemini API access' : 'Check your account is not suspended']];
   if (st === 429) return ['Free limit reached for now', ['Wait 1 minute and test again', 'Daily free quota resets automatically', 'Other keys keep working meanwhile']];
   if (st === 404) return ['Model not available', ['Press Save again: the app picks a working model', p.id === 'openrouter' ? 'OpenRouter: open openrouter.ai/settings/privacy and allow free models' : 'If it repeats, create a new key']];
-  if (st === 0 || /timeout|network|failed to fetch/i.test(msg)) return ['Could not reach the server', ['Check internet / turn off VPN or ad-blocker', 'Try again in a minute']];
+  if (st === 0 || /timeout|network|failed to fetch/i.test(msg)) {
+    if (p.id === 'nvidia' && !(state.pcEngine?.connected && state.pcEngine?.pin)) {
+      return ['PC Engine not connected', ['NVIDIA NIM blocks direct browser calls (CORS)', 'Go to Live Clipper → Connect PC Engine (http://127.0.0.1:5050) with your PIN, then retest']];
+    }
+    return ['Could not reach the server', ['Check internet / turn off VPN or ad-blocker', 'Try again in a minute']];
+  }
   return ['Unexpected error', ['Press Save to retest', 'If it repeats, create a new key']];
 }
 function showProviderFix(p, err) {
