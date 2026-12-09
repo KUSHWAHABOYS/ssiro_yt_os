@@ -224,6 +224,27 @@ async function resolveVisualSearchQueries(rawQuery, category = 'all', allowAi = 
     queries.push(catHint ? `${raw} ${catHint}`.trim() : raw);
   }
 
+  // Deterministic Hindi-to-English historical/king/monument map so searches like "अशोक" work instantly even without AI
+  const HI_PHOTO_MAP = [
+    [/अशोक|ashok/i, 'Ashoka Maurya emperor statue pillar'],
+    [/बुद्ध|गौतम|buddha/i, 'Gautama Buddha ancient stone sculpture'],
+    [/चाणक्य|कौटिल्य|chanakya/i, 'Chanakya ancient Indian scholar portrait'],
+    [/चन्द्रगुप्त|चंद्रगुप्त|chandragupta/i, 'Chandragupta Maurya emperor statue'],
+    [/प्रताप|maharana/i, 'Maharana Pratap painting portrait'],
+    [/शिवाजी|shivaji/i, 'Chhatrapati Shivaji Maharaj portrait statue'],
+    [/अकबर|akbar/i, 'Emperor Akbar Mughal miniature painting'],
+    [/राजा|सम्राट|king|emperor/i, 'ancient Indian king royal sculpture painting'],
+    [/मंदिर|temple/i, 'ancient Indian stone temple architecture'],
+    [/शिलालेख|अभिलेख|inscription|edict/i, 'Ashoka stone inscription Brahmi script'],
+    [/नालंदा|nalanda/i, 'Nalanda ancient university ruins India']
+  ];
+  for (const [re, en] of HI_PHOTO_MAP) {
+    if (re.test(raw)) {
+      const q = catHint ? `${en} ${catHint.split(' ')[0]}`.trim() : en;
+      if (!queries.includes(q)) queries.push(q);
+    }
+  }
+
   // Deterministic smart mapping for Hindi / Indian history / personalities / scenes
   const mapped = extractWikiSearchKeywords(raw, category);
   if (mapped && !queries.includes(mapped)) queries.push(mapped);
@@ -874,10 +895,10 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const typo = bkP.enabled ? brandTypographyLine() : `${fontName} Bold`;
   if (designRef) imgLines.push('- One attached image is the DESIGN REFERENCE (another channel\'s thumbnail). Use it only for composition and art direction — see section 3b. Never copy its people, logos or words.');
   if (hostPick.chart) imgLines.push(`- ${hostPick.photo ? 'One attached image' : 'The FIRST attached image'} is a PHOTO CHART of the same creator from many angles and expressions. Use it to keep his identity exact${hostPick.photo ? '' : ', and take from it the head angle and expression that best fit the emotion below'}. Never place the chart grid itself in the thumbnail.`);
-  if (hostPick.photo) imgLines.push('- The FIRST attached image is the CREATOR (channel host). IDENTITY LOCK: keep exactly the same face shape, eyes, nose, lips, jawline, skin tone, age, beard/moustache, hairstyle, glasses and body build. Do not beautify, slim, de-age or retouch him into a different person. Only expression, head angle, hand gesture, clothing light and background may change.');
+  if (hostPick.photo) imgLines.push('- The FIRST attached image is the CREATOR (channel host). STRICT FACE & POSE LOCK (NON-NEGOTIABLE): place this exact photo AS-IS. Keep 100% identical eyes, lips, mouth, nose, jawline, skin tone, hair, expression, head angle, and hand/body pose. Do NOT thicken lips, do NOT alter eyes, do NOT change pose or expression, do NOT beautify or redraw him. ONLY apply colour grading, rim light, and clean background blending.');
   if (!overlayText) imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (${typo}). Never place the sheet itself in the thumbnail.${bkP.enabled && bkP.sendFontFile ? ' If the font file (.ttf) is attached, render the headline with that exact font file.' : ''}`);
-  if (hasOpp) imgLines.push('- One attached image is a SECOND PERSON portrait (the person/claim being answered). Keep his exact identity; place him on the opposite side of the creator.');
-  if (evidenceCount) imgLines.push(`- The other attached image(s) are REAL EVIDENCE photos (artifact / inscription / monument / book). Use the most powerful one as the proof element. Keep it authentic — never redraw, re-letter or invent its inscription, script or details.`);
+  if (hasOpp) imgLines.push('- One attached image is a SECOND PERSON portrait. Keep 100% identical face, eyes, lips, and pose AS-IS; place on the opposite side.');
+  if (evidenceCount) imgLines.push(`- The other attached image(s) are REAL EVIDENCE / REFERENCE photos (${evidenceCount} photo(s)). MANDATORY ASSET LOCK: you MUST use every attached evidence/reference photo directly in the thumbnail — NEVER skip, ignore, or replace them with AI-invented objects. Only colour-grade, light-match, and composite them cleanly AS-IS.`);
   if (!hasHost) imgLines.push('- No creator photo is attached: do NOT invent a presenter. Make the evidence or the historical subject the hero.');
   if (tl.personSceneContext?.secondPersonName) imgLines.push(`- Context: second subject = ${tl.personSceneContext.secondPersonName} (${tl.personSceneContext.mode}).`);
 
@@ -905,7 +926,7 @@ OUTPUT: generate exactly ONE finished thumbnail image now. Do not ask questions,
 
 3. ATTACHED IMAGES
 ${imgLines.join('\n')}
-- Use every attached person/evidence photo. Blend them so the result looks like ONE real photograph: same light direction, same colour temperature, clean edges, no cut-out halos.${refPromptBlock(designRef)}
+- Use EVERY attached person and evidence/reference photo — do NOT ignore any attached photo and do NOT invent replacement objects/scenes from scratch. Composite them so the result looks like ONE real photograph: same light direction, same colour temperature, clean edges, no cut-out halos.${refPromptBlock(designRef)}
 
 4. ART DIRECTION — you decide the final layout using these rules in order
 - ONE focal point: the creator's expressive face OR the key evidence fills 35–50% of the frame height.
@@ -913,7 +934,7 @@ ${imgLines.join('\n')}
 - Rule of thirds. ${overlayText ? 'Leave the headline area (about 45% of the width on the side away from the main face) clean and darker, with low detail.' : 'Put the headline in the cleanest, darkest area.'} Keep 5% margin on all edges${isVertical ? ' and keep the top 12% and bottom 20% free of important content (Shorts UI)' : ' and keep the bottom-right corner (18% wide × 12% high) empty for the YouTube timestamp'}.
 - Depth: sharp subject in front, background darker by ~1.5 stops with soft natural blur (f/2.8 look), subtle rim light separating subject from background.
 - Colour: choose the ONE palette below that best matches the evidence photo and the emotion (do not default to blue-and-gold every time): ${palettes.join(' | ')}. Two dominant colours + one accent; the accent is used for headline line 1 and one highlight only.
-- Face: ${hostPick.matched ? 'The attached creator photo was chosen because it already shows the right expression for this topic — keep that exact expression and face, change only light, angle crop and background. ' : ''}${hasHost || hasOpp ? (tl.expressionOverride && tl.expressionOverride !== 'auto' && THUMB_EXPRESSION_BY_INTENT[tl.expressionOverride] ? THUMB_EXPRESSION_BY_INTENT[tl.expressionOverride] : (THUMB_EXPRESSION_BY_INTENT[intent.id] || THUMB_EXPRESSION_BY_INTENT.documentary)) + ' Strong, readable emotion at phone size but natural (no cartoon exaggeration, no distortion); eyes sharp with catchlights. If the attached photo already shows this emotion, keep that photo\'s expression instead of redrawing it.' : 'no people; the emotion comes from light, contrast and the reveal of the evidence.'}${hasOpp ? ' The second person keeps a neutral, dignified expression.' : ''}
+- Face: ${hasHost ? 'STRICT POSE & FEATURE LOCK: preserve the attached creator photo\'s EXACT facial features (eyes, lips, nose, expression) and EXACT body/hand pose as-is — change ONLY lighting, colour grade, and background.' : (hasOpp ? 'Keep the attached person\'s exact face and pose as-is.' : 'no people; the emotion comes from light, contrast and the reveal of the evidence.')}${hasOpp ? ' The second person keeps their exact attached face and pose.' : ''}
 - ${respect}${heritage}
 - ${THUMB_SENSITIVITY_RULES}
 
