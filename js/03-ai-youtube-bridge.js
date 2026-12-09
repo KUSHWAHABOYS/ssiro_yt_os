@@ -57,9 +57,21 @@ async function autoDiscoverBestFreeModel(prov) {
       const res = await nvidiaFetch('models', { method: 'GET', apiKey: key, timeoutMs: 15000 });
       if (res.ok) {
         const data = await res.json();
-        const ids = (data.data || []).map(m => m.id);
-        const preferred = ['meta/llama-3.3-70b-instruct', 'deepseek-ai/deepseek-r1', 'qwen/qwen2.5-72b-instruct'];
-        const hit = preferred.find(p => ids.includes(p)) || ids[0];
+        const ids = (data.data || []).map(m => m.id).filter(Boolean);
+        const chatIds = ids.filter(id => !/embed|rerank|guard|shield|riva|whisper|parakeet|clip|dino|flux|sdxl|diffusion|retriever|neva|cosmos|vila|deplot|paligemma/i.test(id));
+        const preferred = [
+          'meta/llama-3.3-70b-instruct',
+          'meta/llama-3.1-70b-instruct',
+          'meta/llama-3.1-8b-instruct',
+          'deepseek-ai/deepseek-r1',
+          'qwen/qwen2.5-72b-instruct',
+          'qwen/qwen2.5-coder-32b-instruct',
+          'mistralai/mixtral-8x7b-instruct-v0.1',
+          'google/gemma-2-27b-it'
+        ];
+        const hit = preferred.find(p => chatIds.includes(p))
+          || chatIds.find(id => /instruct|chat|llama|deepseek|qwen|mistral|gemma/i.test(id))
+          || chatIds[0] || ids[0];
         if (hit) prov.model = hit;
       }
     }
