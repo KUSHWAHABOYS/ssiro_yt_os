@@ -2563,6 +2563,7 @@ function renderAutopilotView() {
             <button id="syncNowBtn" class="px-3 py-1 rounded-full text-[10px] font-bold bg-crimson text-white hover:bg-red-600">Sync now</button>
             <button id="syncOffBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-muted">✕</button>
           </div>` : `<button id="syncConnectBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">☁ Connect Sync Account</button>`}
+          <button id="appLockBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🔒 App Lock: ${window.SSIRO_LOCK?.enabled() ? 'On' : 'Off'}</button>
         </div>
 
         <details class="text-[11px] text-muted pt-1">
