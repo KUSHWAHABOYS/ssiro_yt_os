@@ -905,10 +905,10 @@ function renderThumbnailView() {
 
       <!-- Input Mode + Primary Action -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-warmborder">
-        <div class="flex flex-wrap gap-1.5">
-          <button data-tl-mode="title" class="tl-mode-btn px-3 py-1.5 rounded-full text-xs font-bold border transition ${tl.inputMode === 'title' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">1. Title</button>
-          <button data-tl-mode="doc" class="tl-mode-btn px-3 py-1.5 rounded-full text-xs font-bold border transition ${tl.inputMode === 'doc' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">2. PDF / Word</button>
-          <button data-tl-mode="video" class="tl-mode-btn px-3 py-1.5 rounded-full text-xs font-bold border transition ${tl.inputMode === 'video' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">3. Channel Video</button>
+        <div class="flex flex-nowrap gap-1 min-w-0">
+          <button data-tl-mode="title" class="tl-mode-btn px-2 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap border transition ${tl.inputMode === 'title' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">1. Title</button>
+          <button data-tl-mode="doc" class="tl-mode-btn px-2 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap border transition ${tl.inputMode === 'doc' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">2. PDF / Word</button>
+          <button data-tl-mode="video" class="tl-mode-btn px-2 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap border transition ${tl.inputMode === 'video' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">3. Channel Video</button>
         </div>
         <div class="flex flex-wrap gap-1.5 w-full sm:w-auto">
           <button id="runAgentThumbPipelineBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
