@@ -998,6 +998,7 @@ function openSyncPasswordMenu(force) {
       if (o !== syncPass()) { showToast('Current password is wrong', 'error'); return; }
       if (n.length < 6) { showToast('Min 6 characters', 'error'); return; }
       localStorage.setItem(SYNC_PW_KEY, venc(n, 'sync_pw')); closeModal();
+      if (window.SSIRO_LOCK?.enabled() && SSIRO_LOCK.linked()) await SSIRO_LOCK.set(n);
       await newRecoveryKey(n); showToast('Password changed');
     });
   });
@@ -1037,16 +1038,19 @@ async function openSyncPasswordModal(after) {
     <p class="text-xs text-muted">${exists ? 'Your Drive already has synced data. Enter the same password you created on your first device (PC).' : 'First device: create a password. Enter this same password on your other devices.'}</p>
     <input id="syncPwIn" type="password" placeholder="${exists ? 'Sync password' : 'New password (min 6)'}" class="${inp}" />
     ${exists ? '' : `<input id="syncPwIn2" type="password" placeholder="Repeat password" class="${inp} mt-2" />`}
+    <label class="flex items-center gap-1.5 text-[11px] font-bold text-ink mt-2"><input id="syncPwLock" type="checkbox" checked /> Use this one password to unlock the app too</label>
     <div class="flex justify-end gap-2 pt-2">${exists ? '<button id="syncPwForgotBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">Forgot?</button>' : ''}<button id="syncPwSaveBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">${exists ? 'Unlock' : 'Create'}</button></div>`);
   document.getElementById('syncPwForgotBtn')?.addEventListener('click', () => { closeModal(); openSyncPasswordMenu(true); });
   document.getElementById('syncPwSaveBtn').addEventListener('click', async () => {
     const v = (document.getElementById('syncPwIn')?.value || '').trim();
     if (v.length < 6) { showToast('Min 6 characters', 'error'); return; }
     if (!exists && v !== (document.getElementById('syncPwIn2')?.value || '').trim()) { showToast('Passwords differ', 'error'); return; }
+    const useLock = Boolean(document.getElementById('syncPwLock')?.checked);
     localStorage.setItem(SYNC_PW_KEY, venc(v, 'sync_pw'));
     SYNC.blocked = false; SYNC.warned = false; setSyncMeta({ synced: false, pushedAt: 0 });
     closeModal();
     await cloudSyncPull({ silent: false }); try { renderAll(); } catch (e) {}
+    if (!SYNC.blocked && useLock && window.SSIRO_LOCK) { await SSIRO_LOCK.set(v); SSIRO_LOCK.setLinked(true); try { renderAll(); } catch (e) {} }
     if (!SYNC.blocked && !localStorage.getItem(SYNC_REC_KEY)) await newRecoveryKey(v);
     if (after) after();
   });
