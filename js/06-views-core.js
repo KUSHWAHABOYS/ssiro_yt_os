@@ -1001,9 +1001,10 @@ function renderSeoView() {
     <div class="bento-card p-3 sm:p-4 space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs font-bold text-ink">SEO Audit Score</span>
-        <div class="flex items-center gap-1.5">
+        <div class="flex flex-wrap items-center gap-1.5">
           <span class="text-[11px] font-semibold text-muted">Before: ${beforeAudit.overall}/100</span>
           <span id="seoScoreBadge" class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${afterAudit.overall >= 80 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">After: ${afterAudit.overall}/100</span>
+          ${(afterAudit.titleScore >= 80 && afterAudit.descPassed && afterAudit.tagsScore >= 80 && afterAudit.tagCount >= 8) ? '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✅ All Good</span>' : ''}
         </div>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">

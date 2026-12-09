@@ -573,15 +573,16 @@ function bindViewEvents() {
       v._seoAutoSuggested = true;
       (async () => {
         try {
-          const { systemPrompt, userPrompt } = buildProSeoPrompts(v, v.title, v.description, v.tags || [], false);
+          const { needTitle, needDesc, allGood, systemPrompt, userPrompt } = buildProSeoPrompts(v, v.title, v.description, v.tags || [], false);
+          if (allGood) return;
           const res = await runMasterAI({ taskType: 'seo', systemPrompt, userPrompt, demoFallbackFn: () => '{}' });
           const parsed = extractJsonFromAI(res.text);
           let changed = false;
-          if (parsed.title) {
+          if (needTitle && parsed.title) {
             v.aiSuggestedTitle = String(parsed.title).replace(/\*{2,}/g, '').trim().slice(0, 98);
             changed = true;
           }
-          if (parsed.description) {
+          if (needDesc && parsed.description) {
             const fullD = mergeChannelKitIntoDescription(parsed.description, v.description || '');
             v.aiSuggestedDescription = fullD;
             if (!v.optimizedDescription || v.optimizedDescription === v.description) v.optimizedDescription = fullD;
@@ -674,13 +675,17 @@ function bindViewEvents() {
   });
 
   document.getElementById('saveChannelKitBtn')?.addEventListener('click', () => {
+    const cleanSocial = normalizeKitBlock(document.getElementById('kitSocialIn')?.value || '', 'social', 8);
+    const cleanChannels = normalizeKitBlock(document.getElementById('kitChannelsIn')?.value || '', 'channel', 6);
+    if (document.getElementById('kitSocialIn')) document.getElementById('kitSocialIn').value = cleanSocial;
+    if (document.getElementById('kitChannelsIn')) document.getElementById('kitChannelsIn').value = cleanChannels;
     state.channelDescKit = {
-      socialLinks: document.getElementById('kitSocialIn')?.value.trim() || '',
-      otherChannels: document.getElementById('kitChannelsIn')?.value.trim() || '',
+      socialLinks: cleanSocial,
+      otherChannels: cleanChannels,
       disclaimer: document.getElementById('kitDisclaimerIn')?.value.trim() || ''
     };
     saveState();
-    showToast('✅ Channel Kit saved');
+    showToast('✅ Channel Kit saved (deduplicated + icons)');
   });
 
   const runSmartSeoUpdate = async (btnEl, surgicalOnly = false) => {
@@ -688,44 +693,51 @@ function bindViewEvents() {
     const curDesc = document.getElementById('seoDescInput')?.value || v.description || '';
     const typedCurTags = (document.getElementById('seoTagsInput')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
     const curTags = typedCurTags.length ? typedCurTags : (v.tags || []);
-    const { curAud, systemPrompt, userPrompt } = buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly);
+    const { curAud, needTitle, needDesc, needTags, allGood, systemPrompt, userPrompt } = buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly);
+
+    if (allGood) {
+      showToast('✅ All Good! Title, Description & Tags are already strong');
+      return;
+    }
 
     const res = await runMasterAI({
       taskType: 'seo',
       systemPrompt,
       userPrompt,
-      maxTokens: 2200,
+      maxTokens: needDesc ? 2000 : 700,
       demoFallbackFn: () => ''
     });
     if (!aiOk(res)) { showToast('AI unavailable — add a key or retry', 'error'); return; }
     try {
       const parsed = extractJsonFromAI(res.text);
-      if (parsed.title && !(surgicalOnly && curAud.titleScore >= 85)) {
+      const updated = [];
+      if (needTitle && parsed.title) {
         const t = String(parsed.title).replace(/\*{2,}/g, '').trim().slice(0, 98);
         document.getElementById('seoTitleInput').value = t;
         v.optimizedTitle = t;
+        updated.push('Title');
       }
       if (!state.seoToggles) state.seoToggles = { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false };
-      if (!curAud.descPassed && parsed.description) {
+      if (needDesc && parsed.description) {
         const d = mergeChannelKitIntoDescription(parsed.description, v.description || curDesc);
         document.getElementById('seoDescInput').value = d;
         v.optimizedDescription = d;
         state.seoToggles.afterDesc = true;
-      } else if (curAud.descPassed) {
-        showToast(`✅ Description already complete (${curAud.descScore}/100)`);
+        updated.push('Description');
       }
-      if (Array.isArray(parsed.hashtags) && parsed.hashtags.length) {
+      if (needDesc && Array.isArray(parsed.hashtags) && parsed.hashtags.length) {
         v.optimizedHashtags = parsed.hashtags.map(h => `#${String(h).replace(/^#+/, '').replace(/\s+/g, '')}`).filter(h => h.length > 2).slice(0, 3);
       }
-      if (parsed.comment && !state.chapterPinResult?.pinnedComment) state.chapterPinResult = { ...(state.chapterPinResult || {}), pinnedComment: String(parsed.comment).trim() };
-      if (Array.isArray(parsed.tags) && parsed.tags.length) {
+      if (needDesc && parsed.comment && !state.chapterPinResult?.pinnedComment) state.chapterPinResult = { ...(state.chapterPinResult || {}), pinnedComment: String(parsed.comment).trim() };
+      if (needTags && Array.isArray(parsed.tags) && parsed.tags.length) {
         v.optimizedTags = trimTagsForYouTube(parsed.tags.map(x => String(x).replace(/^#/, '').trim()).filter(Boolean), 450, 15);
         document.getElementById('seoTagsInput').value = v.optimizedTags.join(', ');
         state.seoToggles.afterTags = true;
+        updated.push('Tags');
       }
       saveState();
       renderAll();
-      if (!curAud.descPassed) showToast(`${surgicalOnly ? '✨ Weak parts refined' : 'Full SEO refreshed'} via ${res.providerUsed}`);
+      showToast(updated.length ? `✨ Updated (${updated.join(', ')}) via ${res.providerUsed}` : `✅ All Good (${curAud.overall}/100)`);
     } catch (e) {
       showToast('Incomplete AI reply — retry', 'error');
     }

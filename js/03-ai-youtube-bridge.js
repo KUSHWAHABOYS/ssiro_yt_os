@@ -995,29 +995,35 @@ async function openFixReviewModal(videoId) {
       if (stTxt) stTxt.textContent = '⚠️ No AI key — add one in AI Pool or edit manually';
       return;
     }
-    if (stTxt) stTxt.textContent = '⏳ Generating title, description, tags & comment…';
     const curT = document.getElementById('revNewTitleIn')?.value || v.title || '';
     const curD = document.getElementById('revNewDescIn')?.value || v.description || '';
     const curTg = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
-    const { systemPrompt, userPrompt } = buildProSeoPrompts(v, curT, curD, curTg.length ? curTg : (v.tags || []), false);
+    const { needTitle, needDesc, needTags, allGood, systemPrompt, userPrompt } = buildProSeoPrompts(v, curT, curD, curTg.length ? curTg : (v.tags || []), false);
+    if (allGood) {
+      if (stTxt) stTxt.textContent = '✅ All Good — Title, Description & Tags are already strong';
+      refreshReviewBadges();
+      return;
+    }
+    if (stTxt) stTxt.textContent = `⏳ Fixing weak fields (${[needTitle && 'Title', needDesc && 'Description', needTags && 'Tags'].filter(Boolean).join(', ')})…`;
     const res = await runMasterAI({
       taskType: 'seo',
       systemPrompt,
       userPrompt,
+      maxTokens: needDesc ? 2000 : 700,
       demoFallbackFn: () => '{}'
     });
     try {
       const parsed = extractJsonFromAI(res.text);
-      if (parsed.title && document.getElementById('revNewTitleIn')) {
+      if (needTitle && parsed.title && document.getElementById('revNewTitleIn')) {
         document.getElementById('revNewTitleIn').value = String(parsed.title).replace(/\*{2,}/g, '').trim().slice(0, 98);
       }
-      if (parsed.description && document.getElementById('revNewDescIn')) {
+      if (needDesc && parsed.description && document.getElementById('revNewDescIn')) {
         document.getElementById('revNewDescIn').value = mergeChannelKitIntoDescription(parsed.description, v.description || curD);
       }
-      if (Array.isArray(parsed.tags) && parsed.tags.length && document.getElementById('revNewTagsIn')) {
+      if (needTags && Array.isArray(parsed.tags) && parsed.tags.length && document.getElementById('revNewTagsIn')) {
         document.getElementById('revNewTagsIn').value = trimTagsForYouTube(parsed.tags, 480, 15).join(', ');
       }
-      if (parsed.comment && document.getElementById('revCommentIn')) {
+      if (needDesc && parsed.comment && document.getElementById('revCommentIn')) {
         document.getElementById('revCommentIn').value = String(parsed.comment).replace(/\*{2,}/g, '').trim();
       }
       if (stTxt) stTxt.textContent = `✅ Draft ready (${res.providerUsed}) — review, then Confirm`;
