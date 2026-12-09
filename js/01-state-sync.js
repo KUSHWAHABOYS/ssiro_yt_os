@@ -1053,7 +1053,7 @@ async function cloudSyncPullData({ silent = true } = {}) {
     const m = syncMeta();
     if (id) {
       const remote = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
-      if (remote.enc) { try { const d = await syncDecrypt(remote.enc); remote.data = JSON.parse(d.text); if (d.legacy) SYNC.reencrypt = true; } catch (e) { syncDecryptFailed(); throw e; } }
+      if (remote.enc) { try { const d = await syncDecrypt(remote.enc); remote.data = JSON.parse(d.text); if (d.legacy) SYNC.reencrypt = true; } catch (e) { if (m.synced) { SYNC.blocked = false; setSyncMeta({ at: Date.now(), pushedAt: 0 }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); } syncDecryptFailed(); throw e; } }
       if (!m.synced && remote.data) {
         // First sync on this device: merge instead of overwrite, so nothing from either device is lost.
         const empty = v => v == null || v === '' || (Array.isArray(v) ? !v.length : (typeof v === 'object' && !Object.keys(v).length));
@@ -1087,6 +1087,21 @@ async function cloudSyncPullData({ silent = true } = {}) {
   if (!SYNC.err) SYNC.okAt = Date.now();
   SYNC.busy = false; SYNC.ready = true;
 }
+// Writes a JSON file into Drive's hidden app folder; large bodies (photos) use a resumable upload (simple/multipart is limited to ~5 MB)
+async function driveUploadJson(id, name, body) {
+  if (body.length < 3000000) {
+    if (id) return driveSyncFetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+    const fd = new FormData();
+    fd.append('metadata', new Blob([JSON.stringify({ name, parents: ['appDataFolder'] })], { type: 'application/json' }));
+    fd.append('file', new Blob([body], { type: 'application/json' }));
+    return driveSyncFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', body: fd });
+  }
+  const init = await driveSyncFetch(id ? `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=resumable` : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable',
+    { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'application/json' }, body: JSON.stringify(id ? {} : { name, parents: ['appDataFolder'] }) });
+  const loc = init.headers.get('Location'); if (!loc) throw new Error('drive upload session');
+  const r = await __origFetch(loc, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body });
+  if (!r.ok) throw new Error('drive ' + r.status);
+}
 async function cloudSyncPush() {
   if (SYNC.busy || SYNC.blocked || !hasSyncAccount() || !hasSyncPass()) return;
   const m = syncMeta();
@@ -1094,15 +1109,7 @@ async function cloudSyncPush() {
   SYNC.busy = true;
   try {
     const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(syncPayload()), syncPass()) });
-    const id = await driveSyncFileId();
-    if (id) {
-      await driveSyncFetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
-    } else {
-      const fd = new FormData();
-      fd.append('metadata', new Blob([JSON.stringify({ name: SYNC_FILE, parents: ['appDataFolder'] })], { type: 'application/json' }));
-      fd.append('file', new Blob([body], { type: 'application/json' }));
-      await driveSyncFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', body: fd });
-    }
+    await driveUploadJson(await driveSyncFileId(), SYNC_FILE, body);
     setSyncMeta({ pushedAt: m.at });
   } catch (e) { syncLog('', e); }
   SYNC.busy = false;
@@ -1131,14 +1138,7 @@ async function cloudMediaPush() {
   MEDIA_SYNC.busy = true;
   try {
     const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(mediaPayload()), syncPass()) });
-    const id = await mediaFileId();
-    if (id) await driveSyncFetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
-    else {
-      const fd = new FormData();
-      fd.append('metadata', new Blob([JSON.stringify({ name: SYNC_MEDIA_FILE, parents: ['appDataFolder'] })], { type: 'application/json' }));
-      fd.append('file', new Blob([body], { type: 'application/json' }));
-      await driveSyncFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', body: fd });
-    }
+    await driveUploadJson(await mediaFileId(), SYNC_MEDIA_FILE, body);
     setMMeta({ pushedAt: m.at });
   } catch (e) { syncLog('media: ', e); }
   MEDIA_SYNC.busy = false;
@@ -1152,7 +1152,7 @@ async function cloudMediaPull() {
     if (!id) { MEDIA_SYNC.cloud = 0; setMMeta({ synced: true }); if (has()) { setMMeta({ at: Date.now(), pushedAt: 0 }); push = true; } }
     else {
       const remote = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
-      let data; try { const d = await syncDecrypt(remote.enc); data = JSON.parse(d.text); legacyM = d.legacy; } catch (e) { syncDecryptFailed(); throw e; }
+      let data; try { const d = await syncDecrypt(remote.enc); data = JSON.parse(d.text); legacyM = d.legacy; } catch (e) { if (m.synced) { setMMeta({ at: Date.now(), pushedAt: 0 }); MEDIA_SYNC.busy = false; await cloudMediaPush(); return; } syncDecryptFailed(); throw e; }
       MEDIA_SYNC.cloud = (data.hostBank || []).length;
       const apply = (fn) => { MEDIA_SYNC.applying = true; fn(); saveState(); MEDIA_SYNC.applying = false; try { renderAll(); } catch (e) {} };
       if (!m.synced) { // first sync on this device: merge, keep photos from both

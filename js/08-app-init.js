@@ -21,7 +21,10 @@ function lightenInlineImages(html) {
   return html.replace(/src="(data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]{20000,})"/g, (m, d) => `src="${dataUrlToBlobUrl(d)}"`);
 }
 
+const APP_VERSION = 'v90';
+function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
+  if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
   destroyCharts();
   renderSidebarNav();
   renderHeaderAndPoolStatus();
@@ -3245,7 +3248,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   document.getElementById('syncOffBtn')?.addEventListener('click', () => { if (confirm('Remove Sync account from this device?')) disconnectSyncAccount(); });
   document.getElementById('appLockBtn')?.addEventListener('click', openLockSettings);
   const syncNow = document.getElementById('syncNowBtn');
-  if (syncNow) syncNow.addEventListener('click', () => withButtonLoading(syncNow, '...', async () => { SYNC.warned = false; await cloudSyncPull({ silent: false }); await cloudSyncPush(); showToast(SYNC.err || MEDIA_SYNC.err ? '⚠ ' + (SYNC.err || MEDIA_SYNC.err) : '☁ Sync done', SYNC.err || MEDIA_SYNC.err ? 'error' : undefined); try { renderAll(); } catch (e) {} }));
+  if (syncNow) syncNow.addEventListener('click', () => withButtonLoading(syncNow, '...', async () => { SYNC.warned = false; await cloudSyncPull({ silent: false }); await cloudSyncPush(); showToast(SYNC.err || MEDIA_SYNC.err ? '⚠ ' + (SYNC.err || MEDIA_SYNC.err) : `☁ Synced · photos ${(state.thumbLab.hostBank || []).length}/${MEDIA_SYNC.cloud ?? '?'} · ${APP_VERSION}`, SYNC.err || MEDIA_SYNC.err ? 'error' : undefined); try { renderAll(); } catch (e) {} }));
   const saveOauth = document.getElementById('saveOauthBtn');
   if (saveOauth) saveOauth.addEventListener('click', () => {
     state.oauth.clientId = document.getElementById('oauthClientIdInput').value.trim();
@@ -3678,7 +3681,7 @@ try {
 } catch (e) { /* ignore invalid hash */ }
 renderAll();
 try { if (document.fonts?.load) ['Khand', 'Anton', 'Bebas Neue', 'Montserrat', 'Noto Sans Devanagari', 'Poppins'].forEach(f => document.fonts.load(`700 48px "${f}"`, 'अआक AB').catch(() => {})); } catch (e) {}
-initVaultKey().then(() => { loadState(); saveState(); try { renderAll(); } catch (e) {} })
+initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); try { renderAll(); } catch (e) {} try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
   .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
@@ -3686,6 +3689,9 @@ setInterval(() => { if (state.oauth.refreshToken) ensureFreshToken(); }, 10 * 60
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => cloudSyncPull({ silent: false }), 1500); else cloudSyncPush(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.oauth.refreshToken) ensureFreshToken().then(ok => { if (ok) renderHeaderAndPoolStatus?.(); }); });
 window.addEventListener('online', () => { if (state.oauth.refreshToken) ensureFreshToken(); });
+let __scrT = null;
+window.addEventListener('scroll', () => { clearTimeout(__scrT); __scrT = setTimeout(() => { try { sessionStorage.setItem('ssiro_scroll', JSON.stringify({ tab: state.activeTab, y: window.scrollY })); } catch (e) {} }, 300); }, { passive: true });
+window.addEventListener('pagehide', () => { try { saveState(); } catch (e) {} });
 let deferredPwaPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
