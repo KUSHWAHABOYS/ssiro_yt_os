@@ -54,23 +54,25 @@ async function autoDiscoverBestFreeModel(prov) {
         if (hit) prov.model = hit;
       }
     } else if (prov.id === 'nvidia') {
+      const NVIDIA_BEST_MODELS = [
+        'deepseek-ai/deepseek-r1',
+        'meta/llama-3.1-405b-instruct',
+        'meta/llama-3.3-70b-instruct',
+        'qwen/qwen2.5-72b-instruct',
+        'meta/llama-3.1-70b-instruct',
+        'qwen/qwen2.5-coder-32b-instruct',
+        'mistralai/mixtral-8x22b-instruct-v0.1',
+        'mistralai/mixtral-8x7b-instruct-v0.1',
+        'google/gemma-2-27b-it',
+        'meta/llama-3.1-8b-instruct'
+      ];
       const res = await nvidiaFetch('models', { method: 'GET', apiKey: key, timeoutMs: 15000 });
       if (res.ok) {
         const data = await res.json();
         const ids = (data.data || []).map(m => m.id).filter(Boolean);
         const chatIds = ids.filter(id => !/embed|rerank|guard|shield|riva|whisper|parakeet|clip|dino|flux|sdxl|diffusion|retriever|neva|cosmos|vila|deplot|paligemma/i.test(id));
-        const preferred = [
-          'meta/llama-3.3-70b-instruct',
-          'meta/llama-3.1-70b-instruct',
-          'meta/llama-3.1-8b-instruct',
-          'deepseek-ai/deepseek-r1',
-          'qwen/qwen2.5-72b-instruct',
-          'qwen/qwen2.5-coder-32b-instruct',
-          'mistralai/mixtral-8x7b-instruct-v0.1',
-          'google/gemma-2-27b-it'
-        ];
-        const hit = preferred.find(p => chatIds.includes(p))
-          || chatIds.find(id => /instruct|chat|llama|deepseek|qwen|mistral|gemma/i.test(id))
+        const hit = NVIDIA_BEST_MODELS.find(p => chatIds.includes(p))
+          || chatIds.find(id => /deepseek|405b|70b|72b|instruct|chat|llama|qwen|mistral|gemma/i.test(id))
           || chatIds[0] || ids[0];
         if (hit) prov.model = hit;
       }
@@ -1701,7 +1703,18 @@ async function testAllProviders() {
         await callSingleProvider(p, 'Reply with OK.', 'Say OK');
       } catch (e1) {
         if (p.id === 'nvidia' && e1?.status === 404) {
-          const fallbacks = ['meta/llama-3.1-8b-instruct', 'meta/llama-3.1-70b-instruct', 'meta/llama-3.3-70b-instruct', 'qwen/qwen2.5-72b-instruct', 'deepseek-ai/deepseek-r1', 'mistralai/mixtral-8x7b-instruct-v0.1', 'google/gemma-2-27b-it'].filter(m => m !== p.model);
+          const fallbacks = [
+            'deepseek-ai/deepseek-r1',
+            'meta/llama-3.1-405b-instruct',
+            'meta/llama-3.3-70b-instruct',
+            'qwen/qwen2.5-72b-instruct',
+            'meta/llama-3.1-70b-instruct',
+            'qwen/qwen2.5-coder-32b-instruct',
+            'mistralai/mixtral-8x22b-instruct-v0.1',
+            'mistralai/mixtral-8x7b-instruct-v0.1',
+            'google/gemma-2-27b-it',
+            'meta/llama-3.1-8b-instruct'
+          ].filter(m => m !== p.model);
           let ok = false;
           for (const m of fallbacks) {
             p.model = m;
