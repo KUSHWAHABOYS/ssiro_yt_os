@@ -970,7 +970,13 @@ function cloudSyncMarkDirty() {
 const SYNC_AUTH_KEY = 'ssiro_sync_auth';
 const SYNC_TOK = { at: '', exp: 0 };
 const syncAuth = () => { try { return JSON.parse(localStorage.getItem(SYNC_AUTH_KEY)) || {}; } catch (e) { return {}; } };
-const hasSyncAccount = () => Boolean(syncAuth().rt);
+const hasSyncAccount = () => { const a = syncAuth(); if (a.email && VAULT_READY) syncEmail(); return Boolean(a.rt); };
+// The Gmail of the Sync account is stored encrypted (vault) and never shown on screen
+function syncEmail() {
+  const a = syncAuth();
+  if (a.email && VAULT_READY) { try { localStorage.setItem(SYNC_AUTH_KEY, JSON.stringify({ rt: a.rt, em: venc(a.email, 'sync_em') })); } catch (e) {} return a.email; }
+  return a.em ? vdec(a.em, 'sync_em') : (a.email || '');
+}
 const SYNC_PW_KEY = 'ssiro_sync_pw';
 // No user password: the cloud copy is AES-encrypted with a key derived from your Google OAuth Client ID + Secret (already needed on every device).
 const legacyPass = () => { try { return vdec(localStorage.getItem(SYNC_PW_KEY) || '', 'sync_pw'); } catch (e) { return ''; } };
@@ -1008,10 +1014,10 @@ function connectSyncAccount() {
         if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
         if (!j.refresh_token) throw new Error('No refresh token — remove app access in Google account and retry');
         const u = await (await __origFetch('https://www.googleapis.com/oauth2/v2/userinfo', { headers: { Authorization: `Bearer ${j.access_token}` } })).json().catch(() => ({}));
-        localStorage.setItem(SYNC_AUTH_KEY, JSON.stringify({ email: u.email || '', rt: venc(j.refresh_token, 'sync_rt') }));
+        localStorage.setItem(SYNC_AUTH_KEY, JSON.stringify({ em: venc(u.email || '', 'sync_em'), rt: venc(j.refresh_token, 'sync_rt') }));
         SYNC_TOK.at = j.access_token; SYNC_TOK.exp = Date.now() + (j.expires_in || 3600) * 1000;
         SYNC.warned = false; SYNC.authBad = false; setSyncMeta({ synced: false, pushedAt: 0 });
-        showToast(`☁ Sync account: ${u.email || 'connected'}`);
+        showToast('☁ Sync account connected');
         try { renderAll(); } catch (e) {}
         cloudSyncPull({ silent: false });
       } catch (e) { showToast('Sync: ' + e.message, 'error'); }

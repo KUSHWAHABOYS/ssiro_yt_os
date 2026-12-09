@@ -3242,7 +3242,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   });
 
   document.getElementById('syncConnectBtn')?.addEventListener('click', connectSyncAccount);
-  document.getElementById('syncOffBtn')?.addEventListener('click', disconnectSyncAccount);
+  document.getElementById('syncOffBtn')?.addEventListener('click', () => { if (confirm('Remove Sync account from this device?')) disconnectSyncAccount(); });
   document.getElementById('appLockBtn')?.addEventListener('click', openLockSettings);
   const syncNow = document.getElementById('syncNowBtn');
   if (syncNow) syncNow.addEventListener('click', () => withButtonLoading(syncNow, '...', async () => { SYNC.warned = false; await cloudSyncPull({ silent: false }); await cloudSyncPush(); showToast(SYNC.err || MEDIA_SYNC.err ? '⚠ ' + (SYNC.err || MEDIA_SYNC.err) : '☁ Sync done', SYNC.err || MEDIA_SYNC.err ? 'error' : undefined); try { renderAll(); } catch (e) {} }));
