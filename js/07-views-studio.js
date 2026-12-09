@@ -2008,6 +2008,17 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
     }
     return;
   }
+  // 1b) Fixed answers (UPI, links…) — sent exactly as saved, never written by AI
+  const low = msg.toLowerCase();
+  for (const ln of String(sm.quickText || '').split('\n')) {
+    const i = ln.indexOf('=>'); if (i < 1) continue;
+    const keys = ln.slice(0, i).split(',').map(s => s.trim().toLowerCase()).filter(Boolean), ans = ln.slice(i + 2).trim();
+    if (ans && keys.some(k => low.includes(k))) {
+      const reply = `@${author} ${ans}`.slice(0, 190);
+      if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('quick', reply); } else queue({ kind: 'link', reply });
+      return;
+    }
+  }
   // 2) Only real questions / link requests get an answer (saves quota, no chat flooding)
   if (!LIVE_QUESTION.test(msg)) return;
   const vid = findBestChannelVideoForTopic(msg);
@@ -2020,6 +2031,8 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
   const res = await runMasterAI({
     taskType: 'general', maxTokens: 160,
     systemPrompt: `You help the host of the Hindi YouTube live stream "${state.oauth.channelTitle || 'channel'}" (ancient Indian history, archaeology, inscriptions; evidence first, respectful to all).
+${typeof cbPromptContext === 'function' ? cbPromptContext() : ''}
+Sound exactly like the host himself: natural, warm, human — never robotic, never say you are a bot.
 Write ONE short reply (max 170 characters) in the viewer's language, starting with @${author}.
 Rules: answer only if you are sure from the facts below or well-established scholarship; otherwise say the host will answer this point in the live. Never invent dates, quotes or sources. No hashtags, no emojis except one at most.
 Host facts (Research Vault): ${rsFactsForBot(msg) || '-'}
@@ -2133,6 +2146,10 @@ function renderSsiroSmartView() {
           <div>
             <label class="text-[10px] font-bold uppercase text-muted block mb-1">Live URL or ID</label>
             <input id="smLiveVideoIn" type="text" value="${escapeHtml(sm.liveVideoInput)}" placeholder="Paste Live Video URL or ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Fixed Answers</label>
+            <textarea id="smQuickIn" rows="3" placeholder="upi, payment, donate => UPI: name@bank&#10;telegram => t.me/yourchannel" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.quickText || '')}</textarea>
           </div>
           <div class="text-[11px] text-muted">Facts: <b class="text-ink">${(state.evidence || []).length}</b> in Research Vault</div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">

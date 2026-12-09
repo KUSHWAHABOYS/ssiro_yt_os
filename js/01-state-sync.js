@@ -330,6 +330,7 @@ let state = {
     cooldownSec: 12,
     quotaUsed: 0,
     channelKnowledge: '',
+    quickText: '',
     strikes: {},
     modLogs: []
   }
@@ -1277,6 +1278,7 @@ function saveState() {
     ssiroSmartMeta: {
       botName: state.ssiroSmart.botName,
       channelKnowledge: (state.ssiroSmart.channelKnowledge || '').slice(0, 1500),
+      quickText: (state.ssiroSmart.quickText || '').slice(0, 2000),
       autoBanOnRepeat: state.ssiroSmart.autoBanOnRepeat,
       cooldownSec: state.ssiroSmart.cooldownSec
     },
