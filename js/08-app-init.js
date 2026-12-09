@@ -36,6 +36,7 @@ function renderAll() {
     seo: renderSeoView,
     clipper: renderClipperView,
     thumbnail: renderThumbnailView,
+    planner: renderPlannerView,
     radar: renderRadarView,
     script: renderScriptView,
     comments: renderCommentsView,

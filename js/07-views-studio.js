@@ -1705,12 +1705,14 @@ function renderRadarView() {
             </div>
             <div class="flex gap-1.5">
               <button data-idea-script="${i}" class="idea-script-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white">📝 Blueprint</button>
+              <button data-pl-act="ib-save" data-i="${i}" class="px-2 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-ink">💡 Save</button>
               ${it.ref ? `<button data-xray-vid="${escapeHtml(it.ref.id)}" class="xray-btn px-2 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-ink">🔍 X-Ray</button>` : ''}
             </div>
           </div>`;
         }).join('')}
       </div>
     </div>
+    ${renderIdeaBankCard()}
   `;
 }
 

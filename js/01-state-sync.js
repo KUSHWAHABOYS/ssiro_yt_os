@@ -44,6 +44,7 @@ const AGENT_MODULES = [
   { id: 'seo', label: 'SEO Surgeon', sub: 'Title, Desc, Tags', icon: 'wand-2', status: '3 Ready', hindi: 'कमज़ोर टाइटल, डिस्क्रिप्शन, टैग्स, हैशटैग और चैप्टर्स को Before vs After दिखाकर 1-क्लिक में YouTube पर ठीक करता है।' },
   { id: 'clipper', label: 'Live Clipper', sub: 'Cut & FFmpeg', icon: 'scissors', status: 'Live', hindi: 'लंबी लाइव स्ट्रीम से बेकार/बोरिंग हिस्से हटाने और बेस्ट वायरल शॉर्ट्स काटने के सटीक टाइमस्टैम्प + PC FFmpeg स्क्रिप्ट देता है।' },
   { id: 'thumbnail', label: 'Thumbnail Lab', sub: 'Vision A/B Test', icon: 'image', status: 'Vision', hindi: 'थंबनेल की कमियाँ (टेक्स्ट, रंग, चेहरा) पकड़ता है और हाई-CTR नए थंबनेल कॉन्सेप्ट व AI प्रॉम्प्ट बनाता है।' },
+  { id: 'planner', label: 'Planner', sub: 'Calendar & Pipeline', icon: 'calendar-days', status: 'New', hindi: 'हर वीडियो का विषय, तारीख़ और स्टेज (Idea से Live तक) एक जगह।' },
   { id: 'radar', label: 'Trend Radar', sub: 'Competitor Spy', icon: 'radar', status: 'AI', hindi: 'आपके निश में ट्रेंडिंग टॉपिक्स, कॉम्पिटिटर गैप और हाई-सर्च वीडियो आइडिया ढूँढ़ता है।' },
   { id: 'script', label: 'Script Architect', sub: 'Hooks & Outline', icon: 'file-text', status: 'AI', hindi: '30-सेकंड का दमदार हुक, हिंदी/हिंग्लिश स्टोरीलाइन, पैटर्न इंटरप्ट्स और B-Roll क्यूज़ तैयार करता है।' },
   { id: 'comments', label: 'Comment Miner', sub: 'Replies & Ideas', icon: 'message-square', status: '12 New', hindi: 'कमेंट्स से दर्शकों के सवाल निकालकर नए वीडियो टॉपिक बनाता है और 1-क्लिक में स्मार्ट रिप्लाई तैयार करता है।' },
@@ -746,6 +747,8 @@ function applySavedStateObj(saved) {
   if (typeof saved.radarQuery === 'string') state.radarQuery = saved.radarQuery;
   if (Array.isArray(saved.radarResults)) state.radarResults = saved.radarResults;
   if (Array.isArray(saved.competitors)) state.competitors = saved.competitors.slice(0, 8);
+  if (Array.isArray(saved.planner)) state.planner = saved.planner.slice(0, 300);
+  if (Array.isArray(saved.ideaBank)) state.ideaBank = saved.ideaBank.slice(0, 300);
   if (Array.isArray(saved.compVideos)) state.compVideos = saved.compVideos.slice(0, 60);
   if (saved.compScannedAt) state.compScannedAt = saved.compScannedAt;
   if (saved.videoXray && typeof saved.videoXray === 'object') state.videoXray = saved.videoXray;
@@ -914,7 +917,7 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
 }
 
 // ===== CLOUD SYNC (Google Drive appDataFolder): same Google account → same data on phone & PC. Keys/tokens never synced. =====
-const SYNC_KEYS = ['competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments'];
+const SYNC_KEYS = ['planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments'];
 const SYNC_FILE = 'ssiro_sync.json', SYNC_META_KEY = 'ssiro_sync_meta';
 const SYNC = { blocked: false, busy: false, ready: false, timer: null, warned: false, applying: false };
 const syncMeta = () => { try { return JSON.parse(localStorage.getItem(SYNC_META_KEY)) || {}; } catch (e) { return {}; } };
@@ -1246,6 +1249,8 @@ function saveState() {
     radarQuery: state.radarQuery,
     radarResults: (state.radarResults || []).slice(0, 15),
     competitors: state.competitors || [],
+    planner: state.planner || [],
+    ideaBank: state.ideaBank || [],
     compVideos: (state.compVideos || []).slice(0, 60),
     compScannedAt: state.compScannedAt || 0,
     videoXray: Object.fromEntries(Object.entries(state.videoXray || {}).slice(-15)),

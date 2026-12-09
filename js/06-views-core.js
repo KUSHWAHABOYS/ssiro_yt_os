@@ -800,6 +800,8 @@ function renderFullAuditView() {
       </div>
     `)}
 
+    ${renderWeeklyReportCard()}
+
     <!-- SECTION 1: REAL YOUTUBE ANALYTICS API v2 (28 DAYS) -->
     <div class="bento-card p-4 sm:p-5 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
