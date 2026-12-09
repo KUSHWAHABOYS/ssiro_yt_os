@@ -1,11 +1,14 @@
 // ===== 👁 show/hide on every password field (so a mistyped key is visible) =====
 (function () {
+  // ONLY app/sync passwords get the eye. API keys, Client ID/Secret and tokens never do.
+  const OK = new Set(['syncPwIn', 'syncPwIn2', 'spOldIn', 'spNewIn', 'lkPin', 'lkNew', 'lkNew2', 'lkOld']);
   const decorate = (i) => {
-    if (i.dataset.eye || !i.parentNode) return; i.dataset.eye = '1';
-    const w = document.createElement('div'); w.style.position = 'relative'; i.parentNode.insertBefore(w, i); w.appendChild(i); i.style.paddingRight = '38px';
+    if (!OK.has(i.id) || i.dataset.eye || !i.parentNode) return; i.dataset.eye = '1';
+    const w = document.createElement('div'); w.style.position = 'relative'; i.parentNode.insertBefore(w, i); w.appendChild(i); i.style.paddingRight = '30px';
     const b = document.createElement('button'); b.type = 'button'; b.textContent = '👁'; b.setAttribute('aria-label', 'Show or hide');
-    b.style.cssText = 'position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:0;font-size:15px;opacity:.55;cursor:pointer;padding:4px';
-    b.onclick = () => { const hid = i.type === 'password'; i.type = hid ? 'text' : 'password'; b.style.opacity = hid ? '1' : '.55'; };
+    b.style.cssText = 'position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:0;font-size:11px;opacity:.5;cursor:pointer;padding:2px';
+    b.onclick = () => { const hid = i.type === 'password'; i.type = hid ? 'text' : 'password'; b.style.opacity = hid ? '1' : '.5'; if (hid) setTimeout(() => { i.type = 'password'; b.style.opacity = '.5'; }, 8000); };
+    i.addEventListener('blur', () => { i.type = 'password'; b.style.opacity = '.5'; });
     w.appendChild(b);
   };
   const scan = (r) => r.querySelectorAll && r.querySelectorAll('input[type=password]').forEach(decorate);
