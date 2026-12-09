@@ -1,0 +1,314 @@
+"""Clip Studio backend: local preview cache, smart export (multi-range, size cap, package files), folder picker."""
+import json, os, re, secrets, shutil, subprocess, sys, threading, time, uuid
+from pathlib import Path
+
+G = {}
+PREVIEWS = {}  # token -> Path
+PREVIEW_DIR = None
+NO_WIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def init(ns):
+    global G, PREVIEW_DIR
+    G = ns
+    PREVIEW_DIR = Path(ns["ENGINE_DIR"]) / "preview_cache"
+    PREVIEW_DIR.mkdir(exist_ok=True)
+    now = time.time()
+    for p in PREVIEW_DIR.glob("*"):  # clean old previews
+        try:
+            if now - p.stat().st_mtime > 12 * 3600:
+                p.unlink()
+        except Exception:
+            pass
+
+
+def _sec(v):
+    if isinstance(v, (int, float)):
+        return float(v)
+    parts = [float(x) for x in str(v).strip().split(":")]
+    s = 0.0
+    for x in parts:
+        s = s * 60 + x
+    return s
+
+
+def _fmt(s):
+    s = max(0, float(s))
+    h, m, sec = int(s // 3600), int(s % 3600 // 60), s % 60
+    return f"{h}:{m:02d}:{sec:06.3f}"
+
+
+def _ranges(raw):
+    out = []
+    for r in raw or []:
+        try:
+            a, b = _sec(r[0]), _sec(r[1])
+            if b - a >= 1:
+                out.append((a, b))
+        except Exception:
+            pass
+    return out
+
+
+def default_output_dir():
+    d = G["CFG"].get("output_dir")
+    if d:
+        return Path(d)
+    for cand in ("D:/SSIRO_Clips", str(Path(G["SYNC_ROOT"]) / "Clip_Studio")):
+        try:
+            if cand.startswith("D:") and not Path("D:/").exists():
+                continue
+            return Path(cand)
+        except Exception:
+            continue
+    return Path(G["SYNC_ROOT"]) / "Clip_Studio"
+
+
+def set_output_dir(path):
+    p = Path(str(path).strip().strip('"'))
+    p.mkdir(parents=True, exist_ok=True)
+    t = p / ".ssiro_write_test"
+    t.write_text("ok")
+    t.unlink()
+    G["CFG"]["output_dir"] = str(p)
+    G["save_cfg"]()
+    return str(p)
+
+
+def pick_folder():
+    code = ("import tkinter as t, tkinter.filedialog as f\nr=t.Tk();r.withdraw();r.attributes('-topmost',True)\n"
+            "print(f.askdirectory(title='Choose folder for SSIRO clips') or '')")
+    try:
+        out = subprocess.run([sys.executable.replace("pythonw.exe", "python.exe"), "-c", code], capture_output=True, text=True, timeout=180, creationflags=0).stdout.strip()
+        return out
+    except Exception:
+        return ""
+
+
+def _dl_range(jid, url, a, b, dst_tpl, height):
+    fmt = f"bv*[height<={height}]+ba/b[height<={height}]/b"
+    cmd = ["yt-dlp", "--no-playlist", "--download-sections", f"*{_fmt(a)}-{_fmt(b)}", "-f", fmt, "--merge-output-format", "mp4",
+           "--force-keyframes-at-cuts", "-o", dst_tpl, "--", url]
+    return G["run_cmd"](cmd, jid)
+
+
+def _fetch_ranges(jid, url, ranges, tmp_dir, tag, height):
+    files = []
+    for i, (a, b) in enumerate(ranges, 1):
+        tpl = str(tmp_dir / f"{tag}_{i}.%(ext)s")
+        rc, out = _dl_range(jid, url, a, b, tpl, height)
+        found = sorted(tmp_dir.glob(f"{tag}_{i}.*"))
+        if rc != 0 or not found:
+            raise RuntimeError(f"Download failed for {_fmt(a)}-{_fmt(b)}: {out[-160:]}")
+        files.append(found[0])
+    return files
+
+
+def _concat(jid, files, dst):
+    if len(files) == 1:
+        shutil.move(str(files[0]), str(dst))
+        return
+    ins = []
+    for f in files:
+        ins += ["-i", str(f)]
+    fc = "".join(f"[{i}:v][{i}:a]" for i in range(len(files))) + f"concat=n={len(files)}:v=1:a=1[v][a]"
+    rc, out = G["run_cmd"](["ffmpeg", "-y", "-loglevel", "error"] + ins + ["-filter_complex", fc, "-map", "[v]", "-map", "[a]",
+                           "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-b:a", "128k", str(dst)])
+    if rc != 0:
+        raise RuntimeError("Join failed: " + out[-160:])
+    for f in files:
+        f.unlink(missing_ok=True)
+
+
+def worker_preview(jid, url, ranges_raw, mode):
+    try:
+        ranges = _ranges(ranges_raw)
+        if not ranges:
+            G["set_job"](jid, status="error", error="No range")
+            return
+        if mode == "edges":  # first 20s + last 20s of the whole clip: fast boundary check
+            a, b = ranges[0][0], ranges[-1][1]
+            tot = sum(y - x for x, y in ranges)
+            ranges = [(a, min(a + 20, b))] + ([(max(b - 20, a + 20), b)] if tot > 45 else [])
+        tmp = PREVIEW_DIR / f"tmp_{jid}"
+        tmp.mkdir(exist_ok=True)
+        files = _fetch_ranges(jid, url, ranges, tmp, "p", 360)
+        token = secrets.token_hex(12)
+        dst = PREVIEW_DIR / f"{token}.mp4"
+        _concat(jid, files, dst)
+        shutil.rmtree(tmp, ignore_errors=True)
+        PREVIEWS[token] = dst
+        G["set_job"](jid, status="done", token=token, files=[])
+    except Exception as e:
+        G["set_job"](jid, status="error", error=str(e)[:300])
+
+
+def serve_preview(handler, token):
+    p = PREVIEWS.get(token)
+    if not p or not p.exists():
+        handler.send_error(404)
+        return
+    size = p.stat().st_size
+    rng = handler.headers.get("Range", "")
+    start, end = 0, size - 1
+    m = re.match(r"bytes=(\d*)-(\d*)", rng)
+    if m:
+        if m.group(1):
+            start = int(m.group(1))
+        if m.group(2):
+            end = min(int(m.group(2)), size - 1)
+        elif not m.group(1):
+            start = 0
+    handler.send_response(206 if m else 200)
+    handler.send_header("Content-Type", "video/mp4")
+    handler.send_header("Accept-Ranges", "bytes")
+    handler.send_header("Content-Length", str(end - start + 1))
+    if m:
+        handler.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+    handler.end_headers()
+    with open(p, "rb") as f:
+        f.seek(start)
+        left = end - start + 1
+        while left > 0:
+            chunk = f.read(min(65536, left))
+            if not chunk:
+                break
+            try:
+                handler.wfile.write(chunk)
+            except Exception:
+                break
+            left -= len(chunk)
+
+
+def _srt_time(s):
+    ms = int(round(s * 1000))
+    return f"{ms//3600000:02d}:{ms//60000%60:02d}:{ms//1000%60:02d},{ms%1000:03d}"
+
+
+def _srt_secs(t):
+    h, m, rest = t.split(":")
+    sec, ms = rest.replace(".", ",").split(",")
+    return int(h) * 3600 + int(m) * 60 + int(sec) + int(ms) / 1000
+
+
+def _make_srt(src, ranges, dst):
+    txt = Path(src).read_text(encoding="utf-8", errors="replace")
+    cues = re.findall(r"(\d+:\d+:\d+[,.]\d+)\s*-->\s*(\d+:\d+:\d+[,.]\d+)\s*\n(.*?)(?=\n\s*\n|\Z)", txt, re.S)
+    out, n, offset = [], 1, 0.0
+    for a, b in ranges:
+        for cs, ce, body in cues:
+            s, e = _srt_secs(cs), _srt_secs(ce)
+            if e <= a or s >= b:
+                continue
+            s2, e2 = max(s, a) - a + offset, min(e, b) - a + offset
+            out.append(f"{n}\n{_srt_time(s2)} --> {_srt_time(e2)}\n{body.strip()}\n")
+            n += 1
+        offset += b - a
+    Path(dst).write_text("\n".join(out), encoding="utf-8")
+
+
+def _final_encode(jid, src, dst, fmt, dur, max_mb, vf, enhance_voice):
+    af = G["audio_filter"](False, enhance_voice, [], 0) if enhance_voice else ""
+    if fmt == "mp3":
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)] + (["-af", af] if af else []) + ["-vn", "-ac", "1", "-b:a", "96k", str(dst)]
+        rc, out = G["run_cmd"](cmd)
+        if rc != 0:
+            raise RuntimeError("Audio encode failed: " + out[-120:])
+        return
+    scale = None
+    v_kbps = None
+    a_kbps = 48 if dur > 2400 else 64 if dur > 600 else 96
+    if max_mb:
+        total = (float(max_mb) * 0.94 * 8192.0) / max(dur, 5)  # 6% safety margin
+        v_kbps = max(70, int(total - a_kbps))
+    for attempt in range(3):
+        if v_kbps:
+            h = 1080 if v_kbps >= 2500 else 720 if v_kbps >= 1100 else 540 if v_kbps >= 600 else 480 if v_kbps >= 330 else 360
+            scale = f"scale=-2:'min({h},ih)'"
+        vfs = ",".join(x for x in [scale, vf] if x)
+        vopts = (["-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps*1.2)}k", "-bufsize", f"{v_kbps*2}k", "-preset", "medium"]
+                 if v_kbps else ["-crf", "22", "-preset", "veryfast"])
+        cmd = (["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)] + (["-vf", vfs] if vfs else []) + ["-c:v", "libx264", "-pix_fmt", "yuv420p"] + vopts
+               + (["-af", af] if af else []) + ["-c:a", "aac", "-b:a", f"{a_kbps}k", "-ac", "1" if a_kbps <= 64 else "2", "-movflags", "+faststart", str(dst)])
+        rc, out = G["run_cmd"](cmd, jid)
+        if rc != 0:
+            raise RuntimeError("Encode failed: " + out[-160:])
+        if not max_mb:
+            return
+        mb = dst.stat().st_size / 1048576
+        if mb <= max_mb:
+            return
+        v_kbps = max(60, int(v_kbps * (max_mb / mb) * 0.93))
+        G["log_job"](jid, f"{mb:.0f}MB > {max_mb}MB, retrying smaller...")
+
+
+def worker_export(jid, p):
+    try:
+        url = p["url"]
+        out_root = Path(p.get("out_dir") or default_output_dir())
+        proj = G["safe_name"](p.get("project") or "clips")[:50] or "clips"
+        out_dir = out_root / proj
+        out_dir.mkdir(parents=True, exist_ok=True)
+        tmp = out_dir / f"__tmp_{jid}"
+        tmp.mkdir(exist_ok=True)
+        fmt = "mp3" if p.get("fmt") == "mp3" else "mp4"
+        max_mb = int(p.get("max_mb") or 0)
+        pad_a, pad_b = float(p.get("pad_start", 0.6)), float(p.get("pad_end", 0.9))
+        clips = p.get("clips") or []
+        sub_src = None
+        if fmt == "mp4" and p.get("burn_captions"):
+            sd = tmp / "subs"
+            sd.mkdir(exist_ok=True)
+            G["log_job"](jid, "Fetching subtitles...")
+            G["run_cmd"](["yt-dlp", "--skip-download", "--write-auto-sub", "--write-sub", "--sub-lang", "hi,en", "--convert-subs", "srt", "-o", str(sd / "cap.%(ext)s"), "--", url], jid)
+            s = list(sd.glob("*.srt"))
+            sub_src = s[0] if s else None
+        made = []
+        for i, c in enumerate(clips, 1):
+            ranges = _ranges(c.get("ranges"))
+            if not ranges:
+                continue
+            ranges[0] = (max(0, ranges[0][0] - pad_a), ranges[0][1])
+            ranges[-1] = (ranges[-1][0], ranges[-1][1] + pad_b)
+            dur = sum(b - a for a, b in ranges)
+            label = G["safe_name"](c.get("label") or f"clip_{i}")[:60]
+            G["log_job"](jid, f"[{i}/{len(clips)}] {label} ({dur/60:.1f} min)")
+            height = 1080 if (max_mb == 0 or dur < 900) else 720
+            files = _fetch_ranges(jid, url, ranges, tmp, f"c{i}", height)
+            joined = tmp / f"joined_{i}.mp4"
+            _concat(jid, files, joined)
+            vf_sub = None
+            if sub_src:
+                vf_sub = tmp / f"clip_{i}.srt"
+                _make_srt(sub_src, ranges, vf_sub)
+            vf = G["build_video_filter"](watermark=p.get("watermark", ""), fade_edges=bool(p.get("fade_edges")), sub_path=vf_sub)
+            ext = "mp3" if fmt == "mp3" else "mp4"
+            dst = out_dir / f"{i:02d}_{label}.{ext}"
+            k = 1
+            while dst.exists():
+                dst = out_dir / f"{i:02d}_{label}_{k}.{ext}"
+                k += 1
+            _final_encode(jid, joined, dst, fmt, dur, max_mb, vf, bool(p.get("enhance_voice", True)))
+            joined.unlink(missing_ok=True)
+            pk = c.get("package") or {}
+            lines = [f"TITLE: {pk.get('title','')}", "", "DESCRIPTION:", pk.get("description", ""), "", "TAGS: " + ", ".join(pk.get("tags") or []),
+                     "", f"HOOK: {pk.get('hook','')}", f"WHY CUT: {pk.get('why_cut','')}", f"WHY RE-UPLOAD: {pk.get('why_reupload','')}",
+                     f"SOURCE: {url}", "RANGES: " + " + ".join(f"{_fmt(a)[:-4]}-{_fmt(b)[:-4]}" for a, b in ranges)]
+            dst.with_suffix(".txt").write_text("\n".join(lines), encoding="utf-8")
+            mb = dst.stat().st_size / 1048576
+            made.append({"name": dst.name, "path": str(dst), "mb": round(mb, 1), "label": label, "minutes": round(dur / 60, 1)})
+            G["set_job"](jid, files_done=made)
+            G["log_job"](jid, f"✓ {dst.name} · {mb:.1f} MB")
+        (out_dir / "_package.json").write_text(json.dumps({"source": url, "clips": made, "created": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=2, ensure_ascii=False), encoding="utf-8")
+        shutil.rmtree(tmp, ignore_errors=True)
+        G["set_job"](jid, status="done", files=[m["name"] for m in made], out_dir=str(out_dir), results=made)
+    except Exception as e:
+        G["set_job"](jid, status="error", error=str(e)[:400])
+
+
+def start_job(target, *args):
+    jid = uuid.uuid4().hex[:8]
+    with G["JOBS_LOCK"]:
+        G["JOBS"][jid] = {"status": "running", "logs": [], "updated_ts": time.time()}
+    threading.Thread(target=target, args=(jid,) + args, daemon=True).start()
+    return jid

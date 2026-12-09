@@ -817,6 +817,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
 
+        if parsed.path.startswith("/pv/"):
+            clipstudio.serve_preview(self, parsed.path.split("/")[-1].split(".")[0])
+            return
         ok, locked = self._pin_check()
         if locked:
             self._json({"error": "Too many failed PIN attempts. Try again in 5 minutes."}, 429)
@@ -832,6 +835,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "ffprobe": bool(shutil.which("ffprobe")),
                 "lan_url": f"http://{get_lan_ip()}:{PORT}",
                 "sync_root": str(SYNC_ROOT),
+                "output_dir": str(clipstudio.default_output_dir()),
                 "channel_url": CFG.get("channel_url", ""),
                 "has_gemini_key": bool(CFG.get("gemini_api_key")),
                 "scout_enabled": bool(CFG.get("scout_enabled")),
@@ -1126,6 +1130,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 JOBS[jid] = {"status": "running", "logs": ["Checking render package..."], "updated_ts": time.time()}
             threading.Thread(target=worker_render_pkg, args=(jid, str(body.get("filename", ""))), daemon=True).start()
             self._json({"job_id": jid})
+        elif parsed.path == "/api/clip_preview":
+            if not is_valid_youtube_url(body.get("url", "")):
+                self._json({"error": "Invalid YouTube URL"}, 400)
+                return
+            self._json({"job_id": clipstudio.start_job(clipstudio.worker_preview, body["url"], body.get("ranges"), body.get("mode", "edges"))})
+        elif parsed.path == "/api/clip_export":
+            if not is_valid_youtube_url(body.get("url", "")):
+                self._json({"error": "Invalid YouTube URL"}, 400)
+                return
+            self._json({"job_id": clipstudio.start_job(clipstudio.worker_export, body)})
+        elif parsed.path == "/api/set_output":
+            try:
+                self._json({"ok": True, "output_dir": clipstudio.set_output_dir(body.get("path", ""))})
+            except Exception as e:
+                self._json({"error": f"Cannot use this folder: {e}"}, 400)
+        elif parsed.path == "/api/pick_folder":
+            d = clipstudio.pick_folder()
+            if d:
+                try:
+                    d = clipstudio.set_output_dir(d)
+                except Exception as e:
+                    self._json({"error": str(e)}, 400)
+                    return
+            self._json({"output_dir": d})
         elif parsed.path == "/api/change_pin":
             np = str(body.get("new_pin", "")).strip()
             if len(np) < 6 or not np.isalnum():
@@ -1161,6 +1189,9 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
+
+import clipstudio  # noqa: E402
+clipstudio.init(globals())
 
 if __name__ == "__main__":
     lan = CFG.get("lan_mode") is True

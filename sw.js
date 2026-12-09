@@ -1,8 +1,8 @@
-const CACHE_NAME = 'ssiro-yt-os-v108';
+const CACHE_NAME = 'ssiro-yt-os-v109';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
-  './styles/main.css?v=108',
-  './js/00-lock.js?v=108', './js/01-state-sync.js?v=108', './js/02-utils-analytics.js?v=108', './js/03-ai-youtube-bridge.js?v=108', './js/04-thumbnail-engine.js?v=108',
-  './js/05-comment-repurpose-nav.js?v=108', './js/06-views-core.js?v=108', './js/07-views-studio.js?v=108', './js/07b-planner.js?v=108', './js/07c-poster.js?v=108', './js/07d-research.js?v=108', './js/08-app-init.js?v=108',
+  './styles/main.css?v=109',
+  './js/00-lock.js?v=109', './js/01-state-sync.js?v=109', './js/02-utils-analytics.js?v=109', './js/03-ai-youtube-bridge.js?v=109', './js/04-thumbnail-engine.js?v=109',
+  './js/05-comment-repurpose-nav.js?v=109', './js/06-views-core.js?v=109', './js/07-views-studio.js?v=109', './js/07b-planner.js?v=109', './js/07c-poster.js?v=109', './js/07d-research.js?v=109', './js/07e-clipstudio.js?v=109', './js/08-app-init.js?v=109',
   './vendor/tailwind.min.css', './vendor/chart.umd.min.js', './vendor/lucide.min.js', './fonts/Khand-Bold.ttf', './fonts/Teko-Bold.ttf', './fonts/poppins-devanagari-400-normal.woff2', './fonts/poppins-devanagari-500-normal.woff2', './fonts/poppins-devanagari-600-normal.woff2', './fonts/poppins-latin-400-normal.woff2', './fonts/poppins-latin-500-normal.woff2', './fonts/poppins-latin-600-normal.woff2'];
 
 self.addEventListener('install', (e) => {

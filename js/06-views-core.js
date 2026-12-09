@@ -1426,6 +1426,8 @@ function renderClipperView() {
 
     </div>
 
+    ${typeof csHtml === 'function' ? csHtml() : ''}
+
     <!-- PC ENGINE (:5050) LIVE BRIDGE -->
     <div class="bento-card p-4 space-y-2.5 border-emerald-200">
       <div class="flex flex-wrap items-center justify-between gap-2">
