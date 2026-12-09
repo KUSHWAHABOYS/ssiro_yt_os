@@ -564,7 +564,9 @@ function applyVideoStatsAndHealth(videos = state.videos) {
 }
 let __healthRefreshRunning = false;
 async function refreshVideoHealthAnalytics({ force = false } = {}) {
-  if (__healthRefreshRunning || !analyticsTokenReady() || !state.videos?.length) return false;
+  if (__healthRefreshRunning) return false;
+  if (!analyticsTokenReady()) { state.imprError = 'Google login expired — reconnect'; return false; }
+  if (!state.videos?.length) { state.imprError = 'no videos synced'; return false; }
   const chId = state.selectedChannel;
   const prev = state.videoStats?.[chId];
   if (!force && prev?.at && Date.now() - prev.at < 12 * 3600000) return false;
@@ -598,6 +600,7 @@ async function refreshVideoHealthAnalytics({ force = false } = {}) {
     return true;
   } catch (e) {
     console.warn('health analytics', e);
+    state.imprError = e.message === 'auth' ? 'Google login expired — reconnect' : String(e.message || e).slice(0, 120);
     return false;
   } finally { __healthRefreshRunning = false; }
 }
