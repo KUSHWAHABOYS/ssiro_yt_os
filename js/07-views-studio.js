@@ -2589,7 +2589,8 @@ function renderAutopilotView() {
     <div class="bento-card p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-bold text-ink">AI Keys (${active.length} active)</h2>
+          <h2 class="text-sm font-bold text-ink">AI Keys (${state.providers.filter(p => p.apiKey && p.status === 'ok').length} working)</h2>
+          <button id="testAllProvBtn" class="mt-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-ink text-white">Test all keys</button>
 
         </div>
       </div>
@@ -2602,7 +2603,7 @@ function renderAutopilotView() {
                 <div class="text-[13px] font-bold text-ink truncate">${escapeHtml(p.name)}</div>
                 <div class="text-[11px] text-muted truncate">${escapeHtml(p.model)}</div>
               </div>
-              <span class="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold ${p.apiKey ? 'text-emerald-700' : 'text-muted'}"><span class="w-1.5 h-1.5 rounded-full ${p.apiKey ? 'bg-emerald-500' : 'bg-stone-300'}"></span>${p.apiKey ? 'Active' : 'Off'}</span>
+              ${(() => { const c = !p.apiKey ? ['text-muted', 'bg-stone-300', 'No key'] : p.status === 'ok' ? ['text-emerald-700', 'bg-emerald-500', 'Working'] : p.status === 'warn' ? ['text-crimson', 'bg-red-500', 'Error'] : ['text-amber-700', 'bg-amber-400', 'Untested']; return `<span data-prov-status="${p.id}" class="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold ${c[0]} ${p.status === 'warn' ? 'cursor-pointer underline' : ''}"><span class="w-1.5 h-1.5 rounded-full ${c[1]}"></span>${c[2]}</span>`; })()}
             </div>
             <div class="flex gap-1.5">
               <input data-key-prov="${p.id}" type="password" value="${escapeHtml(p.apiKey)}" placeholder="API key" class="prov-key-input flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-warmborder text-xs focus:outline-none focus:border-ink" />

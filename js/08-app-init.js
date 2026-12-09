@@ -21,7 +21,7 @@ function lightenInlineImages(html) {
   return html.replace(/src="(data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]{20000,})"/g, (m, d) => `src="${dataUrlToBlobUrl(d)}"`);
 }
 
-const APP_VERSION = 'v91';
+const APP_VERSION = 'v92';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -3238,12 +3238,15 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
       } catch (err) {
         p.status = 'warn';
         saveState();
-        showToast(`${p.name} Key Error: ${err.message.slice(0, 70)}`, 'error');
+        p.err = { status: err.status || 0, msg: String(err.message || '').slice(0, 160) }; saveState();
+        showToast(`${p.name}: key problem`, 'error'); try { showProviderFix(p, err); } catch (e) {}
       }
       renderAll();
     });
   });
 
+  document.getElementById('testAllProvBtn')?.addEventListener('click', e => withButtonLoading(e.currentTarget, 'Testing…', testAllProviders));
+  document.querySelectorAll('[data-prov-status]').forEach(el => el.addEventListener('click', () => { const p = state.providers.find(x => x.id === el.getAttribute('data-prov-status')); if (p?.status === 'warn') showProviderFix(p, p.err || {}); }));
   document.getElementById('syncConnectBtn')?.addEventListener('click', connectSyncAccount);
   document.getElementById('syncOffBtn')?.addEventListener('click', () => { if (confirm('Remove Sync account from this device?')) disconnectSyncAccount(); });
   document.getElementById('appLockBtn')?.addEventListener('click', openLockSettings);

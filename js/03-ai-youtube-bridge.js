@@ -248,15 +248,16 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
         done = true;
         clearTimeout(hedgeTimer);
         outer.abort(); // cancel slower parallel calls
-        prov.status = 'ok';
+        prov.status = 'ok'; prov.err = null;
         markProviderResult(prov, true, performance.now() - t0);
         addLog('Master Manager', `Routed [${taskType}] to ${prov.name} (${prov.model}) in ${((performance.now() - t0) / 1000).toFixed(1)}s`, 'emerald');
         resolve({ text: content, providerUsed: `${prov.name} (${prov.model})` });
       }).catch((err) => {
         running--;
         if (done) return;
-        prov.status = 'warn';
+        prov.status = 'warn'; prov.err = { status: err.status || 0, msg: String(err.message || '').slice(0, 160) };
         markProviderResult(prov, false, 0, err.status || 0);
+        if ([401, 402, 403].includes(err.status) && !(window.__provPop ||= {})[prov.id]) { window.__provPop[prov.id] = 1; try { saveState(); showProviderFix(prov, err); } catch (e) {} }
         errors.push(`${prov.name}: ${err.message}`);
         addLog('Master Manager', `${prov.name} failed (${String(err.message).slice(0, 80)}), switching...`, 'amber');
         clearTimeout(hedgeTimer);
@@ -1631,3 +1632,35 @@ function renderSeoRevenueChart(canvasId, videos, activeVideoId, nicheKey, curren
 }
 
 
+
+
+// ===== API key health: plain-language fix popup (shown only when a key fails) =====
+const PROV_LINKS = { openrouter: 'https://openrouter.ai/keys', gemini: 'https://aistudio.google.com/apikey', groq: 'https://console.groq.com/keys', nvidia: 'https://build.nvidia.com', github: 'https://github.com/settings/tokens', openai: 'https://platform.openai.com/api-keys' };
+function providerFix(p, err) {
+  const st = err?.status ?? 0, msg = String(err?.message || err?.msg || '');
+  if (st === 401 || /invalid.*key|api key not valid|user not found/i.test(msg)) return ['Key is wrong or deleted', ['Open the key page and create a NEW key', 'Copy it fully (no spaces) and paste it here', 'Press Save']];
+  if (st === 402) return ['No credit on this account', ['Add a small credit on the provider site, or', 'Use a different provider key', 'Then press Save again']];
+  if (st === 403) return ['Key blocked or no permission', ['Check the key is enabled and not restricted', 'Create a fresh key and Save it', p.id === 'gemini' ? 'In Google AI Studio make sure the key has Gemini API access' : 'Check your account is not suspended']];
+  if (st === 429) return ['Free limit reached for now', ['Wait 1 minute and test again', 'Daily free quota resets automatically', 'Other keys keep working meanwhile']];
+  if (st === 404) return ['Model not available', ['Press Save again: the app picks a working model', p.id === 'openrouter' ? 'OpenRouter: open openrouter.ai/settings/privacy and allow free models' : 'If it repeats, create a new key']];
+  if (st === 0 || /timeout|network|failed to fetch/i.test(msg)) return ['Could not reach the server', ['Check internet / turn off VPN or ad-blocker', 'Try again in a minute']];
+  return ['Unexpected error', ['Press Save to retest', 'If it repeats, create a new key']];
+}
+function showProviderFix(p, err) {
+  const [title, steps] = providerFix(p, err), link = PROV_LINKS[p.id];
+  openModal(p.name + ' · ' + title, `<div class="space-y-2 text-xs text-ink">
+    <ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol>
+    <div class="text-[10px] text-muted break-words">${escapeHtml(String(err?.message || err?.msg || '').replace(/(sk-|AIza|gsk_|nvapi-|ghp_)[\w-]+/g, '•••').slice(0, 140))}</div>
+    <div class="flex gap-2 pt-1">${link ? `<a href="${link}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-ink text-white text-[11px] font-bold">Get new key</a>` : ''}<button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div></div>`);
+}
+async function testAllProviders() {
+  const list = state.providers.filter(p => p.apiKey);
+  const res = await Promise.all(list.map(async p => {
+    try { await autoDiscoverBestFreeModel(p); await callSingleProvider(p, 'Reply with OK.', 'Say OK'); p.status = 'ok'; p.err = null; return null; }
+    catch (e) { p.status = 'warn'; p.err = { status: e.status || 0, msg: String(e.message || '').slice(0, 160) }; return [p, e]; }
+  }));
+  saveState(); renderAll();
+  const bad = res.filter(Boolean);
+  if (!bad.length) { showToast('✓ All ' + list.length + ' keys working'); return; }
+  openModal(bad.length + ' key problem' + (bad.length > 1 ? 's' : ''), bad.map(([p, e]) => { const [t, st] = providerFix(p, e); return `<div class="mb-3 text-xs"><div class="font-bold text-crimson">${escapeHtml(p.name)}: ${escapeHtml(t)}</div><ol class="list-decimal pl-4">${st.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol></div>`; }).join('') + '<button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button>');
+}
