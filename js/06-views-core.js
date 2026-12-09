@@ -155,7 +155,7 @@ function renderDashboardView() {
       <div class="bento-card p-4">
         <div class="text-[11px] font-medium text-muted">Channel Avg CTR</div>
         <div class="mt-1 flex items-baseline gap-2">
-          <span class="text-2xl font-extrabold text-ink">${avgCtr}</span>${avgCtr === '—' ? '<span class="text-[10px] text-muted">needs Analytics</span>' : ''}
+          <span class="text-2xl font-extrabold text-ink">${avgCtr}</span>${avgCtr === '—' ? `<span class="text-[10px] text-muted">${escapeHtml(state.imprError ? 'API: ' + state.imprError : 'needs Analytics')}</span>` : ''}
         </div>
       </div>
       <div class="bento-card p-4">

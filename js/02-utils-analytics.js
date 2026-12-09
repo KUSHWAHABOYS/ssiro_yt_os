@@ -308,10 +308,11 @@ const AN_IMPR = 'videoThumbnailImpressions,videoThumbnailImpressionsClickRate';
 async function ytAnalyticsWithImpr(params) {
   try {
     const rows = await ytAnalyticsQuery({ ...params, metrics: `${AN_BASE},${AN_IMPR}` });
-    normCtrValues(rows);
+    normCtrValues(rows); state.imprError = '';
     return { rows, impr: true };
   } catch (e) {
     if (e.message === 'auth') throw e;
+    state.imprError = String(e.message || e).slice(0, 120);
   }
   const rows = await ytAnalyticsQuery({ ...params, metrics: AN_BASE });
   rows.forEach(r => { r._ctr = null; });
