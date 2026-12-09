@@ -1995,6 +1995,17 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
   const log = (kind, reply) => { sm.modLogs = [{ viewer: author, comment: msg, reply, kind }, ...(sm.modLogs || [])].slice(0, 60); };
   const auto = sm.mode === 'auto' && !test;
 
+  // 0) Fixed answers (UPI, links…) — sent exactly as saved, never written by AI; skipped for abuse or messages carrying links
+  const low = msg.toLowerCase();
+  if (!LIVE_ABUSE.test(msg) && !/https?:\/\//i.test(msg)) for (const ln of String(sm.quickText || '').split('\n')) {
+    const i = ln.indexOf('=>'); if (i < 1) continue;
+    const keys = ln.slice(0, i).split(',').map(s => s.trim().toLowerCase()).filter(Boolean), ans = ln.slice(i + 2).trim();
+    if (ans && keys.some(k => low.includes(k))) {
+      const reply = `@${author} ${ans}`.slice(0, 190);
+      if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('quick', reply); } else queue({ kind: 'link', reply });
+      return;
+    }
+  }
   // 1) Abuse / promo spam → warn; repeat → timeout (only with your approval unless Auto-Timeout is ticked)
   if (LIVE_ABUSE.test(msg) || LIVE_PROMO.test(msg)) {
     sm.strikes[author] = (sm.strikes[author] || 0) + 1;
@@ -2007,17 +2018,6 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
       if (auto) { await smPostChat(warn); log('warn', warn); } else queue({ kind: 'warn', reply: warn });
     }
     return;
-  }
-  // 1b) Fixed answers (UPI, links…) — sent exactly as saved, never written by AI
-  const low = msg.toLowerCase();
-  for (const ln of String(sm.quickText || '').split('\n')) {
-    const i = ln.indexOf('=>'); if (i < 1) continue;
-    const keys = ln.slice(0, i).split(',').map(s => s.trim().toLowerCase()).filter(Boolean), ans = ln.slice(i + 2).trim();
-    if (ans && keys.some(k => low.includes(k))) {
-      const reply = `@${author} ${ans}`.slice(0, 190);
-      if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('quick', reply); } else queue({ kind: 'link', reply });
-      return;
-    }
   }
   // 2) Only real questions / link requests get an answer (saves quota, no chat flooding)
   if (!LIVE_QUESTION.test(msg)) return;
