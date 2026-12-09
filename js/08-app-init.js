@@ -3251,13 +3251,14 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   document.getElementById('syncOffBtn')?.addEventListener('click', () => { if (confirm('Remove Sync account from this device?')) disconnectSyncAccount(); });
   document.getElementById('appLockBtn')?.addEventListener('click', openLockSettings);
   const syncNow = document.getElementById('syncNowBtn');
-  if (syncNow) { paintSyncBtn(); syncNow.addEventListener('click', async () => { syncNow.textContent = 'Syncing…'; syncNow.className = 'px-3 py-1 rounded-full text-[10px] font-bold text-white bg-amber-500'; SYNC.warned = false; SYNC.err = ''; MEDIA_SYNC.err = ''; try { await cloudSyncPull({ silent: false }); const m = syncMeta(); setSyncMeta({ pushedAt: 0 }); if (!m.at) setSyncMeta({ at: Date.now() }); await cloudSyncPush(); const mm = mMeta(); setMMeta({ pushedAt: 0 }); if (!mm.at) setMMeta({ at: Date.now() }); await cloudMediaPush(); } catch (e) { SYNC.err = SYNC.err || 'Failed'; } if (!(SYNC.err || MEDIA_SYNC.err)) SYNC.okAt = Date.now(); paintSyncBtn(); showToast(SYNC.err || MEDIA_SYNC.err ? '⚠ ' + (SYNC.err || MEDIA_SYNC.err) : `☁ Synced · photos ${(state.thumbLab.hostBank || []).length}/${MEDIA_SYNC.cloud ?? '?'}`, SYNC.err || MEDIA_SYNC.err ? 'error' : undefined); }); }
+  if (syncNow) { paintSyncBtn(); syncNow.addEventListener('click', async () => { syncNow.textContent = 'Syncing…'; syncNow.className = 'px-3 py-1 rounded-full text-[10px] font-bold text-white bg-amber-500'; SYNC.warned = false; SYNC.authBad = false; SYNC.blocked = false; SYNC.err = ''; MEDIA_SYNC.err = ''; try { await cloudSyncPull({ silent: false }); const m = syncMeta(); setSyncMeta({ pushedAt: 0 }); if (!m.at) setSyncMeta({ at: Date.now() }); await cloudSyncPush(); const mm = mMeta(); setMMeta({ pushedAt: 0 }); if (!mm.at) setMMeta({ at: Date.now() }); await cloudMediaPush(); } catch (e) { SYNC.err = SYNC.err || String(e.message || 'Failed'); } if (!(SYNC.err || MEDIA_SYNC.err)) SYNC.okAt = Date.now(); paintSyncBtn(); showToast(SYNC.err || MEDIA_SYNC.err ? '⚠ ' + (SYNC.err || MEDIA_SYNC.err) : `☁ Synced · photos ${(state.thumbLab.hostBank || []).length}/${MEDIA_SYNC.cloud ?? '?'}`, SYNC.err || MEDIA_SYNC.err ? 'error' : undefined); }); }
   const saveOauth = document.getElementById('saveOauthBtn');
   if (saveOauth) saveOauth.addEventListener('click', () => {
     state.oauth.clientId = document.getElementById('oauthClientIdInput').value.trim();
     state.oauth.clientSecret = (document.getElementById('oauthSecretInput')?.value || '').trim();
     state.oauth.accessToken = document.getElementById('oauthTokenInput').value.trim();
     state.oauth.connected = Boolean(state.oauth.accessToken);
+    SYNC.authBad = false; SYNC.blocked = false; SYNC.err = '';
     saveState();
     showToast(state.oauth.connected ? 'OAuth Client ID & Token saved!' : 'OAuth Client ID saved (click Google Auth to sign in)!');
     addLog('Security', 'Updated local Google OAuth 2.0 configuration', 'emerald');

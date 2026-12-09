@@ -993,8 +993,11 @@ async function syncAccessToken() {
   if (SYNC_TOK.at && Date.now() < SYNC_TOK.exp - 120000) return SYNC_TOK.at;
   const a = syncAuth(), rt = vdec(a.rt || '', 'sync_rt');
   if (!rt) throw new Error('no-sync-account');
+  const cid = String(state.oauth?.clientId || '').trim();
+  const csec = String(state.oauth?.clientSecret || '').trim();
+  if (!cid || !csec) throw new Error('Add OAuth Client ID + Secret first');
   const r = await __origFetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: state.oauth.clientId, client_secret: state.oauth.clientSecret, refresh_token: rt, grant_type: 'refresh_token' }) });
+    body: new URLSearchParams({ client_id: cid, client_secret: csec, refresh_token: rt, grant_type: 'refresh_token' }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.access_token) throw new Error('sync token: ' + (j.error || r.status));
   SYNC.authBad = false;
@@ -1003,15 +1006,17 @@ async function syncAccessToken() {
 }
 function connectSyncAccount() {
   const o = state.oauth;
-  if (!o.clientId || !o.clientSecret) { showToast('Add Client ID + Secret first', 'error'); return; }
+  const cid = String(o.clientId || '').trim();
+  const csec = String(o.clientSecret || '').trim();
+  if (!cid || !csec) { showToast('Add Client ID + Secret first', 'error'); return; }
   if (!window.google?.accounts?.oauth2) { showToast('Google sign-in not loaded', 'error'); return; }
   google.accounts.oauth2.initCodeClient({
-    client_id: o.clientId, scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email', ux_mode: 'popup', select_account: true,
+    client_id: cid, scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email', ux_mode: 'popup', select_account: true,
     callback: async (resp) => {
       if (!resp?.code) { showToast('Sync sign-in cancelled', 'error'); return; }
       try {
         const r = await __origFetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ code: resp.code, client_id: o.clientId, client_secret: o.clientSecret, redirect_uri: 'postmessage', grant_type: 'authorization_code' }) });
+          body: new URLSearchParams({ code: resp.code, client_id: cid, client_secret: csec, redirect_uri: 'postmessage', grant_type: 'authorization_code' }) });
         const j = await r.json();
         if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
         if (!j.refresh_token) throw new Error('No refresh token — remove app access in Google account and retry');
@@ -1046,7 +1051,7 @@ async function driveSyncFileId() {
   const j = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,modifiedTime)&pageSize=1`)).json();
   return j.files?.[0]?.id || '';
 }
-async function cloudSyncPull(opts = {}) { await cloudSyncPullData(opts); try { await cloudMediaPull(); } catch (e) {} }
+async function cloudSyncPull(opts = {}) { await cloudSyncPullData(opts); try { await cloudMediaPull(); } catch (e) {} try { paintSyncBtn(); } catch (e) {} }
 async function cloudSyncPullData({ silent = true } = {}) {
   if (SYNC.busy || !hasSyncAccount() || !hasSyncPass()) { SYNC.ready = true; return; }
   SYNC.busy = true; SYNC.blocked = false; SYNC.err = '';
