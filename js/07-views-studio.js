@@ -1961,12 +1961,20 @@ const SM_VID_CUE = /(वीडियो\s*(बना|बनाई|बनाय�
 const SM_SRC_CUE = /(किताब|पुस्तक|ग्रंथ|book|स्रोत|source|reference|संदर्भ|archive|के\s*अनुसार|लिखा\s*है|लिखते\s*हैं|अनुवाद|translation)/i;
 // ---- Quota-aware live schedule: welcome at start, quiet middle (rotating promos), active ending ----
 function smPhase() {
-  const sm = state.ssiroSmart, el = (Date.now() - (sm.startedAt || Date.now())) / 60000, tot = Number(sm.liveMins) || 120;
-  return el < 8 ? 'start' : el >= tot - 15 ? 'end' : 'mid';
+  const sm = state.ssiroSmart;
+  if (sm.endAt) return 'end';
+  return (Date.now() - (sm.startedAt || Date.now())) / 60000 < 8 ? 'start' : 'mid';
+}
+// Host says he is closing the live (voice) or taps 🏁 → active ending phase
+const SM_END_CUE = /((लाइव|live)\s*(को\s*)?(अब\s*)?(समाप्त|खत्म|ख़त्म|end|khatam|samapt)|(समाप्त|खत्म|ख़त्म)\s*(करने|करते|करता|करूँगा|करूंगा)|क्लोजिंग|closing\s*(remark|word)|अंतिम\s*सवाल|आख़िरी\s*सवाल|last\s*question)/i;
+function smEndNow() {
+  const sm = state.ssiroSmart; if (!sm.running || sm.endAt) return;
+  sm.endAt = Date.now(); if (sm.sched) { sm.sched.e1 = 0; sm.sched.e3 = 0; }
+  showToast('Ending mode on'); smScheduled(); smRerender();
 }
 function smScheduled() {
-  const sm = state.ssiroSmart, sc = sm.sched = sm.sched || { w: 0, wAt: 0, pAt: 0, pi: 0, e1: 0, e2: 0, e3: 0 };
-  const el = (Date.now() - (sm.startedAt || Date.now())) / 60000, tot = Number(sm.liveMins) || 120, ph = smPhase();
+  const sm = state.ssiroSmart, sc = sm.sched = sm.sched || { w: 0, wAt: 0, pAt: 0, pi: 0, e1: 0, e3: 0 };
+  const el = (Date.now() - (sm.startedAt || Date.now())) / 60000, ph = smPhase();
   const names = [...new Set((sm.greeters || []).slice(-6))].slice(-3).map(n => '@' + n).join(' ');
   const send = (t) => smEmit('promo', '⏰ Schedule', '', t);
   if (ph === 'start' && sc.w < 3 && Date.now() - sc.wAt > (sc.w ? 170000 : 15000)) {
@@ -1977,11 +1985,10 @@ function smScheduled() {
     sc.w++;
   }
   const promos = String(sm.promoText || '').split('\n').map(s => s.trim()).filter(Boolean);
-  if (ph !== 'start' && promos.length && el > 12 && Date.now() - sc.pAt > 25 * 60000) { sc.pAt = Date.now(); send(promos[sc.pi++ % promos.length].slice(0, 190)); }
+  if (ph === 'mid' && promos.length && el > 12 && Date.now() - sc.pAt > 25 * 60000) { sc.pAt = Date.now(); send(promos[sc.pi++ % promos.length].slice(0, 190)); }
   if (ph === 'end') {
-    if (!sc.e1 && el >= tot - 12) { sc.e1 = 1; send('⏳ लाइव अब समापन की ओर है — जिन्हें कोई सवाल पूछना है, अभी पूछ लें 🙏'); }
-    if (!sc.e2 && el >= tot - 4) { sc.e2 = 1; send('🙏 अंतिम सवाल अभी कमेंट में लिख दें, हम कोशिश करेंगे सबका जवाब दें।'); }
-    if (!sc.e3 && el >= tot - 0.5) { sc.e3 = 1; send(`❤️ ${names} और सभी साथियों का बहुत-बहुत धन्यवाद! चैनल सब्सक्राइब करें, शेयर करें। जय हिंद 🙏`.replace(/\s+/g, ' ')); }
+    if (!sc.e1) { sc.e1 = 1; send('⏳ लाइव अब समापन की ओर है — जिन्हें कोई सवाल पूछना है, अभी कमेंट में लिख दें 🙏'); }
+    if (!sc.e3 && Date.now() - sm.endAt > 4 * 60000) { sc.e3 = 1; send(`❤️ ${names} और सभी साथियों का बहुत-बहुत धन्यवाद! चैनल सब्सक्राइब करें, शेयर करें। जय हिंद 🙏`.replace(/\s+/g, ' ')); }
   }
 }
 function smEmit(kind, viewer, comment, reply) {
@@ -1999,6 +2006,7 @@ async function smArchiveRefs(terms) {
 async function smHandleSpeech(spoken) {
   const sm = state.ssiroSmart; sm.voiceLinks = sm.voiceLinks || {};
   const ctx = `${sm.lastSpoken || ''} ${spoken}`.trim(); sm.lastSpoken = ctx.slice(-350);
+  if (SM_END_CUE.test(spoken)) smEndNow();
   const now = Date.now();
   // 1) own video
   const cue = SM_VID_CUE.test(spoken);
@@ -2171,7 +2179,7 @@ function smStart() {
   const sm = state.ssiroSmart;
   if (!sm.liveChatId || !smToken()) { showToast('Detect live first', 'info'); return; }
   stopSsiroSmartLoops();
-  sm.running = true; sm.skipBacklog = true; sm.nextPageToken = ''; sm.voiceLinks = {}; sm.startedAt = Date.now(); sm.sched = null; sm.greeters = [];
+  sm.running = true; sm.skipBacklog = true; sm.nextPageToken = ''; sm.voiceLinks = {}; sm.startedAt = Date.now(); sm.endAt = 0; sm.sched = null; sm.greeters = [];
   smLoop();
   if (sm.voiceListen) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -2222,10 +2230,7 @@ function renderSsiroSmartView() {
             <label class="text-[10px] font-bold uppercase text-muted block mb-1">Live URL or ID</label>
             <input id="smLiveVideoIn" type="text" value="${escapeHtml(sm.liveVideoInput)}" placeholder="Paste Live Video URL or ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           </div>
-          <div class="grid grid-cols-2 gap-2">
-            <select id="smMinsSel" class="px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[60, 90, 120, 180, 240].map(m => `<option value="${m}" ${Number(sm.liveMins) === m ? 'selected' : ''}>Live ~${m} min</option>`).join('')}</select>
-            <select id="smBudgetSel" class="px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[3000, 5000, 7000].map(m => `<option value="${m}" ${Number(sm.quotaBudget) === m ? 'selected' : ''}>Quota ${m}</option>`).join('')}</select>
-          </div>
+          <select id="smBudgetSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[3000, 5000, 7000].map(m => `<option value="${m}" ${Number(sm.quotaBudget) === m ? 'selected' : ''}>Live quota budget ${m}</option>`).join('')}</select>
           <div>
             <label class="text-[10px] font-bold uppercase text-muted block mb-1">Promo Lines (rotate ~25 min)</label>
             <textarea id="smPromoIn" rows="2" placeholder="WhatsApp channel: https://...&#10;Our 2nd channel: https://..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.promoText || '')}</textarea>
@@ -2250,6 +2255,7 @@ function renderSsiroSmartView() {
           <button id="smToggleRunBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold ${sm.running ? 'bg-zinc-800 text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">
             ${sm.running ? '⏹ Stop Live Bot' : '▶ Start Live Bot'}
           </button>
+          ${sm.running ? `<button id="smEndNowBtn" class="w-full py-2 rounded-xl text-xs font-bold ${sm.endAt ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-white border border-warmborder text-ink'}">${sm.endAt ? '🏁 Ending mode on' : '🏁 Live ending now'}</button>` : ''}
         </div>
       </div>
 

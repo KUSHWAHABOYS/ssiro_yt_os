@@ -2730,7 +2730,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   const smLiveIn = document.getElementById('smLiveVideoIn');
   if (smLiveIn) smLiveIn.addEventListener('input', e => { state.ssiroSmart.liveVideoInput = e.target.value; });
   document.getElementById('smPromoIn')?.addEventListener('input', e => { state.ssiroSmart.promoText = e.target.value; saveState(); });
-  document.getElementById('smMinsSel')?.addEventListener('change', e => { state.ssiroSmart.liveMins = Number(e.target.value); saveState(); });
+  document.getElementById('smEndNowBtn')?.addEventListener('click', smEndNow);
   document.getElementById('smBudgetSel')?.addEventListener('change', e => { state.ssiroSmart.quotaBudget = Number(e.target.value); saveState(); });
   document.getElementById('smQuickIn')?.addEventListener('input', e => { state.ssiroSmart.quickText = e.target.value; saveState(); });
   const smBanCb = document.getElementById('smAutoBanCb');
