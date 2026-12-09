@@ -245,3 +245,52 @@ img, canvas, video, iframe {
     border-radius: 14px;
   }
 }
+
+/* ── Scroll-Responsive Competitor Card (Trend Radar) ── */
+#compRadarCard {
+  transition: padding 0.25s ease, box-shadow 0.25s ease;
+}
+#compRadarCard.is-collapsed {
+  position: sticky;
+  top: var(--ssiro-hdr-h, 94px);
+  z-index: 20;
+  padding: 10px 14px !important;
+  box-shadow: 0 6px 20px rgba(24, 24, 27, 0.08);
+}
+@media (min-width: 1024px) {
+  #compRadarCard.is-collapsed {
+    top: var(--ssiro-hdr-h, 58px);
+  }
+}
+#compExpandedHeader,
+#compExpandedBody {
+  transition: max-height 0.28s ease, opacity 0.22s ease, margin 0.28s ease;
+  overflow: hidden;
+}
+#compExpandedHeader {
+  max-height: 64px;
+  opacity: 1;
+}
+#compExpandedBody {
+  max-height: 540px;
+  opacity: 1;
+}
+#compRadarCard.is-collapsed #compExpandedHeader,
+#compRadarCard.is-collapsed #compExpandedBody {
+  max-height: 0;
+  opacity: 0;
+  margin-top: 0 !important;
+  pointer-events: none;
+}
+#compCompactBar {
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: max-height 0.24s ease, opacity 0.2s ease;
+}
+#compRadarCard.is-collapsed #compCompactBar {
+  max-height: 48px;
+  opacity: 1;
+  pointer-events: auto;
+}

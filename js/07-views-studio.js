@@ -1534,41 +1534,65 @@ function renderRadarView() {
   return `
     ${moduleHeader('radar')}
     ${!hasYtAccess() ? `<div class="bento-card p-3 text-xs text-amber-800 bg-amber-50 border border-amber-200">⚠️ Connect YouTube or add an API key for live data.</div>` : ''}
-    <div class="bento-card p-5 space-y-3">
-      <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-bold text-ink flex items-center gap-1.5">👥 Competitors · <span class="px-1.5 py-0.5 rounded-lg bg-crimson text-white text-[11px]">${comps.length}/8</span></h2>
-        ${comps.length ? `<button id="scanCompBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white">↻ Scan</button>` : ''}</div>
-      <input id="compAddInput" type="text" placeholder="Channel link or @handle" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-      <button id="compAddBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-crimson text-white">+ Add Competitor</button>
-      ${comps.length && !COMP_UI.list ? `<div id="compStrip" class="flex gap-1 overflow-x-auto pb-1" style="scrollbar-width:none">${comps.map((c, i) => `
-        <div class="relative flex flex-col items-center w-[52px] shrink-0">
-          ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-10 h-10 rounded-full object-cover border-2 ${i === 0 ? 'border-crimson' : 'border-warmborder'}" />` : `<div class="w-10 h-10 rounded-full bg-[#F7F6F2] border-2 border-warmborder flex items-center justify-center text-xs font-bold text-ink">${escapeHtml((c.title || '?').slice(0, 1))}</div>`}
-          <span class="mt-1 w-full text-center text-[10px] font-semibold text-ink leading-tight line-clamp-2 break-words">${escapeHtml(c.title)}</span>
-          ${COMP_UI.manage ? `<button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn absolute -top-1 right-0 w-4 h-4 rounded-full bg-crimson text-white text-[9px] leading-none">✕</button>` : ''}
-        </div>`).join('')}</div>
-      <div class="flex justify-center"><div class="relative w-10 h-1 rounded-full bg-[#E7E5DF] overflow-hidden"><div id="compStripBar" class="absolute inset-y-0 left-0 w-1/2 rounded-full bg-crimson transition-transform"></div></div></div>` : ''}
-      ${comps.length && COMP_UI.list ? `<div class="divide-y divide-warmborder rounded-xl border border-warmborder max-h-64 overflow-y-auto scrollbar-thin">${comps.map(c => `
-        <div class="flex items-center gap-2.5 px-3 py-2">
-          ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-7 h-7 rounded-full" />` : ''}
-          <span class="flex-1 min-w-0 text-[11px] font-semibold text-ink truncate">${escapeHtml(c.title)}</span>
-          <span class="text-[10px] text-muted">${fmtCount(c.subs)}</span>
-          ${COMP_UI.manage ? `<button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn text-muted hover:text-crimson text-[11px]">✕</button>` : ''}
-        </div>`).join('')}</div>` : ''}
-      ${comps.length ? `<div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#F1F0EC]">
-        <button id="compListBtn" class="py-1.5 rounded-xl text-[11px] font-bold text-ink ${COMP_UI.list ? 'bg-white shadow-sm' : ''}">☰ List View</button>
-        <button id="compManageBtn" class="py-1.5 rounded-xl text-[11px] font-bold text-ink ${COMP_UI.manage ? 'bg-white shadow-sm' : ''}">${COMP_UI.manage ? '✓ Done' : '⚙ Manage'}</button>
-      </div>` : ''}
-      ${cvids.length ? `
-        <div class="text-[10px] text-muted">Scanned ${state.compScannedAt ? new Date(state.compScannedAt).toLocaleString() : '—'} · 🔥 2x+ channel average</div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-96 overflow-y-auto scrollbar-thin">${cvids.map(v => `
-          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex gap-2.5">
+    <div id="compRadarCard" class="bento-card p-4 sm:p-5 space-y-3">
+      <!-- Compact Horizontal Bar (Shown on Downward Scroll) -->
+      <button type="button" id="compCompactBar" class="w-full flex items-center justify-between gap-2 text-left" title="Tap to expand Competitors">
+        <span class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5 shrink-0">👥 Competitors · <span class="px-1.5 py-0.5 rounded-lg bg-crimson text-white text-[11px]">${comps.length}/8</span></span>
+        <span class="flex items-center min-w-0 overflow-hidden">
+          ${comps.slice(0, 8).map((c, i) => c.thumb
+            ? `<img src="${escapeHtml(c.thumb)}" alt="" class="w-6 h-6 rounded-full object-cover border-2 border-white shadow-xs ${i > 0 ? '-ml-1.5' : ''} shrink-0" />`
+            : `<span class="w-6 h-6 rounded-full bg-[#F7F6F2] border-2 border-white flex items-center justify-center text-[10px] font-bold text-ink ${i > 0 ? '-ml-1.5' : ''} shrink-0">${escapeHtml((c.title || '?').slice(0, 1))}</span>`
+          ).join('')}
+        </span>
+        <i data-lucide="chevron-down" class="w-4 h-4 text-muted shrink-0"></i>
+      </button>
+
+      <!-- Expanded Header -->
+      <div id="compExpandedHeader" class="flex items-center justify-between gap-2">
+        <h2 class="text-sm font-bold text-ink flex items-center gap-1.5">👥 Competitors · <span class="px-1.5 py-0.5 rounded-lg bg-crimson text-white text-[11px]">${comps.length}/8</span></h2>
+        ${comps.length ? `<button id="scanCompBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white shrink-0">↻ Scan</button>` : ''}
+      </div>
+
+      <!-- Expanded Body -->
+      <div id="compExpandedBody" class="space-y-3">
+        ${comps.length && !COMP_UI.list ? `<div id="compStrip" class="flex gap-1.5 overflow-x-auto pb-1" style="scrollbar-width:none">${comps.map((c, i) => `
+          <div class="relative flex flex-col items-center w-[54px] shrink-0">
+            ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-10 h-10 rounded-full object-cover border-2 ${i === 0 ? 'border-crimson' : 'border-warmborder'}" />` : `<div class="w-10 h-10 rounded-full bg-[#F7F6F2] border-2 border-warmborder flex items-center justify-center text-xs font-bold text-ink">${escapeHtml((c.title || '?').slice(0, 1))}</div>`}
+            <span class="mt-1 w-full text-center text-[10px] font-semibold text-ink leading-tight line-clamp-2 break-words">${escapeHtml(c.title)}</span>
+            ${COMP_UI.manage ? `<button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn absolute -top-1 right-0 w-4 h-4 rounded-full bg-crimson text-white text-[9px] leading-none">✕</button>` : ''}
+          </div>`).join('')}</div>
+        <div class="flex justify-center"><div class="relative w-10 h-1 rounded-full bg-[#E7E5DF] overflow-hidden"><div id="compStripBar" class="absolute inset-y-0 left-0 w-1/2 rounded-full bg-crimson transition-transform"></div></div></div>` : ''}
+        ${comps.length && COMP_UI.list ? `<div class="divide-y divide-warmborder rounded-xl border border-warmborder max-h-64 overflow-y-auto scrollbar-thin">${comps.map(c => `
+          <div class="flex items-center gap-2.5 px-3 py-2">
+            ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-7 h-7 rounded-full shrink-0" />` : ''}
+            <span class="flex-1 min-w-0 text-[11px] font-semibold text-ink truncate">${escapeHtml(c.title)}</span>
+            <span class="text-[10px] text-muted shrink-0">${fmtCount(c.subs)}</span>
+            ${COMP_UI.manage ? `<button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn text-muted hover:text-crimson text-[11px] shrink-0">✕</button>` : ''}
+          </div>`).join('')}</div>` : ''}
+        <div class="flex gap-2">
+          <input id="compAddInput" type="text" placeholder="Channel link or @handle" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs" />
+        </div>
+        <button id="compAddBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-crimson text-white">+ Add Competitor</button>
+        ${comps.length ? `<div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#F1F0EC]">
+          <button id="compListBtn" class="py-1.5 rounded-xl text-[11px] font-bold text-ink ${COMP_UI.list ? 'bg-white shadow-sm' : ''}">☰ List View</button>
+          <button id="compManageBtn" class="py-1.5 rounded-xl text-[11px] font-bold text-ink ${COMP_UI.manage ? 'bg-white shadow-sm' : ''}">${COMP_UI.manage ? '✓ Done' : '⚙ Manage'}</button>
+        </div>` : ''}
+      </div>
+    </div>
+
+    ${cvids.length ? `
+      <div class="space-y-2.5">
+        <div class="text-[11px] text-muted px-1">Scanned ${state.compScannedAt ? new Date(state.compScannedAt).toLocaleString() : '—'} · 🔥 ${comps.length || 8} channels avg. (2x+ trending)</div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">${cvids.map(v => `
+          <div class="bento-card p-3 flex gap-2.5 items-start">
             ${v.thumb ? `<img src="${escapeHtml(v.thumb)}" class="w-28 h-16 object-cover rounded-lg shrink-0" />` : ''}
             <div class="min-w-0 flex-1 space-y-1">
-              <a href="https://www.youtube.com/watch?v=${escapeHtml(v.id)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-ink leading-snug line-clamp-2 hover:underline">${escapeHtml(v.title)}</a>
-              <div class="text-[10px] text-muted">${escapeHtml(v.channel)} • ${fmtCount(v.views)} views • ${v.ageDays}d ${v.isViral ? `• <b class="text-crimson">🔥 ${v.outlier}x</b>` : ''}${v.isRecent ? ' • 🆕' : ''}</div>
-              <button data-xray-vid="${escapeHtml(v.id)}" class="xray-btn px-2 py-0.5 rounded-lg text-[10px] font-bold ${state.videoXray?.[v.id] ? 'bg-emeraldpro text-white' : 'bg-white border border-warmborder text-ink'}">${state.videoXray?.[v.id] ? '✅ X-Ray' : '🔍 X-Ray'}</button>
+              <a href="https://www.youtube.com/watch?v=${escapeHtml(v.id)}" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-ink leading-snug line-clamp-2 hover:underline block">${escapeHtml(v.title)}</a>
+              <div class="text-[11px] text-muted">${escapeHtml(v.channel)} • ${fmtCount(v.views)} views • ${v.ageDays}d ${v.isViral ? `• <b class="text-crimson">🔥 ${v.outlier}x</b>` : ''}${v.isRecent ? ' • 🆕' : ''}</div>
+              <button data-xray-vid="${escapeHtml(v.id)}" class="xray-btn px-2.5 py-0.5 rounded-lg text-[10px] font-bold ${state.videoXray?.[v.id] ? 'bg-emeraldpro text-white' : 'bg-white border border-warmborder text-ink'}">${state.videoXray?.[v.id] ? '✅ X-Ray' : '🔍 X-Ray'}</button>
             </div>
-          </div>`).join('')}</div>` : (comps.length ? '<p class="text-[11px] text-muted">Tap Scan.</p>' : '<p class="text-[11px] text-muted">Add 2–5 channels from your niche.</p>')}
-    </div>
+          </div>`).join('')}</div>
+      </div>` : `<div class="px-1 text-[11px] text-muted">${comps.length ? 'Tap Scan.' : 'Add 2–5 channels from your niche.'}</div>`}
 
     <div class="bento-card p-5 space-y-4">
       <h2 class="text-sm font-bold text-ink">📈 Trend Reader</h2>

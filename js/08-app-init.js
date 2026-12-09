@@ -2445,6 +2445,34 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     saveState(); renderAll();
     showToast(`${out.count} ideas (${out.refs} trending refs) • ${out.provider}`);
   }));
+  const compCard = document.getElementById('compRadarCard');
+  const compCompactBar = document.getElementById('compCompactBar');
+  if (window.__compScrollHandler) {
+    window.removeEventListener('scroll', window.__compScrollHandler);
+    window.__compScrollHandler = null;
+  }
+  if (compCard) {
+    const hdrEl = document.querySelector('header');
+    if (hdrEl) document.documentElement.style.setProperty('--ssiro-hdr-h', `${hdrEl.offsetHeight + 4}px`);
+    let lastY = window.scrollY || 0;
+    let lockUntil = 0;
+    const setCollapsed = (collapsed) => {
+      if (compCard.classList.contains('is-collapsed') === collapsed) return;
+      lockUntil = Date.now() + 300;
+      compCard.classList.toggle('is-collapsed', collapsed);
+    };
+    compCompactBar?.addEventListener('click', () => setCollapsed(false));
+    window.__compScrollHandler = () => {
+      if (!document.body.contains(compCard)) return;
+      const y = window.scrollY || 0;
+      const delta = y - lastY;
+      lastY = y;
+      if (Date.now() < lockUntil) return;
+      if (y > 100 && delta > 6) setCollapsed(true);
+      else if (y <= 40 || delta < -14) setCollapsed(false);
+    };
+    window.addEventListener('scroll', window.__compScrollHandler, { passive: true });
+  }
   const compAdd = document.getElementById('compAddBtn');
   if (compAdd) compAdd.addEventListener('click', () => withButtonLoading(compAdd, '...', async () => {
     try {
