@@ -3661,5 +3661,14 @@ document.addEventListener('paste', (ev) => {
   r.readAsDataURL(file);
 });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  const hadCtrl = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+    .then(reg => { reg.update().catch(() => {}); })
+    .catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadCtrl && !sessionStorage.getItem('ssiro_sw_reloaded_v56')) {
+      sessionStorage.setItem('ssiro_sw_reloaded_v56', '1');
+      location.reload();
+    }
+  });
 }
