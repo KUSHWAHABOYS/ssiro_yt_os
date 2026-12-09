@@ -980,14 +980,14 @@ function renderThumbnailView() {
       <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
         <span class="flex items-center gap-2 min-w-0">
           <span class="thumb-step-icon-box"><i data-lucide="scan-face" class="w-3.5 h-3.5"></i></span>
-          ${thumbStepBadge(4, Boolean(tl.hostPhoto))}
+          ${thumbStepBadge(4, Boolean(getThumbHostPick(tl).photo))}
           <span class="min-w-0 truncate">
             <span class="text-xs sm:text-sm font-bold text-ink">Your Photos &amp; Face Lock</span>
             <span class="text-[11px] text-muted ml-2 hidden sm:inline">Add your photos, face lock and elements</span>
           </span>
         </span>
         <span class="flex items-center gap-2 shrink-0">
-          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${tl.hostPhoto ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-white border border-warmborder text-ink'}">${tl.hostPhoto ? '1 Photo' : '0 Photos'}${tl.strictPhotoLock ? ' • Lock' : ''}</span>
+          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${getThumbHostPick(tl).photo ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-white border border-warmborder text-ink'}">${(tl.hostBank || []).length || (tl.hostPhoto ? 1 : 0)} Photos</span>
           <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4"></i>
         </span>
       </summary>
@@ -995,22 +995,18 @@ function renderThumbnailView() {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-3">
           <button type="button" id="dlFontSpecBtn" class="text-[11px] font-bold text-ink bg-[#F7F6F2] hover:bg-stone-200 border border-warmborder px-2.5 py-1 rounded-lg">⬇ Font Blueprint</button>
-          <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
-            <input id="strictPhotoLockCb" type="checkbox" ${tl.strictPhotoLock ? 'checked' : ''} class="rounded" />
-            Strict Photo Lock
-          </label>
         </div>
       </div>
 
       <div class="flex flex-col sm:flex-row gap-2">
         <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery)}" placeholder="Search free internet photos (e.g. Gautam Buddha sculpture, Ashoka Pillar, Nalanda, Scene)..." class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
         <button id="wikiSearchBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Find Free Photos</button>
-        <label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink text-center shrink-0">
-          ${tl.hostPhoto ? '✓ Face Locked (Change)' : '+ Upload My Face (IMAGE #1)'}
+        ${(tl.hostBank || []).length ? '' : `<label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink text-center shrink-0">
+          ${tl.hostPhoto ? '✓ Change Face Photo' : '+ Upload My Face'}
           <input id="tlHostPhotoInput" type="file" accept="image/*" class="hidden" />
-        </label>
-        <label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-100 hover:bg-amber-200 text-ink text-center shrink-0" title="Add face photos">
-          📸 Expression Bank (${(tl.hostBank || []).length})
+        </label>`}
+        <label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-100 hover:bg-amber-200 text-ink text-center shrink-0" title="Add face photos — the right expression is picked automatically per topic">
+          📸 My Face Photos (${(tl.hostBank || []).length})
           <input id="tlHostBankInput" type="file" accept="image/*" multiple class="hidden" />
         </label>
       </div>
@@ -1048,18 +1044,18 @@ function renderThumbnailView() {
       ${tl.photoSearchStatus ? `<div class="text-[10px] text-emerald-700 font-semibold">🔎 Query: ${escapeHtml(tl.photoSearchStatus)}</div>` : ''}
       ${tl.personSceneContext?.secondPersonName ? `<div class="text-[10px] font-bold text-ink bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg inline-block">🎯 Scene: ${escapeHtml(tl.personSceneContext.mode.replace(/_/g, ' '))} — ${escapeHtml(tl.personSceneContext.secondPersonName)}</div>` : ''}
 
-      ${(tl.hostPhoto || tl.opponentPhoto || tl.selectedWikiUrls.length) ? `
+      ${(getThumbHostPick(tl).photo || tl.opponentPhoto || tl.selectedWikiUrls.length) ? `
         <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
           <div class="flex items-center justify-between text-[10px] font-bold text-ink">
-            <span>✅ Attached to Prompt &amp; ChatGPT/Gemini (${(tl.hostPhoto ? 1 : 0) + (tl.opponentPhoto ? 1 : 0) + tl.selectedWikiUrls.length} Photos + Font Blueprint)</span>
+            <span>✅ Auto-attached to the prompt</span>
             ${tl.selectedWikiUrls.length ? `<button type="button" id="tlClearWikiBtn" class="text-crimson hover:underline">Clear Internet Photos</button>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            ${tl.hostPhoto ? `
+            ${getThumbHostPick(tl).photo ? `
               <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-emeraldpro bg-black shrink-0">
-                <img src="${escapeHtml(tl.hostPhoto)}" class="w-full h-full object-cover" />
-                <span class="absolute bottom-0 inset-x-0 bg-emerald-700/90 text-white text-[8px] font-bold text-center py-0.5">My Face #1</span>
-                <button type="button" id="tlClearHostPhotoBtn" title="Remove Face" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white text-[9px] font-bold flex items-center justify-center">×</button>
+                <img src="${escapeHtml(sanitizeImageUrl(getThumbHostPick(tl).photo) || '')}" class="w-full h-full object-cover" />
+                <span class="absolute bottom-0 inset-x-0 bg-emerald-700/90 text-white text-[8px] font-bold text-center py-0.5 truncate">${(tl.hostBank || []).length ? 'Auto · ' + escapeHtml(THUMB_BANK_TAGS[getThumbHostPick(tl).tag] || 'Face') : 'My Face'}</span>
+                ${(tl.hostBank || []).length ? '' : `<button type="button" id="tlClearHostPhotoBtn" title="Remove Face" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white text-[9px] font-bold flex items-center justify-center">×</button>`}
               </div>
             ` : ''}
             ${tl.opponentPhoto ? `
@@ -1068,9 +1064,6 @@ function renderThumbnailView() {
                 <span class="absolute bottom-0 inset-x-0 bg-amber-600/90 text-white text-[8px] font-bold text-center py-0.5">2nd Person</span>
               </div>
             ` : ''}
-            <div class="px-2.5 py-2 rounded-xl bg-zinc-900 text-amber-300 border border-warmborder text-[10px] font-bold shrink-0">
-              🔤 Font: ${escapeHtml(getThumbFontName(state.thumbLab).replace(' Bold', ''))} (${tl.lineMode === '1line' ? '1-Line' : '2-Line'})
-            </div>
             ${tl.selectedWikiUrls.map((u, idx) => `
               <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-ink bg-black shrink-0">
                 <img src="${escapeHtml(u)}" class="w-full h-full object-cover" />
