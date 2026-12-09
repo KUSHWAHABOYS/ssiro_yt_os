@@ -1,0 +1,1904 @@
+// ============ COMMENT BRAIN — shared memory across channels + auto replies + WhatsApp ============
+const CB_DEFAULT = { audience: '', style: '', faq: [], mySamples: [], people: {}, learnedAt: 0, auto: 'off', everyMin: 30, dailyCap: 25, dayKey: '', dayCount: 0, lastRunAt: 0, wa: { phone: '', key: '', on: false, all: true }, activity: [] };
+function cb() {
+  if (!state.commentBrain || typeof state.commentBrain !== 'object') state.commentBrain = JSON.parse(JSON.stringify(CB_DEFAULT));
+  const b = state.commentBrain;
+  for (const k of Object.keys(CB_DEFAULT)) if (b[k] === undefined) b[k] = JSON.parse(JSON.stringify(CB_DEFAULT[k]));
+  return b;
+}
+function cbPerson(id, name) {
+  const b = cb(); const key = id || `n:${String(name || '').toLowerCase()}`;
+  if (!b.people[key]) b.people[key] = { name: name || 'Viewer', stance: '', strikes: 0, closed: false, notes: '', seen: 0, chats: 0 };
+  const p = b.people[key]; if (name) p.name = name; p.seen = Date.now();
+  const keys = Object.keys(b.people);
+  if (keys.length > 500) keys.sort((a, c) => (b.people[a].seen || 0) - (b.people[c].seen || 0)).slice(0, keys.length - 500).forEach(k => delete b.people[k]);
+  return p;
+}
+function cbAddSample(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (t.length < 25) return;
+  const b = cb(); if (b.mySamples.includes(t)) return;
+  b.mySamples = [t.slice(0, 300), ...b.mySamples].slice(0, 30);
+}
+function cbActivity(kind, who, text, extra = '') {
+  const b = cb();
+  b.activity = [{ at: Date.now(), kind, who, text: String(text || '').slice(0, 220), extra }, ...b.activity].slice(0, 60);
+}
+function cbToday() {
+  const b = cb(); const d = new Date().toISOString().slice(0, 10);
+  if (b.dayKey !== d) { b.dayKey = d; b.dayCount = 0; }
+  return b;
+}
+async function waNotify(text, { force = false } = {}) {
+  const w = cb().wa;
+  if (!force && (!w.on || !w.phone || !w.key)) return false;
+  if (!w.phone || !w.key) return false;
+  const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(w.phone.replace(/\s+/g, ''))}&text=${encodeURIComponent(String(text).slice(0, 1200))}&apikey=${encodeURIComponent(w.key)}`;
+  try { await fetch(url, { mode: 'no-cors' }); } catch (e) { return false; }
+  try { if (document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification('SSIRO YT OS', { body: String(text).slice(0, 180) }); } catch (e) {}
+  return true;
+}
+function waNotifyChange(text) { const w = cb().wa; if (w.on && w.all) waNotify(text); }
+
+// Full thread (oldest → newest) for one commentThreads item
+async function cmBuildThread(it, chId) {
+  const top = it.snippet.topLevelComment.snippet;
+  let replies = (it.replies?.comments || []).slice();
+  const total = Number(it.snippet.totalReplyCount || 0);
+  const mine = (sn) => chId && String(sn.authorChannelId?.value || '') === chId;
+  if (total > replies.length && (replies.some(r => mine(r.snippet)) || state.repliedComments?.[it.snippet.topLevelComment.id])) {
+    try {
+      const d = await ytApiGet('comments', { part: 'snippet', parentId: it.snippet.topLevelComment.id, maxResults: 100, textFormat: 'plainText' });
+      if (d.items?.length) replies = d.items;
+    } catch (e) {}
+  }
+  replies.sort((a, c) => String(a.snippet.publishedAt).localeCompare(String(c.snippet.publishedAt)));
+  const row = (sn) => ({ who: mine(sn) ? 'me' : 'viewer', author: sn.authorDisplayName || '', authorId: sn.authorChannelId?.value || '', text: stripHtmlPlain(sn.textOriginal || sn.textDisplay || '').slice(0, 500) });
+  return [row(top), ...replies.map(r => row(r.snippet))];
+}
+
+async function cmPullCore({ silent = false } = {}) {
+  const v = getSelectedVideo();
+  if (!state.oauth.accessToken) throw new Error('Connect YouTube first');
+  await ensureFreshToken?.();
+  const chId = state.selectedChannel && state.selectedChannel.startsWith('UC') ? state.selectedChannel : '';
+  const useCh = state.commentScope !== 'video' && Boolean(chId);
+  if (!useCh && (!v?.id || v.id.startsWith('custom'))) throw new Error('Pick a video');
+  const data = await ytApiGet('commentThreads', useCh
+    ? { part: 'snippet,replies', maxResults: 40, allThreadsRelatedToChannelId: chId, textFormat: 'plainText' }
+    : { part: 'snippet,replies', maxResults: 40, videoId: v.id, textFormat: 'plainText' });
+  const titleById = {}; state.videos.forEach(x => { titleById[x.id] = x.title; });
+  const items = data.items || [];
+  const out = [];
+  let deep = 0;
+  for (const it of items) {
+    const sn = it.snippet.topLevelComment.snippet;
+    const vidId = it.snippet.videoId || sn.videoId || v?.id;
+    const st = evaluateCommentThreadState(it, chId, state.repliedComments || {});
+    const thread = deep < 12 && Number(it.snippet.totalReplyCount || 0) > (it.replies?.comments?.length || 0) ? (deep++, await cmBuildThread(it, chId)) : await cmBuildThread({ ...it, snippet: { ...it.snippet, totalReplyCount: 0 } }, chId);
+    thread.filter(t => t.who === 'me').forEach(t => cbAddSample(t.text));
+    const last = thread[thread.length - 1];
+    const lastViewer = [...thread].reverse().find(t => t.who === 'viewer') || thread[0];
+    const o = {
+      id: it.id, topLevelId: it.snippet.topLevelComment.id, videoId: vidId,
+      videoTitle: titleById[vidId] || v?.title || 'Channel video',
+      author: sn.authorDisplayName || 'Viewer', authorId: sn.authorChannelId?.value || '',
+      likeCount: Number(sn.likeCount || 0), text: stripHtmlPlain(sn.textOriginal || sn.textDisplay || ''),
+      totalReplyCount: Number(it.snippet.totalReplyCount || 0),
+      ...st, thread, draftReply: ''
+    };
+    // the person to answer is the author of the latest viewer message in the thread
+    o.replyTo = { name: lastViewer.author || o.author, id: lastViewer.authorId || o.authorId, text: lastViewer.text };
+    if (last.who === 'me') { o.replied = true; o.threadStatus = 'answered'; o.lastCreatorReply = last.text; }
+    else if (thread.some(t => t.who === 'me')) { o.replied = false; o.threadStatus = 'followup'; o.followupText = last.text; o.lastCreatorReply = [...thread].reverse().find(t => t.who === 'me')?.text || o.lastCreatorReply; }
+    const tri = triageCommentPriority(o);
+    o.category = tri.cat; o.needsReply = tri.needsReply; o.triage = tri.triage; o.triageReason = tri.reason;
+    if (LIVE_ABUSE.test(o.replyTo.text) && !o.replied) { o.category = 'abuse'; o.needsReply = true; o.triage = 'must_reply'; }
+    const p = cbPerson(o.replyTo.id, o.replyTo.name);
+    if (p.closed && !o.replied) {
+      if (LIVE_ABUSE.test(o.replyTo.text)) { o.needsReply = false; o.triage = 'closed'; o.triageReason = 'Conversation closed (repeated abuse)'; }
+      else { p.closed = false; p.strikes = Math.min(p.strikes, 1); } // came back civil → reopen
+    }
+    out.push(o);
+  }
+  return out;
+}
+
+function cbPromptContext() {
+  const b = cb();
+  return `Channel audience: ${b.audience || 'Hindi-speaking viewers interested in ancient Indian history, archaeology and inscriptions; many debate religious/historical claims.'}
+Creator's reply style: ${b.style || 'calm, respectful, evidence-first, short, uses viewer\'s language.'}
+Frequent viewer questions: ${(b.faq || []).slice(0, 8).join(' | ') || '-'}
+Real replies the creator wrote (copy this voice, not the words):
+${(b.mySamples || []).slice(0, 8).map(s => `- ${s}`).join('\n') || '-'}`;
+}
+
+// Draft replies for a batch (shared by manual + auto)
+async function generateSmartRepliesForComments(commentsBatch = [], { includeLowSignal = false } = {}) {
+  const targetList = (commentsBatch || []).filter(c => {
+    if (c.threadStatus === 'answered' || c.replied) return false;
+    if (c.category === 'spam' || c.triage === 'closed') return false;
+    return includeLowSignal ? true : c.needsReply !== false;
+  });
+  if (!targetList.length) return commentsBatch;
+  const recentSent = Object.values(state.repliedComments || {}).slice(-8).map(r => r.lastReplyText).filter(Boolean);
+  for (let i = 0; i < targetList.length; i += 8) {
+    const chunk = targetList.slice(i, i + 8);
+    const payload = chunk.map(c => {
+      const p = cbPerson(c.replyTo?.id || c.authorId, c.replyTo?.name || c.author);
+      return {
+        id: c.id, video: c.videoTitle,
+        thread: (c.thread || [{ who: 'viewer', author: c.author, text: c.text }]).slice(-8).map(t => `${t.who === 'me' ? 'ME' : t.author}: ${t.text.slice(0, 400)}`),
+        replyTo: c.replyTo?.name || c.author,
+        person: { stance: p.stance || 'unknown', notes: p.notes || '', abuseStrikesBefore: p.strikes || 0, pastChats: p.chats || 0 }
+      };
+    });
+    const res = await runMasterAI({
+      taskType: 'general', json: true, maxTokens: 2200,
+      systemPrompt: `You write YouTube comment replies AS the creator of "${state.oauth.channelTitle || 'this channel'}" (Hindi channel on ancient Indian history, archaeology, inscriptions). Sound like a real person, never like a bot.
+${cbPromptContext()}
+
+RULES
+- Read the whole thread. Reply ONLY to the latest message of "replyTo". Do not repeat what ME already said.
+- Same language and script as that viewer (Hindi, Hinglish or English). 1-3 sentences (debate: up to 4). No hashtags, no markdown, at most one emoji, no generic openers like "धन्यवाद आपके कमेंट के लिए".
+- kind = question | debate | praise | feedback | abuse | spam | none
+- question: answer directly if you are sure; otherwise say you will check, or point to the video. 
+- debate (factual disagreement): respectful and firm. Use only well-established evidence (inscriptions, texts, archaeology, named scholars) you are sure of; ask for their primary source; invite them to continue on evidence.
+- abuse (insults/gaali): never insult back, no threats of violence or legal action.
+   abuseStrikesBefore 0 → calm but firm warning + invite back to facts.
+   1 → firmer: abusive comments get removed and the account may be blocked; still invite evidence-based discussion.
+   2 or more → one short closing line: the conversation ends here, come back with evidence and respect.
+- spam / none (nothing to answer) → shouldReply false.
+- NEVER invent dates, numbers, quotes, book names or links. If unsure, confidence "low".
+Already used recently (don't reuse openings): ${JSON.stringify(recentSent)}
+Return STRICT JSON array: [{"id":"","kind":"","confidence":"high|low","shouldReply":true,"reply":"","stance":"supporter|curious|debater|critic|abusive","note":"max 12 words about this viewer"}]`,
+      userPrompt: JSON.stringify(payload),
+      demoFallbackFn: () => ''
+    });
+    if (!aiOk(res)) { if (!i) showToast('AI unavailable — try later', 'info'); break; }
+    let arr; try { arr = extractJsonFromAI(res.text); } catch (e) { arr = null; }
+    if (!Array.isArray(arr)) continue;
+    const byId = {}; arr.forEach(r => { if (r && r.id) byId[String(r.id)] = r; });
+    chunk.forEach(c => {
+      const m = byId[c.id]; if (!m) return;
+      const p = cbPerson(c.replyTo?.id || c.authorId, c.replyTo?.name || c.author);
+      if (m.stance) p.stance = String(m.stance).slice(0, 20);
+      if (m.note) p.notes = String(m.note).slice(0, 90);
+      c.kind = String(m.kind || '').toLowerCase();
+      c.confidence = m.confidence === 'high' ? 'high' : 'low';
+      if (m.shouldReply === false || !m.reply) { c.needsReply = false; c.triage = 'heart_only'; c.draftReply = ''; return; }
+      c.draftReply = String(m.reply).replace(/\*{2,}/g, '').trim().slice(0, 1200);
+      if (c.kind === 'abuse') c.category = 'abuse';
+      else if (['question', 'praise', 'feedback'].includes(c.kind)) c.category = c.kind;
+      else if (c.kind === 'debate') c.category = 'criticism';
+    });
+  }
+  return commentsBatch;
+}
+
+async function cbPostReply(cm, text, { auto = false } = {}) {
+  const t = String(text || '').trim();
+  if (!t || !cm.topLevelId) return false;
+  const r = await fetch('https://www.googleapis.com/youtube/v3/comments?part=snippet', {
+    method: 'POST', headers: { Authorization: `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ snippet: { parentId: cm.topLevelId, textOriginal: t } })
+  }).catch(() => null);
+  if (!r || !r.ok) return false;
+  cm.draftReply = t;
+  const key = cm.topLevelId || cm.id;
+  state.repliedComments = state.repliedComments || {};
+  state.repliedComments[key] = { threadId: cm.id, topLevelId: cm.topLevelId, videoId: cm.videoId || '', author: cm.author, lastReplyText: t, repliedAt: new Date().toISOString(), knownReplyCount: Number(cm.totalReplyCount || 0) + 1 };
+  cm.replied = true; cm.threadStatus = 'answered'; cm.lastCreatorReply = t; cm.needsReply = false;
+  (cm.thread = cm.thread || []).push({ who: 'me', author: 'me', text: t });
+  const p = cbPerson(cm.replyTo?.id || cm.authorId, cm.replyTo?.name || cm.author);
+  p.chats = (p.chats || 0) + 1;
+  if (cm.kind === 'abuse' || cm.category === 'abuse') { p.strikes = (p.strikes || 0) + 1; if (p.strikes >= 3) p.closed = true; }
+  if (!auto) cbAddSample(t);
+  cbToday().dayCount++;
+  cbActivity(auto ? 'auto' : 'manual', cm.replyTo?.name || cm.author, t, cm.kind || cm.category || '');
+  addLog('Comment Miner', `${auto ? 'Auto-replied' : 'Replied'} to ${cm.replyTo?.name || cm.author}`, 'emerald');
+  saveState();
+  return true;
+}
+
+// Learn audience + style from recent comments and real replies (cheap: max once / 3 days unless forced)
+async function cbLearn({ force = false } = {}) {
+  const b = cb();
+  if (!force && Date.now() - (b.learnedAt || 0) < 3 * 86400000) return false;
+  const viewerTexts = (state.comments || []).flatMap(c => (c.thread || []).filter(t => t.who === 'viewer').map(t => t.text)).slice(0, 80);
+  if (viewerTexts.length < 8 && !b.mySamples.length) { if (force) showToast('Pull comments first', 'info'); return false; }
+  const res = await runMasterAI({
+    taskType: 'reasoning', json: true, maxTokens: 900,
+    systemPrompt: `You study a YouTube channel's comment section to help the creator reply in his own voice. Return STRICT JSON: {"audience":"2-3 sentences: who comments, their language mix, typical attitudes","style":"2-3 sentences describing how the creator replies (tone, length, language, habits), based only on his real replies","faq":["up to 8 recurring viewer questions/claims, short"]}. Merge with the previous profile; keep what is still true.`,
+    userPrompt: `Previous profile: ${JSON.stringify({ audience: b.audience, style: b.style, faq: b.faq })}\n\nCreator's real replies:\n${b.mySamples.slice(0, 20).join('\n')}\n\nRecent viewer comments:\n${viewerTexts.map(t => t.slice(0, 200)).join('\n')}`,
+    demoFallbackFn: () => ''
+  });
+  if (!aiOk(res)) { if (force) showToast('AI unavailable', 'error'); return false; }
+  try {
+    const j = extractJsonFromAI(res.text);
+    if (j.audience) b.audience = String(j.audience).slice(0, 600);
+    if (j.style) b.style = String(j.style).slice(0, 600);
+    if (Array.isArray(j.faq)) b.faq = j.faq.map(x => String(x).slice(0, 120)).slice(0, 8);
+    b.learnedAt = Date.now(); saveState();
+    if (force) showToast('🧠 Comment Brain updated');
+    return true;
+  } catch (e) { return false; }
+}
+
+// One auto cycle: pull → draft → post what the mode allows → WhatsApp digest
+async function cbAutoRun({ manual = false } = {}) {
+  const b = cbToday();
+  if (window.__cbRunning) return;
+  if (!state.oauth.accessToken) { if (manual) showToast('Connect YouTube first', 'error'); return; }
+  window.__cbRunning = true; b.lastRunAt = Date.now();
+  const posted = [], queued = [];
+  try {
+    const fetched = await cmPullCore();
+    await generateSmartRepliesForComments(fetched);
+    cbLearn().catch(() => {});
+    const allowed = b.auto === 'full' ? ['question', 'praise', 'feedback', 'debate', 'abuse'] : ['question', 'praise', 'feedback'];
+    for (const c of fetched) {
+      if (c.replied || !c.draftReply || c.needsReply === false) continue;
+      const ok = b.auto !== 'off' && allowed.includes(c.kind) && (c.confidence === 'high' || c.kind === 'praise' || c.kind === 'abuse') && b.dayCount < b.dailyCap;
+      if (ok && await cbPostReply(c, c.draftReply, { auto: true })) posted.push(c);
+      else queued.push(c);
+    }
+    state.comments = fetched; state.commentFilter = 'pending';
+    if (posted.length || queued.length) {
+      const lines = posted.slice(0, 8).map(c => `✅ ${c.replyTo?.name || c.author} (${c.kind}): ${String(c.replyTo?.text || c.text).slice(0, 60)}\n↳ ${c.draftReply.slice(0, 140)}`);
+      waNotify(`💬 SSIRO Comments — ${state.oauth.channelTitle || ''}\n${posted.length} auto-replied · ${queued.length} need you\n\n${lines.join('\n\n')}`);
+    }
+    if (manual) showToast(`${posted.length} posted · ${queued.length} waiting for you`);
+  } catch (e) {
+    if (manual) showToast(`Comments: ${e.message}`, 'error');
+  } finally {
+    window.__cbRunning = false; saveState();
+    if (state.activeTab === 'comments') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); }
+  }
+}
+setInterval(() => {
+  const b = cb();
+  if (b.auto === 'off' || !state.oauth.accessToken || !navigator.onLine) return;
+  if (Date.now() - (b.lastRunAt || 0) >= Math.max(10, b.everyMin) * 60000) cbAutoRun();
+}, 60000);
+
+function renderCommentBrainCard() {
+  const b = cbToday();
+  const people = Object.values(b.people);
+  const closed = people.filter(p => p.closed).length;
+  const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${m}m ago` : m < 2880 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+  const nextIn = b.auto === 'off' ? '' : Math.max(0, Math.round((b.lastRunAt + b.everyMin * 60000 - Date.now()) / 60000));
+  const pill = (val, label, cls) => `<button type="button" data-cb-auto="${val}" class="cb-auto-btn px-3 py-1.5 rounded-lg ${b.auto === val ? cls : 'text-muted'}">${label}</button>`;
+  return `
+    <div class="bento-card p-3.5 sm:p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-sm font-bold text-ink whitespace-nowrap">🧠 Comment Brain</div>
+          <div class="text-[11px] text-muted">${people.length} viewers · ${b.mySamples.length} of your replies · learned ${ago(b.learnedAt)}${closed ? ` · ${closed} closed` : ''}</div>
+        </div>
+        <button type="button" id="cbLearnBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">🧠 Learn now</button>
+      </div>
+      ${b.audience ? `<details class="text-[11px] text-muted"><summary class="cursor-pointer font-semibold text-ink">Profile</summary><div class="mt-1.5 space-y-1"><div><b class="text-ink">Audience:</b> ${escapeHtml(b.audience)}</div><div><b class="text-ink">Your style:</b> ${escapeHtml(b.style)}</div>${b.faq.length ? `<div><b class="text-ink">Often asked:</b> ${escapeHtml(b.faq.join(' · '))}</div>` : ''}</div></details>` : ''}
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] font-bold">
+          ${pill('off', 'Off', 'bg-ink text-white')}${pill('safe', '🛡 Safe', 'bg-emeraldpro text-white')}${pill('full', '⚡ Full', 'bg-crimson text-white')}
+        </div>
+        <select id="cbEverySel" class="px-2 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white">${[15, 30, 60, 120].map(m => `<option value="${m}" ${b.everyMin === m ? 'selected' : ''}>Every ${m < 60 ? m + ' min' : m / 60 + ' h'}</option>`).join('')}</select>
+        <select id="cbCapSel" class="px-2 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white">${[10, 25, 40].map(n => `<option value="${n}" ${b.dailyCap === n ? 'selected' : ''}>Max ${n}/day</option>`).join('')}</select>
+        <button type="button" id="cbRunNowBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white">▶ Run now</button>
+        <span class="text-[11px] text-muted">${b.dayCount}/${b.dailyCap} today${b.auto !== 'off' ? ` · next in ${nextIn}m` : ''}</span>
+      </div>
+      <div class="text-[11px] text-muted">${b.auto === 'safe' ? 'Auto-posts confident replies to questions, praise and feedback. Debates and abuse wait for you.' : b.auto === 'full' ? 'Also handles debates (only when sure) and abuse (warn → firmer warning → close). Unsure replies wait for you.' : 'Drafts only — you post.'} Runs while the app is open.</div>
+      <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-warmborder">
+        <span class="text-[11px] font-bold text-ink">🟢 WhatsApp</span>
+        <input id="cbWaPhone" value="${escapeHtml(b.wa.phone)}" placeholder="+91 98xxxxxx" class="w-36 px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white" />
+        <input id="cbWaKey" type="password" value="${escapeHtml(b.wa.key)}" placeholder="CallMeBot key" class="w-32 px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white" />
+        <label class="flex items-center gap-1 text-[11px] font-bold text-ink"><input id="cbWaOn" type="checkbox" ${b.wa.on ? 'checked' : ''} class="rounded"> On</label>
+        <label class="flex items-center gap-1 text-[11px] text-muted" title="Also notify SEO / thumbnail updates"><input id="cbWaAll" type="checkbox" ${b.wa.all ? 'checked' : ''} class="rounded"> All changes</label>
+        <button type="button" id="cbWaTestBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">Test</button>
+        <a href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank" rel="noopener" class="text-[11px] font-bold text-crimson">Get key ↗</a>
+      </div>
+      ${b.activity.length ? `<details class="text-[11px]"><summary class="cursor-pointer font-semibold text-ink">Activity (${b.activity.length})</summary><div class="mt-1.5 space-y-1 max-h-56 overflow-y-auto scrollbar-thin">${b.activity.slice(0, 25).map(a => `<div class="p-2 rounded-lg bg-[#F7F6F2] border border-warmborder"><span class="font-bold text-ink">${a.kind === 'auto' ? '⚡' : '✋'} ${escapeHtml(a.who)}</span> <span class="text-muted">· ${escapeHtml(a.extra)} · ${ago(a.at)}</span><div class="text-ink">${escapeHtml(a.text)}</div></div>`).join('')}</div></details>` : ''}
+    </div>`;
+}
+function bindCommentBrainEvents() {
+  const b = cb();
+  document.querySelectorAll('.cb-auto-btn').forEach(x => x.addEventListener('click', () => {
+    b.auto = x.getAttribute('data-cb-auto');
+    if (b.auto !== 'off') { b.lastRunAt = Date.now() - b.everyMin * 60000 + 5000; try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {} }
+    saveState(); renderAll();
+    showToast(b.auto === 'off' ? 'Auto replies off' : `Auto replies: ${b.auto}`);
+  }));
+  document.getElementById('cbEverySel')?.addEventListener('change', e => { b.everyMin = Number(e.target.value) || 30; saveState(); });
+  document.getElementById('cbCapSel')?.addEventListener('change', e => { b.dailyCap = Number(e.target.value) || 25; saveState(); });
+  document.getElementById('cbRunNowBtn')?.addEventListener('click', e => withButtonLoading(e.currentTarget, 'Running…', () => cbAutoRun({ manual: true })));
+  document.getElementById('cbLearnBtn')?.addEventListener('click', e => withButtonLoading(e.currentTarget, 'Learning…', async () => { await cbLearn({ force: true }); renderAll(); }));
+  document.getElementById('cbWaPhone')?.addEventListener('change', e => { b.wa.phone = e.target.value.trim(); saveState(); });
+  document.getElementById('cbWaKey')?.addEventListener('change', e => { b.wa.key = e.target.value.trim(); saveState(); });
+  document.getElementById('cbWaOn')?.addEventListener('change', e => { b.wa.on = e.target.checked; saveState(); });
+  document.getElementById('cbWaAll')?.addEventListener('change', e => { b.wa.all = e.target.checked; saveState(); });
+  document.getElementById('cbWaTestBtn')?.addEventListener('click', async () => {
+    b.wa.phone = (document.getElementById('cbWaPhone')?.value || '').trim(); b.wa.key = (document.getElementById('cbWaKey')?.value || '').trim(); saveState();
+    if (!b.wa.phone || !b.wa.key) { showToast('Enter phone and key', 'error'); return; }
+    await waNotify('✅ SSIRO YT OS connected — notifications will arrive here.', { force: true });
+    showToast('Test sent — check WhatsApp');
+  });
+}
+
+function escapeHtml(str = '') {
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function formatAiInlineRich(escapedLine) {
+  let out = String(escapedLine || '');
+  out = out.replace(/\*\*([^*\n]{1,200}?)\*\*/g, '<strong class="font-bold text-ink">$1</strong>');
+  out = out.replace(/__([^_\n]{1,200}?)__/g, '<strong class="font-bold text-ink">$1</strong>');
+  out = out.replace(/(^|[\s(>])\*([^*\n]{1,120}?)\*(?=[\s.,;:!?)]|$)/g, '$1<span class="font-semibold text-ink">$2</span>');
+  out = out.replace(/`([^`\n]{1,120}?)`/g, '<code class="px-1 py-0.5 rounded bg-white border border-warmborder text-[11px] font-mono text-ink">$1</code>');
+  // Scrub any stray orphan markdown asterisks so raw * or ** never show up
+  out = out.replace(/\*{2,}/g, '').replace(/(^|\s)\*(?=\s|$)/g, '$1');
+  return out.trim();
+}
+
+function formatAiRichHtml(rawText) {
+  const src = String(rawText || '').replace(/\r\n/g, '\n').trim();
+  if (!src) return '';
+  const escaped = escapeHtml(src);
+  const lines = escaped.split('\n');
+  const html = [];
+  let firstBadgeDone = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) {
+      if (html.length && !html[html.length - 1].includes('h-1.5')) {
+        html.push('<div class="h-1.5"></div>');
+      }
+      continue;
+    }
+    if (!firstBadgeDone && /^\[(?:Multi-Agent|Generated|AI\s|Analyzed)[^\]]{2,90}\]$/i.test(line)) {
+      firstBadgeDone = true;
+      const label = line.slice(1, -1).trim();
+      html.push(`<div class="inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-warmborder text-crimson mb-2">${escapeHtml(label)}</div>`);
+      continue;
+    }
+    firstBadgeDone = true;
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) {
+      html.push('<hr class="border-warmborder my-2.5" />');
+      continue;
+    }
+    const headingMatch = line.match(/^#{1,4}\s+(.+)$/);
+    if (headingMatch) {
+      html.push(`<div class="text-xs sm:text-[13px] font-extrabold text-ink border-l-2 border-crimson pl-2.5 mt-3 mb-1.5">${formatAiInlineRich(headingMatch[1])}</div>`);
+      continue;
+    }
+    // Strip nested bullet combos like "* * **Bold:** text" cleanly
+    const bulletMatch = line.match(/^(?:[*\-•▸]+\s+)+(.+)$/);
+    if (bulletMatch) {
+      html.push(`<div class="flex items-start gap-2 pl-1.5 my-1"><span class="text-crimson font-bold leading-snug shrink-0">•</span><span class="flex-1 text-ink/90 leading-relaxed">${formatAiInlineRich(bulletMatch[1])}</span></div>`);
+      continue;
+    }
+    const numMatch = line.match(/^(\d{1,2})[.)]\s+(.+)$/);
+    if (numMatch) {
+      const content = formatAiInlineRich(numMatch[2]);
+      const isSectionLike = numMatch[2].length <= 68 && !bulletMatch && /\([^)]+\)$/.test(numMatch[2]);
+      if (isSectionLike) {
+        html.push(`<div class="text-xs sm:text-[13px] font-extrabold text-ink border-l-2 border-crimson pl-2.5 mt-3 mb-1.5">${numMatch[1]}. ${content}</div>`);
+      } else {
+        html.push(`<div class="flex items-start gap-2 pl-1 my-1"><span class="w-4 h-4 rounded-full bg-ink text-white text-[9px] font-bold inline-flex items-center justify-center shrink-0 mt-0.5">${numMatch[1]}</span><span class="flex-1 text-ink/90 leading-relaxed">${content}</span></div>`);
+      }
+      continue;
+    }
+    html.push(`<p class="my-1 text-ink/90 leading-relaxed">${formatAiInlineRich(line)}</p>`);
+  }
+  return html.join('');
+}
+
+function channelHealthDigest(videos = state.videos) {
+  const by = { growing: [], stable: [], slowing: [], dead: [], new: [] };
+  (videos || []).forEach(v => { const c = v.health?.code; if (by[c]) by[c].push(v); });
+  const withA = (videos || []).filter(v => v.a28);
+  const imprVids = withA.filter(v => v.a28.ctr28 != null && v.a28.imp28 > 0);
+  const impr = imprVids.reduce((s, v) => s + v.a28.imp28, 0);
+  const ctr = impr ? +(imprVids.reduce((s, v) => s + v.a28.imp28 * v.a28.ctr28, 0) / impr).toFixed(1) : null;
+  const queue = getAutoFixQueueVideos(videos);
+  const tagCount = {};
+  queue.forEach(v => (v.health?.tags || []).forEach(t => { tagCount[t] = (tagCount[t] || 0) + 1; }));
+  return {
+    by, real: withA.length > 0, ctr, impr,
+    tot28: withA.reduce((s, v) => s + v.a28.v28, 0),
+    prev28: withA.reduce((s, v) => s + v.a28.p28, 0),
+    queue, tagCount,
+    contentOnly: (videos || []).filter(v => v.health?.contentOnly),
+    tracking: getCooldownWaitingSummary(videos).count
+  };
+}
+// Honest, data-derived audit used when no AI key is available (labelled as rule-based).
+function buildRuleBasedAudit(ch, brain, sum, dg) {
+  const n = (arr) => arr.length;
+  const top = [...dg.by.growing, ...dg.by.stable].sort((a, b) => (b.a28?.v28 || 0) - (a.a28?.v28 || 0)).slice(0, 2);
+  const trend = dg.real && dg.prev28 ? Math.round((dg.tot28 - dg.prev28) / Math.max(1, dg.prev28) * 100) : null;
+  const strengths = [];
+  if (top.length) strengths.push(`Top: "${top[0].title.slice(0, 60)}"${top[0].a28 ? ` — ${fmtCount(top[0].a28.v28)} views/28d` : ''}`);
+  if (n(dg.by.growing)) strengths.push(`${n(dg.by.growing)} videos growing — leave them`);
+  if (dg.ctr != null && dg.ctr >= 5) strengths.push(`Channel CTR ${dg.ctr}% — good packaging`);
+  if (sum?.avgRetentionPct >= 40) strengths.push(`Avg viewed ${sum.avgRetentionPct}% — strong content`);
+  const weaknesses = [];
+  if (n(dg.by.dead)) weaknesses.push(`${n(dg.by.dead)} videos nearly dead (28d)`);
+  if (n(dg.by.slowing)) weaknesses.push(`${n(dg.by.slowing)} videos slowing`);
+  Object.entries(dg.tagCount).sort((a, b) => b[1] - a[1]).slice(0, 2).forEach(([t, c]) => weaknesses.push(`${c} weak videos: ${t}`));
+  if (n(dg.contentOnly)) weaknesses.push(`${n(dg.contentOnly)} videos: early drop-off (hook)`);
+  const fixes = [];
+  if (dg.tagCount['Low CTR'] || dg.tagCount['Weak Thumbnail']) fixes.push({ title: 'Packaging fix', impact: 'CTR', action: `${(dg.tagCount['Low CTR'] || 0) + (dg.tagCount['Weak Thumbnail'] || 0)} videos: Thumbnail Lab में नया thumbnail + curiosity वाला title` });
+  if (dg.tagCount['Low Impressions'] || dg.tagCount['Weak SEO']) fixes.push({ title: 'Discovery fix', impact: 'Impressions', action: `${(dg.tagCount['Low Impressions'] || 0) + (dg.tagCount['Weak SEO'] || 0)} videos: SEO Surgeon से searchable title, description की पहली 2 lines, tags` });
+  if (n(dg.contentOnly)) fixes.push({ title: 'Hook सुधार (अगली videos में)', impact: 'Retention', action: 'पहले 30 सेकंड में मुख्य दावा/प्रमाण दिखाएँ; लंबी भूमिका हटाएँ' });
+  if (!fixes.length) fixes.push({ title: 'कोई urgent fix नहीं', impact: '—', action: 'Metadata ठीक है — नई videos की consistency पर ध्यान दें' });
+  const contentPlan = top.map(v => ({ format: v.type === 'Short' ? 'Short' : 'Long Video', topic: `"${v.title.slice(0, 50)}" जैसा अगला topic / follow-up`, hook: 'इसी video के सबसे मज़बूत तथ्य से शुरुआत' }));
+  return {
+    currentStatus: {
+      summary: dg.real
+        ? `पिछले 28 दिन: ${fmtCount(dg.tot28)} views${trend != null ? ` (पिछले 28 दिन से ${trend >= 0 ? '+' : ''}${trend}%)` : ''}${dg.ctr != null ? `, CTR ${dg.ctr}%` : ''}${sum?.avgRetentionPct > 0 ? `, avg viewed ${sum.avgRetentionPct}%` : ''}। ${n(dg.queue) ? `${n(dg.queue)} videos को fix की ज़रूरत है।` : 'कोई video fix की ज़रूरत में नहीं — सब ठीक।'}`
+        : `${state.videos.length} videos का metadata जांचा (approx — असली views/CTR के लिए Google login करें)। ${n(dg.queue) ? `${n(dg.queue)} videos कमजोर दिखे।` : 'कोई बड़ी कमी नहीं।'}`,
+      strengths: strengths.length ? strengths : ['पर्याप्त data नहीं — Analytics connect करें'],
+      weaknesses: weaknesses.length ? weaknesses : ['कोई बड़ी कमजोरी नहीं मिली']
+    },
+    immediateFixes: fixes,
+    contentPlan
+  };
+}
+function renderAuditHealthSection(dg) {
+  const rows = dg.queue.slice(0, 6);
+  return `
+    <div class="bento-card p-4 sm:p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-sm font-bold text-ink">Video Health</h2>
+        <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${dg.real ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${dg.real ? 'Analytics · 28d vs prev 28d' : 'Approx'}</span>
+      </div>
+      <div class="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
+        ${['growing', 'stable', 'slowing', 'dead', 'new'].map(k => `<div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-[10px] text-muted">${HEALTH_META[k].label}</div><div class="text-base font-extrabold text-ink">${dg.by[k].length}</div></div>`).join('')}
+      </div>
+      ${rows.length ? `
+        <div class="space-y-2">
+          ${rows.map(v => `
+            <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex items-start gap-2.5">
+              <img src="${escapeHtml(lightThumbUrl(v) || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`)}" alt="" loading="lazy" class="w-16 aspect-video rounded-lg object-cover shrink-0 bg-black" />
+              <div class="min-w-0 flex-1">
+                <div class="text-[11px] font-bold text-ink line-clamp-1">${escapeHtml(v.title)}</div>
+                <div class="text-[10px] text-muted leading-snug line-clamp-2">${escapeHtml(v.health?.label || '')} · ${escapeHtml((v.health?.reasons || []).slice(0, 2).join(' · '))}</div>
+              </div>
+              <button type="button" data-dash-fix-now="${escapeHtml(v.id)}" class="dash-fix-now-btn shrink-0 px-2.5 py-1 rounded-lg bg-crimson text-white text-[10px] font-bold">Fix</button>
+            </div>`).join('')}
+          ${dg.queue.length > rows.length ? `<button type="button" data-quick-go="dashboard" class="quick-go-btn text-[11px] font-bold text-crimson">+${dg.queue.length - rows.length} more → Command Home</button>` : ''}
+        </div>
+      ` : `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-bold text-emerald-800">✅ All good — no fixes needed${dg.tracking ? ` · ${dg.tracking} tracking` : ''}</div>`}
+      ${dg.contentOnly.length ? `<div class="text-[11px] text-muted">${dg.contentOnly.length} videos: early drop-off — fix hook</div>` : ''}
+    </div>`;
+}
+
+function renderFullAuditReportHtml(rawReport) {
+  const txt = String(rawReport || '').trim();
+  if (!txt) {
+    return `<p class="text-xs text-muted">▶ Run Full Audit</p>`;
+  }
+  let providerLabel = '';
+  let bodyTxt = txt;
+  const provMatch = txt.match(/^\[(Multi-Agent Audit via [^\]]+)\]\s*/i);
+  if (provMatch) {
+    providerLabel = provMatch[1];
+    bodyTxt = txt.slice(provMatch[0].length).trim();
+  }
+  let parsed = null;
+  try {
+    const candidate = extractJsonFromAI(bodyTxt);
+    if (candidate && typeof candidate === 'object' && (candidate.currentStatus || candidate.immediateFixes || candidate.contentPlan)) {
+      parsed = candidate;
+    }
+  } catch (e) { parsed = null; }
+
+  if (!parsed) {
+    return formatAiRichHtml(txt);
+  }
+
+  const cs = parsed.currentStatus || {};
+  const strengths = Array.isArray(cs.strengths) ? cs.strengths.filter(Boolean) : [];
+  const weaknesses = Array.isArray(cs.weaknesses) ? cs.weaknesses.filter(Boolean) : [];
+  const fixes = Array.isArray(parsed.immediateFixes) ? parsed.immediateFixes.filter(Boolean) : [];
+  const plans = Array.isArray(parsed.contentPlan) ? parsed.contentPlan.filter(Boolean) : [];
+
+  return `
+    <div class="space-y-3.5">
+      ${providerLabel ? `<div class="inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-warmborder text-crimson">${escapeHtml(providerLabel)}</div>` : ''}
+      ${cs.summary ? `<div class="p-3 rounded-xl bg-white border border-warmborder text-xs text-ink leading-relaxed font-medium">${formatAiInlineRich(escapeHtml(String(cs.summary)))}</div>` : ''}
+
+      ${(strengths.length || weaknesses.length) ? `
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5">
+            <div class="text-[11px] font-extrabold text-emerald-900">🟢 Strengths</div>
+            ${strengths.map(s => `<div class="flex items-start gap-1.5 text-[11px] text-emerald-950 leading-snug"><span class="font-bold shrink-0">✓</span><span>${formatAiInlineRich(escapeHtml(String(s)))}</span></div>`).join('')}
+          </div>
+          <div class="p-3 rounded-xl bg-red-50/70 border border-red-200 space-y-1.5">
+            <div class="text-[11px] font-extrabold text-crimson">🔴 Weaknesses</div>
+            ${weaknesses.map(w => `<div class="flex items-start gap-1.5 text-[11px] text-ink leading-snug"><span class="text-crimson font-bold shrink-0">•</span><span>${formatAiInlineRich(escapeHtml(String(w)))}</span></div>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      ${fixes.length ? `
+        <div class="space-y-2">
+          <div class="text-[11px] font-extrabold text-ink uppercase tracking-wider">⚡ Next 48h fixes</div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+            ${fixes.slice(0, 4).map((f, idx) => {
+              const title = typeof f === 'string' ? f : (f.title || `Fix ${idx + 1}`);
+              const action = typeof f === 'string' ? '' : (f.action || f.reason || '');
+              const impact = typeof f === 'string' ? '' : (f.impact || '');
+              return `
+                <div class="p-3 rounded-xl bg-white border border-warmborder space-y-1">
+                  <div class="flex items-center justify-between gap-1.5">
+                    <span class="px-1.5 py-0.5 rounded bg-ink text-white text-[9px] font-bold">STEP ${idx + 1}</span>
+                    ${impact ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">${escapeHtml(String(impact))}</span>` : ''}
+                  </div>
+                  <div class="text-[11px] font-bold text-ink leading-snug">${formatAiInlineRich(escapeHtml(String(title)))}</div>
+                  ${action ? `<div class="text-[10px] text-muted leading-snug">${formatAiInlineRich(escapeHtml(String(action)))}</div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      ${plans.length ? `
+        <div class="space-y-2">
+          <div class="text-[11px] font-extrabold text-ink uppercase tracking-wider">🎬 14-day content plan</div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+            ${plans.slice(0, 6).map((p) => {
+              const fmt = typeof p === 'string' ? 'Video' : (p.format || 'Video');
+              const topic = typeof p === 'string' ? p : (p.topic || p.title || '');
+              const hook = typeof p === 'string' ? '' : (p.hook || '');
+              const reason = typeof p === 'string' ? '' : (p.reason || '');
+              return `
+                <div class="p-3 rounded-xl bg-white border border-warmborder space-y-1">
+                  <span class="inline-block text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-[#F7F6F2] border border-warmborder text-crimson">${escapeHtml(String(fmt))}</span>
+                  <div class="text-[11px] font-bold text-ink leading-snug">${formatAiInlineRich(escapeHtml(String(topic)))}</div>
+                  ${hook ? `<div class="text-[10px] text-ink/80 leading-snug"><strong>Hook:</strong> ${formatAiInlineRich(escapeHtml(String(hook)))}</div>` : ''}
+                  ${reason ? `<div class="text-[10px] text-muted leading-snug">${formatAiInlineRich(escapeHtml(String(reason)))}</div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+// ============================================================================
+// DAILY SHORTS & MULTI-PLATFORM SOCIAL REPURPOSER HELPERS
+// ============================================================================
+const BRAND_SVG = {
+  youtube: '<svg class="w-4 h-4 text-crimson" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>',
+  telegram: '<svg class="w-4 h-4 text-sky-600" viewBox="0 0 24 24" fill="currentColor"><path d="M9.8 15.2l-.4 5.2c.6 0 .8-.3 1.1-.6l2.6-2.5 5.4 4c1 .5 1.7.3 2-.9l3.5-16.4c.3-1.4-.5-2-1.5-1.6L1.9 10.3c-1.4.5-1.4 1.3-.2 1.7l5.3 1.6 12.2-7.7c.6-.4 1.1-.2.7.2z"/></svg>',
+  whatsapp: '<svg class="w-4 h-4 text-emeraldpro" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.8 14.1c-.2.7-1.4 1.3-2 1.4-.5.1-1.2.1-1.9-.1-.5-.1-1-.3-1.7-.6-3-1.3-5-4.3-5.1-4.5-.2-.2-1.2-1.6-1.2-3.1s.8-2.2 1.1-2.5c.3-.3.6-.4.8-.4h.6c.2 0 .5-.1.7.5.2.6.8 2 .9 2.2.1.2.1.4 0 .6-.1.2-.2.3-.3.5l-.4.5c-.2.2-.3.4-.1.7.2.3.8 1.4 1.8 2.2 1.2 1.1 2.2 1.4 2.5 1.6.3.1.5.1.7-.1l.9-1.1c.2-.2.5-.2.7-.1l2.2 1c.3.2.5.2.6.4.1.2.1.9-.1 1.6z"/></svg>',
+  x: '<svg class="w-3.5 h-3.5 text-ink" viewBox="0 0 24 24" fill="currentColor"><path d="M18.2 2.25h3.3l-7.2 8.2 8.5 11.3H16l-5.2-6.8-6 6.8H1.5l7.7-8.8L1 2.25h7l4.7 6.2 5.5-6.2zm-1.2 17.5h1.8L7 4.15H5l12 15.6z"/></svg>',
+  threads: '<svg class="w-4 h-4 text-ink" viewBox="0 0 24 24" fill="currentColor"><path d="M15.8 11.3c-.2-.1-.3-.2-.5-.2-.3-2.5-1.7-3.9-4.2-3.9-1.6 0-2.9.7-3.6 1.8l1.6 1.1c.5-.8 1.2-1.1 2-1.1 1.3 0 2 .6 2.2 1.7-.7-.2-1.5-.3-2.4-.2-2.4.1-3.9 1.4-3.8 3.3.1 1.7 1.4 2.9 3.4 2.9 1.6 0 2.8-.6 3.5-1.7.5-.7.7-1.6.8-2.7.5.3.9.8 1 1.4.2 1-.3 2.5-1.7 3.3-1.1.7-2.6 1-4.3.8-2.9-.3-5.1-2.5-5.1-5.8 0-3.4 2.3-5.8 5.7-5.8 3.2 0 5 1.7 5.2 4.3h1.8C19 7.8 16.5 5.4 12.1 5.4 7.7 5.4 4.6 8.5 4.6 13c0 4.3 2.9 7.2 7 7.6 2.1.2 4-.2 5.4-1.1 2-1.2 2.8-3.4 2.5-5.1-.3-1.4-1.2-2.5-2.7-3.1zm-4.1 3.9c-.9 0-1.6-.4-1.7-1.1 0-.7.6-1.3 1.9-1.4.7 0 1.4.1 2 .3-.2 1.4-1 2.2-2.2 2.2z"/></svg>',
+  facebook: '<svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="currentColor"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7H7.9V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4h-1.2c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.4v7A10 10 0 0 0 22 12z"/></svg>',
+  instagram: '<svg class="w-4 h-4 text-pink-600" viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 2h9A5.5 5.5 0 0 1 22 7.5v9a5.5 5.5 0 0 1-5.5 5.5h-9A5.5 5.5 0 0 1 2 16.5v-9A5.5 5.5 0 0 1 7.5 2zm0 2A3.5 3.5 0 0 0 4 7.5v9A3.5 3.5 0 0 0 7.5 20h9a3.5 3.5 0 0 0 3.5-3.5v-9A3.5 3.5 0 0 0 16.5 4h-9zm9.8 1.5a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zM12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>',
+  copy: '<svg class="w-3.5 h-3.5 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  share: '<svg class="w-3.5 h-3.5 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
+  check: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  refresh: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>'
+};
+
+function splitThreadToBoxes(rawThread) {
+  if (Array.isArray(rawThread)) {
+    const cleaned = rawThread.map(x => String(x || '').replace(/\*{2,}/g, '').trim()).filter(Boolean);
+    if (cleaned.length) return cleaned.slice(0, 5);
+  }
+  const src = String(rawThread || '').replace(/\*{2,}/g, '').trim();
+  if (!src) return [];
+  const numbered = src.split(/(?=(?:^|\n)\s*(?:\d+\/|Tweet\s*\d+[:.)]))/i).map(s => s.trim()).filter(Boolean);
+  if (numbered.length >= 2) return numbered.slice(0, 5);
+  const paras = src.split(/\n{2,}/).map(s => s.trim()).filter(Boolean);
+  return (paras.length ? paras : [src]).slice(0, 5);
+}
+
+function extractRealYtVideoId(v) {
+  if (!v) return '';
+  const cand = String(v.videoId || v.id || '').trim();
+  if (!cand || /^(vid_|studio_|custom)/i.test(cand)) return '';
+  if (/^[A-Za-z0-9_-]{11}$/.test(cand)) return cand;
+  const m = cand.match(/(?:v=|\/shorts\/|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : cand;
+}
+
+function isRepurposeRealVideo(v) {
+  return Boolean(extractRealYtVideoId(v));
+}
+
+function getRepurposeVideoUrl(v) {
+  const realId = extractRealYtVideoId(v);
+  if (!realId) {
+    const chId = state?.selectedChannel && String(state.selectedChannel).startsWith('UC') ? state.selectedChannel : '';
+    return chId ? `https://www.youtube.com/channel/${chId}` : 'https://www.youtube.com/';
+  }
+  return v?.type === 'Short'
+    ? `https://www.youtube.com/shorts/${realId}`
+    : `https://www.youtube.com/watch?v=${realId}`;
+}
+
+function getRepurposeShortUrl(v) {
+  const realId = extractRealYtVideoId(v);
+  if (!realId) return getRepurposeVideoUrl(v);
+  return v?.type === 'Short'
+    ? `https://www.youtube.com/shorts/${realId}`
+    : `https://youtu.be/${realId}`;
+}
+
+function extractFirstPostUrl(text, fallbackUrl = '') {
+  const m = String(text || '').match(/https?:\/\/[^\s<>"')\]।]+/i);
+  return m ? m[0].replace(/[.,!?;:।)'"\]]+$/, '') : fallbackUrl;
+}
+
+function ensureClickablePostUrl(text, vidUrl, opts = {}) {
+  const targetUrl = String(vidUrl || 'https://www.youtube.com/').trim();
+  const ctaLine = opts.ctaLine || '👉 पूरा वीडियो देखें:';
+  const maxLen = opts.maxLen || 0;
+  let out = String(text || '').replace(/\*{2,}/g, '').trim();
+
+  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, (_, lbl, u) => {
+    const cleanU = u.replace(/[.,!?;:।)'"\]]+$/, '');
+    const cleanLbl = String(lbl || '').trim();
+    return cleanLbl && !/^https?:\/\//i.test(cleanLbl) ? `${cleanLbl}\n${cleanU}` : cleanU;
+  });
+
+  out = out.replace(/\[(?:VIDEO[_\s-]*URL|VIDEO[_\s-]*LINK|LINK|लिंक(?:\s*यहाँ)?)\]|{{\s*(?:url|video_url|vidUrl)\s*}}|<https?:\/\/[^>]+>/gi, (m) => {
+    if (m.startsWith('<http')) return m.slice(1, -1).trim();
+    return `\n${targetUrl}\n`;
+  });
+
+  out = out.replace(/(^|[\s(>:\-])((?:www\.)?(?:youtube\.com\/(?:watch\?v=[^\s<>"')\]।]+|shorts\/[^\s<>"')\]।]+|channel\/[^\s<>"')\]।]+)|youtu\.be\/[^\s<>"')\]।]+))/gi, (full, pre, bare) => {
+    const cleanPre = pre && !/\s/.test(pre) ? `${pre} ` : (pre || '');
+    return `${cleanPre}https://${bare}`;
+  });
+  out = out.replace(/https?:\/\/youtube\.com(?=\/(?:watch|shorts|channel))/gi, 'https://www.youtube.com');
+
+  if (/watch\?v=|\/shorts\/|youtu\.be\/|\/channel\//i.test(targetUrl)) {
+    out = out.replace(/https?:\/\/(?:www\.)?(?:youtube\.com\/?|youtu\.be\/?)(?=[\s.,!?;:।)|\]"']|$)/gi, targetUrl);
+    out = out.replace(/https?:\/\/(?:www\.)?(?:youtube\.com\/watch\?v=VIDEO_ID|youtu\.be\/VIDEO_ID)/gi, targetUrl);
+  }
+
+  out = out.replace(/([^\s(\n])(https?:\/\/)/gi, '$1\n$2');
+  out = out.replace(/(https?:\/\/[^\s<>"')\]]+?)([.,!?;:।)'"\]]+)(?=\s|$)/gi, '$1 $2');
+  out = out.replace(/(https?:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)[^\s<>"')\]।]+)\s*([।.,!?;:])(?=\s|$)/gi, '$1');
+  out = out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+
+  const hasSpecificVideo = /watch\?v=|\/shorts\/|youtu\.be\/|\/channel\//i.test(targetUrl);
+  const hasRealUrl = hasSpecificVideo
+    ? /https?:\/\/(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/|channel\/)|youtu\.be\/)[^\s]+/i.test(out)
+    : /https?:\/\/[^\s]+/i.test(out);
+
+  if (opts.requireUrl !== false && !hasRealUrl) {
+    out = out ? `${out}\n\n${ctaLine}\n${targetUrl}` : `${ctaLine}\n${targetUrl}`;
+  }
+
+  if (maxLen > 0 && out.length > maxLen) {
+    const extracted = extractFirstPostUrl(out, targetUrl);
+    const keepUrl = opts.requireUrl !== false ? `\n${extracted}` : '';
+    const budget = Math.max(40, maxLen - keepUrl.length - 1);
+    const bodyWithoutUrl = out.replace(extracted, '').replace(/\n{3,}/g, '\n\n').trim();
+    out = `${bodyWithoutUrl.slice(0, budget).trim()}${keepUrl}`;
+  }
+  return out.trim();
+}
+
+function buildPlatformSafeShareText(text, vidUrl, maxEncodedLen = 1650) {
+  const clean = ensureClickablePostUrl(text, vidUrl, { requireUrl: true });
+  if (encodeURIComponent(clean).length <= maxEncodedLen) return clean;
+  const target = extractFirstPostUrl(clean, vidUrl);
+  const urlSuffix = `\n\n▶️\n${target}`;
+  const body = clean.replace(target, '').replace(/\n{3,}/g, '\n\n').trim();
+  let cut = body;
+  while (cut.length > 40 && encodeURIComponent(`${cut}...${urlSuffix}`).length > maxEncodedLen) {
+    cut = cut.slice(0, Math.floor(cut.length * 0.85)).trim();
+  }
+  return `${cut}...${urlSuffix}`;
+}
+
+function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const title = (v?.optimizedTitle || v?.title || 'आज की नई पड़ताल').replace(/\*{2,}/g, '').trim();
+  const shortEnt = title.split(/[:|\-–—?]/)[0].trim().slice(0, 46) || title.slice(0, 46);
+  const vidUrl = getRepurposeVideoUrl(v);
+  const shortUrl = getRepurposeShortUrl(v);
+  const cleanFocus = String(focusNote || '').replace(/\*{2,}/g, '').trim().slice(0, 120);
+
+  const toneHookMap = {
+    heartfelt: `कभी शांत बैठकर सोचिए — "${shortEnt}" सिर्फ़ इतिहास का कोई पन्ना नहीं, हमारी जड़ों की एक अनकही धड़कन है।`,
+    curious: `बहुत कम लोगों ने कभी इस नज़रिए से सोचा होगा कि "${shortEnt}" के पीछे असली कहानी क्या कहती है।`,
+    bold: `शोर और अधूरे दावों से अलग — आज "${shortEnt}" को बिल्कुल सीधे, साफ़ और सच्चे आईने में देखने का वक़्त है।`
+  };
+  const opener = toneHookMap[tone] || toneHookMap.heartfelt;
+  const focusLine = cleanFocus
+    ? `\n• ख़ास बात: ${cleanFocus}`
+    : tone === 'curious'
+    ? `\n• जो बात अक्सर अनसुनी रह जाती है, वही पूरा अर्थ बदल देती है।`
+    : tone === 'bold'
+    ? `\n• एक ठोस प्रमाण सौ सुनी-सुनाई बातों पर भारी पड़ता है।`
+    : `\n• जब अतीत की सच्चाई दिल तक पहुँचती है, तो गर्व और समझ दोनों गहरे होते हैं।`;
+
+  const communityPoll = mode === 'daily_debate'
+    ? `${opener}\n\nआपकी नज़र में "${shortEnt}" को सबसे सही ढंग से कौन-सा प्रमाण समझाता है?\n\n1️⃣ शिलालेख और ज़मीनी पुरातात्विक साक्ष्य\n2️⃣ उस दौर के मूल साहित्य और पांडुलिपियाँ\n3️⃣ दोनों को साथ रखकर पढ़ना ज़रूरी है\n4️⃣ इस अनकहे पहलू पर एक और गहरा वीडियो बनाइए 👇\n\n▶️ वीडियो देखें:\n${vidUrl}`
+    : `"${shortEnt}" — जब आप ऐसी ऐतिहासिक और सांस्कृतिक कहानियाँ सुनते हैं, तो मन में सबसे पहला भाव क्या आता है?\n\n1️⃣ अपनी विरासत पर गहरा गर्व महसूस होता है\n2️⃣ लगता है हमें मूल स्रोतों तक और गहराई से जाना चाहिए\n3️⃣ अभी पूरा वीडियो देखना है 👇\n\n▶️ वीडियो देखें:\n${vidUrl}`;
+
+  const communityPost = mode === 'daily_fact'
+    ? `${opener}${focusLine}\n\nकई बार किताबों की दो लाइनों के पीछे सदियों की तपस्या और सचाई छिपी होती है। "${shortEnt}" की इस यात्रा को मैंने पूरी संवेदनशीलता से इस वीडियो में पिरोया है।\n\n▶️ पूरा संदर्भ देखें:\n${vidUrl}\n\nइस कहानी के किस हिस्से ने आपको सबसे ज़्यादा छू लिया? नीचे दिल से लिखिएगा।`
+    : `${opener}${focusLine}\n\n"${title}" — इसे बनाते समय बार-बार यही लगा कि काश हर पाठक और दर्शक इसे सिर्फ़ जानकारी की तरह नहीं, एक जीवंत अनुभव की तरह महसूस करे।\n\n▶️ थोड़ा समय निकालकर ज़रूर देखें:\n${vidUrl}\n\nक्या इस विषय से जुड़ा कोई प्रश्न या एहसास आपके मन में भी है? कमेंट में बात करते हैं।`;
+
+  const broadcastPost = `✨ ${shortEnt}\n\n${opener}${focusLine}\n\nशोर से दूर, थोड़े सुकून के साथ यह पूरा वीडियो सुनिए — यक़ीन मानिए, यह नज़रिए को बदल देगा:\n\n▶️ पूरा वीडियो देखें:\n${vidUrl}\n\nअच्छा लगे तो किसी एक ऐसे मित्र को ज़रूर भेजें जो गहरी बातें पसंद करता हो।`;
+
+  const xTweets = [
+    `1/ ${opener}\n\nज़्यादातर चर्चाएँ ऊपर-ऊपर से गुज़र जाती हैं, लेकिन असल कहानी गहराई में साँस लेती है। 🧵👇`,
+    `2/ ${cleanFocus || `"${shortEnt}" में सबसे मार्मिक मोड़ तब आता है जब मूल स्रोतों को बिना किसी पूर्वाग्रह के एक साथ पढ़ा जाता है।`}\n\nयही संवेदना और प्रमाण हमें आज भी जोड़ते हैं।`,
+    `3/ पूरी पड़ताल शांत मन से यहाँ देखें:\n${shortUrl}\n\nआपका पहला विचार क्या रहा? कमेंट में लिखिएगा।`
+  ];
+
+  const igFbCaption = `${opener}${focusLine}\n\n"${title}"\n\nकभी-कभी अतीत से मिला एक सच्चा प्रमाण आज के पूरे नज़रिए को रोशन कर देता है। पूरा वीडियो चैनल पर लाइव है।\n\n▶️ Watch Full Story:\n${vidUrl}\n\nअगर बात दिल को छूए, तो ❤️ या अपनी राय ज़रूर लिखें।\n\n#IndianHeritage #UntoldHistory #Storytelling #Indology`;
+
+  return {
+    dateKey: todayKey,
+    videoId: v?.id || 'default',
+    mode,
+    tone,
+    communityPoll,
+    communityPost,
+    broadcastPost,
+    xTweets,
+    igFbCaption,
+    providerUsed: 'Daily Smart Template'
+  };
+}
+
+function normalizeRepurposeResult(rep, v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
+  const fb = buildDailyRepurposeFallback(v, mode, tone, focusNote);
+  if (!rep || typeof rep !== 'object') return fb;
+  const vidUrl = getRepurposeVideoUrl(v);
+  const shortUrl = getRepurposeShortUrl(v);
+  const rawTweets = splitThreadToBoxes(rep.xTweets || rep.xThread);
+  const tweets = (rawTweets.length ? rawTweets : fb.xTweets).map((tw, idx, arr) =>
+    idx === arr.length - 1
+      ? ensureClickablePostUrl(tw, shortUrl, { requireUrl: true, ctaLine: '▶️ पूरा वीडियो:', maxLen: 278 })
+      : ensureClickablePostUrl(tw, shortUrl, { requireUrl: false })
+  );
+  return {
+    dateKey: rep.dateKey || fb.dateKey,
+    videoId: rep.videoId || (v?.id || 'default'),
+    mode: rep.mode || mode,
+    tone: rep.tone || tone,
+    communityPoll: ensureClickablePostUrl(rep.communityPoll || fb.communityPoll, vidUrl, { requireUrl: true, ctaLine: '▶️ वीडियो देखें:' }),
+    communityPost: ensureClickablePostUrl(rep.communityPost || fb.communityPost, vidUrl, { requireUrl: true, ctaLine: '▶️ पूरा वीडियो देखें:' }),
+    broadcastPost: ensureClickablePostUrl(rep.broadcastPost || rep.telegramPost || fb.broadcastPost, vidUrl, { requireUrl: true, ctaLine: '▶️ पूरा वीडियो देखें:' }),
+    xTweets: tweets,
+    igFbCaption: ensureClickablePostUrl(rep.igFbCaption || fb.igFbCaption, vidUrl, { requireUrl: true, ctaLine: '▶️ Watch Full Story:' }),
+    providerUsed: rep.providerUsed || 'Daily Sync'
+  };
+}
+
+async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKey = false, opts = {}) {
+  if (!v) return null;
+  if (silentIfNoKey && getActiveProviders().length === 0) return null;
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const tone = opts.tone || state.repurposeTone || 'heartfelt';
+  const focusNote = (opts.focusNote !== undefined ? opts.focusNote : state.repurposeFocus) || '';
+  const targetCard = opts.targetCard || 'all';
+  const title = v.optimizedTitle || v.title || 'YouTube Video';
+  const desc = String(v.optimizedDescription || v.description || '').slice(0, 700);
+  const vidUrl = getRepurposeVideoUrl(v);
+  const shortUrl = getRepurposeShortUrl(v);
+
+  const modeRule = mode === 'daily_debate'
+    ? 'Trigger thoughtful reflection and respectful dialogue (Community Debate).'
+    : mode === 'daily_fact'
+    ? 'Highlight one unforgettable, moving historical insight viewers carry with them today.'
+    : 'Invite viewers warmly to experience the full story without sounding pushy or promotional.';
+
+  const toneRule = tone === 'curious'
+    ? 'Voice: Quiet, intriguing curiosity — pause-worthy mystery that draws thoughtful minds in.'
+    : tone === 'bold'
+    ? 'Voice: Calm, fearless clarity — respectfully challenges shallow claims with grounded confidence.'
+    : 'Voice: Deeply heartfelt, soulful and poetic human warmth — touches emotion, pride, and reflection.';
+
+  const schemaByTarget = targetCard === 'yt'
+    ? `{
+  "communityPoll": "1 evocative question + 3-4 clean numbered options (1️⃣ 2️⃣ 3️⃣ 4️⃣) + standalone line with ${vidUrl}",
+  "communityPost": "4-part Hindi/Hinglish post: Hook -> 2 emotional human lines -> Highlight bullet (•) -> standalone line with ${vidUrl} -> Warm question"
+}`
+    : targetCard === 'broadcast'
+    ? `{
+  "broadcastPost": "Telegram & WhatsApp Broadcast: ✨ Title -> Hook -> 2 warm story lines -> • Key highlight -> blank line -> ▶️\\n${vidUrl}\\n-> 1 personal invite line"
+}`
+    : targetCard === 'social'
+    ? `{
+  "igFbCaption": "Spaced IG/FB/Threads post: Evocative Hook -> Emotional human story -> blank line -> ▶️\\n${vidUrl}\\n-> Genuine question -> 4 tasteful hashtags"
+}`
+    : targetCard === 'x'
+    ? `{
+  "xTweets": ["1/ Sharp emotional hook <= 255 chars", "2/ Deep human insight or proof <= 255 chars", "3/ Moving takeaway + standalone line ${shortUrl} + question <= 255 chars"]
+}`
+    : `{
+  "communityPoll": "1 evocative question + 3-4 clean numbered options (1️⃣ 2️⃣ 3️⃣ 4️⃣) + standalone line with ${vidUrl}",
+  "communityPost": "Spaced YouTube Community Post: Hook -> 2 warm lines -> • Highlight -> standalone line ${vidUrl} -> Sincere closing question",
+  "broadcastPost": "Telegram & WhatsApp Broadcast: ✨ Title -> Hook -> Warm story -> • Highlight -> blank line -> ▶️\\n${vidUrl}\\n-> Friendly share invite",
+  "xTweets": ["1/ Evocative hook <= 255 chars", "2/ Deep human insight or proof <= 255 chars", "3/ Moving takeaway + standalone line ${shortUrl} + question <= 255 chars"],
+  "igFbCaption": "Spaced IG/FB/Threads caption -> standalone line ${vidUrl} -> Warm question -> 4 hashtags"
+}`;
+
+  if (targetCard === 'all') state.repurposeLoading = true;
+  else state.repurposeCardLoading = targetCard;
+  if (state.activeTab === 'repurpose') renderAll();
+
+  const res = await runMasterAI({
+    taskType: 'seo',
+    systemPrompt: `You are an acclaimed Indian storyteller and YouTube creator writing like Claude at its best — soulful, deeply human, emotionally resonant, and visually clean.
+Rules:
+- ZERO raw markdown (**bold**, ###, ---, or [Label](url) links).
+- LINK RULE (CRITICAL): Always place the FULL raw https:// URL on its OWN standalone line surrounded by spaces/newlines so WhatsApp, Telegram, Facebook, X, Threads and YouTube make it 100% clickable. NEVER attach emojis or punctuation (like ▶️https:// or https://...।) directly onto the URL.
+- NEVER use robotic AI clichés ("आज हम जिस सच को", "बिना किसी घुमाव के", "अफ़वाहों से दूर", "In today's video").
+- Systematic structure: 1 evocative hook line -> blank line -> 2 warm emotional lines -> crisp visual highlight -> standalone Video URL line -> genuine closing question.
+- ${toneRule}
+Return STRICT JSON ONLY with keys:
+${schemaByTarget}`,
+    userPrompt: `Date: ${todayKey} | Mode: ${modeRule}${focusNote ? `\nCreator Focus Angle: ${focusNote}` : ''}\nVideo Title: ${title}\nVideo URL: ${vidUrl}\nContext: ${desc}`,
+    demoFallbackFn: () => JSON.stringify(buildDailyRepurposeFallback(v, mode, tone, focusNote))
+  });
+
+  const provLbl = aiOk(res) ? res.providerUsed : '📝 Template';
+  state.repurposeLoading = false;
+  state.repurposeCardLoading = '';
+  const prevRep = normalizeRepurposeResult(state.repurposeResult, v, mode, tone, focusNote);
+  try {
+    const parsed = extractJsonFromAI(res.text);
+    const base = targetCard === 'all' ? {} : prevRep;
+    state.repurposeResult = normalizeRepurposeResult({
+      ...base,
+      ...parsed,
+      dateKey: todayKey,
+      videoId: v.id,
+      mode,
+      tone,
+      providerUsed: provLbl
+    }, v, mode, tone, focusNote);
+  } catch (e) {
+    const fb = buildDailyRepurposeFallback(v, mode, tone, focusNote);
+    const patched = targetCard === 'broadcast'
+      ? { ...prevRep, broadcastPost: String(res.text || fb.broadcastPost).replace(/\*{2,}/g, '').slice(0, 900) }
+      : targetCard === 'all'
+      ? { ...fb, providerUsed: provLbl }
+      : { ...prevRep, providerUsed: provLbl };
+    state.repurposeResult = normalizeRepurposeResult({ ...patched, dateKey: todayKey, videoId: v.id, mode, tone, providerUsed: provLbl }, v, mode, tone, focusNote);
+  }
+  saveState();
+  return state.repurposeResult;
+}
+
+// ============================================================================
+// RENDER NAVIGATION & SHELL
+// ============================================================================
+function renderXrayScanOverlayHtml(label = '🔬 AI VISION X-RAY SCANNING...') {
+  return `
+    <div class="ssiro-xray-grid absolute inset-0 z-20 pointer-events-none flex flex-col justify-between p-2.5">
+      <div class="ssiro-xray-beam"></div>
+      <div class="flex items-start justify-between">
+        <span class="w-4 h-4 border-t-2 border-l-2 border-cyan-300 rounded-tl-sm"></span>
+        <span class="text-[9px] font-mono font-bold px-2 py-0.5 rounded bg-cyan-950/90 text-cyan-200 border border-cyan-400/50 tracking-wider uppercase animate-pulse">LIVE VISION</span>
+        <span class="w-4 h-4 border-t-2 border-r-2 border-cyan-300 rounded-tr-sm"></span>
+      </div>
+      <div class="flex items-end justify-between gap-2">
+        <span class="w-4 h-4 border-b-2 border-l-2 border-cyan-300 rounded-bl-sm"></span>
+        <span class="text-[10px] font-mono font-bold px-2.5 py-1 rounded-full bg-black/85 text-cyan-300 border border-cyan-400/60 shadow-lg truncate">${escapeHtml(label)}</span>
+        <span class="w-4 h-4 border-b-2 border-r-2 border-cyan-300 rounded-br-sm"></span>
+      </div>
+    </div>
+  `;
+}
+
+function renderThumbnailArt(video, useNew = false, compact = false) {
+  const label = useNew ? video.thumbTextNew : video.thumbTextOld;
+  const badge = compact ? (video.duration || (useNew ? 'NEW' : 'VID')) : (useNew ? 'AI' : (video.duration || 'VID'));
+  const safeThumb = sanitizeImageUrl(video.thumbUrl || (/^[\w-]{11}$/.test(String(video.id || '')) ? `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg` : ''));
+  const typeColor = video.type === 'Short' ? 'bg-crimson text-white' : video.type === 'Live' ? 'bg-amberpro text-white' : 'bg-black/75 text-white';
+  if (safeThumb) {
+    return `
+      <div class="group relative rounded-xl overflow-hidden bg-zinc-950 aspect-video w-full border border-warmborder flex items-center justify-center">
+        <img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-cover" loading="lazy" />
+        <span class="absolute top-2 left-2 text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${typeColor} shadow-sm">${escapeHtml(video.type || 'Video')}</span>
+        ${useNew ? `<span class="absolute top-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-md bg-emeraldpro text-white shadow-sm">SEO Fixed ✓</span>` : ''}
+        <span class="absolute bottom-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-md bg-black/85 text-white font-mono">${escapeHtml(video.duration || badge)}</span>
+        <span class="opacity-0 group-hover:opacity-100 transition-opacity absolute inset-0 bg-black/35 flex items-center justify-center">
+          <span class="text-[11px] font-bold px-3 py-1.5 rounded-full bg-white text-ink shadow-lg">🔍 Full status</span>
+        </span>
+      </div>
+    `;
+  }
+  return `
+    <div class="thumb-art-card group relative rounded-xl overflow-hidden bg-gradient-to-br ${video.thumbBg || 'from-zinc-900 via-stone-800 to-neutral-900'} aspect-video p-3 w-full flex flex-col justify-between text-white select-none border border-black/10">
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${typeColor} truncate">${escapeHtml(video.type || 'Video')}</span>
+        <span class="text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${useNew ? 'bg-emeraldpro text-white' : 'bg-black/75 text-white'} font-mono">${escapeHtml(badge)}</span>
+      </div>
+      <div class="font-extrabold ${compact ? 'text-xs' : 'text-sm'} leading-tight drop-shadow-sm line-clamp-2 ${useNew ? 'text-amber-300' : 'text-white'}">${escapeHtml(label)}</div>
+    </div>
+  `;
+}
+
+function showOAuthSetupGuideModal() {
+  openModal('Google Setup', `
+    <ol class="list-decimal pl-4 space-y-1.5 text-xs">
+      <li>console.cloud.google.com → New project</li>
+      <li>Enable <b>YouTube Data API v3</b> + <b>YouTube Analytics API</b></li>
+      <li>OAuth consent screen → External → <b>Publish</b></li>
+      <li>Credentials → OAuth Client ID → Web application</li>
+      <li>JavaScript origin: <code class="bg-stone-100 px-1.5 py-0.5 rounded">${escapeHtml(location.origin || 'https://kushwahaboys.github.io')}</code></li>
+      <li>Paste Client ID here → Google Auth</li>
+    </ol>
+  `);
+}
+
+// A scheduled live / premiere that never actually happened (YouTube keeps it in uploads with 0 duration)
+function isPhantomVideo(x) {
+  if (!x) return true;
+  const lbc = String(x.snippet?.liveBroadcastContent || '').toLowerCase();
+  if (lbc === 'upcoming') return true;
+  const ls = x.liveStreamingDetails;
+  if (ls && !ls.actualStartTime && lbc !== 'live') return true;
+  const iso = x.contentDetails?.duration ?? x.duration;
+  const secs = parseIsoDuration(iso || '').seconds;
+  const views = Number(x.statistics?.viewCount ?? x.views ?? 0);
+  return Boolean(iso) && secs === 0 && views === 0 && lbc !== 'live';
+}
+function mapYtApiItemToVideo(item, chId, shortsSet, liveSet, retentionMap = {}, videosSet = new Set()) {
+  const views = parseInt(item.statistics?.viewCount || '0', 10);
+  const likes = parseInt(item.statistics?.likeCount || '0', 10);
+  const commentCount = parseInt(item.statistics?.commentCount || '0', 10);
+  const tags = item.snippet?.tags || [];
+  const desc = item.snippet?.description || '';
+  const dur = parseIsoDuration(item.contentDetails?.duration || '');
+  const vidType = classifyYouTubeVideoType(item, shortsSet, liveSet, videosSet);
+  let score = 50;
+  try { score = auditSeoMetadata(item.snippet?.title || '', desc, tags).overall; } catch (e) {}
+  return {
+    id: item.id,
+    channelId: chId,
+    categoryId: item.snippet?.categoryId || '27',
+    defaultLanguage: item.snippet?.defaultLanguage || '',
+    defaultAudioLanguage: item.snippet?.defaultAudioLanguage || '',
+    thumbUrl: item.snippet?.thumbnails?.maxres?.url || item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
+    isLive: vidType === 'Live',
+    liveConfirmed: vidType === 'Live',
+    typeVerified: 4,
+    title: item.snippet?.title || 'Untitled',
+    optimizedTitle: item.snippet?.title || 'Untitled',
+    description: desc,
+    optimizedDescription: desc,
+    tags,
+    optimizedTags: [...tags],
+    hashtags: [],
+    optimizedHashtags: [],
+    views,
+    likes,
+    commentCount,
+    ctr: 0,
+    ctrEstimated: true,
+    predictedCtr: 8.2,
+    avgRetention: retentionMap[item.id] ?? 0,
+    retentionReal: retentionMap[item.id] !== undefined,
+    publishedAt: item.snippet?.publishedAt || '',
+    duration: dur.formatted,
+    type: vidType,
+    healthScore: score,
+    status: score >= 70 ? 'healthy' : 'critical',
+    issues: score >= 70 ? ['Healthy Metadata'] : ['Weak SEO'],
+    retentionCurve: [],
+    retentionLabels: [],
+    retentionCurveReal: false,
+    thumbBg: 'from-zinc-900 via-stone-800 to-neutral-900',
+    thumbTextOld: (item.snippet?.title || '').slice(0, 28),
+    thumbTextNew: 'Click AI Re-Optimize',
+    applied: false,
+    transcript: 'Paste video transcript here for AI timestamp clipping...',
+    clips: []
+  };
+}
+
+async function fetchChannelPlaylistSets(chId, authHdr = {}, apiKey = '') {
+  const chSuffix = chId && chId.startsWith('UC') ? chId.slice(2) : '';
+  if (!chSuffix) return { shortsSet: new Set(), liveSet: new Set(), videosSet: new Set() };
+  const [videosSet, shortsSet, liveSet] = await Promise.all([
+    fetchPlaylistIdSet(`UULF${chSuffix}`, authHdr, apiKey),
+    fetchPlaylistIdSet(`UUSH${chSuffix}`, authHdr, apiKey),
+    fetchPlaylistIdSet(`UULV${chSuffix}`, authHdr, apiKey)
+  ]);
+  return { shortsSet, liveSet, videosSet };
+}
+
+async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false } = {}) {
+  if (!handleRaw || !apiKey) { showToast('Enter both @ChannelHandle and YouTube API Key!', 'error'); return false; }
+  state.oauth.quickHandle = handleRaw;
+  state.oauth.ytApiKey = apiKey;
+  saveState();
+  try {
+    const cleanH = handleRaw.replace(/^https?:\/\/(www\.)?youtube\.com\//, '').split('/')[0];
+    const param = cleanH.startsWith('UC') ? `id=${encodeURIComponent(cleanH)}` : `forHandle=${encodeURIComponent(cleanH.startsWith('@') ? cleanH : '@' + cleanH)}`;
+    const chRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails,statistics&${param}&key=${encodeURIComponent(apiKey)}`);
+    if (!chRes.ok) throw new Error(`Channels API ${chRes.status}`);
+    const chData = await chRes.json();
+    const chItem = chData.items?.[0];
+    if (!chItem) throw new Error('Channel not found — check @Handle');
+    const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
+    const { shortsSet, liveSet, videosSet } = await fetchChannelPlaylistSets(chItem.id, {}, apiKey);
+    let allIds = [], pageTok = '';
+    for (let pg = 0; pg < 5; pg++) {
+      const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}&key=${encodeURIComponent(apiKey)}`);
+      if (!plRes.ok) throw new Error(`Playlist API ${plRes.status}`);
+      const plData = await plRes.json();
+      allIds.push(...(plData.items || []).map(x => x.snippet?.resourceId?.videoId).filter(Boolean));
+      if (!plData.nextPageToken) break;
+      pageTok = plData.nextPageToken;
+    }
+    let allItems = [];
+    for (let i = 0; i < allIds.length; i += 50) {
+      const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${allIds.slice(i, i + 50).join(',')}&key=${encodeURIComponent(apiKey)}`);
+      if (vRes.ok) { const vd = await vRes.json(); allItems.push(...(vd.items || [])); }
+    }
+    const vids = hydrateVideosWithFixHistory(allItems.filter(it => !isPhantomVideo(it)).map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, {}, videosSet)));
+    state.videos = vids;
+    const ex = state.savedChannels.findIndex(x => x.id === chItem.id);
+    if (ex < 0 && state.savedChannels.length >= MAX_CONNECTED_CHANNELS) {
+      showToast(`Max ${MAX_CONNECTED_CHANNELS} channels — remove one first`, 'error');
+      return false;
+    }
+    const prev = ex >= 0 ? state.savedChannels[ex] : null;
+    const entry = {
+      id: chItem.id,
+      title: chItem.snippet.title,
+      email: prev?.email || '',
+      avatar: chItem.snippet?.thumbnails?.default?.url || '',
+      subs: chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '',
+      typeVerified: 4,
+      realAnalytics: prev?.realAnalytics || null,
+      channelBrain: prev?.channelBrain || null,
+      auditHistory: prev?.auditHistory || [],
+      videos: vids,
+      accessToken: prev?.accessToken || state.oauth.accessToken || ''
+    };
+    entry.channelBrain = analyzeChannelDnaAndSkill(entry, vids);
+    if (ex >= 0) state.savedChannels[ex] = entry; else state.savedChannels.push(entry);
+    state.selectedChannel = chItem.id;
+    state.selectedVideoId = vids[0]?.id || null;
+    state.oauth.channelTitle = chItem.snippet.title;
+    saveState();
+    addLog('Easy Sync', `Synced ${vids.length} videos from ${chItem.snippet.title}`, 'emerald');
+    showToast(`${vids.length} videos synced`);
+    closeModal();
+    if (!keepCurrentTab) state.activeTab = 'dashboard';
+    renderAll();
+    return true;
+  } catch (err) {
+    showToast(`Easy Sync failed: ${err.message}`, 'error');
+    return false;
+  }
+}
+
+async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
+  const token = (rawToken || state.oauth.accessToken || '').trim();
+  if (!token) { showToast('Paste your Google OAuth Access Token first', 'error'); return false; }
+  state.oauth.accessToken = token;
+  state.oauth.connected = true;
+  try {
+    let userEmail = '';
+    try {
+      const uRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { 'Authorization': `Bearer ${token}` } });
+      if (uRes.ok) { const uData = await uRes.json(); userEmail = uData.email || ''; }
+    } catch (e) { /* optional */ }
+    const chRes = await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails,statistics&mine=true', {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (chRes.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
+    if (!chRes.ok) throw new Error(`Channels API ${chRes.status}`);
+    const chData = await chRes.json();
+    const chItem = chData.items?.[0];
+    if (!chItem) throw new Error('No YouTube channel found on this account');
+    const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
+    const authHdr = { 'Authorization': `Bearer ${token}` };
+    const { shortsSet, liveSet, videosSet } = await fetchChannelPlaylistSets(chItem.id, authHdr);
+    let allIds = [], pageTok = '';
+    for (let pg = 0; pg < 5; pg++) {
+      const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}`, {
+        headers: authHdr
+      });
+      if (!plRes.ok) throw new Error(`Playlist API ${plRes.status}`);
+      const plData = await plRes.json();
+      allIds.push(...(plData.items || []).map(x => x.snippet?.resourceId?.videoId).filter(Boolean));
+      if (!plData.nextPageToken) break;
+      pageTok = plData.nextPageToken;
+    }
+    if (!allIds.length) throw new Error('No uploaded videos found');
+    let allItems = [];
+    for (let i = 0; i < allIds.length; i += 50) {
+      const chunk = allIds.slice(i, i + 50);
+      const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${chunk.join(',')}`, {
+        headers: authHdr
+      });
+      if (vRes.ok) {
+        const vd = await vRes.json();
+        allItems.push(...(vd.items || []));
+      }
+    }
+    let retentionMap = {};
+    try {
+      const endD = new Date().toISOString().slice(0, 10);
+      const startD = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+      for (let i = 0; i < allIds.length; i += 50) {
+        const chunk = allIds.slice(i, i + 50);
+        const aUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=averageViewPercentage&dimensions=video&filters=video==${chunk.join(',')}`;
+        const aRes = await fetch(aUrl, { headers: authHdr });
+        if (aRes.ok) {
+          const aData = await aRes.json();
+          (aData.rows || []).forEach(r => {
+            if (r[1] !== undefined && r[1] !== null) retentionMap[r[0]] = Number(Number(r[1]).toFixed(1));
+          });
+        }
+      }
+    } catch (e) { /* Analytics optional fallback */ }
+    state.videos = hydrateVideosWithFixHistory(allItems.filter(it => !isPhantomVideo(it)).map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, retentionMap, videosSet)));
+    // Fetch real per-second audienceWatchRatio curves for the latest 3 videos via YouTube Analytics API
+    await Promise.all(state.videos.slice(0, 3).map(async (vid) => {
+      const rc = await fetchRealVideoRetentionCurve(vid.id, token, vid.publishedAt);
+      vid._retentionChecked = true;
+      if (rc && rc.retentionCurveReal && rc.retentionCurve.length) {
+        vid.retentionCurve = rc.retentionCurve;
+        vid.retentionLabels = rc.retentionLabels;
+        vid.retentionCurveReal = true;
+      }
+    }));
+    const chId = chItem.id;
+    const chTitle = chItem.snippet?.title || 'My Channel';
+    const existingIdx = state.savedChannels.findIndex(x => x.id === chId);
+    if (existingIdx < 0 && state.savedChannels.length >= MAX_CONNECTED_CHANNELS) {
+      showToast(`Max ${MAX_CONNECTED_CHANNELS} channels — remove one first`, 'error');
+      return false;
+    }
+    const chAvatar = chItem.snippet?.thumbnails?.default?.url || '';
+    const chSubs = chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '';
+    const prevOauthCh = existingIdx >= 0 ? state.savedChannels[existingIdx] : null;
+    const realAnalytics = await fetchRealChannelAnalytics(token, 28);
+    const chEntry = {
+      id: chId,
+      title: chTitle,
+      email: userEmail,
+      avatar: chAvatar,
+      subs: chSubs,
+      typeVerified: 4,
+      realAnalytics: realAnalytics || prevOauthCh?.realAnalytics || null,
+      channelBrain: prevOauthCh?.channelBrain || null,
+      auditHistory: prevOauthCh?.auditHistory || [],
+      videos: state.videos,
+      accessToken: token
+    };
+    chEntry.channelBrain = analyzeChannelDnaAndSkill(chEntry, state.videos);
+    if (existingIdx >= 0) state.savedChannels[existingIdx] = chEntry;
+    else state.savedChannels.push(chEntry);
+    state.selectedChannel = chId;
+    state.selectedVideoId = state.videos[0].id;
+    state.oauth.channelTitle = chTitle;
+    saveState();
+    addLog('YouTube OAuth', `Synced ${state.videos.length} real videos from ${state.oauth.channelTitle}`, 'emerald');
+    setTimeout(() => runBackgroundTracking({ force: true }), 1500);
+    showToast(`${state.videos.length} videos synced`);
+    closeModal();
+    if (!keepCurrentTab) state.activeTab = 'dashboard';
+    renderAll();
+    return true;
+  } catch (err) {
+    state.oauth.connected = false;
+    showToast(`Sync failed: ${err.message}`, 'error');
+    return false;
+  }
+}
+
+// ============ STAY LOGGED IN (refresh token, like vidIQ) ============
+const YT_OAUTH_SCOPES = 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email';
+function applyFreshAccessToken(accessToken, expiresIn) {
+  const expMs = Date.now() + (Math.max(300, Number(expiresIn) || 3500) * 1000);
+  state.oauth.accessToken = accessToken;
+  state.oauth.tokenExpiresAt = expMs;
+  state.oauth.loggedIn = true;
+  state.oauth.connected = true;
+  const ch = state.savedChannels.find(x => x.id === state.selectedChannel);
+  if (ch) { ch.accessToken = accessToken; ch.tokenExpiresAt = expMs; }
+  saveState();
+}
+let __rtPromise = null;
+function refreshAccessTokenNow() {
+  const o = state.oauth;
+  if (!o.refreshToken || !o.clientId || !o.clientSecret) return Promise.resolve(false);
+  if (__rtPromise) return __rtPromise;
+  __rtPromise = (async () => {
+    try {
+      const r = await __origFetch('https://oauth2.googleapis.com/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: o.clientId, client_secret: o.clientSecret, refresh_token: o.refreshToken, grant_type: 'refresh_token' })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.access_token) {
+        const wasOff = !state.oauth.connected;
+        applyFreshAccessToken(j.access_token, j.expires_in);
+        if (j.refresh_token) { state.oauth.refreshToken = j.refresh_token; saveState(); }
+        if (wasOff) { try { renderHeaderAndPoolStatus(); } catch (e) {} }
+        return true;
+      }
+      if (j.error === 'invalid_grant') { // revoked or expired by Google — ask once to log in again
+        state.oauth.refreshToken = ''; state.oauth.connected = false; saveState();
+        showToast('Sign in to Google again', 'info');
+        try { renderAll(); } catch (e) {}
+      }
+      return false;
+    } catch (e) { return false; } // offline: keep everything, retry later
+    finally { setTimeout(() => { __rtPromise = null; }, 0); }
+  })();
+  return __rtPromise;
+}
+async function ensureFreshToken(force = false) {
+  const o = state.oauth;
+  if (!o.refreshToken) return Boolean(o.accessToken);
+  if (!force && o.accessToken && Date.now() < (o.tokenExpiresAt || 0) - 5 * 60000) return true;
+  return refreshAccessTokenNow();
+}
+// Every Google API call gets a valid token automatically; a 401 refreshes and retries once.
+const __origFetch = window.fetch.bind(window);
+window.fetch = async function (input, init) {
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  if (!state?.oauth?.refreshToken || !/googleapis\.com\//.test(url) || url.includes('oauth2.googleapis.com/token') || !init?.headers) return __origFetch(input, init);
+  const getAuth = (h) => (h instanceof Headers ? h.get('Authorization') : (h.Authorization || h.authorization)) || '';
+  const setAuth = (h, v) => { if (h instanceof Headers) { const n = new Headers(h); n.set('Authorization', v); return n; } const n = { ...h }; delete n.authorization; n.Authorization = v; return n; };
+  if (!/^Bearer ya29\./.test(getAuth(init.headers))) return __origFetch(input, init);
+  await ensureFreshToken();
+  let res = await __origFetch(input, { ...init, headers: setAuth(init.headers, `Bearer ${state.oauth.accessToken}`) });
+  if (res.status === 401 && await ensureFreshToken(true)) res = await __origFetch(input, { ...init, headers: setAuth(init.headers, `Bearer ${state.oauth.accessToken}`) });
+  return res;
+};
+function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false } = {}) {
+  const o = state.oauth;
+  const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+  const client = google.accounts.oauth2.initCodeClient({
+    client_id: o.clientId, scope: YT_OAUTH_SCOPES, ux_mode: 'popup', select_account: true,
+    ...(curCh?.email ? { login_hint: curCh.email } : {}),
+    callback: async (resp) => {
+      if (!resp?.code) { showToast('Google sign-in cancelled', 'error'); return; }
+      try {
+        const r = await __origFetch('https://oauth2.googleapis.com/token', {
+          method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ code: resp.code, client_id: o.clientId, client_secret: o.clientSecret, redirect_uri: 'postmessage', grant_type: 'authorization_code' })
+        });
+        const j = await r.json();
+        if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
+        if (j.refresh_token) state.oauth.refreshToken = j.refresh_token;
+        applyFreshAccessToken(j.access_token, j.expires_in);
+        if (!state.oauth.refreshToken) showToast('Login expired — sign in again', 'info');
+        else showToast('✅ Signed in permanently');
+        if (autoSync || state.videos.length === 0) await syncChannelWithToken(j.access_token, { keepCurrentTab });
+        else { closeModal(); renderAll(); }
+      } catch (e) {
+        showToast(`❌ Login: ${e.message || e} — check Client Secret`, 'error');
+      }
+    }
+  });
+  client.requestCode();
+}
+function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, clientIdOverride = '', keepCurrentTab = false } = {}) {
+  const cid = (clientIdOverride || state.oauth.clientId || '').trim();
+  if (!cid) {
+    showToast('Add Google OAuth Client ID first', 'info');
+    openChannelConnectModal();
+    return false;
+  }
+  state.oauth.clientId = cid;
+  saveState();
+  if (!window.google?.accounts?.oauth2) {
+    showToast('Google Sign-In loading — try again', 'info');
+    return false;
+  }
+  if (state.oauth.clientSecret) { startCodeFlowLogin({ autoSync, keepCurrentTab }); return true; }
+  const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+  const needsAccurateResync = !curCh?.typeVerified || curCh.typeVerified < 3;
+  const clientConfig = {
+    client_id: cid,
+    scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email',
+    prompt: fastReconnect ? '' : 'select_account consent',
+    callback: async (resp) => {
+      if (resp && resp.access_token) {
+        const expMs = Date.now() + (Math.max(300, Number(resp.expires_in) || 3500) * 1000);
+        state.oauth.accessToken = resp.access_token;
+        state.oauth.tokenExpiresAt = expMs;
+        state.oauth.loggedIn = true;
+        state.oauth.connected = true;
+        const activeCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+        if (activeCh) { activeCh.accessToken = resp.access_token; activeCh.tokenExpiresAt = expMs; }
+        const tokIn = document.getElementById('oauthTokenInput');
+        if (tokIn) tokIn.value = resp.access_token;
+        const mTokIn = document.getElementById('modalOauthTokenIn');
+        if (mTokIn) mTokIn.value = resp.access_token;
+        saveState();
+        if (autoSync || state.videos.length === 0 || needsAccurateResync) {
+          showToast('Signed in — syncing channel…');
+          await syncChannelWithToken(resp.access_token, { keepCurrentTab });
+        } else {
+          closeModal();
+          renderAll();
+          addLog('YouTube OAuth', `1-Click Reconnected (${activeCh?.title || state.oauth.channelTitle || 'Channel'}) — Quota Saved`, 'emerald');
+          showToast('✅ Signed in');
+        }
+      } else {
+        showToast('Google sign-in cancelled', 'error');
+      }
+    }
+  };
+  if (fastReconnect && curCh?.email) clientConfig.hint = curCh.email;
+  const client = google.accounts.oauth2.initTokenClient(clientConfig);
+  client.requestAccessToken();
+  return true;
+}
+
+function logoutYouTubeAccount() {
+  const tok = state.oauth.accessToken;
+  try {
+    if (tok && window.google?.accounts?.oauth2?.revoke) {
+      google.accounts.oauth2.revoke(tok, () => {});
+    }
+  } catch (e) {}
+  try { if (state.oauth.refreshToken) __origFetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(state.oauth.refreshToken)}`, { method: 'POST' }).catch(() => {}); } catch (e) {}
+  state.oauth.refreshToken = '';
+  state.oauth.accessToken = '';
+  state.oauth.tokenExpiresAt = 0;
+  state.oauth.connected = false;
+  state.oauth.loggedIn = false;
+  (state.savedChannels || []).forEach(ch => { ch.accessToken = ''; ch.tokenExpiresAt = 0; });
+  saveState();
+  addLog('Security', 'Logged out from YouTube OAuth session (API keys & data kept safe).', 'amber');
+  showToast('👋 Signed out (data & keys kept)');
+  renderAll();
+}
+
+function attemptSilentOAuthRefresh() {
+  if (state.oauth.refreshToken) { ensureFreshToken().then(ok => { if (ok) { try { renderAll(); } catch (e) {} setTimeout(() => runBackgroundTracking(), 1500); } }); return; }
+  if (!state.oauth.loggedIn || (state.oauth.connected && state.oauth.accessToken)) return;
+  const cid = (state.oauth.clientId || '').trim();
+  if (!cid || !window.google?.accounts?.oauth2) return;
+  try {
+    const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: cid,
+      scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email',
+      prompt: 'none',
+      hint: curCh?.email || undefined,
+      callback: (resp) => {
+        if (resp?.access_token) {
+          const expMs = Date.now() + (Math.max(300, Number(resp.expires_in) || 3500) * 1000);
+          state.oauth.accessToken = resp.access_token;
+          state.oauth.tokenExpiresAt = expMs;
+          state.oauth.connected = true;
+          if (curCh) { curCh.accessToken = resp.access_token; curCh.tokenExpiresAt = expMs; }
+          saveState();
+          renderAll();
+          setTimeout(() => runBackgroundTracking(), 1500);
+        }
+      }
+    });
+    client.requestAccessToken({ prompt: 'none' });
+  } catch (e) {}
+}
+
+function switchToSavedChannel(cid, { closeDialog = false, showSwitchToast = false } = {}) {
+  const ch = state.savedChannels.find(x => x.id === cid);
+  if (!ch) return false;
+  state.selectedChannel = ch.id;
+  state.videos = normalizeCachedVideos(ch.videos || [], ch.typeVerified || 0);
+  state.selectedVideoId = state.videos[0]?.id || null;
+  state.oauth.accessToken = ch.accessToken || '';
+  state.oauth.connected = Boolean(ch.accessToken);
+  state.oauth.channelTitle = ch.title;
+  state.comments = [];
+  state.abTitles = [];
+  state.chapterPinResult = null;
+  state.playlistClusters = [];
+  saveState();
+  if (closeDialog) closeModal();
+  if (showSwitchToast) showToast(`Switched to channel: ${ch.title}`);
+  return true;
+}
+
+function removeSavedChannel(cid) {
+  const idx = state.savedChannels.findIndex(x => x.id === cid);
+  if (idx < 0) return false;
+  const removed = state.savedChannels.splice(idx, 1)[0];
+  if (state.savedChannels.length > 0) {
+    if (state.selectedChannel === cid) switchToSavedChannel(state.savedChannels[0].id);
+  } else {
+    state.selectedChannel = 'live';
+    state.videos = [];
+    state.selectedVideoId = null;
+    state.oauth.accessToken = '';
+    state.oauth.connected = false;
+    state.oauth.channelTitle = '';
+    state.comments = [];
+    state.playlistClusters = [];
+  }
+  saveState();
+  showToast(`Removed channel: ${removed?.title || cid}`, 'info');
+  return true;
+}
+
+function openChannelConnectModal() {
+  const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
+  const isLive = Boolean(state.oauth.connected && state.oauth.accessToken);
+  openModal('Connect YouTube', `
+    <div class="space-y-3">
+      <div class="px-3.5 py-2.5 rounded-2xl border ${isLive ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'} flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs min-w-0">
+          <div class="font-bold ${isLive ? 'text-emerald-800' : 'text-amber-900'}">
+            ${isLive ? '● OAuth Live (Read/Write Active)' : (state.savedChannels.length ? '● Read-Only Cache (Reconnect Needed)' : '● Not Connected')}
+          </div>
+          <div class="text-[11px] opacity-80 truncate">${curCh ? `${escapeHtml(curCh.title)}${curCh.email ? ` • ${escapeHtml(curCh.email)}` : ''}` : 'Connect your YouTube channel'}</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${isLive ? `<button id="modalLogoutBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-red-600 text-white hover:bg-red-700 transition">Logout</button>` : (state.oauth.clientId && state.savedChannels.length ? `<button id="modalFastReconnectBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition">🔑 Login / Reconnect</button>` : '')}
+          <button id="modalOauthGuideBtn" class="shrink-0 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white/90 border border-warmborder text-crimson hover:border-crimson transition">Setup Guide</button>
+        </div>
+      </div>
+
+      ${state.savedChannels.length ? `
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between px-0.5">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-muted">Connected Channels (${state.savedChannels.length}/${MAX_CONNECTED_CHANNELS})</span>
+          </div>
+          <div class="space-y-1.5 max-h-40 overflow-y-auto scrollbar-thin pr-0.5">
+            ${state.savedChannels.map(ch => `
+              <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-[#F7F6F2] border border-warmborder">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" class="w-8 h-8 rounded-full object-cover shrink-0 border border-warmborder" />` : `<div class="w-8 h-8 rounded-full bg-crimson text-white text-xs font-bold flex items-center justify-center shrink-0">${escapeHtml(ch.title[0] || 'Y')}</div>`}
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-ink truncate">${escapeHtml(ch.title)}</div>
+                    <div class="text-[10px] text-emerald-700 font-semibold truncate">${ch.accessToken ? '● OAuth Live' : '● Cached'}${ch.subs ? ` • ${ch.subs} subs` : ''}</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button data-modal-switch-ch="${escapeHtml(ch.id)}" class="modal-switch-ch-btn px-3 py-1 rounded-xl text-[11px] font-bold ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink hover:border-ink'}">${ch.id === state.selectedChannel ? 'Active' : 'Open'}</button>
+                  <button data-modal-remove-ch="${escapeHtml(ch.id)}" title="Remove Channel" class="modal-remove-ch-btn px-2 py-1 rounded-xl text-[11px] font-bold bg-white border border-warmborder text-muted hover:text-crimson hover:border-crimson transition">✕</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <label class="text-[11px] font-bold text-ink">Google OAuth Client ID</label>
+        </div>
+        <input id="modalOauthSecretIn" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (stay signed in)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
+        ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 Stay signed in</div>' : ''}
+        <input id="modalOauthClientIdIn" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white focus:outline-none focus:border-ink" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button id="modalGoogleSignInBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Sign in with Google</button>
+          <button id="modalSaveOauthBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save ID</button>
+        </div>
+      </div>
+
+      <details class="text-[11px] text-muted bg-[#F7F6F2] rounded-2xl border border-warmborder px-3 py-2">
+        <summary class="cursor-pointer font-bold text-ink">Advanced</summary>
+        <div class="mt-2.5 space-y-2.5">
+          <div class="p-2.5 rounded-xl bg-white border border-warmborder space-y-2">
+            <div class="text-[11px] font-bold text-ink">@Handle + YouTube API Key (Read-Only)</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <input id="modalQuickHandleIn" type="text" value="${escapeHtml(state.oauth.quickHandle || '')}" placeholder="@YourChannel" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-[#F7F6F2]" />
+              <input id="modalQuickApiKeyIn" type="password" value="${escapeHtml(state.oauth.ytApiKey || '')}" placeholder="YouTube API Key" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-[#F7F6F2]" />
+            </div>
+            <button id="modalQuickSyncHandleBtn" class="w-full py-1.5 rounded-lg text-[11px] font-bold bg-emeraldpro text-white">Sync Channel Videos</button>
+          </div>
+          <div class="flex gap-2">
+            <input id="modalOauthTokenIn" type="password" value="${escapeHtml(state.oauth.accessToken)}" placeholder="Manual OAuth Access Token..." class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
+            <button id="modalSyncLiveYtBtn" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-stone-200 text-ink shrink-0">Sync</button>
+          </div>
+        </div>
+      </details>
+
+      <div class="flex items-center justify-end gap-2 pt-0.5 text-[11px]">
+        <button id="modalGoAutopilotBtn" class="font-bold text-ink hover:text-crimson underline">AI Pool &amp; 24/7 Kit →</button>
+      </div>
+    </div>
+  `);
+
+  document.getElementById('modalOauthGuideBtn')?.addEventListener('click', showOAuthSetupGuideModal);
+  document.getElementById('modalLogoutBtn')?.addEventListener('click', () => { closeModal(); logoutYouTubeAccount(); });
+  document.getElementById('modalFastReconnectBtn')?.addEventListener('click', () => triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: false }));
+  document.getElementById('modalGoogleSignInBtn')?.addEventListener('click', () => {
+    const cid = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
+    state.oauth.clientSecret = (document.getElementById('modalOauthSecretIn')?.value || '').trim();
+    triggerGoogleOAuthConnect({ fastReconnect: false, autoSync: true, clientIdOverride: cid });
+  });
+  document.getElementById('modalSaveOauthBtn')?.addEventListener('click', () => {
+    state.oauth.clientId = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
+    state.oauth.clientSecret = (document.getElementById('modalOauthSecretIn')?.value || '').trim();
+    const mTok = (document.getElementById('modalOauthTokenIn')?.value || '').trim();
+    if (mTok) { state.oauth.accessToken = mTok; state.oauth.connected = true; }
+    saveState();
+    showToast('Client ID saved');
+    renderAll();
+    openChannelConnectModal();
+  });
+  const mQBtn = document.getElementById('modalQuickSyncHandleBtn');
+  if (mQBtn) mQBtn.addEventListener('click', () => withButtonLoading(mQBtn, 'Syncing...', async () => {
+    await syncChannelByHandle(
+      (document.getElementById('modalQuickHandleIn')?.value || '').trim(),
+      (document.getElementById('modalQuickApiKeyIn')?.value || '').trim()
+    );
+  }));
+  const mSyncBtn = document.getElementById('modalSyncLiveYtBtn');
+  if (mSyncBtn) mSyncBtn.addEventListener('click', () => withButtonLoading(mSyncBtn, 'Syncing...', async () => {
+    await syncChannelWithToken((document.getElementById('modalOauthTokenIn')?.value || '').trim());
+  }));
+  document.querySelectorAll('.modal-switch-ch-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cid = btn.getAttribute('data-modal-switch-ch');
+      if (switchToSavedChannel(cid, { closeDialog: true, showSwitchToast: true })) renderAll();
+    });
+  });
+  document.querySelectorAll('.modal-remove-ch-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cid = btn.getAttribute('data-modal-remove-ch');
+      if (removeSavedChannel(cid)) {
+        renderAll();
+        openChannelConnectModal();
+      }
+    });
+  });
+  document.getElementById('modalGoAutopilotBtn')?.addEventListener('click', () => {
+    closeModal();
+    state.activeTab = 'autopilot';
+    renderAll();
+  });
+}
+
+function openVideoStatusModal(video) {
+  if (!video) return;
+  const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
+  const win = evaluateVideoActionWindow(video, avgV);
+  const seo = computeVidIqSeoScore(video);
+  const safeThumb = sanitizeImageUrl(video.thumbUrl);
+  const pubStr = video.publishedAt ? new Date(video.publishedAt).toLocaleDateString('hi-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  const ytLink = !String(video.id).startsWith('vid_') && !String(video.id).startsWith('studio_') && !String(video.id).startsWith('custom')
+    ? (video.type === 'Short' ? `https://www.youtube.com/shorts/${video.id}` : `https://www.youtube.com/watch?v=${video.id}`)
+    : '';
+  const renderModalThumbAuditInner = (audit) => {
+    if (!audit) {
+      return `
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-ink">👁️ AI Vision Thumbnail Inspection</span>
+            <span data-mva-step class="text-[10px] font-bold text-crimson">Loading 1/3…</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-stone-200 overflow-hidden">
+            <div data-mva-bar class="h-full bg-crimson transition-all duration-300" style="width:28%"></div>
+          </div>
+        </div>`;
+    }
+    const isStrong = audit.verdict === 'strong' || audit.score >= 78;
+    return `
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-extrabold ${isStrong ? 'text-emerald-800' : 'text-crimson'}">${escapeHtml(audit.badgeHindi || (isStrong ? '✅ Thumbnail Strong' : '⚠️ Weak for CTR'))} • <strong>${audit.score}/100</strong></span>
+          <div class="flex items-center gap-1.5">
+            <span class="text-[9px] font-mono text-muted">${audit.pixelScanned ? '👁️ Pixel Vision' : '📋 Metadata Audit'}</span>
+            <button type="button" id="modalRescanThumbBtn" class="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-warmborder hover:border-ink text-ink">↻ Re-Scan</button>
+          </div>
+        </div>
+        <p class="text-[11px] text-ink leading-snug">${escapeHtml(audit.summaryHindi || '')}</p>
+        ${(audit.weaknesses && audit.weaknesses.length) ? `
+          <div class="space-y-0.5 pt-0.5">
+            ${audit.weaknesses.map(w => `<div class="text-[10px] text-crimson font-semibold">• ${escapeHtml(w)}</div>`).join('')}
+          </div>
+        ` : (audit.strengths && audit.strengths.length) ? `
+          <div class="space-y-0.5 pt-0.5">
+            ${audit.strengths.map(s => `<div class="text-[10px] text-emerald-700 font-semibold">✓ ${escapeHtml(s)}</div>`).join('')}
+          </div>
+        ` : ''}
+        <div class="pt-1 flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[10px] text-muted">${escapeHtml(audit.counterSuggestion || (isStrong ? 'Strong — A/B test optional' : 'Redesign in Thumbnail Lab'))}</span>
+          <button type="button" id="modalCounterRedesignBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold ${isStrong ? 'bg-ink text-white' : 'bg-crimson text-white shadow-xs'} hover:opacity-90 shrink-0">
+            ${isStrong ? '✨ Optional A/B in Lab →' : '⚡ Counter & Redesign in Thumbnail Lab →'}
+          </button>
+        </div>
+      </div>`;
+  };
+
+  openModal(`Video Status`, `
+    <div class="space-y-4">
+      <div id="modalThumbPreviewWrap" title="Click thumbnail to run Live AI Vision X-Ray Scan" class="rounded-2xl overflow-hidden bg-zinc-950 border border-warmborder aspect-video w-full flex items-center justify-center relative cursor-pointer group select-none">
+        ${safeThumb
+          ? `<img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-contain transition duration-300 group-hover:scale-[1.01]" />`
+          : `<div class="p-6 text-center text-white font-bold text-sm">${escapeHtml(video.title || '')}</div>`}
+        <div id="modalThumbXrayOverlay" class="${video.thumbAudit ? 'hidden' : ''}">${renderXrayScanOverlayHtml('🔬 X-RAY SCANNING TEXT, FACE & CTR...')}</div>
+        <span class="absolute top-2.5 left-2.5 z-10 text-[11px] font-bold px-2.5 py-1 rounded-lg ${video.type === 'Short' ? 'bg-crimson text-white' : video.type === 'Live' ? 'bg-amberpro text-white' : 'bg-black/80 text-white'}">${escapeHtml(video.type || 'Video')}</span>
+        <span id="modalThumbScanHintPill" class="absolute bottom-2.5 left-2.5 z-10 text-[10px] font-bold px-2.5 py-1 rounded-lg bg-black/80 text-cyan-300 border border-cyan-400/40 backdrop-blur-xs">${video.thumbAudit ? `${video.thumbAudit.score >= 78 ? '✅' : '⚠️'} ${video.thumbAudit.score}/100 • Tap for X-Ray Scan` : '🔬 Tap to X-Ray Scan'}</span>
+        <span class="absolute bottom-2.5 right-2.5 z-10 text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-black/85 text-white">${escapeHtml(video.duration || '0:00')}</span>
+      </div>
+
+      <!-- AI VISION THUMBNAIL INSPECTOR CARD -->
+      <div id="modalThumbAuditBox" class="p-3 rounded-xl border ${video.thumbAudit ? (video.thumbAudit.score >= 78 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200') : 'bg-[#F7F6F2] border-warmborder'}">
+        ${renderModalThumbAuditInner(video.thumbAudit)}
+      </div>
+
+      <div>
+        <div class="text-sm font-extrabold text-ink leading-snug">${escapeHtml(video.title || 'Untitled')}</div>
+        <div class="text-[11px] text-muted mt-1">Published: ${escapeHtml(pubStr)} • Health Score: <strong class="${video.healthScore >= 75 ? 'text-emerald-700' : 'text-crimson'}">${video.healthScore}/100</strong></div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="text-[10px] text-muted">Views</div>
+          <div class="text-sm font-extrabold text-ink">${(video.views || 0).toLocaleString()}</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="text-[10px] text-muted">Likes / Comments</div>
+          <div class="text-sm font-extrabold text-ink">${(video.likes || 0).toLocaleString()} / ${(video.commentCount || 0).toLocaleString()}</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="text-[10px] text-muted">Avg Retention</div>
+          <div class="text-sm font-extrabold text-ink">${video.avgRetention || 0}%</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="text-[10px] text-muted">CTR</div>
+          <div class="text-sm font-extrabold text-ink">${video.ctrEstimated ? 'Import CSV' : `${video.ctr}%`}</div>
+        </div>
+      </div>
+
+      <div class="p-3 rounded-xl border ${win.tone === 'emerald' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : win.tone === 'amber' ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-red-50 border-red-200 text-crimson'} text-xs space-y-1">
+        <div class="font-bold">${escapeHtml(win.badge)}</div>
+        <div>${escapeHtml(win.reason)}</div>
+      </div>
+
+      <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-ink">VidIQ SEO Checklist Score</span>
+          <span class="text-xs font-extrabold ${seo.total >= 75 ? 'text-emerald-700' : 'text-crimson'}">${seo.total}/100</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+          <div class="p-2 rounded-lg bg-white border border-warmborder">Title: <strong>${seo.titlePts}/25</strong></div>
+          <div class="p-2 rounded-lg bg-white border border-warmborder">Desc/Chap: <strong>${seo.descPts}/25</strong></div>
+          <div class="p-2 rounded-lg bg-white border border-warmborder">Tags (${(video.tags || []).length}): <strong>${seo.tagsPts}/25</strong></div>
+          <div class="p-2 rounded-lg bg-white border border-warmborder">Hashtags: <strong>${seo.hashPts}/25</strong></div>
+        </div>
+        <div class="flex flex-wrap gap-1.5 pt-1">
+          ${(video.issues || []).map(iss => `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-warmborder text-ink">${escapeHtml(iss)}</span>`).join('')}
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button id="modalGoXrayBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">📊 Deep Retention X-Ray</button>
+        <button id="modalGoSeoBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">🪄 Fix in SEO Surgeon</button>
+        <button id="modalGoThumbBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">🖼️ Send to Thumbnail Lab</button>
+        <button id="modalGoClipBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">✂️ Live Clipper</button>
+        ${ytLink ? `<a href="${escapeHtml(ytLink)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">▶ Watch on YouTube</a>` : ''}
+      </div>
+    </div>
+  `);
+
+  const bindModalAuditButtons = () => {
+    document.getElementById('modalRescanThumbBtn')?.addEventListener('click', () => runModalVisionScan());
+    document.getElementById('modalCounterRedesignBtn')?.addEventListener('click', () => handoffVideoToThumbnailLab(video));
+  };
+  const runModalVisionScan = async () => {
+    const box = document.getElementById('modalThumbAuditBox');
+    const xrayEl = document.getElementById('modalThumbXrayOverlay');
+    const hintEl = document.getElementById('modalThumbScanHintPill');
+    if (xrayEl) xrayEl.classList.remove('hidden');
+    if (hintEl) hintEl.textContent = '🔬 X-Ray Scanning Thumbnail...';
+    if (!box) return;
+    box.className = 'p-3 rounded-xl border bg-[#F7F6F2] border-warmborder';
+    box.innerHTML = renderModalThumbAuditInner(null);
+    const audit = await inspectVideoThumbnailWithVision(video, (st, msg) => {
+      const sEl = box.querySelector('[data-mva-step]');
+      const bEl = box.querySelector('[data-mva-bar]');
+      if (sEl) sEl.textContent = msg;
+      if (bEl) bEl.style.width = `${Math.round((st / 3) * 100)}%`;
+    });
+    if (xrayEl) xrayEl.classList.add('hidden');
+    if (!audit) {
+      const prev = video.thumbAudit;
+      if (hintEl) hintEl.textContent = prev ? `${prev.score >= 78 ? '✅' : '⚠️'} ${prev.score}/100 • Tap for X-Ray Scan` : '🔬 Tap to X-Ray Scan';
+      const fb = document.getElementById('modalThumbAuditBox');
+      if (fb) {
+        if (prev) { fb.className = `p-3 rounded-xl border ${prev.score >= 78 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200'}`; fb.innerHTML = renderModalThumbAuditInner(prev); bindModalAuditButtons(); }
+        else fb.innerHTML = `<div class="flex items-center justify-between gap-2"><span class="text-xs font-bold text-crimson">⚠️ Scan failed — no score</span><button type="button" id="modalRescanThumbBtn" class="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-warmborder text-ink">↻ Retry</button></div>`;
+        if (!prev) document.getElementById('modalRescanThumbBtn')?.addEventListener('click', () => runModalVisionScan());
+      }
+      return;
+    }
+    if (hintEl && audit) hintEl.textContent = `${audit.score >= 78 ? '✅' : '⚠️'} ${audit.score}/100 • Tap for X-Ray Scan`;
+    const curBox = document.getElementById('modalThumbAuditBox');
+    if (curBox && audit) {
+      curBox.className = `p-3 rounded-xl border ${audit.score >= 78 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200'}`;
+      curBox.innerHTML = renderModalThumbAuditInner(audit);
+      bindModalAuditButtons();
+    }
+  };
+  document.getElementById('modalThumbPreviewWrap')?.addEventListener('click', () => runModalVisionScan());
+
+  if (video.thumbAudit) bindModalAuditButtons();
+  else runModalVisionScan();
+
+  document.getElementById('modalGoXrayBtn')?.addEventListener('click', () => {
+    closeModal();
+    if (state.activeTab !== 'doctor') { state.activeTab = 'doctor'; renderAll(); }
+    setTimeout(() => document.getElementById('doctorDeepXrayCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  });
+  document.getElementById('modalGoSeoBtn')?.addEventListener('click', () => { closeModal(); state.activeTab = 'seo'; renderAll(); });
+  document.getElementById('modalGoThumbBtn')?.addEventListener('click', () => handoffVideoToThumbnailLab(video));
+  document.getElementById('modalGoClipBtn')?.addEventListener('click', () => { closeModal(); state.activeTab = 'clipper'; renderAll(); });
+}
+
+function isMobileDevice() {
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 768;
+}
+
+function renderSidebarNav() {
+  const html = AGENT_MODULES.map(m => {
+    const isActive = state.activeTab === m.id;
+    const dotColor = m.status === 'Live' ? 'bg-emeraldpro' : m.status.includes('Ready') || m.status.includes('New') ? 'bg-crimson' : 'bg-amberpro';
+    return `
+      <button data-nav-id="${m.id}" class="nav-item ${isActive ? 'active' : 'text-muted hover:bg-stone-100 hover:text-ink'} w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <i data-lucide="${m.icon}" class="w-4 h-4 shrink-0 ${isActive ? 'text-crimson' : 'text-muted'}"></i>
+          <div class="truncate">
+            <div class="text-xs leading-tight truncate">${m.label}</div>
+            <div class="text-[10px] text-muted truncate">${m.sub}</div>
+          </div>
+        </div>
+        <span class="w-1.5 h-1.5 rounded-full ${dotColor} shrink-0"></span>
+      </button>
+    `;
+  }).join('');
+  document.getElementById('desktopNavList').innerHTML = html;
+  document.getElementById('mobileNavList').innerHTML = html;
+
+  document.querySelectorAll('[data-nav-id]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.activeTab = btn.getAttribute('data-nav-id');
+      closeMobileDrawer();
+      renderAll();
+    });
+  });
+
+  document.querySelectorAll('.mobile-tab-btn').forEach(btn => {
+    const t = btn.getAttribute('data-mobile-tab');
+    btn.classList.toggle('text-crimson', state.activeTab === t);
+    btn.classList.toggle('text-muted', state.activeTab !== t);
+  });
+}
+
+function renderHeaderAndPoolStatus() {
+  const chSel = document.getElementById('channelSelector');
+  if (chSel) {
+    if (state.savedChannels.length > 0) {
+      chSel.innerHTML = state.savedChannels.map(ch =>
+        `<option value="${escapeHtml(ch.id)}" ${state.selectedChannel === ch.id ? 'selected' : ''}>${escapeHtml(ch.title)} (${ch.videos.length})</option>`
+      ).join('') + `<option value="oauth">+ Connect Another Channel (OAuth)</option>`;
+    } else {
+      chSel.innerHTML = `<option value="live" selected>My Channel (Fresh)</option><option value="oauth">+ Connect YouTube OAuth</option>`;
+    }
+  }
+  const logoBox = document.getElementById('brandLogoBox');
+  if (logoBox) {
+    const safeLogo = sanitizeImageUrl(state.customLogo);
+    if (safeLogo) {
+      logoBox.innerHTML = `<img src="${escapeHtml(safeLogo)}" alt="SSIRO Logo" class="w-full h-full object-cover" />`;
+    } else {
+      logoBox.innerHTML = `<i data-lucide="play" class="w-4 h-4 text-white fill-white"></i>`;
+    }
+  }
+  const active = getActiveProviders();
+  const track = document.getElementById('autopilotToggle');
+  const thumb = document.getElementById('autopilotThumb');
+  const label = document.getElementById('autopilotLabel');
+  track.setAttribute('aria-checked', state.autopilot ? 'true' : 'false');
+  track.classList.toggle('bg-emeraldpro', state.autopilot);
+  track.classList.toggle('bg-stone-300', !state.autopilot);
+  thumb.classList.toggle('translate-x-5', state.autopilot);
+  thumb.classList.toggle('translate-x-0', !state.autopilot);
+  label.textContent = state.autopilot ? 'ON' : 'PAUSED';
+  label.className = state.autopilot
+    ? 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200'
+    : 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-muted border border-warmborder';
+
+  document.getElementById('poolCountBadge').textContent = `${active.length} Key${active.length === 1 ? '' : 's'}`;
+  const mobBadge = document.getElementById('poolCountBadgeMobile');
+  if (mobBadge) mobBadge.textContent = `${active.length} Key${active.length === 1 ? '' : 's'}`;
+
+  const isAuthLive = Boolean(state.oauth.connected && state.oauth.accessToken);
+  const authDeskBtn = document.getElementById('authHeaderBtn');
+  const authMobBtn = document.getElementById('authHeaderBtnMobile');
+  const authIcon = isAuthLive
+    ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>'
+    : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>';
+  const authCls = `inline-flex items-center hdr-icon-btn rounded-xl border transition shrink-0 ${isAuthLive ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-red-50 hover:text-crimson hover:border-red-200' : 'bg-crimson text-white border-crimson hover:bg-red-600'}`;
+  [[authDeskBtn, 'hidden lg:'], [authMobBtn, 'lg:hidden ']].forEach(([btn, vis]) => {
+    if (!btn) return;
+    btn.innerHTML = authIcon;
+    btn.title = isAuthLive ? 'Logged in — tap to log out' : 'Log in with YouTube';
+    btn.setAttribute('aria-label', btn.title);
+    btn.className = `${vis === 'hidden lg:' ? 'hidden lg:inline-flex' : 'lg:hidden inline-flex'} ${authCls.replace('inline-flex ', '')}`;
+  });
+  document.body.classList.toggle('dark-mode', state.theme === 'dark');
+  const mtc = document.getElementById('metaThemeColor');
+  if (mtc) mtc.setAttribute('content', state.theme === 'dark' ? '#0B0D14' : '#F7F6F2');
+  document.querySelectorAll('.theme-toggle-btn').forEach(btn => {
+    btn.innerHTML = `<i data-lucide="${state.theme === 'dark' ? 'sun' : 'moon'}" class="w-4 h-4"></i>`;
+  });
+  document.getElementById('poolStatusText').textContent = active.length > 0 ? `AI Pool: Live` : `AI Pool: Demo`;
+
+  const summary = document.getElementById('sidebarOrchestratorSummary');
+  const pills = document.getElementById('sidebarActivePills');
+  if (active.length === 0) {
+    summary.textContent = '0 Live Keys (Demo)';
+    pills.innerHTML = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-stone-100 text-muted font-medium">Demo</span>`;
+  } else if (active.length === 1) {
+    summary.textContent = `1 Active AI`;
+    pills.innerHTML = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">${active[0].name.split(' ')[0]}</span>`;
+  } else {
+    summary.textContent = `${active.length} Active AIs (Auto-Route)`;
+    pills.innerHTML = active.map(p => `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">${p.name.split(' ')[0]}</span>`).join('');
+  }
+  upgradeNativeSelectsToPremium(document.querySelector('header'));
+}
+
+function renderLiveLog() {
+  const feed = document.getElementById('liveLogFeed');
+  if (!feed) return;
+  if (!state.logs.length) {
+    feed.innerHTML = `<div class="text-xs text-muted py-6 text-center">No activity yet. Actions you run will appear here in real time.</div>`;
+    return;
+  }
+  const dotColors = { emerald: 'bg-emeraldpro', crimson: 'bg-crimson', amber: 'bg-amberpro', ink: 'bg-ink' };
+  feed.innerHTML = state.logs.map(l => `
+    <div class="flex gap-2.5 items-start">
+      <div class="mt-1.5 w-2 h-2 rounded-full shrink-0 ${dotColors[l.tone] || 'bg-ink'}"></div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] font-bold text-ink">${escapeHtml(l.agent)}</span>
+          <span class="text-[10px] text-muted">${escapeHtml(l.time)}</span>
+        </div>
+        <p class="text-[11px] text-muted leading-snug mt-0.5">${escapeHtml(l.msg)}</p>
+      </div>
+    </div>
+  `).join('');
+}
+
+function moduleHeader(modId, extraRightHtml = '') {
+  const m = AGENT_MODULES.find(x => x.id === modId);
+  return `
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-white border border-warmborder flex items-center justify-center text-crimson shrink-0">
+          <i data-lucide="${m.icon}" class="w-4 h-4"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-ink truncate">${m.label}</h1>
+            
+          </div>
+          <p class="text-xs text-muted truncate">${m.sub}</p>
+        </div>
+      </div>
+      ${extraRightHtml ? `<div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">${extraRightHtml}</div>` : ''}
+    </div>
+  `;
+}
+

@@ -777,7 +777,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path in ("/", "/index.html", "/manifest.json", "/sw.js", "/icon-192.png", "/icon-512.png") or parsed.path.startswith("/icons/") or parsed.path.startswith("/vendor/"):
+        if parsed.path in ("/", "/index.html", "/manifest.json", "/sw.js", "/icon-192.png", "/icon-512.png") or parsed.path.startswith(("/icons/", "/vendor/", "/styles/", "/js/", "/fonts/")):
             rel = "index.html" if parsed.path == "/" else parsed.path.lstrip("/")
             app_live_dir = (SYNC_ROOT / "app_live").resolve()
             f = None

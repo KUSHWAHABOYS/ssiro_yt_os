@@ -1,0 +1,1209 @@
+// ============================================================================
+// CHANNEL OS — STATE, DEMO DATASET & PERSISTENCE
+// ============================================================================
+const STORAGE_KEY = 'ssiro_yt_os_v1_state';
+const CORE_STORAGE_KEY = 'ssiro_yt_os_v1_core';
+const MEDIA_STORAGE_KEY = 'ssiro_yt_os_v1_media';
+const IDB_NAME = 'ssiro_yt_os_db';
+const IDB_STORE = 'vault';
+const MAX_CONNECTED_CHANNELS = 5;
+
+const REVENUE_RPM_PRESETS = {
+  indology_edu: {
+    label: 'Education / History / Indology',
+    shortInr: [2, 4], midInr: [16, 28], longInr: [26, 48],
+    shortUsd: [0.03, 0.06], midUsd: [0.55, 1.10], longUsd: [0.95, 1.85]
+  },
+  tech: {
+    label: 'Tech / AI / Reviews',
+    shortInr: [3, 6], midInr: [28, 48], longInr: [45, 85],
+    shortUsd: [0.04, 0.09], midUsd: [1.10, 2.10], longUsd: [1.80, 3.60]
+  },
+  finance: {
+    label: 'Finance / Business',
+    shortInr: [4, 8], midInr: [55, 95], longInr: [85, 160],
+    shortUsd: [0.06, 0.12], midUsd: [2.10, 3.80], longUsd: [3.40, 6.50]
+  },
+  news_debate: {
+    label: 'News / Debate / Podcast',
+    shortInr: [1.5, 3], midInr: [14, 24], longInr: [22, 40],
+    shortUsd: [0.02, 0.05], midUsd: [0.45, 0.90], longUsd: [0.80, 1.55]
+  },
+  vlog_ent: {
+    label: 'Vlogs / Entertainment / Shorts',
+    shortInr: [1.2, 2.5], midInr: [10, 18], longInr: [16, 30],
+    shortUsd: [0.02, 0.04], midUsd: [0.30, 0.65], longUsd: [0.55, 1.15]
+  }
+};
+
+const AGENT_MODULES = [
+  { id: 'dashboard', label: 'Command Home', sub: 'Overview', icon: 'layout-grid', status: 'Live', hindi: 'यहाँ आपके पूरे चैनल की हेल्थ, कमज़ोर वीडियो के फ़िक्स, लाइव स्ट्रीम कट्स और 24/7 एजेंट की रिपोर्ट एक साथ दिखती है।' },
+  { id: 'impact', label: 'Impact & Fixed', sub: 'CTR, ROI & Wait Log', icon: 'trending-up', status: 'ROI', hindi: 'यहाँ उन सभी वीडियो का स्थायी रिकॉर्ड दिखता है जिन पर सॉफ्टवेयर ने काम किया है — 14-दिन का वेट पीरियड, पहले vs बाद का CTR, व्यूज़ और परफॉर्मेंस स्कोर।' },
+  { id: 'full_audit', label: 'Channel Full Audit', sub: 'Analytics, Brain & Plan', icon: 'clipboard-check', status: 'Live', hindi: 'यहाँ YouTube का असली एनालिटिक्स डेटा, चैनल का प्रारूप/स्किल मेमोरी, सभी एजेंट्स की रिपोर्ट और आगे बढ़ने का डेली प्लान मिलता है।' },
+  { id: 'doctor', label: 'Channel Doctor', sub: 'Retention X-Ray', icon: 'stethoscope', status: 'Active', hindi: 'हर वीडियो का Health Score, Retention Drop-off और Views Velocity देखकर बताता है कि वीडियो क्यों नहीं चल रहा।' },
+  { id: 'seo', label: 'SEO Surgeon', sub: 'Title, Desc, Tags', icon: 'wand-2', status: '3 Ready', hindi: 'कमज़ोर टाइटल, डिस्क्रिप्शन, टैग्स, हैशटैग और चैप्टर्स को Before vs After दिखाकर 1-क्लिक में YouTube पर ठीक करता है।' },
+  { id: 'clipper', label: 'Live Clipper', sub: 'Cut & FFmpeg', icon: 'scissors', status: 'Live', hindi: 'लंबी लाइव स्ट्रीम से बेकार/बोरिंग हिस्से हटाने और बेस्ट वायरल शॉर्ट्स काटने के सटीक टाइमस्टैम्प + PC FFmpeg स्क्रिप्ट देता है।' },
+  { id: 'thumbnail', label: 'Thumbnail Lab', sub: 'Vision A/B Test', icon: 'image', status: 'Vision', hindi: 'थंबनेल की कमियाँ (टेक्स्ट, रंग, चेहरा) पकड़ता है और हाई-CTR नए थंबनेल कॉन्सेप्ट व AI प्रॉम्प्ट बनाता है।' },
+  { id: 'radar', label: 'Trend Radar', sub: 'Competitor Spy', icon: 'radar', status: 'AI', hindi: 'आपके निश में ट्रेंडिंग टॉपिक्स, कॉम्पिटिटर गैप और हाई-सर्च वीडियो आइडिया ढूँढ़ता है।' },
+  { id: 'script', label: 'Script Architect', sub: 'Hooks & Outline', icon: 'file-text', status: 'AI', hindi: '30-सेकंड का दमदार हुक, हिंदी/हिंग्लिश स्टोरीलाइन, पैटर्न इंटरप्ट्स और B-Roll क्यूज़ तैयार करता है।' },
+  { id: 'comments', label: 'Comment Miner', sub: 'Replies & Ideas', icon: 'message-square', status: '12 New', hindi: 'कमेंट्स से दर्शकों के सवाल निकालकर नए वीडियो टॉपिक बनाता है और 1-क्लिक में स्मार्ट रिप्लाई तैयार करता है।' },
+  { id: 'ssiro_smart', label: 'SSIRO Smart', sub: 'Live Mod & Fact Bot', icon: 'shield-alert', status: 'Live', hindi: 'अलग मॉडरेटर ID से आपकी लाइव चैट संभालता है: स्पैम को वार्निंग/बैन, गलत तथ्यों का स्रोतों सहित सुधार और आपकी लाइव आवाज़ सुनकर वीडियो लिंक पोस्ट करता है।' },
+  { id: 'repurpose', label: 'Shorts & Social', sub: 'Multi-Platform', icon: 'share-2', status: 'AI', hindi: 'एक लंबे वीडियो से 3 YouTube Shorts स्क्रिप्ट, कम्युनिटी पोल और Telegram/WhatsApp/X पोस्ट तैयार करता है।' },
+  { id: 'chat', label: 'AI Command Chat', sub: 'Multi-AI + Bridge', icon: 'bot', status: 'Master', hindi: 'अपने चैनल के डेटा के साथ सीधे Gemini, Groq, NVIDIA या पेड ChatGPT/Gemini ब्रिज से कोई भी काम लें।' },
+  { id: 'autopilot', label: 'AI Pool & 24/7 Kit', sub: 'Keys, OAuth, GitHub', icon: 'cpu', status: 'Setup', hindi: '1 से 10 फ़्री API Keys जोड़ें, Google OAuth सेट करें और 24x7 GitHub Actions + PC FFmpeg स्क्रिप्ट डाउनलोड करें।' }
+];
+
+const DEFAULT_VIDEOS = [
+  {
+    id: 'vid_01',
+    channelId: 'ch1',
+    title: 'Pali vs Sanskrit History Part 1 Full Video',
+    optimizedTitle: 'Pali vs Sanskrit: 2,500 साल पुराना सच जो किताबों ने छिपाया! (Proof with Inscriptions)',
+    description: 'In this video we talk about Pali and Sanskrit language history. Like share subscribe.',
+    optimizedDescription: 'क्या पाली भाषा संस्कृत से पुरानी है या संस्कृत पाली से? अशोक के शिलालेखों (Ashokan Edicts) और पुरातात्विक प्रमाणों के साथ पूरा वैज्ञानिक विश्लेषण।\n\n⏱️ Chapters:\n00:00 Shocking Archaeological Hook\n03:45 Ashokan Pillar Inscription Evidence\n11:20 Grammatical Comparison (Pali vs Vedic Sanskrit)\n18:30 Final Verdict\n\n#PaliVsSanskrit #IndianHistory #Archaeology #DecodingIndology',
+    tags: ['pali', 'sanskrit', 'history'],
+    optimizedTags: ['pali vs sanskrit', 'which language is older pali or sanskrit', 'ashokan edicts language', 'ancient indian history documentary', 'decoding indology', 'brahmi script proof'],
+    hashtags: ['#history'],
+    optimizedHashtags: ['#PaliVsSanskrit', '#IndianHistory', '#Archaeology', '#Indology'],
+    views: 4280,
+    ctr: 3.1,
+    predictedCtr: 8.4,
+    avgRetention: 38,
+    duration: '24:18',
+    type: 'Long Video',
+    healthScore: 46,
+    status: 'critical',
+    issues: ['CTR 3.1% Low', 'Weak Title Hook', 'Missing Chapters & Hashtags', 'Intro Drop-off 00:00-02:15'],
+    retentionCurve: [100, 74, 58, 55, 62, 60, 52, 46, 39, 34, 48, 44, 32, 26, 21],
+    retentionLabels: ['0:00','1:45','3:30','5:15','7:00','8:45','10:30','12:15','14:00','15:45','17:30','19:15','21:00','22:45','24:18'],
+    thumbBg: 'from-amber-900 via-stone-800 to-zinc-900',
+    thumbTextOld: 'PALI VS SANSKRIT',
+    thumbTextNew: '2,500 साल पुराना सच!',
+    applied: false,
+    transcript: `[00:00] नमस्ते दोस्तों, आज हम बात करने वाले हैं पाली और संस्कृत के बारे में, वीडियो को लाइक कर दीजिए और चैनल सब्सक्राइब कर लीजिए...\n[02:20] देखिए सबसे बड़ा पुरातात्विक प्रमाण सम्राट अशोक के 260 BCE के शिलालेखों में मिलता है जो प्राकृत और पाली के बेहद करीब हैं।\n[07:10] जब हम पाणिनि की अष्टाध्यायी और ब्राह्मी लिपि के शुरुआती अभिलेखों को आमने-सामने रखते हैं तो एक चौंकाने वाला पैटर्न दिखता है।\n[13:40] यहाँ थोड़ा सा बैकग्राउंड म्यूज़िक और जनरल चर्चा है जो लंबी खिंच गई है...\n[17:30] अब सबसे महत्वपूर्ण निष्कर्ष: भाषाएँ एक-दूसरे की दुश्मन नहीं बल्कि एक ही भारतीय भाषा-परिवार की धाराएँ थीं।`,
+    clips: [
+      { id: 'c1', kind: 'short', label: 'Viral Short #1: Ashokan Edict Proof', start: '02:20', end: '03:18', score: 94, reason: 'High curiosity hook + hard archaeological evidence' },
+      { id: 'c2', kind: 'short', label: 'Viral Short #2: Panini vs Brahmi Twist', start: '07:10', end: '08:05', score: 89, reason: 'Strong debate trigger, ideal for 9:16 Shorts' },
+      { id: 'c3', kind: 'cut', label: 'Cut Boring Intro (Drop-off Zone)', start: '00:00', end: '02:15', score: 22, reason: '42% viewers left during slow greeting & subscribe plea' },
+      { id: 'c4', kind: 'cut', label: 'Trim Slow Ramble', start: '13:40', end: '16:50', score: 31, reason: 'Audience retention dropped 18% here' }
+    ]
+  },
+  {
+    id: 'vid_02',
+    channelId: 'ch1',
+    title: 'Live Stream Q&A on Ancient Indian Science & Mechanics',
+    optimizedTitle: 'प्राचीन भारत के रोबोट्स और मशीनें? समरांगण सूत्रधार का असली सच (Live Q&A Highlights)',
+    description: 'Sunday live stream Q&A.',
+    optimizedDescription: 'राजा भोज के 11वीं सदी के ग्रंथ समरांगण सूत्रधार में वर्णित यंत्र-विधान (Ancient Indian Automata) पर लाइव चर्चा और दर्शकों के तीखे सवालों के प्रमाणित उत्तर।\n\n⏱️ Best Moments:\n04:15 Mechanical Birds & Water Clocks\n18:40 Greek Automata vs Indian Yantra\n34:10 Top Viewer Question Answered\n\n#AncientIndia #SamaranganaSutradhara #HistoryLive',
+    tags: ['live', 'indian history'],
+    optimizedTags: ['ancient indian mechanics', 'samarangana sutradhara yantra', 'king bhoja machines', 'ancient science india', 'history live qa'],
+    hashtags: [],
+    optimizedHashtags: ['#AncientIndia', '#IndianScience', '#HistoryLive'],
+    views: 1920,
+    ctr: 2.7,
+    predictedCtr: 7.9,
+    avgRetention: 29,
+    duration: '1:18:40',
+    type: 'Live Stream',
+    healthScore: 39,
+    status: 'critical',
+    issues: ['Too Long (1h 18m)', 'Dead Air 00:00-04:10', 'Generic Live Title', 'No Chapters'],
+    retentionCurve: [100, 48, 42, 68, 72, 64, 41, 33, 28, 59, 54, 30, 22, 18, 14],
+    retentionLabels: ['0:00','5:00','10:00','15:00','20:00','25:00','30:00','35:00','40:00','45:00','50:00','55:00','60:00','68:00','78:00'],
+    thumbBg: 'from-slate-900 via-indigo-950 to-stone-900',
+    thumbTextOld: 'SUNDAY LIVE Q&A',
+    thumbTextNew: '11वीं सदी के भारतीय रोबोट्स?',
+    applied: false,
+    transcript: `[00:00] हेलो आवाज़ आ रही है? सबको जुड़ने देते हैं 4 मिनट रुकते हैं...\n[04:15] चलिए शुरू करते हैं! राजा भोज के समरांगण सूत्रधार में 31वें अध्याय में 'यंत्रविधान' का ज़िक्र है—जहाँ पारे और पानी के दबाव से चलने वाले यंत्र बताए गए हैं।\n[18:40] जब हम इसे ग्रीस के Hero of Alexandria के ऑटोमेटा से मिलाते हैं तो फर्क साफ दिखता है।\n[28:00] (नेटवर्क बफ़रिंग और सुपरचैट पढ़ने में 9 मिनट का स्लो हिस्सा)\n[44:30] एक दर्शक का बेहतरीन सवाल: क्या ये यंत्र सच में बने थे या सिर्फ़ काव्य कल्पना थी? आइए ऐतिहासिक प्रमाण देखते हैं।`,
+    clips: [
+      { id: 'c5', kind: 'cut', label: 'Cut Pre-Debate Mic-Check & Waiting', start: '00:00', end: '04:14', score: 15, reason: '52% viewers bounced before the actual debate started' },
+      { id: 'c_master', kind: 'master_debate', label: 'Master Debate (Full 1h 10m Continuous Cut)', start: '04:15', end: '1:14:15', score: 94, reason: 'Stage 1: Complete start-to-finish debate extracted before splitting' },
+      { id: 'c7', kind: 'debate_part', label: 'Debate Part 1 (23m): Opening Claim & Yantra Proof', start: '04:15', end: '27:30', score: 92, reason: 'Stage 2: Ends cleanly after first rebuttal round', summary: 'निष्कर्ष: पहले राउंड में कॉलर के दावों पर मूल संस्कृत ग्रंथ के श्लोक रखकर ठोस उत्तर दिया गया है—पूरी बहस का सबसे मज़बूत आधार।', metrics: { hook: 89, info: 92, heat: 91, reupload: 93 } },
+      { id: 'c9b', kind: 'debate_part', label: 'Debate Part 2 (24m): Caller Counter & Manuscript Check', start: '27:30', end: '51:40', score: 90, reason: 'Stage 2: Picks up exact next turn with zero missing gap' },
+      { id: 'c9c', kind: 'debate_part', label: 'Debate Part 3 (22m): Final Verdict & Closing', start: '51:40', end: '1:14:15', score: 89, reason: 'Stage 2: Complete conclusion of the 1h 10m debate' },
+      { id: 'c6', kind: 'short', label: 'Viral Short (1m 12s): King Bhoja Automata Proof', start: '04:15', end: '05:27', score: 96, reason: 'Self-contained 72s Hook -> Proof -> Punchline (flexible <=3m)', summary: 'निष्कर्ष: 11वीं सदी के समरांगण सूत्रधार में जल-और-पारा संचालित यंत्रों का ठोस वर्णन मिलता है। दर्शक इस तथ्य पर रुकते हैं।', metrics: { hook: 95, info: 94, heat: 88, reupload: 96 } }
+    ]
+  },
+  {
+    id: 'vid_03',
+    channelId: 'ch2',
+    title: 'Debate Clip: Historical Evidence vs Myth Explained',
+    optimizedTitle: 'लाइव डिबेट में ऐतिहासिक प्रमाण सुनकर कॉलर हुए निरुत्तर! (Primary Source Fact-Check)',
+    description: 'Sanatan Samiksha debate highlight with primary book citations.',
+    optimizedDescription: 'लाइव डिबेट के दौरान उठे ऐतिहासिक दावों की मूल ग्रंथों और पुरातात्विक संदर्भों के साथ सीधी पड़ताल।\n\n#SanatanSamiksha #DebateHighlights #FactCheck',
+    tags: ['sanatan samiksha', 'debate', 'fact check'],
+    optimizedTags: ['sanatan samiksha debate', 'historical fact check hindi', 'live debate highlights', 'indian history sources'],
+    hashtags: ['#SanatanSamiksha'],
+    optimizedHashtags: ['#SanatanSamiksha', '#FactCheck', '#Debate'],
+    views: 18450,
+    ctr: 7.8,
+    predictedCtr: 9.1,
+    avgRetention: 61,
+    duration: '08:42',
+    type: 'Long Video',
+    healthScore: 86,
+    status: 'healthy',
+    issues: ['Strong CTR (7.8%)', 'Can extract 2 extra Shorts'],
+    retentionCurve: [100, 88, 82, 79, 75, 71, 68, 66, 64, 61, 58, 55, 52, 48, 44],
+    retentionLabels: ['0:00','0:40','1:20','2:00','2:40','3:20','4:00','4:40','5:20','6:00','6:40','7:20','8:00','8:20','8:42'],
+    thumbBg: 'from-red-950 via-zinc-900 to-amber-950',
+    thumbTextOld: 'DEBATE HIGHLIGHT',
+    thumbTextNew: 'प्रमाण सुनते ही बोलती बंद!',
+    applied: false,
+    transcript: `[00:00] कॉलर का दावा था कि यह घटना 5000 साल पुरानी है, लेकिन जब हमने मूल शिलालेख की तारीख़ दिखाई...\n[03:10] यहाँ पेज नंबर 142 पर साफ़ लिखा है कि यह संदर्भ बाद की शताब्दी का है।`,
+    clips: [
+      { id: 'c9', kind: 'short', label: 'Viral Short: Page 142 Primary Proof', start: '03:05', end: '03:58', score: 93, reason: 'Punchy debate climax' }
+    ]
+  }
+];
+
+const DEFAULT_COMMENTS = [
+  { id: 'cm1', videoId: 'vid_01', author: 'Aarav Verma', text: 'सर क्या ब्राह्मी और खरोष्ठी लिपि के अंतर पर भी एक अलग वीडियो बनाएँगे? बहुत कन्फ्यूजन है।', category: 'question', draftReply: 'बिल्कुल आरव जी! ब्राह्मी और खरोष्ठी लिपि के असली शिलालेखों के साथ अगला पार्ट तैयार कर रहे हैं—चैनल पर बने रहिए!', replied: false },
+  { id: 'cm2', videoId: 'vid_01', author: 'Priya Sharma', text: 'शुरू के 2 मिनट थोड़े धीमे थे, लेकिन अशोक के शिलालेख वाला हिस्सा जबरदस्त था!', category: 'feedback', draftReply: 'बहुत सही फीडबैक प्रिया जी! अगली वीडियो से हम सीधे मेन पॉइंट से ही शुरुआत करेंगे। जुड़ने के लिए धन्यवाद!', replied: false },
+  { id: 'cm3', videoId: 'vid_02', author: 'Vikram Singh', text: '1 घंटे की लाइव स्ट्रीम देखना मुश्किल है, कृपया समरांगण सूत्रधार वाला हिस्सा अलग से 10 मिनट के वीडियो में डाल दें।', category: 'question', draftReply: 'आपकी बात नोट कर ली विक्रम जी! हम इसी लाइव से मुख्य 10 मिनट का क्लीन हाईलाइट और शॉर्ट्स अलग से पब्लिश कर रहे हैं।', replied: false },
+  { id: 'cm4', videoId: 'vid_01', author: 'CryptoPromoBot99', text: 'Earn $500 daily click my profile link now!!!', category: 'spam', draftReply: '', replied: false }
+];
+
+const DEFAULT_LOGS = [
+  { time: '03:15 AM', agent: 'Channel Doctor', msg: 'Scanned 3 videos — flagged 2 low-CTR videos for immediate SEO fix.', tone: 'amber' },
+  { time: '04:00 AM', agent: 'SEO Surgeon', msg: 'Prepared Before/After Title, Chapters & 6 high-volume tags for Pali vs Sanskrit.', tone: 'emerald' },
+  { time: '05:30 AM', agent: 'Live Clipper', msg: 'Detected 00:00–04:12 dead air & extracted 2 viral Shorts (96% score) from Live Q&A.', tone: 'crimson' },
+  { time: '07:10 AM', agent: 'Comment Miner', msg: 'Grouped 4 new comments — extracted 2 high-demand video topic ideas.', tone: 'ink' }
+];
+
+const AI_PROVIDERS_CATALOG = [
+  { id: 'gemini', name: 'Google Gemini (AI Studio)', skill: 'Vision + Long Context (2M)', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', freeNote: 'Free Tier (No Card)', badge: 'Vision + Transcript' },
+  { id: 'groq', name: 'Groq Cloud', skill: 'Ultra-Fast SEO & Replies', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile', freeNote: 'Generous Free Tier', badge: 'Fastest Speed' },
+  { id: 'nvidia', name: 'NVIDIA NIM', skill: 'Deep Reasoning & X-Ray', endpoint: 'https://integrate.api.nvidia.com/v1/chat/completions', model: 'meta/llama-3.3-70b-instruct', freeNote: 'Free Developer Credits', badge: 'Deep Analysis' },
+  { id: 'github', name: 'GitHub Models', skill: 'GPT-4o Free Access', endpoint: 'https://models.inference.ai.azure.com/chat/completions', model: 'gpt-4o-mini', freeNote: 'Free with GitHub Token', badge: 'GPT-4o Free' },
+  { id: 'openrouter', name: 'OpenRouter (:free)', skill: 'Backup Multi-Model Pool', endpoint: 'https://openrouter.ai/api/v1/chat/completions', model: 'meta-llama/llama-3.3-70b-instruct:free', freeNote: 'Multiple :free Models', badge: 'Auto Backup' },
+  { id: 'openai', name: 'OpenAI ChatGPT API', skill: 'Creative & Scripting', endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', freeNote: 'Requires OpenAI Credits', badge: 'Optional Paid' }
+];
+
+let state = {
+  theme: 'light',
+  activeTab: 'dashboard',
+  selectedChannel: 'live',
+  savedChannels: [], // [{ id, title, videos, accessToken }]
+  selectedVideoId: null,
+  autopilot: true,
+  dailySafeCap: 4,
+  scheduleHours: 6,
+  videos: [],
+  comments: [],
+  logs: [],
+  providers: AI_PROVIDERS_CATALOG.map(p => ({ ...p, apiKey: '', enabled: true, status: 'idle' })),
+  customLogo: null,
+  oauth: { clientId: '', clientSecret: '', refreshToken: '', accessToken: '', tokenExpiresAt: 0, loggedIn: false, connected: false, channelTitle: '', ytApiKey: '', quickHandle: '' },
+  chatMessages: [
+    { role: 'assistant', provider: 'SSIRO', text: 'Hi! Ask anything about your channel, or type "weak videos" / "open seo <name>".' }
+  ],
+  customThumbPreview: null,
+  thumbLab: {
+    inputMode: 'title', // 'video' | 'title' | 'doc'
+    manualTitle: '',
+    docName: '',
+    docText: '',
+    sizeRatio: '16:9',
+    selectedFont: 'auto',
+    overrideFormat: 'auto', // legacy compat
+    formatId: 'documentary', // 'documentary' | 'debate' | 'podcast' | 'explainer' | 'news' | 'mystery_rev'
+    subStyleId: '',
+    intent: 'auto', // 'auto' | 'exposing' | 'shock' | 'tribute' | 'debate' | 'documentary'
+    mood: 'auto', // 'auto' | 'curiosity' | 'shock' | 'debate' | 'authority'
+    patternOverride: 'auto', // 'auto' | 'heritage' | 'yellow_split' | 'faceoff'
+    debatePhotoMode: 'my_plus_ai',
+    hostPhoto: null,
+    opponentPhoto: null,
+    opponentAiPrompt: '',
+    detected: null,
+    researchInsights: null,
+    hooksPreview: [],
+    lockedHookIdx: 0,
+    customLockedHook: '',
+    concepts: [],
+    selectedConceptIdx: 0,
+    regenCount: 0,
+    variants: [],
+    generatedImages: {},
+    slots: [null, null, null],
+    winnerSlot: 0,
+    simView: 'mobile',
+    handoffVideoId: null,
+    handoffBanner: '',
+    arenaReview: null,
+    wikiQuery: '',
+    photoCategory: 'all',
+    photoSearchStatus: '',
+    pixabayKey: '',
+    pexelsKey: '',
+    wikiImages: [],
+    selectedWikiUrls: [],
+    wikiDataUrlCache: {},
+    strictPhotoLock: true,
+    lineMode: '2line' // '1line' | '2line'
+  },
+  clipperLab: {
+    platform: 'yt_shorts',
+    autoRecommendStyle: true,
+    selectedSkills: [],
+    smartBleep: true,
+    customEditNote: '',
+    outputDir: 'D:\\SSIRO_Clips',
+    localVideoUrl: null,
+    localVideoName: '',
+    previewRange: null,
+    customTranscript: '',
+    sourceUrl: '',
+    storyboards: {},
+    clipFormat: 'mp4',
+    compressTargetMb: 42,
+    voicePolish: true,
+    watermarkText: '',
+    burnCaptions: false,
+    fadeEdges: true,
+    studioTimestamps: ''
+  },
+  revenueNiche: 'indology_edu',
+  revenueCurrency: 'INR',
+  abTitles: [],
+  chapterPinResult: null,
+  playlistClusters: [],
+  commentScope: 'channel',
+  commentFilter: 'pending',
+  repliedComments: {},
+  fixHistory: {},
+  videoStats: {},
+  lastImpactTrackAt: 0,
+  brandKit: null,
+  refNiches: [],
+  refDismissed: [],
+  refAutoCollect: true,
+  refAutoAt: 0,
+  refNicheQuery: '',
+  impactFilter: 'all',
+  dashShowcaseIdx: 0,
+  dashFixTickerIdx: 0,
+  fullAuditReport: null,
+  seoToggles: { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false },
+  channelDescKit: { socialLinks: '', otherChannels: '', disclaimer: '' },
+  seoPushSuccess: null,
+  radarQuery: '',
+  radarResults: [],
+  scriptTopic: '',
+  scriptResult: '',
+  repurposeMode: 'video_promo',
+  repurposeTone: 'heartfelt',
+  repurposeFocus: '',
+  repurposeToggles: { yt: false, broadcast: false, social: false, x: false },
+  repurposePosted: {},
+  repurposeLoading: false,
+  repurposeCardLoading: '',
+  repurposeResult: null,
+  pcEngine: {
+    url: 'http://127.0.0.1:5050',
+    pin: '',
+    connected: false,
+    status: null,
+    files: { inbox: [], ready: [], proofs: [] },
+    lastJobId: '',
+    jobStatus: '',
+    jobLogs: []
+  },
+  ssiroSmart: {
+    botName: 'SSIRO Smart',
+    botToken: '',
+    liveVideoInput: '',
+    liveChatId: '',
+    nextPageToken: '',
+    seenMsgIds: [],
+    lastReplyAt: 0,
+    running: false,
+    voiceListen: false,
+    autoBanOnRepeat: false,
+    mode: 'suggest',
+    pending: [],
+    quotaDay: '',
+    cooldownSec: 12,
+    quotaUsed: 0,
+    channelKnowledge: '',
+    strikes: {},
+    modLogs: []
+  }
+};
+
+const VAULT_SALT = 'SSIRO_YT_OS_2026_SHIELD'; // legacy ENCv1 (read-only migration)
+let VAULT_KEY = null;      // 32 random bytes, unique per device/browser, kept in IndexedDB (never in localStorage/exports)
+let VAULT_READY = false;
+const _K256 = new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+function _sha256(msg) {
+  const l = msg.length, nb = ((l + 9 + 63) >> 6) << 6, p = new Uint8Array(nb);
+  p.set(msg); p[l] = 0x80; const dv = new DataView(p.buffer);
+  dv.setUint32(nb - 4, (l * 8) >>> 0); dv.setUint32(nb - 8, Math.floor(l / 0x20000000));
+  const H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]), W = new Uint32Array(64);
+  const r = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let o = 0; o < nb; o += 64) {
+    for (let t = 0; t < 16; t++) W[t] = dv.getUint32(o + t * 4);
+    for (let t = 16; t < 64; t++) {
+      const s0 = r(W[t-15],7) ^ r(W[t-15],18) ^ (W[t-15] >>> 3), s1 = r(W[t-2],17) ^ r(W[t-2],19) ^ (W[t-2] >>> 10);
+      W[t] = (W[t-16] + s0 + W[t-7] + s1) | 0;
+    }
+    let [a,b,c,d,e,f,g,h] = H;
+    for (let t = 0; t < 64; t++) {
+      const t1 = (h + (r(e,6) ^ r(e,11) ^ r(e,25)) + ((e & f) ^ (~e & g)) + _K256[t] + W[t]) | 0;
+      const t2 = ((r(a,2) ^ r(a,13) ^ r(a,22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    H[0]+=a; H[1]+=b; H[2]+=c; H[3]+=d; H[4]+=e; H[5]+=f; H[6]+=g; H[7]+=h;
+  }
+  const out = new Uint8Array(32), ov = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) ov.setUint32(i * 4, H[i]);
+  return out;
+}
+function _hmac(key, msg) {
+  const k = new Uint8Array(64); k.set(key.length > 64 ? _sha256(key) : key);
+  const ip = new Uint8Array(64 + msg.length), op = new Uint8Array(96);
+  for (let i = 0; i < 64; i++) { ip[i] = k[i] ^ 0x36; op[i] = k[i] ^ 0x5c; }
+  ip.set(msg, 64); op.set(_sha256(ip), 64);
+  return _sha256(op);
+}
+function _vaultXor(nonce, data) {
+  const out = new Uint8Array(data.length), blk = new Uint8Array(17); blk.set(nonce); blk[0] ^= 0x01;
+  for (let o = 0, ctr = 0; o < data.length; o += 32, ctr++) {
+    blk[13] = (ctr >>> 24) & 255; blk[14] = (ctr >>> 16) & 255; blk[15] = (ctr >>> 8) & 255; blk[16] = ctr & 255;
+    const ks = _hmac(VAULT_KEY, blk);
+    for (let i = 0; i < 32 && o + i < data.length; i++) out[o + i] = data[o + i] ^ ks[i];
+  }
+  return out;
+}
+const _b64e = (u8) => { let b = ''; for (let i = 0; i < u8.length; i++) b += String.fromCharCode(u8[i]); return btoa(b); };
+const _b64d = (s) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+function vaultEncryptStr(plain) {
+  if (!plain || !VAULT_KEY) return '';
+  try {
+    const nonce = crypto.getRandomValues(new Uint8Array(13));
+    const ct = _vaultXor(nonce, new TextEncoder().encode(plain));
+    const mac = _hmac(VAULT_KEY, new Uint8Array([...nonce, ...ct])).slice(0, 16);
+    return 'ENCv2:' + _b64e(new Uint8Array([...nonce, ...mac, ...ct]));
+  } catch (e) { return ''; }
+}
+function vaultDecryptStr(cipher) {
+  const c = String(cipher || '');
+  if (c.startsWith('ENCv2:')) {
+    if (!VAULT_KEY) return '';
+    try {
+      const raw = _b64d(c.slice(6)), nonce = raw.slice(0, 13), mac = raw.slice(13, 29), ct = raw.slice(29);
+      const exp = _hmac(VAULT_KEY, new Uint8Array([...nonce, ...ct]));
+      let diff = 0; for (let i = 0; i < 16; i++) diff |= exp[i] ^ mac[i];
+      if (diff) return '';
+      return new TextDecoder().decode(_vaultXor(nonce, ct));
+    } catch (e) { return ''; }
+  }
+  if (!c.startsWith('ENCv1:')) return c;
+  try { // legacy read-only: re-saved as ENCv2 automatically
+    const bin = atob(c.slice(6)), keyBytes = new TextEncoder().encode(VAULT_SALT), out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) ^ keyBytes[i % keyBytes.length] ^ ((i * 31) & 0xff);
+    return new TextDecoder().decode(out);
+  } catch (e) { return ''; }
+}
+// A cipher this device cannot read right now (e.g. vault key briefly unavailable) is kept as-is, never overwritten with ''.
+const _lockedCipher = {};
+function vdec(cipher, slot) {
+  const c = String(cipher || '');
+  const d = vaultDecryptStr(c);
+  if (!d && c.startsWith('ENCv2:')) _lockedCipher[slot] = c; else delete _lockedCipher[slot];
+  return d;
+}
+function venc(plain, slot) {
+  if (plain) { delete _lockedCipher[slot]; return vaultEncryptStr(plain); }
+  return _lockedCipher[slot] || '';
+}
+function initVaultKey() {
+  const finish = (k) => { VAULT_KEY = k; VAULT_READY = true; };
+  const fallback = () => { // IndexedDB unavailable (rare private modes): per-browser key in localStorage
+    try {
+      let s = localStorage.getItem('ssiro_vault_dk');
+      if (!s) { s = _b64e(crypto.getRandomValues(new Uint8Array(32))); localStorage.setItem('ssiro_vault_dk', s); }
+      finish(_b64d(s));
+    } catch (e) { finish(crypto.getRandomValues(new Uint8Array(32))); }
+  };
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === 'undefined') { fallback(); resolve(); return; }
+      const req = indexedDB.open('ssiro_vault_keys', 1);
+      req.onupgradeneeded = () => { try { req.result.createObjectStore('k'); } catch (e) {} };
+      req.onerror = () => {
+        const tries = (initVaultKey._tries = (initVaultKey._tries || 0) + 1);
+        if (tries < 4) { setTimeout(() => initVaultKey().then(resolve), 400 * tries); return; }
+        fallback(); resolve();
+      };
+      req.onsuccess = () => {
+        try {
+          const db = req.result, tx = db.transaction('k', 'readwrite'), st = tx.objectStore('k'), g = st.get('device');
+          g.onsuccess = () => {
+            let k = g.result instanceof Uint8Array && g.result.length === 32 ? g.result : null;
+            if (!k) { k = crypto.getRandomValues(new Uint8Array(32)); st.put(k, 'device'); }
+            finish(k);
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => { if (!VAULT_READY) fallback(); resolve(); };
+        } catch (e) { fallback(); resolve(); }
+      };
+    } catch (e) { fallback(); resolve(); }
+  });
+}
+
+async function aesEncryptPayload(plainText, passphrase) {
+  if (!window.crypto?.subtle) throw new Error('Web Crypto API not available (requires HTTPS or localhost)');
+  const enc = new TextEncoder();
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const keyMat = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    keyMat,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt']
+  );
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(plainText)));
+  const combined = new Uint8Array(salt.length + iv.length + cipher.length);
+  combined.set(salt, 0);
+  combined.set(iv, salt.length);
+  combined.set(cipher, salt.length + iv.length);
+  let bin = '';
+  for (let i = 0; i < combined.length; i++) bin += String.fromCharCode(combined[i]);
+  return 'AESv2:' + btoa(bin);
+}
+
+async function aesDecryptPayload(packed, passphrase) {
+  if (!window.crypto?.subtle) throw new Error('Web Crypto API not available');
+  if (!String(packed).startsWith('AESv2:')) throw new Error('Invalid AESv2 encrypted payload');
+  const bin = atob(String(packed).slice(6));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (bytes.length < 30) throw new Error('Corrupted encrypted payload');
+  const salt = bytes.slice(0, 16);
+  const iv = bytes.slice(16, 28);
+  const cipher = bytes.slice(28);
+  const enc = new TextEncoder();
+  const keyMat = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    keyMat,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt']
+  );
+  const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+  return new TextDecoder().decode(plainBuf);
+}
+
+function sanitizeImageUrl(url) {
+  const u = String(url || '').trim();
+  if (!u) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(u)) return u;
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(u) || /^blob:[^\s"'<>]+$/i.test(u)) return u;
+  return '';
+}
+
+function compressImageFile(file, maxSide = 512, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('File read failed'));
+    reader.onload = ev => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file'));
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL('image/jpeg', quality));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function extractJsonFromAI(rawText) {
+  const cleaned = String(rawText || '').replace(/```json|```/gi, '').trim();
+  try { return JSON.parse(cleaned); } catch (e) {}
+  const objMatch = cleaned.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
+  if (objMatch) return JSON.parse(objMatch[1]);
+  throw new Error('AI response did not contain valid JSON');
+}
+
+async function withButtonLoading(btn, loadingLabel, fn) {
+  if (!btn || btn.disabled) return;
+  const prevHtml = btn.innerHTML;
+  const prevDis = btn.disabled;
+  btn.disabled = true;
+  btn.textContent = loadingLabel;
+  try {
+    return await fn();
+  } finally {
+    if (document.body.contains(btn)) {
+      btn.disabled = prevDis;
+      btn.innerHTML = prevHtml;
+    }
+  }
+}
+
+function parseIsoDuration(iso = '') {
+  const s = String(iso || '').trim().toUpperCase();
+  const colonMatch = s.match(/^(?:(\d+):)?(\d+):(\d{2})$/);
+  if (colonMatch) {
+    const h = parseInt(colonMatch[1] || '0', 10);
+    const min = parseInt(colonMatch[2] || '0', 10);
+    const sec = parseInt(colonMatch[3] || '0', 10);
+    return { seconds: h * 3600 + min * 60 + sec, formatted: String(iso || '').trim() };
+  }
+  const normalized = s.startsWith('PT') ? s : (s.startsWith('P') ? s : `PT${s}`);
+  const m = normalized.match(/^P(?:\d+D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  if (!m) return { seconds: 0, formatted: s && s !== 'LIVE' ? String(iso || '').trim() : '0:00' };
+  const h = parseInt(m[1] || '0', 10);
+  const min = parseInt(m[2] || '0', 10);
+  const sec = parseInt(m[3] || '0', 10);
+  const total = h * 3600 + min * 60 + sec;
+  const formatted = h > 0
+    ? `${h}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+    : `${min}:${String(sec).padStart(2, '0')}`;
+  return { seconds: total, formatted };
+}
+
+async function fetchPlaylistIdSet(playlistId, headers = {}, apiKey = '') {
+  const ids = new Set();
+  if (!playlistId) return ids;
+  try {
+    let pageTok = '';
+    for (let pg = 0; pg < 10; pg++) {
+      const keyParam = apiKey ? `&key=${encodeURIComponent(apiKey)}` : '';
+      const url = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${encodeURIComponent(playlistId)}${pageTok ? `&pageToken=${encodeURIComponent(pageTok)}` : ''}${keyParam}`;
+      const res = await fetch(url, { headers });
+      if (!res.ok) break;
+      const data = await res.json();
+      (data.items || []).forEach(it => {
+        const vid = it.snippet?.resourceId?.videoId;
+        if (vid) ids.add(vid);
+      });
+      if (!data.nextPageToken) break;
+      pageTok = data.nextPageToken;
+    }
+  } catch (e) { /* optional playlist */ }
+  return ids;
+}
+
+function classifyYouTubeVideoType(item, shortsSet = new Set(), liveSet = new Set(), videosSet = new Set()) {
+  const dur = parseIsoDuration(item.contentDetails?.duration || '');
+  const titleDesc = `${item.snippet?.title || ''} ${item.snippet?.description || ''} ${(item.snippet?.tags || []).join(' ')}`;
+  const lbc = String(item.snippet?.liveBroadcastContent || 'none').toLowerCase();
+  const isOfficialLongVideo = videosSet.has(item.id);
+  const isOfficialShort = shortsSet.has(item.id);
+  // Real Live Stream ONLY when actively broadcasting right now (duration === 0, since Premieres have duration > 0)
+  // OR listed exclusively in official UULV playlist (never in UULF Videos or UUSH Shorts, and not an upcoming premiere).
+  const hasRealLiveSignal = (lbc === 'live' && dur.seconds === 0 && !isOfficialLongVideo && !isOfficialShort)
+    || (liveSet.has(item.id) && !isOfficialLongVideo && !isOfficialShort && lbc === 'none');
+  if (hasRealLiveSignal) return 'Live';
+  // Short: Official UUSH playlist, <=60s, or <=180s when UULF loaded & does NOT include this video (3-min Shorts) or #shorts tag
+  if (isOfficialShort) return 'Short';
+  if (isOfficialLongVideo) return 'Video';
+  if (dur.seconds > 0 && dur.seconds <= 60) return 'Short';
+  if (videosSet.size > 0 && !liveSet.has(item.id) && dur.seconds > 0 && dur.seconds <= 180) return 'Short';
+  if (dur.seconds > 0 && dur.seconds <= 180 && /#shorts?\b/i.test(titleDesc)) return 'Short';
+  return 'Video';
+}
+
+function normalizeCachedVideos(videos = [], channelTypeVersion = 0) {
+  const mapped = (videos || []).filter(vid => !isPhantomVideo(vid)).map(vid => {
+    const dur = parseIsoDuration(vid.duration || '');
+    const ver = Number(vid.typeVerified || channelTypeVersion || 0);
+    let fixedType = vid.type || 'Video';
+    if (ver < 4) {
+      // Remove legacy/unverified 'Live' falsified on Premieres or upcoming uploads before v4 UULV verification
+      if (fixedType === 'Live' || fixedType === 'Live Stream') {
+        fixedType = (dur.seconds > 0 && dur.seconds <= 60) ? 'Short' : 'Video';
+      }
+      const titleDesc = `${vid.title || ''} ${vid.description || ''} ${(vid.tags || []).join(' ')}`;
+      if (dur.seconds > 0 && dur.seconds <= 60) fixedType = 'Short';
+      else if (dur.seconds > 0 && dur.seconds <= 180 && /#shorts?\b/i.test(titleDesc)) fixedType = 'Short';
+    }
+    const isDemoVid = String(vid.id || '').startsWith('vid_');
+    const cleanRetentionCurve = isDemoVid ? vid.retentionCurve : (vid.retentionCurveReal && Array.isArray(vid.retentionCurve) ? vid.retentionCurve : []);
+    const cleanRetentionLabels = isDemoVid ? vid.retentionLabels : (vid.retentionCurveReal && Array.isArray(vid.retentionLabels) ? vid.retentionLabels : []);
+    const cleanCtr = (!isDemoVid && vid.ctrEstimated && Number(vid.ctr) === 4.5) ? 0 : (vid.ctr || 0);
+    const cleanAvgRet = (!isDemoVid && !vid.retentionReal && Number(vid.avgRetention) === 45) ? 0 : (vid.avgRetention || 0);
+    const verifiedLive = ver >= 4 && (fixedType === 'Live' || fixedType === 'Live Stream') && vid.liveConfirmed === true;
+    const cleanType = verifiedLive ? 'Live' : ((fixedType === 'Live' || fixedType === 'Live Stream') ? 'Video' : fixedType);
+    return {
+      ...vid,
+      clips: Array.isArray(vid.clips) ? vid.clips : [],
+      duration: dur.formatted,
+      type: cleanType,
+      isLive: verifiedLive,
+      liveConfirmed: verifiedLive,
+      ctr: cleanCtr,
+      avgRetention: cleanAvgRet,
+      retentionCurve: cleanRetentionCurve,
+      retentionLabels: cleanRetentionLabels
+    };
+  });
+  return typeof hydrateVideosWithFixHistory === 'function' ? hydrateVideosWithFixHistory(mapped) : mapped;
+}
+
+function openVaultIdb() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') { resolve(null); return; }
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        try {
+          if (!req.result.objectStoreNames.contains(IDB_STORE)) req.result.createObjectStore(IDB_STORE);
+        } catch (e) {}
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+}
+
+async function idbWriteSnapshot(payloadObj) {
+  const db = await openVaultIdb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put({ ts: Date.now(), data: payloadObj }, STORAGE_KEY);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch (e) { resolve(false); }
+  });
+}
+
+async function idbReadSnapshot() {
+  const db = await openVaultIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(STORAGE_KEY);
+      req.onsuccess = () => resolve(req.result?.data || null);
+      req.onerror = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+}
+
+async function idbClearSnapshot() {
+  const db = await openVaultIdb();
+  if (!db) return;
+  try {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).delete(STORAGE_KEY);
+  } catch (e) {}
+}
+
+function applySavedStateObj(saved) {
+  if (!saved || typeof saved !== 'object') return;
+  if (saved.providers && Array.isArray(saved.providers)) {
+    state.providers = AI_PROVIDERS_CATALOG.map(cat => {
+      const match = saved.providers.find(x => x.id === cat.id);
+      const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash'];
+      const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model;
+      const decKey = vdec(match?.apiKey || '', `prov_${cat.id}`);
+      return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? 'ready' : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
+    });
+  }
+  if (typeof saved.autopilot === 'boolean') state.autopilot = saved.autopilot;
+  if (saved.dailySafeCap) state.dailySafeCap = saved.dailySafeCap;
+  if (saved.scheduleHours) state.scheduleHours = saved.scheduleHours;
+  if (saved.oauth) {
+    const decTok = vaultDecryptStr(saved.oauth.accessToken || '');
+    const expAt = Number(saved.oauth.tokenExpiresAt || 0);
+    const tokValid = Boolean(decTok && (!expAt || Date.now() < expAt - 20000));
+    state.oauth = {
+      ...state.oauth,
+      ...saved.oauth,
+      clientId: vdec(saved.oauth.clientId || '', 'oa_cid'),
+      ytApiKey: vdec(saved.oauth.ytApiKey || '', 'oa_ytk'),
+      clientSecret: vdec(saved.oauth.clientSecret || '', 'oa_sec'),
+      refreshToken: vdec(saved.oauth.refreshToken || '', 'oa_rt'),
+      accessToken: tokValid ? decTok : '',
+      tokenExpiresAt: tokValid ? expAt : 0,
+      loggedIn: Boolean(saved.oauth.loggedIn || tokValid || saved.oauth.refreshToken),
+      connected: tokValid
+    };
+  }
+  if (saved.theme) state.theme = saved.theme;
+  if (saved.customLogo) state.customLogo = sanitizeImageUrl(saved.customLogo) || state.customLogo || null;
+  if (saved.hostPhoto) state.thumbLab.hostPhoto = sanitizeImageUrl(saved.hostPhoto) || state.thumbLab.hostPhoto || null;
+  if (Array.isArray(saved.hostBank) && saved.hostBank.length) state.thumbLab.hostBank = saved.hostBank.filter(b => b && sanitizeImageUrl(b.dataUrl)).slice(0, 12);
+  if (Array.isArray(saved.chatMessages) && saved.chatMessages.length) state.chatMessages = saved.chatMessages.slice(-30);
+  if (typeof saved.scriptTopic === 'string') state.scriptTopic = saved.scriptTopic;
+  if (typeof saved.scriptResult === 'string') state.scriptResult = saved.scriptResult;
+  if (typeof saved.radarQuery === 'string') state.radarQuery = saved.radarQuery;
+  if (Array.isArray(saved.radarResults)) state.radarResults = saved.radarResults;
+  if (Array.isArray(saved.competitors)) state.competitors = saved.competitors.slice(0, 8);
+  if (Array.isArray(saved.compVideos)) state.compVideos = saved.compVideos.slice(0, 60);
+  if (saved.compScannedAt) state.compScannedAt = saved.compScannedAt;
+  if (saved.videoXray && typeof saved.videoXray === 'object') state.videoXray = saved.videoXray;
+  if (saved.scriptBp && typeof saved.scriptBp === 'object') state.scriptBp = saved.scriptBp;
+  if (saved.repurposeMode) state.repurposeMode = saved.repurposeMode;
+  if (saved.repurposeTone) state.repurposeTone = saved.repurposeTone;
+  if (typeof saved.repurposeFocus === 'string') state.repurposeFocus = saved.repurposeFocus;
+  if (saved.repurposePosted && typeof saved.repurposePosted === 'object') state.repurposePosted = saved.repurposePosted;
+  if (saved.repurposeResult) state.repurposeResult = saved.repurposeResult;
+  if (saved.fixHistory && typeof saved.fixHistory === 'object') {
+    const cleanHist = {};
+    Object.entries(saved.fixHistory).forEach(([vidId, rec]) => {
+      if (!rec || rec.liveVerified !== true) return;
+      const isNoOp = String(rec.afterTitle || '').trim() === String(rec.videoTitle || '').trim()
+        && !String(rec.fixType || '').includes('Thumbnail')
+        && Number(rec.beforeHealth || 0) === Number(rec.afterHealth || 0);
+      if (isNoOp && !Array.isArray(rec.changes)) return;
+      cleanHist[vidId] = rec;
+    });
+    state.fixHistory = cleanHist;
+  }
+  if (saved.videoStats && typeof saved.videoStats === 'object') state.videoStats = saved.videoStats;
+  if (saved.lastImpactTrackAt) state.lastImpactTrackAt = Number(saved.lastImpactTrackAt) || 0;
+  if (saved.brandKit && typeof saved.brandKit === 'object') state.brandKit = saved.brandKit;
+  if (Array.isArray(saved.refNiches)) state.refNiches = saved.refNiches;
+  if (Array.isArray(saved.refDismissed)) state.refDismissed = saved.refDismissed;
+  if (typeof saved.refAutoCollect === 'boolean') state.refAutoCollect = saved.refAutoCollect;
+  if (saved.refAutoAt) state.refAutoAt = Number(saved.refAutoAt) || 0;
+  if (typeof saved.refNicheQuery === 'string') state.refNicheQuery = saved.refNicheQuery;
+  if (saved.commentBrain && typeof saved.commentBrain === 'object') { state.commentBrain = { ...saved.commentBrain, wa: { ...(saved.commentBrain.wa || {}), key: vdec(saved.commentBrain.wa?.key || '', 'cb_wa') } }; cb(); }
+  if (saved.repliedComments && typeof saved.repliedComments === 'object') state.repliedComments = { ...state.repliedComments, ...saved.repliedComments };
+  if (saved.commentScope) state.commentScope = saved.commentScope;
+  if (saved.revenueNiche) state.revenueNiche = saved.revenueNiche;
+  if (saved.revenueCurrency) state.revenueCurrency = saved.revenueCurrency;
+  if (saved.clipperLab && typeof saved.clipperLab === 'object') {
+    state.clipperLab = { ...state.clipperLab, ...saved.clipperLab, localVideoUrl: null, localVideoName: '', previewRange: null };
+  }
+  if (typeof saved.autoClean === 'boolean') state.autoClean = saved.autoClean;
+  if (saved.lastAutoCleanAt) state.lastAutoCleanAt = saved.lastAutoCleanAt;
+  if (saved.thumbLabMeta && typeof saved.thumbLabMeta === 'object') {
+    state.thumbLab = {
+      ...state.thumbLab,
+      ...saved.thumbLabMeta,
+      pixabayKey: vaultDecryptStr(saved.thumbLabMeta.pixabayKey || ''),
+      pexelsKey: vaultDecryptStr(saved.thumbLabMeta.pexelsKey || ''),
+      wikiDataUrlCache: state.thumbLab.wikiDataUrlCache || {}
+    };
+  }
+  if (saved.ssiroSmartMeta && typeof saved.ssiroSmartMeta === 'object') {
+    state.ssiroSmart = { ...state.ssiroSmart, ...saved.ssiroSmartMeta, running: false, botToken: '' };
+  }
+  if (saved.pcEngineUrl) state.pcEngine.url = saved.pcEngineUrl;
+  if (Array.isArray(saved.savedChannels) && saved.savedChannels.length) {
+    state.savedChannels = saved.savedChannels.map(ch => {
+      const decChTok = vaultDecryptStr(ch.accessToken || '');
+      const chExp = Number(ch.tokenExpiresAt || 0);
+      const chTokValid = Boolean(decChTok && (!chExp || Date.now() < chExp - 20000));
+      return { ...ch, accessToken: chTokValid ? decChTok : '', tokenExpiresAt: chTokValid ? chExp : 0 };
+    });
+    state.selectedChannel = saved.selectedChannel || saved.savedChannels[0].id;
+    const activeCh = state.savedChannels.find(x => x.id === state.selectedChannel) || state.savedChannels[0];
+    if (activeCh) {
+      state.videos = hydrateVideosWithFixHistory(normalizeCachedVideos(activeCh.videos || [], activeCh.typeVerified || 0));
+      state.selectedVideoId = state.videos[0]?.id || null;
+      state.oauth.channelTitle = activeCh.title || '';
+      if (activeCh.accessToken && !state.oauth.accessToken) {
+        state.oauth.accessToken = activeCh.accessToken;
+        state.oauth.tokenExpiresAt = activeCh.tokenExpiresAt || 0;
+        state.oauth.connected = true;
+        state.oauth.loggedIn = true;
+      }
+    }
+  }
+}
+
+function loadState() {
+  try {
+    // 1. Always read tiny Core Vault first (keys, OAuth, fixHistory, repliedComments)
+    const rawCore = localStorage.getItem(CORE_STORAGE_KEY);
+    if (rawCore) applySavedStateObj(JSON.parse(rawCore));
+    // 2. Read full localStorage state (channels & videos)
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) applySavedStateObj(JSON.parse(raw));
+    // 3. Read isolated Media cache (hostPhoto / customLogo) so large PNGs never block keys/channels
+    const rawMedia = localStorage.getItem(MEDIA_STORAGE_KEY);
+    if (rawMedia) applySavedStateObj(JSON.parse(rawMedia));
+    try {
+      const sesPin = sessionStorage.getItem('ssiro_pc_pin');
+      if (sesPin) state.pcEngine.pin = sesPin;
+    } catch (e) {}
+  } catch (e) { /* sandbox-safe fallback */ }
+}
+
+async function restoreFromIndexedDbIfNeeded() {
+  try {
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+    const idbData = await idbReadSnapshot();
+    if (!idbData) return;
+    const curKeys = state.providers.filter(p => (p.apiKey || '').trim().length > 6).length;
+    const idbKeys = (idbData.providers || []).filter(p => vaultDecryptStr(p.apiKey || '').trim().length > 6).length;
+    const needChannels = (!state.savedChannels || state.savedChannels.length === 0) && (idbData.savedChannels || []).length > 0;
+    const needKeys = curKeys === 0 && idbKeys > 0;
+    const needOauth = !state.oauth.clientId && Boolean(idbData.oauth?.clientId);
+    const needMedia = (!state.thumbLab.hostPhoto && Boolean(idbData.hostPhoto)) || (!state.customLogo && Boolean(idbData.customLogo));
+    const needHist = Object.keys(state.fixHistory || {}).length === 0 && Object.keys(idbData.fixHistory || {}).length > 0;
+    const idbHasFullerDesc = (idbData.savedChannels || []).some(ic => {
+      const sc = (state.savedChannels || []).find(x => x.id === ic.id);
+      return sc && (ic.videos || []).some(iv => {
+        const sv = (sc.videos || []).find(v => v.id === iv.id);
+        return sv && String(iv.description || '').length > String(sv.description || '').length + 40;
+      });
+    });
+    if (needChannels || needKeys || needOauth || needMedia || needHist || idbHasFullerDesc) {
+      applySavedStateObj(idbData);
+      if (needChannels || needKeys || needOauth || needMedia || needHist) saveState();
+      renderAll();
+      if (needChannels || needKeys) showToast('📱 Phone Vault restored safely from IndexedDB backup!');
+    }
+  } catch (e) {}
+}
+
+function buildCompactVideoForStorage(vid, descLimit = 5000) {
+  const defTx = 'Paste video transcript here for AI timestamp clipping...';
+  const sameOptDesc = !vid.optimizedDescription || vid.optimizedDescription === vid.description;
+  const out = {
+    id: vid.id,
+    channelId: vid.channelId,
+    categoryId: vid.categoryId,
+    defaultLanguage: vid.defaultLanguage,
+    defaultAudioLanguage: vid.defaultAudioLanguage,
+    thumbUrl: lightThumbUrl(vid),
+    isLive: vid.isLive,
+    liveConfirmed: vid.liveConfirmed,
+    typeVerified: vid.typeVerified,
+    title: vid.title,
+    optimizedTitle: vid.optimizedTitle,
+    aiSuggestedTitle: vid.aiSuggestedTitle || '',
+    description: String(vid.description || '').slice(0, descLimit),
+    tags: (vid.tags || []).slice(0, 15),
+    optimizedTags: (vid.optimizedTags || []).slice(0, 15),
+    views: vid.views,
+    likes: vid.likes,
+    commentCount: vid.commentCount,
+    ctr: vid.ctr,
+    ctrEstimated: vid.ctrEstimated,
+    avgRetention: vid.avgRetention,
+    retentionReal: Boolean(vid.retentionReal),
+    retentionCurveReal: Boolean(vid.retentionCurveReal),
+    publishedAt: vid.publishedAt,
+    duration: vid.duration,
+    type: vid.type,
+    healthScore: vid.healthScore,
+    status: vid.status,
+    issues: (vid.issues || []).slice(0, 4),
+    applied: vid.applied,
+    lastEditedAt: vid.lastEditedAt
+  };
+  if (Array.isArray(vid.clips) && vid.clips.length) out.clips = vid.clips.slice(0, 40).map(c => ({ ...c, bleeps: (c.bleeps || []).slice(0, 20) }));
+  if (!sameOptDesc) out.optimizedDescription = String(vid.optimizedDescription).slice(0, descLimit);
+  if (vid.retentionCurveReal && Array.isArray(vid.retentionCurve) && vid.retentionCurve.length) {
+    out.retentionCurve = vid.retentionCurve;
+    out.retentionLabels = vid.retentionLabels || [];
+  }
+  if (vid.transcript && vid.transcript !== defTx) out.transcript = String(vid.transcript).slice(0, 1200);
+  return out;
+}
+
+// ===== CLOUD SYNC (Google Drive appDataFolder): same Google account → same data on phone & PC. Keys/tokens never synced. =====
+const SYNC_KEYS = ['competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments'];
+const SYNC_FILE = 'ssiro_sync.json', SYNC_META_KEY = 'ssiro_sync_meta';
+const SYNC = { busy: false, ready: false, timer: null, warned: false, applying: false };
+const syncMeta = () => { try { return JSON.parse(localStorage.getItem(SYNC_META_KEY)) || {}; } catch (e) { return {}; } };
+const setSyncMeta = (m) => { try { localStorage.setItem(SYNC_META_KEY, JSON.stringify({ ...syncMeta(), ...m })); } catch (e) {} };
+function syncPayload() { const o = {}; SYNC_KEYS.forEach(k => { if (state[k] !== undefined) o[k] = state[k]; }); return o; }
+function syncHash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return `${str.length}_${h >>> 0}`; }
+function cloudSyncMarkDirty() {
+  if (SYNC.applying) return;
+  const h = syncHash(JSON.stringify(syncPayload())), m = syncMeta();
+  if (h === m.hash) return;
+  setSyncMeta({ hash: h, at: Date.now() });
+  if (SYNC.ready) { clearTimeout(SYNC.timer); SYNC.timer = setTimeout(cloudSyncPush, 4000); }
+}
+// One fixed "Sync account" (its own Gmail), independent of which channel is selected. Refresh token is vault-encrypted on device.
+const SYNC_AUTH_KEY = 'ssiro_sync_auth';
+const SYNC_TOK = { at: '', exp: 0 };
+const syncAuth = () => { try { return JSON.parse(localStorage.getItem(SYNC_AUTH_KEY)) || {}; } catch (e) { return {}; } };
+const hasSyncAccount = () => Boolean(syncAuth().rt);
+const syncPass = () => `ssiro-sync|${state.oauth.clientId}|${state.oauth.clientSecret}|${syncAuth().email}`;
+async function syncAccessToken() {
+  if (SYNC_TOK.at && Date.now() < SYNC_TOK.exp - 120000) return SYNC_TOK.at;
+  const a = syncAuth(), rt = vdec(a.rt || '', 'sync_rt');
+  if (!rt) throw new Error('no-sync-account');
+  const r = await __origFetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: state.oauth.clientId, client_secret: state.oauth.clientSecret, refresh_token: rt, grant_type: 'refresh_token' }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error('sync token: ' + (j.error || r.status));
+  SYNC_TOK.at = j.access_token; SYNC_TOK.exp = Date.now() + (j.expires_in || 3600) * 1000;
+  return SYNC_TOK.at;
+}
+function connectSyncAccount() {
+  const o = state.oauth;
+  if (!o.clientId || !o.clientSecret) { showToast('Add Client ID + Secret first', 'error'); return; }
+  if (!window.google?.accounts?.oauth2) { showToast('Google sign-in not loaded', 'error'); return; }
+  google.accounts.oauth2.initCodeClient({
+    client_id: o.clientId, scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email', ux_mode: 'popup', select_account: true,
+    callback: async (resp) => {
+      if (!resp?.code) { showToast('Sync sign-in cancelled', 'error'); return; }
+      try {
+        const r = await __origFetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ code: resp.code, client_id: o.clientId, client_secret: o.clientSecret, redirect_uri: 'postmessage', grant_type: 'authorization_code' }) });
+        const j = await r.json();
+        if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
+        if (!j.refresh_token) throw new Error('No refresh token — remove app access in Google account and retry');
+        const u = await (await __origFetch('https://www.googleapis.com/oauth2/v2/userinfo', { headers: { Authorization: `Bearer ${j.access_token}` } })).json().catch(() => ({}));
+        localStorage.setItem(SYNC_AUTH_KEY, JSON.stringify({ email: u.email || '', rt: venc(j.refresh_token, 'sync_rt') }));
+        SYNC_TOK.at = j.access_token; SYNC_TOK.exp = Date.now() + (j.expires_in || 3600) * 1000;
+        SYNC.warned = false; setSyncMeta({ synced: false, pushedAt: 0 });
+        showToast(`☁ Sync account: ${u.email || 'connected'}`);
+        await cloudSyncPull({ silent: false }); try { renderAll(); } catch (e) {}
+      } catch (e) { showToast('Sync: ' + e.message, 'error'); }
+    }
+  }).requestCode();
+}
+function disconnectSyncAccount() { localStorage.removeItem(SYNC_AUTH_KEY); SYNC_TOK.at = ''; setSyncMeta({ synced: false, pushedAt: 0 }); showToast('Sync account removed'); try { renderAll(); } catch (e) {} }
+async function driveSyncFetch(url, opts = {}) {
+  const tok = await syncAccessToken();
+  const r = await __origFetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${tok}` } });
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    if (!SYNC.warned && (r.status === 403 || r.status === 401)) {
+      SYNC.warned = true;
+      showToast(/accessNotConfigured|has not been used|disabled/i.test(t) ? 'Sync off: enable Google Drive API in your Cloud project' : 'Sync off: reconnect Sync account', 'error');
+    }
+    throw new Error(`drive ${r.status}`);
+  }
+  return r;
+}
+async function driveSyncFileId() {
+  const q = encodeURIComponent(`name='${SYNC_FILE}'`);
+  const j = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,modifiedTime)&pageSize=1`)).json();
+  return j.files?.[0]?.id || '';
+}
+async function cloudSyncPull({ silent = true } = {}) {
+  if (SYNC.busy || !hasSyncAccount()) { SYNC.ready = true; return; }
+  SYNC.busy = true;
+  try {
+    const id = await driveSyncFileId();
+    const m = syncMeta();
+    if (id) {
+      const remote = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
+      if (remote.enc) { try { remote.data = JSON.parse(await aesDecryptPayload(remote.enc, syncPass())); } catch (e) { if (!SYNC.warned) { SYNC.warned = true; showToast('Sync: key mismatch — use same Client ID/Secret on both devices', 'error'); } throw e; } }
+      if (!m.synced && remote.data) {
+        // First sync on this device: merge instead of overwrite, so nothing from either device is lost.
+        const empty = v => v == null || v === '' || (Array.isArray(v) ? !v.length : (typeof v === 'object' && !Object.keys(v).length));
+        SYNC.applying = true;
+        SYNC_KEYS.forEach(k => {
+          if (!(k in remote.data)) return;
+          if (k === 'competitors') { const all = [...(remote.data.competitors || []), ...(state.competitors || [])]; state.competitors = all.filter((c, i) => all.findIndex(x => x.id === c.id) === i).slice(0, 8); }
+          else if (empty(state[k])) state[k] = remote.data[k];
+        });
+        saveState(); SYNC.applying = false;
+        setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: Date.now(), pushedAt: 0 });
+        try { renderAll(); } catch (e) {}
+        SYNC.busy = false; SYNC.ready = true;
+        if (!silent) showToast('☁ Synced from cloud');
+        return cloudSyncPush();
+      }
+      if ((remote.updatedAt || 0) > (m.at || 0) && remote.data) {
+        SYNC.applying = true;
+        SYNC_KEYS.forEach(k => { if (k in remote.data) state[k] = remote.data[k]; });
+        saveState();
+        SYNC.applying = false;
+        setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: remote.updatedAt, pushedAt: remote.updatedAt });
+        try { renderAll(); } catch (e) {}
+        if (!silent) showToast('☁ Synced from cloud');
+      } else if ((m.at || 0) > (m.pushedAt || 0)) { SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
+    } else { setSyncMeta({ synced: true }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
+  } catch (e) { SYNC.applying = false; addLog?.('Cloud Sync', e.message, 'amber'); }
+  SYNC.busy = false; SYNC.ready = true;
+}
+async function cloudSyncPush() {
+  if (SYNC.busy || !hasSyncAccount()) return;
+  const m = syncMeta();
+  if (!m.at || (m.pushedAt || 0) >= m.at) return;
+  SYNC.busy = true;
+  try {
+    const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(syncPayload()), syncPass()) });
+    const id = await driveSyncFileId();
+    if (id) {
+      await driveSyncFetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+    } else {
+      const fd = new FormData();
+      fd.append('metadata', new Blob([JSON.stringify({ name: SYNC_FILE, parents: ['appDataFolder'] })], { type: 'application/json' }));
+      fd.append('file', new Blob([body], { type: 'application/json' }));
+      await driveSyncFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', body: fd });
+    }
+    setSyncMeta({ pushedAt: m.at });
+  } catch (e) { addLog?.('Cloud Sync', e.message, 'amber'); }
+  SYNC.busy = false;
+}
+function saveState() {
+  if (!VAULT_READY) return;
+  if (state.activeTab === 'thumbnail' && (state.thumbLab.manualTitle || state.thumbLab.concepts?.length)) state.thumbLab.lastWorkAt = Date.now();
+  const corePayload = {
+    autopilot: state.autopilot,
+    dailySafeCap: state.dailySafeCap,
+    scheduleHours: state.scheduleHours,
+    providers: state.providers.map(p => ({ id: p.id, apiKey: venc(p.apiKey, `prov_${p.id}`), model: p.model, enabled: p.enabled })),
+    theme: state.theme,
+    selectedChannel: state.selectedChannel,
+    repurposeMode: state.repurposeMode,
+    repurposeTone: state.repurposeTone,
+    repurposeFocus: (state.repurposeFocus || '').slice(0, 140),
+    repurposePosted: Object.fromEntries(Object.entries(state.repurposePosted || {}).slice(-7)),
+    fixHistory: state.fixHistory || {},
+    videoStats: state.videoStats || {},
+    lastImpactTrackAt: state.lastImpactTrackAt || 0,
+    brandKit: state.brandKit || null,
+    refNiches: state.refNiches || [],
+    refDismissed: (state.refDismissed || []).slice(-600),
+    refAutoCollect: state.refAutoCollect !== false,
+    refAutoAt: state.refAutoAt || 0,
+    refNicheQuery: state.refNicheQuery || '',
+    repliedComments: Object.fromEntries(Object.entries(state.repliedComments || {}).slice(-250)),
+    commentScope: state.commentScope || 'channel',
+    commentBrain: (() => { const b = cb(); return { ...b, people: Object.fromEntries(Object.entries(b.people).slice(-500)), wa: { ...b.wa, key: venc(b.wa.key, 'cb_wa') } }; })(),
+    pcEngineUrl: state.pcEngine.url,
+    revenueNiche: state.revenueNiche,
+    revenueCurrency: state.revenueCurrency,
+    autoClean: state.autoClean !== false,
+    lastAutoCleanAt: state.lastAutoCleanAt || 0,
+    thumbLabMeta: {
+      inputMode: state.thumbLab.inputMode,
+      manualTitle: (state.thumbLab.manualTitle || '').slice(0, 220),
+      sizeRatio: state.thumbLab.sizeRatio,
+      selectedFont: state.thumbLab.selectedFont,
+      refId: state.thumbLab.refId || '',
+      formatId: state.thumbLab.formatId,
+      subStyleId: state.thumbLab.subStyleId,
+      intent: state.thumbLab.intent,
+      mood: state.thumbLab.mood,
+      patternOverride: state.thumbLab.patternOverride,
+      lineMode: state.thumbLab.lineMode,
+      wikiQuery: (state.thumbLab.wikiQuery || '').slice(0, 140),
+      photoCategory: state.thumbLab.photoCategory || 'all',
+      selectedWikiUrls: (state.thumbLab.selectedWikiUrls || []).slice(0, 6),
+      strictPhotoLock: state.thumbLab.strictPhotoLock,
+      lastWorkAt: state.thumbLab.lastWorkAt || 0,
+      doneAt: state.thumbLab.doneAt || 0,
+      pixabayKey: vaultEncryptStr(state.thumbLab.pixabayKey || ''),
+      pexelsKey: vaultEncryptStr(state.thumbLab.pexelsKey || '')
+    },
+    ssiroSmartMeta: {
+      botName: state.ssiroSmart.botName,
+      channelKnowledge: (state.ssiroSmart.channelKnowledge || '').slice(0, 1500),
+      autoBanOnRepeat: state.ssiroSmart.autoBanOnRepeat,
+      cooldownSec: state.ssiroSmart.cooldownSec
+    },
+    oauth: {
+      clientId: venc(state.oauth.clientId, 'oa_cid'),
+      ytApiKey: venc(state.oauth.ytApiKey, 'oa_ytk'),
+      clientSecret: venc(state.oauth.clientSecret, 'oa_sec'),
+      refreshToken: venc(state.oauth.refreshToken, 'oa_rt'),
+      accessToken: vaultEncryptStr(state.oauth.accessToken || ''),
+      tokenExpiresAt: Number(state.oauth.tokenExpiresAt || 0),
+      loggedIn: Boolean(state.oauth.loggedIn || state.oauth.connected),
+      quickHandle: state.oauth.quickHandle,
+      connected: Boolean(state.oauth.connected && state.oauth.accessToken),
+      channelTitle: state.oauth.channelTitle
+    }
+  };
+  const fullChannelsForIdb = state.savedChannels.map(ch => ({
+    id: ch.id,
+    title: ch.title,
+    email: ch.email || '',
+    avatar: ch.avatar || '',
+    subs: ch.subs || '',
+    typeVerified: ch.typeVerified || 0,
+    accessToken: vaultEncryptStr(ch.accessToken || ''),
+    tokenExpiresAt: Number(ch.tokenExpiresAt || 0),
+    realAnalytics: ch.realAnalytics || null,
+    channelBrain: ch.channelBrain || null,
+    auditHistory: (ch.auditHistory || []).slice(-14),
+    videos: (ch.videos || []).slice(0, 200).map(vid => buildCompactVideoForStorage(vid, 5000))
+  }));
+  const fullIdbPayload = {
+    ...corePayload,
+    customLogo: state.customLogo,
+    hostPhoto: state.thumbLab.hostPhoto,
+    hostBank: state.thumbLab.hostBank || [],
+    chatMessages: (state.chatMessages || []).slice(-30),
+    scriptTopic: state.scriptTopic,
+    scriptResult: (state.scriptResult || '').slice(0, 8000),
+    radarQuery: state.radarQuery,
+    radarResults: (state.radarResults || []).slice(0, 15),
+    competitors: state.competitors || [],
+    compVideos: (state.compVideos || []).slice(0, 60),
+    compScannedAt: state.compScannedAt || 0,
+    videoXray: Object.fromEntries(Object.entries(state.videoXray || {}).slice(-15)),
+    scriptBp: state.scriptBp || null,
+    repurposeResult: state.repurposeResult,
+    clipperLab: {
+      platform: state.clipperLab.platform,
+      outputDir: state.clipperLab.outputDir,
+      sourceUrl: state.clipperLab.sourceUrl,
+      clipFormat: state.clipperLab.clipFormat,
+      compressTargetMb: state.clipperLab.compressTargetMb,
+      voicePolish: state.clipperLab.voicePolish,
+      watermarkText: state.clipperLab.watermarkText || '',
+      burnCaptions: Boolean(state.clipperLab.burnCaptions),
+      fadeEdges: state.clipperLab.fadeEdges !== false,
+      studioTimestamps: state.clipperLab.studioTimestamps,
+      smartBleep: state.clipperLab.smartBleep,
+      autoRecommendStyle: state.clipperLab.autoRecommendStyle,
+      selectedSkills: state.clipperLab.selectedSkills
+    },
+    savedChannels: fullChannelsForIdb
+  };
+
+  // Mirror complete state in IndexedDB (high capacity & survives mobile localStorage pressure)
+  idbWriteSnapshot(fullIdbPayload).catch(() => {});
+
+  // Guarantee Core Vault (API Keys, OAuth Client ID, Fix History) saves FIRST in localStorage
+  try { localStorage.setItem(CORE_STORAGE_KEY, JSON.stringify(corePayload)); } catch (e) {}
+
+  // Save base64 images separately so quota overflow on a large photo never kills API keys or channels
+  try {
+    localStorage.setItem(MEDIA_STORAGE_KEY, JSON.stringify({
+      customLogo: state.customLogo || null,
+      hostPhoto: state.thumbLab.hostPhoto || null,
+      hostBank: state.thumbLab.hostBank || []
+    }));
+  } catch (e) { /* keep in IndexedDB if too large for localStorage */ }
+
+  // Save slimmed main state to localStorage with automatic progressive video cap if quota is tight
+  const lsPayload = {
+    ...fullIdbPayload,
+    customLogo: null,
+    hostPhoto: null,
+    hostBank: null,
+    savedChannels: state.savedChannels.map(ch => ({
+      ...fullChannelsForIdb.find(x => x.id === ch.id),
+      videos: (ch.videos || []).slice(0, 80).map(vid => buildCompactVideoForStorage(vid, 2500))
+    }))
+  };
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(lsPayload));
+  } catch (e1) {
+    try {
+      lsPayload.savedChannels = lsPayload.savedChannels.map(ch => ({
+        ...ch,
+        videos: (ch.videos || []).slice(0, 30).map(vid => buildCompactVideoForStorage(vid, 120))
+      }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(lsPayload));
+    } catch (e2) {
+      // Core Vault + IndexedDB still preserved safely!
+    }
+  }
+  try { cloudSyncMarkDirty(); } catch (e) {}
+}
+

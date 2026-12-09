@@ -1,0 +1,1025 @@
+// ============================================================================
+// UTILITY HELPERS (TOAST, MODAL, CLIPBOARD, DOWNLOAD, LOGGING)
+// ============================================================================
+function showToast(msg, type = 'success') {
+  const c = document.getElementById('toastContainer');
+  const el = document.createElement('div');
+  const styles = {
+    success: 'bg-ink text-white border-zinc-800',
+    error: 'bg-crimson text-white border-red-600',
+    info: 'bg-white text-ink border-warmborder shadow-lg'
+  };
+  el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 shadow-lg fade-in ${styles[type] || styles.success}`;
+  const span = document.createElement('span');
+  span.textContent = String(msg || '');
+  el.appendChild(span);
+  c.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 260); }, 3200);
+}
+
+function copyText(text, label = 'Copied to clipboard!') {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => showToast(label)).catch(() => fallbackCopy(text, label));
+  } else {
+    fallbackCopy(text, label);
+  }
+}
+
+function fallbackCopy(text, label) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); showToast(label); } catch (e) { showToast('Copy manually from box', 'info'); }
+  document.body.removeChild(ta);
+}
+
+function downloadFile(filename, content, mime = 'text/plain') {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(`Downloaded ${filename}`);
+}
+
+function addLog(agent, msg, tone = 'emerald') {
+  const now = new Date();
+  const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  state.logs.unshift({ time, agent, msg, tone });
+  if (state.logs.length > 30) state.logs.pop();
+  renderLiveLog();
+}
+
+function closeSsiroSelectPortal() {
+  const portal = document.getElementById('ssiroSelectPortal');
+  if (portal) portal.classList.add('hidden');
+}
+
+function upgradeNativeSelectsToPremium(scopeRoot = document) {
+  if (!scopeRoot || !scopeRoot.querySelectorAll) return;
+  const portal = document.getElementById('ssiroSelectPortal');
+  const card = document.getElementById('ssiroSelectCard');
+  if (!portal || !card) return;
+  if (!portal.dataset.bound) {
+    portal.dataset.bound = '1';
+    document.getElementById('ssiroSelectBackdrop')?.addEventListener('click', closeSsiroSelectPortal);
+    window.addEventListener('keydown', e => { if (e.key === 'Escape') closeSsiroSelectPortal(); });
+    let lastW = window.innerWidth;
+    window.addEventListener('resize', () => { if (Math.abs(window.innerWidth - lastW) > 40) { lastW = window.innerWidth; closeSsiroSelectPortal(); } });
+  }
+
+  scopeRoot.querySelectorAll('select').forEach(sel => {
+    if (sel.dataset.noPremium === '1') return;
+    sel.classList.add('hidden');
+    if (sel.nextElementSibling && sel.nextElementSibling.classList.contains('ssiro-select-btn')) {
+      sel.nextElementSibling.remove();
+    }
+    const selOpt = sel.options[sel.selectedIndex] || sel.options[0];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const layoutClasses = (sel.className || '')
+      .split(/\s+/)
+      .filter(c => /^(ssiro-|w-|sm:w-|md:w-|lg:w-|flex-|sm:flex-|lg:flex-|max-w-|sm:max-w-|lg:max-w-|min-w-|mt-|mb-)/.test(c))
+      .join(' ');
+    btn.className = `ssiro-select-btn ${layoutClasses} inline-flex items-center justify-between gap-2 text-left bg-white border border-warmborder hover:border-ink rounded-xl px-3 py-1.5 text-xs font-semibold text-ink transition min-w-0 shadow-2xs`;
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'truncate flex-1';
+    labelSpan.textContent = selOpt ? selOpt.textContent.trim() : 'Select';
+    btn.appendChild(labelSpan);
+    btn.insertAdjacentHTML('beforeend', `<svg class="w-3.5 h-3.5 text-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`);
+    sel.insertAdjacentElement('afterend', btn);
+
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const opts = Array.from(sel.options).map((o, idx) => ({ value: o.value, label: o.textContent.trim(), selected: idx === sel.selectedIndex }));
+      const isMob = window.innerWidth < 640;
+      const showSearch = opts.length > 12 && !isMob;
+      const renderItems = (q = '') => {
+        const ql = q.trim().toLowerCase();
+        const filtered = ql ? opts.filter(o => o.label.toLowerCase().includes(ql)) : opts;
+        return filtered.length ? filtered.map(o => `
+          <button type="button" data-p-val="${escapeHtml(o.value)}" class="ssiro-portal-opt w-full flex items-center justify-between gap-2.5 text-left px-3 py-2.5 rounded-xl text-xs transition ${o.selected ? 'bg-stone-100 font-bold text-ink' : 'text-ink hover:bg-[#F7F6F2]'}">
+            <span class="leading-snug break-words">${escapeHtml(o.label)}</span>
+            ${o.selected ? '<span class="text-crimson font-extrabold shrink-0">✓</span>' : ''}
+          </button>
+        `).join('') : `<div class="text-xs text-muted text-center py-4">No options</div>`;
+      };
+
+      card.className = isMob
+        ? 'fixed inset-x-3 bottom-3 max-h-[72vh] bg-white border border-warmborder rounded-3xl shadow-2xl overflow-hidden flex flex-col fade-in'
+        : 'fixed bg-white border border-warmborder rounded-2xl shadow-2xl overflow-hidden flex flex-col fade-in';
+
+      card.innerHTML = `
+        <div class="px-3.5 py-2.5 border-b border-warmborder flex items-center justify-between gap-2 bg-[#F7F6F2]">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-muted truncate">${escapeHtml(sel.getAttribute('aria-label') || 'Choose Option')}</span>
+          <button type="button" id="ssiroPortalClose" class="p-1 rounded-lg hover:bg-stone-200 text-muted text-xs font-bold">✕</button>
+        </div>
+        ${showSearch ? `
+          <div class="p-2 border-b border-warmborder">
+            <input id="ssiroPortalSearch" type="text" placeholder="Search..." class="w-full px-3 py-1.5 rounded-xl border border-warmborder text-xs bg-[#F7F6F2] focus:outline-none focus:border-ink" />
+          </div>
+        ` : ''}
+        <div id="ssiroPortalList" class="p-1.5 space-y-0.5 overflow-y-auto scrollbar-thin ${isMob ? 'max-h-[55vh]' : 'max-h-64'}">
+          ${renderItems('')}
+        </div>
+      `;
+
+      if (!isMob) {
+        const rect = btn.getBoundingClientRect();
+        const w = Math.min(Math.max(rect.width, 230), 340);
+        const left = Math.max(12, Math.min(rect.left, window.innerWidth - w - 12));
+        const spaceBelow = window.innerHeight - rect.bottom - 12;
+        card.style.width = `${w}px`;
+        card.style.left = `${left}px`;
+        card.style.right = 'auto';
+        card.style.bottom = 'auto';
+        if (spaceBelow >= 220 || spaceBelow >= rect.top) {
+          card.style.top = `${rect.bottom + 6}px`;
+        } else {
+          card.style.top = 'auto';
+          card.style.bottom = `${window.innerHeight - rect.top + 6}px`;
+        }
+      } else {
+        card.style.width = '';
+        card.style.left = '';
+        card.style.top = '';
+      }
+
+      portal.classList.remove('hidden');
+
+      const bindOpts = () => {
+        card.querySelectorAll('.ssiro-portal-opt').forEach(optBtn => {
+          optBtn.addEventListener('click', () => {
+            const val = optBtn.getAttribute('data-p-val');
+            sel.value = val;
+            labelSpan.textContent = optBtn.querySelector('span')?.textContent || val;
+            closeSsiroSelectPortal();
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+        });
+      };
+      bindOpts();
+      document.getElementById('ssiroPortalClose')?.addEventListener('click', closeSsiroSelectPortal);
+      const srch = document.getElementById('ssiroPortalSearch');
+      if (srch) {
+        srch.addEventListener('input', () => {
+          document.getElementById('ssiroPortalList').innerHTML = renderItems(srch.value);
+          bindOpts();
+        });
+        setTimeout(() => srch.focus(), 40);
+      }
+    });
+  });
+}
+
+function openModal(title, htmlContent) {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = htmlContent;
+  const mb = document.getElementById('modalBackdrop');
+  mb.classList.remove('hidden');
+  mb.classList.add('flex');
+  if (window.lucide) lucide.createIcons();
+}
+
+function closeModal() {
+  const mb = document.getElementById('modalBackdrop');
+  mb.classList.add('hidden');
+  mb.classList.remove('flex');
+}
+
+function getActiveProviders() {
+  return state.providers.filter(p => p.enabled && p.apiKey && p.apiKey.trim().length > 6);
+}
+
+const FIX_COOLDOWN_DAYS = 14;
+
+function computeVideoPerformanceScore(v = {}) {
+  const ctr = !v.ctrEstimated ? Number(v.ctr || 0) : 0;
+  const ret = v.retentionReal ? Number(v.avgRetention || 0) : Number(v.avgRetention || 0);
+  const health = Number(v.healthScore || 0);
+  const views = Number(v.views || 0);
+  const viewPts = views <= 0 ? 0 : Math.min(25, Math.round(Math.log10(views + 1) * 5));
+  const ctrPts = ctr > 0 ? Math.min(30, Math.round(ctr * 3.8)) : 12;
+  const retPts = ret > 0 ? Math.min(25, Math.round((ret / 65) * 25)) : 12;
+  const healthPts = Math.min(20, Math.round((health / 100) * 20));
+  return Math.max(0, Math.min(100, viewPts + ctrPts + retPts + healthPts));
+}
+
+function recordVideoFixInHistory(v, fixType = 'SEO Fix', beforeSnap = null, opts = {}) {
+  if (!v || !v.id) return null;
+  if (!state.fixHistory || typeof state.fixHistory !== 'object') state.fixHistory = {};
+  let existing = state.fixHistory[v.id] || null;
+  const nowIso = new Date().toISOString();
+  const cycles = Array.isArray(existing?.cycles) ? existing.cycles.slice(-4) : [];
+  // A finished 14-day cycle is closed; a new live change starts a fresh experiment.
+  if (existing && opts.liveVerified === true) {
+    const prevSt = getVideoFixStatus(v, existing);
+    if (!prevSt.inCooldown) {
+      cycles.push({ fixType: existing.fixType, from: existing.cycleStartAt || existing.fixedAt, verdict: prevSt.verdict, label: prevSt.verdictLabel, before: existing.impact?.before || null, after: existing.impact?.after || null });
+      existing = null;
+    }
+  }
+  const snap = beforeSnap || v;
+  const realId = !/^(vid_|studio_|custom)/.test(v.id);
+  const seoOk = Boolean(opts.seoFixed || existing?.seoFixed);
+  const thumbOk = Boolean(opts.thumbFixed || existing?.thumbFixed);
+  const baseViews = existing?.beforeViews ?? Number(snap.views || 0);
+  const baseRet = existing?.beforeRetention ?? Number(snap.avgRetention || 0);
+  const baseHealth = existing?.beforeHealth ?? Number(snap.healthScore || 0);
+  const baseCtr = existing?.beforeCtr ?? Number(snap.ctr || 0);
+  const todayStr = nowIso.slice(0, 10);
+  const snaps = Array.isArray(existing?.dailySnapshots) ? [...existing.dailySnapshots] : [];
+  if (!snaps.some(s => s.date === todayStr)) snaps.push({ date: todayStr, views: Number(v.views || 0), likes: Number(v.likes || 0) });
+  const entry = {
+    videoId: v.id,
+    channelId: v.channelId || state.selectedChannel || 'live',
+    publishedAt: v.publishedAt || existing?.publishedAt || '',
+    videoType: v.type || existing?.videoType || '',
+    videoTitle: existing?.videoTitle || snap.title || v.title || 'Untitled Video',
+    afterTitle: String(v.title || ''),
+    thumbUrl: realId ? `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg` : lightThumbUrl(v),
+    fixType: existing ? (existing.fixType.includes(fixType) ? existing.fixType : `${existing.fixType} + ${fixType}`) : fixType,
+    liveVerified: opts.liveVerified === true || existing?.liveVerified === true,
+    seoFixed: seoOk,
+    thumbFixed: thumbOk,
+    allFixed: seoOk && thumbOk,
+    cycleStartAt: existing?.cycleStartAt || nowIso,
+    fixedAt: nowIso,
+    firstFixedAt: existing?.firstFixedAt || nowIso,
+    cooldownDays: FIX_COOLDOWN_DAYS,
+    changes: [...(existing?.changes || []), { at: nowIso, type: fixType }].slice(-6),
+    beforeCtr: baseCtr,
+    beforeCtrEstimated: existing?.beforeCtrEstimated ?? Boolean(snap.ctrEstimated ?? v.ctrEstimated),
+    beforeViews: baseViews,
+    beforeLikes: existing?.beforeLikes ?? Number(snap.likes ?? v.likes ?? 0),
+    beforeRetention: baseRet,
+    beforeHealth: baseHealth,
+    beforeScore: existing?.beforeScore ?? computeVideoPerformanceScore({ ctr: baseCtr, views: baseViews, avgRetention: baseRet, healthScore: baseHealth }),
+    afterViews: Number(v.views || 0),
+    afterLikes: Number(v.likes || 0),
+    impact: existing?.impact?.before ? { ...existing.impact, after: null, daily: [], checkedAt: '' } : null,
+    dailySnapshots: snaps.slice(-20),
+    cycles,
+    lastCheckedAt: nowIso,
+    forceRecheck: false,
+    archived: false,
+    aiAnalysis: ''
+  };
+  state.fixHistory[v.id] = entry;
+  return entry;
+}
+
+// ============================================================================
+// REAL ANALYTICS ENGINE — per-video tracking (before vs after) + video status
+// ============================================================================
+const IMPACT_LAG_DAYS = 2;        // YouTube Analytics data usually lags 2-3 days
+const IMPACT_BASE_DAYS = 14;      // baseline = 14 days before the fix
+const dayStr = (ms) => new Date(ms).toISOString().slice(0, 10);
+const dayMs = (s) => new Date(`${s}T00:00:00Z`).getTime();
+const addDays = (s, n) => dayStr(dayMs(s) + n * 86400000);
+function medianOf(arr) {
+  const a = (arr || []).filter(x => Number.isFinite(x)).sort((x, y) => x - y);
+  if (!a.length) return null;
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+function analyticsTokenReady() {
+  return Boolean(state.oauth?.connected && state.oauth?.accessToken && (!state.oauth.tokenExpiresAt || state.oauth.tokenExpiresAt > Date.now() + 60000));
+}
+async function ytAnalyticsQuery(params) {
+  const qs = new URLSearchParams({ ids: 'channel==MINE', ...params }).toString();
+  const res = await fetchWithTimeout(`https://youtubeanalytics.googleapis.com/v2/reports?${qs}`, { headers: { Authorization: `Bearer ${state.oauth.accessToken}` }, cache: 'no-store' }, 20000);
+  if (res.status === 401) { state.oauth.connected = false; throw new Error('auth'); }
+  if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j?.error?.message || `Analytics ${res.status}`); }
+  const j = await res.json();
+  const cols = (j.columnHeaders || []).map(c => c.name);
+  return (j.rows || []).map(r => Object.fromEntries(cols.map((c, i) => [c, r[i]])));
+}
+const AN_BASE = 'views,estimatedMinutesWatched,averageViewPercentage,subscribersGained';
+const AN_IMPR = 'videoThumbnailImpressions,videoThumbnailImpressionsClickRate';
+// Impressions + real CTR when YouTube allows it for the report, otherwise the base metrics.
+async function ytAnalyticsWithImpr(params) {
+  try {
+    const rows = await ytAnalyticsQuery({ ...params, metrics: `${AN_BASE},${AN_IMPR}` });
+    normCtrValues(rows);
+    return { rows, impr: true };
+  } catch (e) {
+    if (e.message === 'auth') throw e;
+  }
+  const rows = await ytAnalyticsQuery({ ...params, metrics: AN_BASE });
+  rows.forEach(r => { r._ctr = null; });
+  return { rows, impr: false };
+}
+function normCtrValues(rows) {
+  const vals = rows.map(r => Number(r.videoThumbnailImpressionsClickRate)).filter(x => x > 0);
+  const isFraction = vals.length > 0 && Math.max(...vals) <= 1;
+  rows.forEach(r => {
+    const c = Number(r.videoThumbnailImpressionsClickRate || 0);
+    r._ctr = Number(r.videoThumbnailImpressions || 0) > 0 ? (isFraction ? c * 100 : c) : null;
+  });
+}
+function summarizeAnalyticsWindow(rows, from, to) {
+  const days = Math.max(0, Math.round((dayMs(to) - dayMs(from)) / 86400000) + 1);
+  let views = 0, mins = 0, subs = 0, impr = 0, clicks = 0, avpW = 0;
+  rows.filter(r => r.day >= from && r.day <= to).forEach(r => {
+    const vv = Number(r.views || 0);
+    views += vv; mins += Number(r.estimatedMinutesWatched || 0); subs += Number(r.subscribersGained || 0);
+    const im = Number(r.videoThumbnailImpressions || 0);
+    if (im && r._ctr != null) { impr += im; clicks += im * r._ctr / 100; }
+    avpW += Number(r.averageViewPercentage || 0) * vv;
+  });
+  const d = Math.max(1, days);
+  return {
+    from, to, days, views, subs,
+    viewsPerDay: +(views / d).toFixed(1),
+    watchMinPerDay: +(mins / d).toFixed(1),
+    imprPerDay: impr ? +(impr / d).toFixed(1) : null,
+    ctr: impr ? +(clicks / impr * 100).toFixed(2) : null,
+    avp: views ? +(avpW / views).toFixed(1) : null
+  };
+}
+
+// Pull daily Analytics for one fixed video: 14 days before the fix vs the days after it.
+async function trackFixImpact(rec, video) {
+  const lastChange = dayStr(new Date(rec.fixedAt).getTime());
+  const cycleStart = dayStr(new Date(rec.cycleStartAt || rec.fixedAt).getTime());
+  const pubIso = video?.publishedAt || rec.publishedAt;
+  const pub = pubIso ? dayStr(new Date(pubIso).getTime()) : null;
+  let baseFrom = addDays(cycleStart, -IMPACT_BASE_DAYS);
+  if (pub && baseFrom < pub) baseFrom = pub;
+  const baseTo = addDays(cycleStart, -1);
+  const postFrom = addDays(lastChange, 1);
+  const dataEnd = dayStr(Date.now() - IMPACT_LAG_DAYS * 86400000);
+  const capEnd = addDays(lastChange, Number(rec.cooldownDays || FIX_COOLDOWN_DAYS));
+  const postTo = dataEnd < capEnd ? dataEnd : capEnd;
+  const hasBase = baseFrom <= baseTo;
+  const hasPost = postFrom <= postTo;
+  if (!hasBase && !hasPost) return null;
+  const { rows, impr } = await ytAnalyticsWithImpr({
+    startDate: hasBase ? baseFrom : postFrom,
+    endDate: hasPost ? postTo : baseTo,
+    dimensions: 'day', sort: 'day', filters: `video==${rec.videoId}`
+  });
+  rec.impact = {
+    source: 'analytics',
+    hasImpr: impr,
+    before: hasBase ? summarizeAnalyticsWindow(rows, baseFrom, baseTo) : null,
+    after: hasPost ? summarizeAnalyticsWindow(rows, postFrom, postTo) : null,
+    checkedAt: new Date().toISOString(),
+    daily: rows.slice(-34).map(r => ({ d: String(r.day).slice(5), v: Number(r.views || 0), c: r._ctr != null ? +r._ctr.toFixed(1) : null, post: r.day >= postFrom }))
+  };
+  rec.impactError = '';
+  return rec.impact;
+}
+
+function computeImpactVerdict(rec) {
+  const b = rec.impact?.before, a = rec.impact?.after;
+  if (!b || !a || a.days < 3) return { code: 'pending', label: a ? 'Data आ रहा है' : 'YouTube data 2-3 दिन में', reasons: [], approx: false };
+  const vGain = +(a.viewsPerDay - b.viewsPerDay).toFixed(1);
+  const vPct = b.viewsPerDay > 0 ? Math.round(vGain / b.viewsPerDay * 100) : (a.viewsPerDay > 0 ? 100 : 0);
+  const minAbs = Math.max(1, b.viewsPerDay * 0.1);
+  const ctrD = a.ctr != null && b.ctr != null ? +(a.ctr - b.ctr).toFixed(2) : null;
+  const imPct = a.imprPerDay != null && b.imprPerDay ? Math.round((a.imprPerDay - b.imprPerDay) / b.imprPerDay * 100) : null;
+  const reasons = [];
+  let up = false;
+  if (vPct >= 20 && vGain >= minAbs) { up = true; reasons.push(`Views/day ${b.viewsPerDay} → ${a.viewsPerDay} (+${vPct}%)`); }
+  if (ctrD != null && ctrD >= 0.5 && (imPct == null || imPct > -20)) { up = true; reasons.push(`CTR ${b.ctr}% → ${a.ctr}%`); }
+  if (imPct != null && imPct >= 25 && (ctrD == null || ctrD > -0.5)) { up = true; reasons.push(`Impressions/day +${imPct}%`); }
+  const down = vPct <= -20 && -vGain >= minAbs;
+  const base = { vPct, vGain, ctrD, imPct, approx: false };
+  if (up && !down) return { code: 'improved', label: '🚀 Worked', reasons, ...base };
+  if (down && !up) return { code: 'declined', label: '📉 Dropped', reasons: [`Views/day ${b.viewsPerDay} → ${a.viewsPerDay} (${vPct}%)`], ...base };
+  return { code: 'no_change', label: '➖ No real gain', reasons: [`Views/day ${b.viewsPerDay} → ${a.viewsPerDay}${ctrD != null ? ` · CTR ${b.ctr}% → ${a.ctr}%` : ''}`], ...base };
+}
+// Fallback when Analytics is unavailable: Data API view snapshots vs lifetime average (approximate).
+function computeApproxImpactVerdict(rec, v) {
+  const snaps = (rec.dailySnapshots || []).filter(s => s.date >= String(rec.fixedAt).slice(0, 10));
+  if (snaps.length < 2) return { code: 'pending', label: 'Snapshots कम', reasons: [], approx: true };
+  const first = snaps[0], last = snaps[snaps.length - 1];
+  const days = (dayMs(last.date) - dayMs(first.date)) / 86400000;
+  if (days < 5) return { code: 'pending', label: 'Snapshots कम', reasons: [], approx: true };
+  const postVpd = +((last.views - first.views) / days).toFixed(1);
+  const pubMs = new Date(rec.publishedAt || v?.publishedAt || 0).getTime();
+  const ageAtFix = pubMs ? Math.max(1, (new Date(rec.cycleStartAt || rec.fixedAt).getTime() - pubMs) / 86400000) : 365;
+  const lifeVpd = +(Number(rec.beforeViews || 0) / ageAtFix).toFixed(1);
+  const reasons = [`Views/day ~${lifeVpd} (lifetime avg) → ${postVpd} (after fix)`];
+  // Lifetime average overstates an old video's current rate, so only a clear jump counts as a win.
+  if (postVpd >= lifeVpd * 1.2 && postVpd - lifeVpd >= 1) return { code: 'improved', label: '🚀 Worked (approx)', reasons, approx: true };
+  return { code: 'no_change', label: '➖ No clear gain (approx)', reasons, approx: true };
+}
+
+function getVideoFixStatus(v, fixEntry = null) {
+  const rec = fixEntry || (state.fixHistory && v?.id ? state.fixHistory[v.id] : null);
+  const curViews = Number(v?.views ?? rec?.afterViews ?? 0);
+  const curRet = Number(v?.avgRetention ?? rec?.beforeRetention ?? 0);
+  if (!rec) {
+    return { isFixed: false, inCooldown: false, daysSinceFix: 999, daysLeft: 0, cooldownDays: FIX_COOLDOWN_DAYS, verdict: 'unfixed', verdictLabel: 'Not fixed', verdictTone: 'amber', needsRecheck: false, impact: null, viewsDelta: 0, curViews, curCtr: Number(v?.ctr || 0), curRet, retDelta: 0, scoreDelta: 0, ctrDelta: 0, beforeScore: v ? computeVideoPerformanceScore(v) : 0, afterScore: v ? computeVideoPerformanceScore(v) : 0 };
+  }
+  const cooldownDays = Number(rec.cooldownDays || FIX_COOLDOWN_DAYS);
+  const daysSinceFix = Math.max(0, (Date.now() - new Date(rec.fixedAt || Date.now()).getTime()) / 86400000);
+  const inCooldown = daysSinceFix < cooldownDays && !rec.forceRecheck;
+  const daysLeft = inCooldown ? Math.max(1, Math.ceil(cooldownDays - daysSinceFix)) : 0;
+  const iv = rec.impact?.source === 'analytics' ? computeImpactVerdict(rec) : computeApproxImpactVerdict(rec, v);
+  let verdict, verdictLabel, verdictTone = 'amber', needsRecheck = false;
+  if (inCooldown) { verdict = 'waiting'; verdictLabel = `⏳ Tracking ${Math.min(cooldownDays, Math.floor(daysSinceFix))}/${cooldownDays}d`; }
+  else if (rec.forceRecheck) { verdict = 'needs_recheck'; verdictLabel = '🔁 Re-fix'; verdictTone = 'crimson'; needsRecheck = true; }
+  else if (iv.code === 'improved') { verdict = 'improved'; verdictLabel = iv.label; verdictTone = 'emerald'; }
+  else if (iv.code === 'pending') { verdict = 'pending_data'; verdictLabel = '⏳ Data pending'; }
+  else { verdict = 'needs_recheck'; verdictLabel = iv.code === 'declined' ? '📉 Dropped — re-fix' : '➖ No gain — re-fix'; verdictTone = 'crimson'; needsRecheck = true; }
+  const afterScore = v ? computeVideoPerformanceScore(v) : Number(rec.beforeScore || 0);
+  return {
+    isFixed: true, inCooldown, daysSinceFix, daysLeft, cooldownDays,
+    verdict, verdictLabel, verdictTone, needsRecheck, impact: iv,
+    curViews, curCtr: Number(v?.ctr || 0), curRet,
+    viewsDelta: curViews - Number(rec.beforeViews || 0),
+    retDelta: Math.round(curRet - Number(rec.beforeRetention || 0)),
+    beforeScore: Number(rec.beforeScore || 0), afterScore,
+    scoreDelta: afterScore - Number(rec.beforeScore || 0), ctrDelta: 0
+  };
+}
+
+// Lock rule: tracking (14d) → locked; worked → never touch again; no gain / dropped → back to queue.
+function getVideoFixLock(v) {
+  const rec = state.fixHistory?.[v?.id];
+  if (!rec || rec.liveVerified !== true) return { locked: false, refix: false };
+  const st = getVideoFixStatus(v, rec);
+  if (st.inCooldown) return { locked: true, refix: false, st, reason: `🔒 Tracking — ${st.daysLeft}d left` };
+  if (st.verdict === 'improved') return { locked: true, refix: false, st, reason: 'Fix worked — leave it' };
+  if (st.verdict === 'pending_data') return { locked: true, refix: false, st, reason: 'Waiting for YouTube data' };
+  return { locked: false, refix: true, st, reason: st.verdictLabel };
+}
+
+function hydrateVideosWithFixHistory(videos = []) {
+  const hist = state.fixHistory || {};
+  const out = (videos || []).map(v => {
+    const rec = hist[v.id];
+    if (!rec || rec.liveVerified !== true) return { ...v, applied: false };
+    rec.afterViews = Number(v.views || rec.afterViews || 0);
+    rec.afterLikes = Number(v.likes || rec.afterLikes || 0);
+    rec.afterTitle = v.title || rec.afterTitle;
+    if (!rec.publishedAt && v.publishedAt) rec.publishedAt = v.publishedAt;
+    const lock = getVideoFixLock(v);
+    return { ...v, applied: lock.locked, lastEditedAt: rec.fixedAt };
+  });
+  return applyVideoStatsAndHealth(out);
+}
+
+// ---------------- Video Status engine (28d vs previous 28d, real Analytics) ----------------
+const HEALTH_META = {
+  growing: { label: 'Growing', tone: 'emerald' },
+  stable: { label: 'Stable', tone: 'blue' },
+  slowing: { label: 'Slowing', tone: 'amber' },
+  dead: { label: 'Dead', tone: 'crimson' },
+  new: { label: 'New', tone: 'muted' }
+};
+function videoSeoScore(v) {
+  const k = `${(v.title || '').length}|${(v.description || '').length}|${(v.tags || []).length}|${(v.title || '').slice(0, 12)}`;
+  if (v._seoK !== k) {
+    try { v._seo = auditSeoMetadata(v.title, v.description, v.tags || []).overall; } catch (e) { v._seo = Number(v.healthScore || 50); }
+    v._seoK = k;
+  }
+  return v._seo;
+}
+function buildHealthContext(videos) {
+  const ctx = {};
+  ['short', 'long'].forEach(g => {
+    const list = (videos || []).filter(v => (v.type === 'Short' ? 'short' : 'long') === g);
+    const withA = list.filter(v => v.a28);
+    ctx[g] = {
+      n: list.length,
+      v28: medianOf(withA.map(v => v.a28.v28)),
+      imp: medianOf(withA.map(v => v.a28.imp28).filter(x => x != null && x > 0)),
+      ctr: medianOf(withA.map(v => v.a28.ctr28).filter(x => x != null && x > 0)),
+      avp: medianOf(withA.map(v => v.a28.avp28).filter(x => x != null && x > 0)),
+      lifeVpd: medianOf(list.map(v => (v.views || 0) / Math.max(1, (Date.now() - new Date(v.publishedAt || Date.now()).getTime()) / 86400000)))
+    };
+  });
+  return ctx;
+}
+function classifyVideoHealth(v, ctx) {
+  const g = v.type === 'Short' ? 'short' : 'long';
+  const c = ctx?.[g] || {};
+  const ageDays = v.publishedAt ? (Date.now() - new Date(v.publishedAt).getTime()) / 86400000 : 999;
+  const seo = videoSeoScore(v);
+  const a = v.a28 || null;
+  const real = Boolean(a);
+  const meta = (code) => HEALTH_META[code];
+  if (ageDays < 7) return { code: 'new', ...meta('new'), reasons: [`${Math.max(0, Math.floor(ageDays))} दिन पुराना — YouTube अभी test कर रहा है`], tags: [], levers: [], fixable: false, seo, real };
+  let code;
+  if (a) {
+    const med = Math.max(1, c.v28 || 1);
+    if (a.v28 === 0 || (a.v28 < med * 0.15 && a.v28 < 30)) code = 'dead';
+    else if (a.p28 >= 20 && a.v28 < a.p28 * 0.6) code = 'slowing';
+    else if (a.v28 >= Math.max(a.p28 * 1.25, 10) && a.v28 >= med * 0.5) code = 'growing';
+    else if (a.v28 < med * 0.35) code = 'slowing';
+    else code = 'stable';
+  } else {
+    const lifeVpd = (v.views || 0) / Math.max(1, ageDays);
+    const med = Math.max(0.1, c.lifeVpd || 0.1);
+    code = lifeVpd < med * 0.2 ? 'dead' : lifeVpd < med * 0.5 ? 'slowing' : lifeVpd > med * 1.5 ? 'growing' : 'stable';
+  }
+  const reasons = [], tags = [], levers = [];
+  const weak = code === 'dead' || code === 'slowing';
+  if (weak && a) {
+    if (a.imp28 != null && c.imp && a.imp28 < c.imp * 0.35) { reasons.push(`Low reach — ${fmtCount(a.imp28)} impressions in 28d (channel median ${fmtCount(Math.round(c.imp))})`); tags.push('Low Impressions'); levers.push('discovery'); }
+    if (a.ctr28 != null && (a.imp28 || 0) >= 100 && ((c.ctr && a.ctr28 < c.ctr * 0.7) || a.ctr28 < 2.5)) { reasons.push(`Low clicks — CTR ${a.ctr28}% (median ${c.ctr != null ? c.ctr.toFixed(1) : '-'}%)`); tags.push('Low CTR'); levers.push('packaging'); }
+  }
+  const avp = a?.avp28 ?? (v.retentionReal ? Number(v.avgRetention || 0) : null);
+  if (weak && avp != null && avp > 0 && ((c.avp && avp < c.avp * 0.75) || avp < 25)) { reasons.push(`Viewers leave early — ${avp}% watched (median ${c.avp != null ? c.avp.toFixed(0) : '-'}%)`); tags.push('Low Retention'); levers.push('retention'); }
+  if (weak && seo < 60) { reasons.push(`Weak metadata — SEO ${seo}/100`); tags.push('Weak SEO'); levers.push('metadata'); }
+  if (weak && v.thumbAudit?.verdict === 'weak') { reasons.push('Weak thumbnail (vision audit)'); tags.push('Weak Thumbnail'); levers.push('packaging'); }
+  if (weak && !reasons.length) reasons.push(a ? 'Packaging is fine — low topic demand or older video' : 'Views/day far below channel median (approx)');
+  if (weak && a) reasons.unshift(`28d views ${fmtCount(a.v28)} (prev ${fmtCount(a.p28)})`);
+  if (code === 'growing' && a) reasons.push(`28d views ${fmtCount(a.v28)} vs prev ${fmtCount(a.p28)} — leave it`);
+  if (code === 'stable') reasons.push('Doing fine — no change needed');
+  const fixable = weak && levers.some(l => l === 'discovery' || l === 'packaging' || l === 'metadata');
+  return { code, ...meta(code), reasons, tags, levers, fixable, contentOnly: weak && !fixable && levers.includes('retention'), seo, real };
+}
+function applyVideoStatsAndHealth(videos = state.videos) {
+  const list = videos || [];
+  list.forEach(v => {
+    const s = state.videoStats?.[v.channelId]?.map?.[v.id];
+    if (s) {
+      v.a28 = s;
+      if (s.ctr28 != null && s.ctr28 > 0) { v.ctr = s.ctr28; v.ctrEstimated = false; }
+    }
+  });
+  const ctx = buildHealthContext(list);
+  list.forEach(v => {
+    v.health = classifyVideoHealth(v, ctx);
+    if (!v.applied) {
+      v.status = v.health.fixable ? 'critical' : 'healthy';
+      v.issues = v.health.tags.length ? [...v.health.tags] : ['Healthy Metadata'];
+    }
+  });
+  return list;
+}
+let __healthRefreshRunning = false;
+async function refreshVideoHealthAnalytics({ force = false } = {}) {
+  if (__healthRefreshRunning || !analyticsTokenReady() || !state.videos?.length) return false;
+  const chId = state.selectedChannel;
+  const prev = state.videoStats?.[chId];
+  if (!force && prev?.at && Date.now() - prev.at < 12 * 3600000) return false;
+  __healthRefreshRunning = true;
+  try {
+    const end = dayStr(Date.now() - IMPACT_LAG_DAYS * 86400000);
+    const curFrom = addDays(end, -27), prevTo = addDays(end, -28), prevFrom = addDays(end, -55);
+    const cur = await ytAnalyticsWithImpr({ startDate: curFrom, endDate: end, dimensions: 'video', sort: '-views', maxResults: 200 });
+    const prevRows = await ytAnalyticsQuery({ startDate: prevFrom, endDate: prevTo, dimensions: 'video', sort: '-views', maxResults: 200, metrics: 'views' }).catch(() => []);
+    const complete = cur.rows.length < 200;
+    const curMap = Object.fromEntries(cur.rows.map(r => [r.video, r]));
+    const prevMap = Object.fromEntries(prevRows.map(r => [r.video, Number(r.views || 0)]));
+    const map = {};
+    state.videos.forEach(v => {
+      const r = curMap[v.id];
+      if (!r && !complete) return; // outside top-200 — unknown, not zero
+      map[v.id] = {
+        v28: Number(r?.views || 0),
+        p28: Number(prevMap[v.id] || 0),
+        wm28: Math.round(Number(r?.estimatedMinutesWatched || 0)),
+        avp28: r?.averageViewPercentage != null && Number(r.views || 0) > 0 ? +Number(r.averageViewPercentage).toFixed(1) : null,
+        imp28: cur.impr && r ? Number(r.videoThumbnailImpressions || 0) : null,
+        ctr28: cur.impr && r && r._ctr != null ? +r._ctr.toFixed(1) : null
+      };
+    });
+    state.videoStats = { ...(state.videoStats || {}), [chId]: { at: Date.now(), from: curFrom, to: end, impr: cur.impr, map } };
+    applyVideoStatsAndHealth(state.videos);
+    const ch = state.savedChannels.find(x => x.id === chId);
+    if (ch) ch.videos = state.videos;
+    saveState();
+    return true;
+  } catch (e) {
+    console.warn('health analytics', e);
+    return false;
+  } finally { __healthRefreshRunning = false; }
+}
+
+let __impactTrackRunning = false;
+async function autoTrackFixImpacts({ force = false } = {}) {
+  if (__impactTrackRunning) return { ran: false };
+  const recs = Object.values(state.fixHistory || {}).filter(r => r?.liveVerified === true && r.videoId && !/^(vid_|studio_|custom)/.test(r.videoId));
+  const active = recs.filter(r => {
+    const d = (Date.now() - new Date(r.fixedAt).getTime()) / 86400000;
+    const wantDays = Math.min(Number(r.cooldownDays || FIX_COOLDOWN_DAYS), Math.floor(d - IMPACT_LAG_DAYS));
+    return !r.archived && (d <= Number(r.cooldownDays || FIX_COOLDOWN_DAYS) + IMPACT_LAG_DAYS + 2 || (r.impact?.after?.days || 0) < wantDays);
+  });
+  if (!active.length) return { ran: false, count: 0 };
+  if (!force && state.lastImpactTrackAt && Date.now() - state.lastImpactTrackAt < 20 * 3600000) return { ran: false };
+  if (!state.oauth?.accessToken && !state.oauth?.ytApiKey) return { ran: false };
+  __impactTrackRunning = true;
+  let tracked = 0, errors = 0;
+  try {
+    // 1) Cumulative views/likes snapshot (Data API — cheap, works without Analytics)
+    const ids = active.map(r => r.videoId);
+    const today = dayStr(Date.now());
+    for (let i = 0; i < ids.length; i += 50) {
+      try {
+        const data = await ytApiGet('videos', { part: 'statistics', id: ids.slice(i, i + 50).join(',') });
+        (data.items || []).forEach(it => {
+          const rec = state.fixHistory[it.id];
+          if (!rec) return;
+          const views = parseInt(it.statistics?.viewCount || '0', 10), likes = parseInt(it.statistics?.likeCount || '0', 10);
+          rec.afterViews = views; rec.afterLikes = likes;
+          const snaps = Array.isArray(rec.dailySnapshots) ? rec.dailySnapshots : [];
+          const idx = snaps.findIndex(s => s.date === today);
+          if (idx >= 0) snaps[idx] = { date: today, views, likes }; else snaps.push({ date: today, views, likes });
+          rec.dailySnapshots = snaps.slice(-20);
+          const lv = state.videos.find(x => x.id === it.id);
+          if (lv) { lv.views = views; lv.likes = likes; }
+        });
+      } catch (e) { errors++; }
+    }
+    // 2) Real per-day Analytics: before vs after
+    if (analyticsTokenReady()) {
+      for (const r of active) {
+        try { await trackFixImpact(r, state.videos.find(x => x.id === r.videoId)); tracked++; }
+        catch (e) { if (e.message === 'auth') break; r.impactError = String(e.message || e).slice(0, 140); errors++; }
+      }
+    }
+    state.lastImpactTrackAt = Date.now();
+    state.videos = hydrateVideosWithFixHistory(state.videos);
+    saveState();
+  } finally { __impactTrackRunning = false; }
+  return { ran: true, count: active.length, tracked, errors };
+}
+// Background: once a day after the token is ready — never blocks the UI.
+async function runBackgroundTracking({ force = false } = {}) {
+  if (!state.videos?.length) return;
+  if (state.videos.some(v => !v.health)) applyVideoStatsAndHealth(state.videos);
+  try {
+    const [h, im] = await Promise.all([refreshVideoHealthAnalytics({ force }), autoTrackFixImpacts({ force })]);
+    if ((h || im?.ran) && ['dashboard', 'impact', 'doctor', 'full_audit'].includes(state.activeTab) && document.getElementById('modalBackdrop')?.classList.contains('hidden') !== false) renderAll();
+  } catch (e) { console.warn('tracking', e); }
+}
+
+function getAutoFixQueueVideos(videos = state.videos) {
+  const avgViews = Math.max(200, Math.round((videos || []).reduce((s, x) => s + (x.views || 0), 0) / Math.max(1, (videos || []).length)));
+  return (videos || []).filter(v => {
+    if (/^(vid_|studio_|custom)/.test(String(v.id || ''))) return false;
+    const lock = getVideoFixLock(v);
+    if (lock.locked) return false;
+    const h = v.health;
+    if (lock.refix) return !(h && (h.code === 'growing'));
+    if (h) {
+      if (h.code === 'new') return false;
+      return h.fixable;
+    }
+    const win = evaluateVideoActionWindow(v, avgViews);
+    if (win.code === 'cooldown' || win.code === 'winner' || win.code === 'testing') return false;
+    return v.status === 'critical' || (v.healthScore || 0) < 60 || v.thumbAudit?.verdict === 'weak';
+  });
+}
+
+function getCooldownWaitingSummary(videos = state.videos) {
+  const waiting = [];
+  for (const v of (videos || [])) {
+    const rec = state.fixHistory?.[v.id];
+    if (!rec) continue;
+    const st = getVideoFixStatus(v, rec);
+    if (st.inCooldown) waiting.push({ video: v, rec, status: st });
+  }
+  waiting.sort((a, b) => a.status.daysLeft - b.status.daysLeft);
+  return { count: waiting.length, minDaysLeft: waiting[0]?.status.daysLeft || 0, items: waiting };
+}
+
+function evaluateVideoActionWindow(v, avgViews = 2000) {
+  const pubMs = v.publishedAt ? new Date(v.publishedAt).getTime() : (Date.now() - 10 * 86400000);
+  const ageHrs = Math.max(1, (Date.now() - pubMs) / 3600000);
+  const ageDays = ageHrs / 24;
+  const rec = state.fixHistory?.[v.id];
+  const lastEdMs = rec?.fixedAt ? new Date(rec.fixedAt).getTime() : (v.lastEditedAt ? new Date(v.lastEditedAt).getTime() : 0);
+  const daysSinceEdit = lastEdMs ? (Date.now() - lastEdMs) / 86400000 : 999;
+
+  if (daysSinceEdit < FIX_COOLDOWN_DAYS && !rec?.forceRecheck) {
+    const left = Math.ceil(FIX_COOLDOWN_DAYS - daysSinceEdit);
+    return { code: 'cooldown', badge: `🔒 Cooldown (${left}d left)`, tone: 'muted', shouldEdit: false, reason: `Recently fixed — waiting ${left} more day(s) of ${FIX_COOLDOWN_DAYS}-day algorithm rule before evaluating CTR & performance.` };
+  }
+  const hasRealCtr = !v.ctrEstimated && v.ctr > 0;
+  const isStrong = (v.views >= avgViews * 1.15 && (!hasRealCtr || v.ctr >= 5.5)) || (v.healthScore >= 85 && v.views >= avgViews);
+  if (isStrong) {
+    return { code: 'winner', badge: '🟢 Performing — leave it', tone: 'emerald', shouldEdit: false, reason: 'Growing well. Editing a winner can hurt reach.' };
+  }
+  if (ageHrs < 24) {
+    const waitH = Math.max(1, Math.ceil(24 - ageHrs));
+    const ageRounded = Math.round(ageHrs);
+    const pct = Math.min(95, Math.max(8, Math.round((ageHrs / 24) * 100)));
+    return { code: 'testing', badge: `⏳ Testing · wait ${waitH}h`, ageHrs: ageRounded, waitH, progressPct: pct, tone: 'amber', shouldEdit: false, reason: 'Under 24h old — YouTube is still testing it. Wait before editing.' };
+  }
+  if (ageHrs <= 72) {
+    return { code: 'rescue', badge: `🔥 Rescue window · ${Math.round(ageHrs)}h`, tone: 'crimson', shouldEdit: true, reason: 'Below channel average. Update title or thumbnail now.' };
+  }
+  return { code: 'revival', badge: `♻️ Revival · ${Math.round(ageDays)}d old`, tone: 'crimson', shouldEdit: true, reason: `Stalled with weak SEO. A better title and tags can bring it back.` };
+}
+
+function auditSeoMetadata(title = '', desc = '', tags = []) {
+  const t = String(title || '').trim();
+  const d = String(desc || '').trim();
+  const tagList = (Array.isArray(tags) ? tags : String(tags || '').split(',')).map(x => String(x).trim()).filter(Boolean);
+
+  // Genuine, strict VidIQ-style Title Score (0-100)
+  const stopW = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'in', 'of', 'to', 'ka', 'ki', 'ke', 'hai', 'aur', 'mein']);
+  const tWords = t.split(/\s+/).filter(w => w.length >= 2);
+  const firstHalfLow = t.slice(0, 38).toLowerCase();
+  const descLow = d.toLowerCase();
+  const frontKwHits = tWords.filter(w => !stopW.has(w.toLowerCase()) && firstHalfLow.includes(w.toLowerCase()) && descLow.includes(w.toLowerCase())).length;
+  const hasHook = /(\?|!|\||:|सच|क्यों|कैसे|प्रमाण|रहस्य|proof|truth|secret|history|vs|202\d)/i.test(t);
+  const sweetLen = t.length >= 45 && t.length <= 74;
+  const okLen = t.length >= 30 && t.length <= 92;
+  const upperLetters = (t.match(/[A-Z]/g) || []).length;
+  const capsOk = upperLetters <= Math.max(8, t.length * 0.42);
+  let titleScore = 0;
+  titleScore += sweetLen ? 25 : (okLen ? 15 : 5);
+  titleScore += hasHook ? 20 : 4;
+  titleScore += (tWords.length >= 5 && tWords.length <= 12) ? 20 : (tWords.length >= 3 ? 10 : 4);
+  titleScore += frontKwHits >= 2 ? 20 : (frontKwHits === 1 ? 12 : 4);
+  titleScore += (capsOk && t.length > 0) ? 15 : 4;
+  titleScore = Math.min(98, Math.max(8, titleScore));
+
+  const titleIssues = [];
+  if (!sweetLen) titleIssues.push(t.length < 45 ? 'Too short (45–74 chars)' : 'Too long (keep under 74)');
+  if (!hasHook) titleIssues.push('Add a hook or number');
+  if (frontKwHits < 1 && d.length > 30) titleIssues.push('Put keyword first');
+  const titleVerdict = titleScore >= 80 ? '🟢 Strong' : titleScore >= 56 ? '🟡 Average' : '🔴 Weak';
+
+  // Genuine Description Score (0-100) — full professional format audit
+  const firstLine = d.split(/\r?\n/).slice(0, 2).join(' ').toLowerCase();
+  const kwMatchesInDesc = tWords.filter(w => w.length >= 3 && !stopW.has(w.toLowerCase()) && firstLine.includes(w.toLowerCase())).length;
+  const chapMatches = (d.match(/\b\d{1,2}:\d{2}\b/g) || []).length;
+  const hashCount = (d.match(/#[\w\u0900-\u097F]+/g) || []).length;
+  const hasSources = /(source|sources|reference|references|citation|book|inscription|स्रोत|संदर्भ|ग्रंथ|पुस्तक|अभिलेख|प्रमाण)/i.test(d);
+  const hasLinks = /(https?:\/\/|instagram\.com|twitter\.com|x\.com|facebook\.com|t\.me|whatsapp|youtube\.com\/@|अन्य चैनल|other channel|connect|follow)/i.test(d);
+  const hasDisclaimer = /(disclaimer|fair use|section 107|copyright|educational purpose|अस्वीकरण)/i.test(d);
+  const descScore = Math.min(100,
+    (kwMatchesInDesc >= 1 && firstLine.length >= 60 ? 25 : firstLine.length >= 35 ? 12 : 0)
+    + (d.length >= 600 ? 25 : d.length >= 350 ? 18 : d.length >= 150 ? 8 : 0)
+    + (hasLinks ? 15 : 0)
+    + (hasDisclaimer ? 15 : 0)
+    + (hashCount >= 3 && hashCount <= 6 ? 10 : hashCount >= 1 ? 5 : 0)
+    + (chapMatches >= 3 ? 5 : 0) // bonus only — chapters need real timestamps
+    + (hasSources ? 5 : 0)
+  );
+  const descMissing = [];
+  if (!(kwMatchesInDesc >= 1 && firstLine.length >= 60)) descMissing.push('Hook');
+  if (d.length < 400) descMissing.push('Detail');
+  if (!hasLinks) descMissing.push('Links');
+  if (!hasDisclaimer) descMissing.push('Disclaimer');
+  if (hashCount < 3) descMissing.push('#Tags');
+  const descPassed = descScore >= 80 && descMissing.length === 0;
+  const descVerdict = descPassed ? '🟢 Passed' : descScore >= 52 ? '🟡 Average' : '🔴 Weak';
+
+  // Tags & Character Ratio
+  const tagChars = tagList.join(', ').length;
+  const rankedTags = rankSeoTags(tagList, t, d);
+  const avgTagScore = rankedTags.length ? Math.round(rankedTags.reduce((s, x) => s + x.score, 0) / rankedTags.length) : 0;
+  const tagsScore = Math.min(100, Math.round((Math.min(tagList.length, 10) / 10) * 45 + (avgTagScore * 0.55)));
+
+  return {
+    titleScore, titleVerdict, titleIssues,
+    descScore, descVerdict, descMissing, descPassed,
+    tagsScore, tagCount: tagList.length, tagChars, rankedTags,
+    overall: Math.round(titleScore * 0.35 + descScore * 0.35 + tagsScore * 0.30)
+  };
+}
+
+const DEFAULT_CHANNEL_DISCLAIMER = 'Disclaimer: यह वीडियो केवल शैक्षिक, ऐतिहासिक और शोधपरक उद्देश्य से बनाया गया है। इसमें प्रस्तुत तथ्य उपलब्ध ग्रंथों, अभिलेखों और संदर्भों पर आधारित हैं। Copyright Disclaimer under Section 107 of the Copyright Act 1976: allowance is made for fair use for purposes such as criticism, comment, news reporting, scholarship, and research.';
+
+function extractChannelDescriptionKit() {
+  const saved = state.channelDescKit || {};
+  const socialSet = new Set();
+  const channelSet = new Set();
+  let detectedDisclaimer = '';
+  const selfHandle = String(state.channel?.handle || '').toLowerCase().replace(/^@/, '');
+
+  (state.videos || []).forEach(vid => {
+    const lines = String(vid.description || '').split(/\r?\n/);
+    lines.forEach(raw => {
+      const ln = raw.trim();
+      if (!ln) return;
+      if (/https?:\/\/(www\.)?(instagram\.com|facebook\.com|fb\.com|x\.com|twitter\.com|t\.me|telegram\.|chat\.whatsapp|wa\.me|threads\.net|patreon\.com|linkedin\.com)/i.test(ln)) {
+        socialSet.add(ln);
+      } else if (/https?:\/\/(www\.)?(youtube\.com\/(@|c\/|channel\/)|youtu\.be)/i.test(ln)) {
+        if (!selfHandle || !ln.toLowerCase().includes(`@${selfHandle}`)) channelSet.add(ln);
+      }
+      if (!detectedDisclaimer && /(disclaimer|fair use|section 107|अस्वीकरण)/i.test(ln)) {
+        detectedDisclaimer = ln;
+      }
+    });
+  });
+
+  return {
+    socialLinks: String(saved.socialLinks || '').trim() || Array.from(socialSet).slice(0, 6).join('\n'),
+    otherChannels: String(saved.otherChannels || '').trim() || Array.from(channelSet).slice(0, 5).join('\n'),
+    disclaimer: String(saved.disclaimer || '').trim() || detectedDisclaimer || DEFAULT_CHANNEL_DISCLAIMER
+  };
+}
+
+function mergeChannelKitIntoDescription(aiDesc, origDesc = '') {
+  let out = String(aiDesc || '').replace(/\*{2,}/g, '').trim();
+  if (!out) return out;
+  const kit = extractChannelDescriptionKit();
+  const origUrls = Array.from(new Set(String(origDesc || '').match(/https?:\/\/[^\s)]+/g) || []));
+  const missingOrigUrls = origUrls.filter(u => !out.includes(u));
+
+  const appendBlocks = [];
+  if (kit.otherChannels && !/youtube\.com\/(@|c\/|channel\/)/i.test(out)) {
+    appendBlocks.push(`📺 Our Other Channels:\n${kit.otherChannels}`);
+  }
+  if (kit.socialLinks && !/(instagram\.com|facebook\.com|x\.com|twitter\.com|t\.me|whatsapp)/i.test(out)) {
+    appendBlocks.push(`🔗 Connect With Us:\n${kit.socialLinks}`);
+  }
+  if (missingOrigUrls.length) {
+    appendBlocks.push(`📌 Referenced Links:\n${missingOrigUrls.slice(0, 5).join('\n')}`);
+  }
+  if (kit.disclaimer && !/(disclaimer|fair use|section 107|अस्वीकरण)/i.test(out)) {
+    appendBlocks.push(kit.disclaimer);
+  }
+  if (appendBlocks.length) {
+    out = `${out}\n\n${appendBlocks.join('\n\n')}`;
+  }
+  return out.trim();
+}
+
+function realTranscript(v) {
+  const t = String(v?.transcript || '').trim();
+  if (t.length < 150 || /^Paste video transcript/i.test(t)) return '';
+  return t;
+}
+function existingChapterLines(text) {
+  return String(text || '').split('\n').map(l => l.trim()).filter(l => /^\(?\d{1,2}:\d{2}(:\d{2})?\)?\s+\S/.test(l));
+}
+function topChannelTitles(excludeId, n = 6) {
+  return (state.videos || []).filter(x => x.id !== excludeId && x.title)
+    .sort((a, b) => (Number(b.views) || 0) - (Number(a.views) || 0)).slice(0, n).map(x => `- ${x.title}`).join('\n');
+}
+function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false) {
+  const curAud = auditSeoMetadata(curTitle, curDesc, curTags);
+  const kit = extractChannelDescriptionKit();
+  const kitSummary = [
+    kit.otherChannels ? `Other Channels:\n${kit.otherChannels}` : '',
+    kit.socialLinks ? `Social Links:\n${kit.socialLinks}` : '',
+    `Disclaimer:\n${kit.disclaimer}`
+  ].filter(Boolean).join('\n\n');
+  const tr = realTranscript(v);
+  const timedTr = /\b\d{1,2}:\d{2}\b/.test(tr.slice(0, 600));
+  const oldChapters = existingChapterLines(curDesc || v.description);
+  const chapterRule = oldChapters.length >= 3
+    ? 'Chapters: keep the existing chapter timestamps exactly as given below (you may only polish their wording).'
+    : timedTr
+      ? 'Chapters: build 5-10 chapters ONLY from the timestamps present in the transcript, first one 00:00, at least 10 s apart.'
+      : 'Chapters: NONE (no real timestamps available). Do not write any timestamp.';
+  const descRule = curAud.descPassed
+    ? 'The current description is already complete: keep its structure and links, only tighten wording.'
+    : surgicalOnly
+      ? `Keep every valid part of the current description and add only what is missing (${curAud.descMissing.join(', ')}).`
+      : 'Write a complete description of 250-450 words.';
+
+  const systemPrompt = `You are a senior YouTube SEO editor for a Hindi channel on ancient Indian history, archaeology and inscriptions (evidence-first, respectful, no hype).
+Return STRICT JSON only: {"title": string, "description": string, "tags": string[], "hashtags": string[], "comment": string}
+
+TITLE
+- 45-70 characters, Hindi (Devanagari) with English/Hinglish search words where people actually type them.
+- The main search keyword appears in the first 40 characters.
+- Specific and honest: promise only what the video covers. No clickbait words (सनसनीखेज, चौंकाने वाला, होश उड़ जाएंगे), no ALL CAPS, no "**", at most one emoji and usually none.
+- Match the voice of the channel's best titles listed by the user.
+
+DESCRIPTION (plain text, blank line between sections, no markdown)
+1. First 2 lines (about 150 characters): the main keyword + what the viewer will learn. This is what shows in search.
+2. 1-2 short paragraphs: the question the video answers, the evidence it examines, why it matters.
+3. ${chapterRule}
+4. स्रोत / Sources: list only books, inscriptions, texts or scholars actually named in the transcript or current description. If none are named, omit this section. Never invent titles, authors, page numbers or URLs.
+5. Channel links and Other Channels from the Channel Kit, unchanged.
+6. One natural viewer question.
+7. The hashtags (same as "hashtags" key) on one line.
+8. Disclaimer from the Channel Kit at the very end.
+${descRule}
+
+TAGS
+- 12-15 tags, total under 450 characters, no "#".
+- Tag 1 is the exact main keyword. Then close variants, then broader topic phrases.
+- Mix Hindi (Devanagari), Hinglish (Roman Hindi) and English search phrases of 2-5 words.
+- No single generic words like "history", "india", "video", no channel-unrelated trending terms, no duplicates.
+
+HASHTAGS: exactly 3, specific to this topic (CamelCase or Hindi), first one the main keyword.
+COMMENT: one warm Hindi question inviting viewers to share evidence or opinion (max 200 characters).
+FACT LOCK: use only facts present in the title, description or transcript. Do not add dates, numbers or claims of your own.`;
+
+  const userPrompt = `Channel: ${state.channel?.title || state.oauth?.channelTitle || 'YouTube Channel'}
+Channel's best-performing titles (style reference):
+${topChannelTitles(v.id) || '-'}
+
+Video title: ${v.title}
+Current edited title: ${curTitle} (score ${curAud.titleScore}/100)
+Duration: ${v.duration || '-'}
+Current description:
+${String(curDesc || '').slice(0, 3500)}
+${oldChapters.length >= 3 ? `\nExisting chapters:\n${oldChapters.join('\n')}\n` : ''}
+Current tags: ${curTags.join(', ') || '-'}
+
+Transcript: ${tr ? `\n${tr.slice(0, 6000)}` : 'not available'}
+
+Channel Kit (always include unchanged):
+${kitSummary}`;
+
+  return { curAud, systemPrompt, userPrompt };
+}
+
+function rankSeoTags(tags = [], title = '', desc = '') {
+  const stop = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'in', 'of', 'to', 'ka', 'ki', 'ke', 'hai', 'aur', 'mein']);
+  const topicWords = new Set(
+    `${title} ${String(desc || '').slice(0, 320)}`
+      .toLowerCase()
+      .replace(/[^\w\u0900-\u097f\s]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length >= 3 && !stop.has(w))
+  );
+  const seen = new Set();
+  const scored = tags.map((rawTag, origIdx) => {
+    const tag = String(rawTag || '').trim();
+    const tLow = tag.toLowerCase();
+    const isDup = seen.has(tLow);
+    seen.add(tLow);
+    const words = tLow.split(/\s+/).filter(Boolean);
+    let score = 10;
+    // Long-tail 2-4 words search phrase scores best; 1 generic word stays low/weak
+    if (words.length >= 2 && words.length <= 4) score += 28;
+    else if (words.length >= 5) score += 18;
+    else score += 6;
+    // Direct keyword overlap with video Title / Desc
+    let hits = 0;
+    words.forEach(w => { if (topicWords.has(w)) hits++; });
+    if (hits >= 2) score += 40;
+    else if (hits === 1) score += 22;
+    // Clean specificity length (9-28 chars)
+    if (tag.length >= 9 && tag.length <= 28) score += 18;
+    else if (tag.length >= 5) score += 8;
+    if (isDup || tag.length < 3) score -= 22;
+    score = Math.max(12, Math.min(96, score));
+    const tier = score >= 75 ? 'High' : score >= 50 ? 'Good' : 'Weak';
+    return { tag, score, tier, origIdx };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((item, idx) => ({ ...item, rank: idx + 1 }));
+}
+
+function renderRankedTagPill(rt, editable = false) {
+  const cls = rt.score >= 75
+    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+    : rt.score >= 50
+      ? 'bg-amber-50 border-amber-200 text-amber-900'
+      : 'bg-red-50 border-red-200 text-crimson';
+  return `
+    <span class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-lg border ${cls}">
+      <strong class="text-[9px]">#${rt.rank}</strong>
+      <span class="font-medium">${escapeHtml(rt.tag)}</span>
+      <span class="text-[9px] font-extrabold px-1 rounded bg-white/80">${rt.score}</span>
+      ${editable ? `<button type="button" data-drop-seo-tag="${escapeHtml(rt.tag)}" class="drop-seo-tag-btn text-[10px] opacity-65 hover:opacity-100 font-bold ml-0.5">✕</button>` : ''}
+    </span>
+  `;
+}
+
+function estimateRealisticVideoRevenue(video, nicheKey = 'indology_edu', currency = 'INR') {
+  const preset = REVENUE_RPM_PRESETS[nicheKey] || REVENUE_RPM_PRESETS.indology_edu;
+  const isInr = currency !== 'USD';
+  const durSec = parseIsoDuration(video?.duration || '').seconds;
+  const isShort = video?.type === 'Short' || (durSec > 0 && durSec <= 180);
+  const isLong = !isShort && durSec >= 480; // >= 8 min enables Mid-Roll ads
+  const bucketKey = isShort ? (isInr ? 'shortInr' : 'shortUsd') : isLong ? (isInr ? 'longInr' : 'longUsd') : (isInr ? 'midInr' : 'midUsd');
+  const [baseLow, baseHigh] = preset[bucketKey];
+  const ret = Number(video?.avgRetention || 42);
+  const views = Math.max(0, Number(video?.views || 0));
+  const likes = Math.max(0, Number(video?.likes || 0));
+  const retMult = ret >= 52 ? 1.15 : ret >= 38 ? 1.0 : 0.80;
+  const engMult = views > 100 && (likes / views) >= 0.04 ? 1.08 : 0.96;
+  const perfMult = retMult * engMult;
+  const rpmLow = baseLow * perfMult;
+  const rpmHigh = baseHigh * perfMult;
+  const minRev = (views / 1000) * rpmLow;
+  const maxRev = (views / 1000) * rpmHigh;
+  const bucketLabel = isShort ? 'Short' : isLong ? 'Video 8m+' : 'Video <8m';
+  return { minRev, maxRev, midRev: (minRev + maxRev) / 2, rpmLow, rpmHigh, isShort, bucketLabel, perfMult };
+}
+
+function computeVidIqSeoScore(v) {
+  if (!v) return { total: 0, titlePts: 0, descPts: 0, tagsPts: 0, hashPts: 0 };
+  const t = v.optimizedTitle || v.title || '';
+  const d = v.optimizedDescription || v.description || '';
+  const tags = v.optimizedTags || v.tags || [];
+  const titlePts = (t.length >= 35 && t.length <= 95) ? 25 : (t.length >= 18 ? 15 : 6);
+  const descPts = (d.length >= 200 ? 15 : 6) + (/\d{1,2}:\d{2}/.test(d) ? 10 : 0);
+  const tagsPts = tags.length >= 8 ? 25 : tags.length >= 4 ? 16 : tags.length >= 1 ? 8 : 0;
+  const hashPts = (d.match(/#[\w\u0900-\u097F]+/g) || []).length >= 3 ? 25 : (d.includes('#') ? 12 : 0);
+  return { total: titlePts + descPts + tagsPts + hashPts, titlePts, descPts, tagsPts, hashPts };
+}
+
+function getSelectedVideo() {
+  if (!state.videos || state.videos.length === 0) return null;
+  return state.videos.find(v => v.id === state.selectedVideoId) || state.videos[0];
+}
+

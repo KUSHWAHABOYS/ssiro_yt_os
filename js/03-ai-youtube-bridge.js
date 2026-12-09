@@ -1,0 +1,1626 @@
+// ============================================================================
+// DYNAMIC MASTER MANAGER (MULTI-PROVIDER AI ORCHESTRATOR + AUTO-FALLBACK)
+// ============================================================================
+function pickProviderChain(taskType = 'general', preferredId = 'auto') {
+  const active = getActiveProviders();
+  if (active.length === 0) return [];
+  if (preferredId !== 'auto') {
+    const chosen = active.find(p => p.id === preferredId);
+    if (chosen) return [chosen, ...active.filter(p => p.id !== preferredId)];
+  }
+  const priorityMap = {
+    vision: ['gemini', 'github', 'openai', 'nvidia', 'openrouter', 'groq'],
+    transcript: ['gemini', 'openrouter', 'nvidia', 'github', 'groq', 'openai'],
+    seo: ['groq', 'gemini', 'github', 'nvidia', 'openrouter', 'openai'],
+    reasoning: ['nvidia', 'gemini', 'github', 'openrouter', 'groq', 'openai'],
+    general: ['gemini', 'groq', 'nvidia', 'github', 'openrouter', 'openai']
+  };
+  const order = priorityMap[taskType] || priorityMap.general;
+  return [...active].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+}
+
+async function autoDiscoverBestFreeModel(prov) {
+  const key = (prov.apiKey || '').trim();
+  if (!key) return prov.model;
+  try {
+    if (prov.id === 'gemini') {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+      if (res.ok) {
+        const data = await res.json();
+        const names = (data.models || [])
+          .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+          .map(m => (m.name || '').replace('models/', ''))
+          .filter(n => !/(embedding|imagen|veo|tts|aqa|robotics|computer-use)/i.test(n));
+        const preferred = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-pro', 'gemini-3-flash-preview'];
+        const hit = preferred.find(p => names.includes(p)) || names.find(n => n.includes('flash')) || names[0];
+        if (hit) prov.model = hit;
+      }
+    } else if (prov.id === 'groq') {
+      const res = await fetch('https://api.groq.com/openai/v1/models', { headers: { 'Authorization': `Bearer ${key}` } });
+      if (res.ok) {
+        const data = await res.json();
+        const ids = (data.data || []).map(m => m.id).filter(id => !/(whisper|guard|tts|playai)/i.test(id));
+        const preferred = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant', 'qwen/qwen3-32b', 'gemma2-9b-it'];
+        const hit = preferred.find(p => ids.includes(p)) || ids[0];
+        if (hit) prov.model = hit;
+      }
+    } else if (prov.id === 'openrouter') {
+      const res = await fetch('https://openrouter.ai/api/v1/models', { headers: { 'Authorization': `Bearer ${key}` } });
+      if (res.ok) {
+        const data = await res.json();
+        const freeIds = (data.data || []).filter(m => m.id.endsWith(':free') || (m.pricing && Number(m.pricing.prompt) === 0)).map(m => m.id);
+        const preferred = ['meta-llama/llama-3.3-70b-instruct:free', 'google/gemini-2.5-flash:free', 'deepseek/deepseek-r1:free', 'qwen/qwen-2.5-72b-instruct:free'];
+        const hit = preferred.find(p => freeIds.includes(p)) || freeIds[0];
+        if (hit) prov.model = hit;
+      }
+    } else if (prov.id === 'nvidia') {
+      const res = await fetch('https://integrate.api.nvidia.com/v1/models', { headers: { 'Authorization': `Bearer ${key}` } });
+      if (res.ok) {
+        const data = await res.json();
+        const ids = (data.data || []).map(m => m.id);
+        const preferred = ['meta/llama-3.3-70b-instruct', 'deepseek-ai/deepseek-r1', 'qwen/qwen2.5-72b-instruct'];
+        const hit = preferred.find(p => ids.includes(p)) || ids[0];
+        if (hit) prov.model = hit;
+      }
+    }
+  } catch (e) { /* keep current model if /models fails */ }
+  return prov.model;
+}
+
+const PROVIDER_HEALTH = {}; // id -> { coolUntil, ewma, discovered }
+// Free-tier pacing: keep a small gap between calls to the same provider so bursts never hit 429
+const PROVIDER_MIN_GAP = { gemini: 4200, groq: 2100, github: 4000, openrouter: 3200, nvidia: 1600 };
+const __provNextAt = {};
+async function paceProvider(p) {
+  const gap = PROVIDER_MIN_GAP[p.id] || 1200;
+  const now = Date.now();
+  const at = Math.max(now, __provNextAt[p.id] || 0);
+  __provNextAt[p.id] = at + gap;
+  if (at > now) await new Promise(r => setTimeout(r, at - now));
+}
+// True only when a real AI model answered (not demo text or an error report)
+function aiOk(res) { return Boolean(res && String(res.text || '').trim() && !/^(Demo|API Error|Local)/.test(res.providerUsed || '')); }
+const VISION_CAPABLE_PROVIDERS = new Set(['gemini', 'openrouter', 'openai', 'github']);
+function providerIsCooling(p) { return (PROVIDER_HEALTH[p.id]?.coolUntil || 0) > Date.now(); }
+function markProviderResult(p, ok, ms = 0, status = 0) {
+  const h = PROVIDER_HEALTH[p.id] || (PROVIDER_HEALTH[p.id] = { coolUntil: 0, ewma: 0, discovered: false });
+  if (ok) { h.coolUntil = 0; h.ewma = h.ewma ? Math.round(h.ewma * 0.7 + ms * 0.3) : Math.round(ms); return; }
+  const cool = status === 429 ? 60000 : (status === 401 || status === 403) ? 600000 : status === 400 ? 0 : 30000;
+  if (cool) h.coolUntil = Date.now() + cool;
+}
+async function fetchWithTimeout(url, opts = {}, ms = 30000, outerSignal = null) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), ms);
+  const onOuter = () => ac.abort();
+  if (outerSignal) { if (outerSignal.aborted) ac.abort(); else outerSignal.addEventListener('abort', onOuter, { once: true }); }
+  try { return await fetch(url, { ...opts, signal: ac.signal }); }
+  catch (e) { const err = new Error(outerSignal?.aborted ? 'cancelled' : `timeout/network after ${Math.round(ms / 1000)}s`); err.status = 0; throw err; }
+  finally { clearTimeout(timer); if (outerSignal) outerSignal.removeEventListener('abort', onOuter); }
+}
+function providerHttpError(msg, status) { const e = new Error(msg); e.status = status; return e; }
+
+async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], images = [], opts = {}) {
+  const key = prov.apiKey.trim();
+  const tMs = opts.timeoutMs || 30000, sig = opts.signal || null;
+  const validImgs = (Array.isArray(images) ? images : []).filter(im => im && (im.dataUrl || im.url));
+  if (prov.id === 'gemini') {
+    const modelsToTry = Array.from(new Set([prov.model || 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-flash-latest']));
+    let lastErr = '';
+    for (const mName of modelsToTry) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${mName}:generateContent?key=${encodeURIComponent(key)}`;
+      const contents = [];
+      for (const h of history) {
+        if (!h.text) continue;
+        contents.push({ role: h.role === 'user' ? 'user' : 'model', parts: [{ text: h.text }] });
+      }
+      const userParts = [{ text: userPrompt }];
+      for (const im of validImgs) {
+        if (im.dataUrl && im.dataUrl.includes(',')) {
+          const [meta, b64] = im.dataUrl.split(',');
+          const mime = (meta?.match(/data:(.*?);/) || [])[1] || 'image/jpeg';
+          if (im.label) userParts.push({ text: `[Attached Image: ${im.label}]` });
+          if (b64) userParts.push({ inlineData: { mimeType: mime, data: b64 } });
+        }
+      }
+      contents.push({ role: 'user', parts: userParts });
+      const genCfg = { temperature: opts.temperature ?? 0.7, maxOutputTokens: opts.maxTokens || 2048 };
+      if (opts.json) genCfg.responseMimeType = 'application/json';
+      if (/2\.5-flash/i.test(mName)) genCfg.thinkingConfig = { thinkingBudget: 0 }; // fast mode, full output budget
+      const res = await fetchWithTimeout(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents,
+          generationConfig: genCfg
+        })
+      }, tMs, sig);
+      if (res.ok) {
+        const data = await res.json();
+        const txt = (data?.candidates?.[0]?.content?.parts || []).map(pt => pt.text || '').join('');
+        if (txt) return txt;
+        lastErr = `Gemini ${mName} empty response (${data?.candidates?.[0]?.finishReason || 'no candidates'})`;
+      } else {
+        const errBody = await res.text().catch(() => '');
+        lastErr = `Gemini ${mName} HTTP ${res.status} ${errBody.slice(0, 120)}`;
+        if (res.status !== 404) throw providerHttpError(lastErr, res.status);
+      }
+    }
+    throw providerHttpError(lastErr || 'Gemini call failed', 404);
+  }
+
+  // OpenAI-compatible providers (Groq, OpenRouter, OpenAI, NVIDIA, GitHub)
+  const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` };
+  if (prov.id === 'openrouter') {
+    headers['HTTP-Referer'] = location.origin || 'https://kushwahaboys.github.io';
+    headers['X-Title'] = 'SSIRO YT OS';
+  }
+  const messages = [{ role: 'system', content: systemPrompt }];
+  for (const h of history) {
+    if (h.text) messages.push({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text });
+  }
+  if (validImgs.length && ['openrouter', 'openai', 'github'].includes(prov.id)) {
+    const contentArr = [{ type: 'text', text: userPrompt }];
+    validImgs.forEach(im => {
+      if (im.label) contentArr.push({ type: 'text', text: `[Attached Image: ${im.label}]` });
+      contentArr.push({ type: 'image_url', image_url: { url: im.dataUrl || im.url } });
+    });
+    messages.push({ role: 'user', content: contentArr });
+  } else {
+    messages.push({ role: 'user', content: userPrompt });
+  }
+  const res = await fetchWithTimeout(prov.endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ model: prov.model, messages, temperature: opts.temperature ?? 0.7, max_tokens: opts.maxTokens || 1800 })
+  }, tMs, sig);
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    throw providerHttpError(`${prov.name} HTTP ${res.status} ${errBody.slice(0, 120)}`, res.status);
+  }
+  const data = await res.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) throw new Error('Empty AI response');
+  return content;
+}
+
+async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', systemPrompt, userPrompt, history = [], images = [], demoFallbackFn, json = false, maxTokens = 0, timeoutMs = 0, temperature }) {
+  let chain = pickProviderChain(taskType, preferredProvider);
+  const needsVision = (Array.isArray(images) ? images : []).some(im => im && (im.dataUrl || im.url));
+  if (needsVision) chain = chain.filter(p => VISION_CAPABLE_PROVIDERS.has(p.id));
+  if (chain.length === 0) {
+    return {
+      text: typeof demoFallbackFn === 'function' ? demoFallbackFn() : '',
+      providerUsed: needsVision ? 'Demo Mode (No vision-capable key: add Gemini)' : 'Demo Mode (Add API Key in 24/7 Kit)'
+    };
+  }
+  // Healthy providers first (priority order kept), cooling-down ones (rate-limited / failing) last
+  chain = [...chain.filter(p => !providerIsCooling(p)), ...chain.filter(p => providerIsCooling(p))];
+  const perCallMs = timeoutMs || (needsVision ? 45000 : 30000);
+  const hedgeMs = needsVision ? 25000 : 18000; // only a really stuck provider starts a parallel backup (saves free quota)
+  const outer = new AbortController();
+  const errors = [];
+  const opts = { json, maxTokens, timeoutMs: perCallMs, signal: outer.signal, temperature };
+
+  const attempt = async (prov) => {
+    try {
+      await paceProvider(prov);
+      return await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts);
+    } catch (err) {
+      const h = PROVIDER_HEALTH[prov.id] || (PROVIDER_HEALTH[prov.id] = { coolUntil: 0, ewma: 0, discovered: false });
+      if (err.status === 404 && !h.discovered && !outer.signal.aborted) { // model retired -> discover once per session
+        h.discovered = true;
+        const prevModel = prov.model;
+        await autoDiscoverBestFreeModel(prov);
+        if (prov.model && prov.model !== prevModel) {
+          saveState();
+          addLog('Master Manager', `Auto-healed ${prov.name} -> ${prov.model}`, 'emerald');
+          return await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts);
+        }
+      }
+      throw err;
+    }
+  };
+
+  const runOnce = () => new Promise((resolve) => {
+    let next = 0, running = 0, done = false, hedgeTimer = null;
+    const fail = () => {
+      done = true;
+      if (!runMasterAI._retrying && errors.length && errors.every(e => /429|quota|rate|timeout|abort|network|fetch|5\d\d/i.test(e))) { resolve(null); return; }
+      showToast('AI call failed — check key or CORS in AI Pool', 'error');
+      resolve({
+        text: `⚠️ आपकी डाली हुई API Key से जवाब नहीं मिल पाया (कारण नीचे देखें):\n• ${errors.join('\n• ')}\n\nसुझाव: 24/7 Kit → AI Pool में key जाँचें, या 1 मिनट बाद फिर कोशिश करें (free tier rate-limit)।`,
+        providerUsed: 'API Error Diagnostic'
+      });
+    };
+    const launch = () => {
+      if (done) return;
+      if (next >= chain.length) { if (running === 0) fail(); return; }
+      const prov = chain[next++];
+      running++;
+      const t0 = performance.now();
+      clearTimeout(hedgeTimer);
+      hedgeTimer = setTimeout(launch, hedgeMs);
+      attempt(prov).then((content) => {
+        if (!String(content || '').trim()) throw Object.assign(new Error('empty reply'), { status: 0 });
+        running--;
+        if (done) return;
+        done = true;
+        clearTimeout(hedgeTimer);
+        outer.abort(); // cancel slower parallel calls
+        prov.status = 'ok';
+        markProviderResult(prov, true, performance.now() - t0);
+        addLog('Master Manager', `Routed [${taskType}] to ${prov.name} (${prov.model}) in ${((performance.now() - t0) / 1000).toFixed(1)}s`, 'emerald');
+        resolve({ text: content, providerUsed: `${prov.name} (${prov.model})` });
+      }).catch((err) => {
+        running--;
+        if (done) return;
+        prov.status = 'warn';
+        markProviderResult(prov, false, 0, err.status || 0);
+        errors.push(`${prov.name}: ${err.message}`);
+        addLog('Master Manager', `${prov.name} failed (${String(err.message).slice(0, 80)}), switching...`, 'amber');
+        clearTimeout(hedgeTimer);
+        launch(); // immediate failover to the next provider
+      });
+    };
+    launch();
+  });
+  let out = await runOnce();
+  if (out) return out;
+  // Every provider was busy (free-tier limit / network). Wait once and try again instead of failing.
+  showToast('AI busy — retrying in 20s…', 'info');
+  await new Promise(r => setTimeout(r, 20000));
+  chain.forEach(p => { if (PROVIDER_HEALTH[p.id]) PROVIDER_HEALTH[p.id].coolUntil = 0; });
+  errors.length = 0;
+  runMasterAI._retrying = true;
+  try { out = await runOnce(); } finally { runMasterAI._retrying = false; }
+  return out;
+}
+
+// ============================================================================
+// 1-CLICK PAID CHATGPT / GEMINI BRIDGE + PASTE BACK APPLY
+// ============================================================================
+function buildBridgePrompt(video, purpose = 'Full Diagnosis & SEO Fix') {
+  if (!video) video = { title: state.thumbLab?.manualTitle || 'My YouTube Channel', type: 'Video', duration: 'N/A', views: 0, ctr: 0, avgRetention: 0, issues: [], description: '', tags: [], transcript: state.clipperLab?.customTranscript || '' };
+  return `You are my YouTube Editorial Strategist & Scriptwriter (Claude-style natural, thoughtful human writer — NEVER sound like robotic ChatGPT/AI).
+Task: ${purpose}
+Video Title: ${video.title}
+Video Type: ${video.type} | Duration: ${video.duration}
+Current Metrics: Views=${video.views}, CTR=${video.ctr}%, Avg Retention=${video.avgRetention}%
+Detected Issues: ${video.issues.join(', ')}
+Current Description:
+${video.description}
+
+Current Tags: ${video.tags.join(', ')}
+Transcript Excerpt:
+${video.transcript}
+
+WRITING RULES (100% HUMANIZED, ZERO AI VIBES):
+• Write natural, crisp conversational Hindi/Hinglish like an experienced documentary creator speaking directly to thoughtful viewers.
+• NEVER use robotic AI clichés ("आज हम जानेंगे", "प्रमाणित विश्लेषण", "गहन विश्लेषण", "99% लोग", "मुख्य बिंदु", excessive emojis, or markdown ** asterisks).
+• Keep descriptions cleanly spaced (Claude editorial style): a compelling 2-line human story/context opener, Timestamps (00:00) only if the transcript has real timestamps, References only if named in the transcript, a genuine 1-line viewer question, and 3-4 organic #hashtags.
+• Tags must sound like real searches viewers type on YouTube India.
+
+Please return cleanly:
+1. 3 Natural High-CTR Hindi/Hinglish Titles
+2. Clean, Humanized SEO Description (Chapters only from real timestamps, 3 Hashtags)
+3. 10 Real-Search YouTube Tags (comma-separated)
+4. Exact Timestamps to CUT (slow parts) vs EXTRACT as Shorts.`;
+}
+
+function sendToChromeBridgeExtension(target, prompt, images = []) {
+  try {
+    // 1. Existing yt-seo Chrome Bridge protocol (SSIRO_CHATGPT_SEND / SSIRO_GEMINI_SEND)
+    const legacyType = target === 'gemini' ? 'SSIRO_GEMINI_SEND' : 'SSIRO_CHATGPT_SEND';
+    window.postMessage({ type: legacyType, prompt, images }, '*');
+    // 2. SSIRO YT OS native bridge protocol
+    window.postMessage({ source: 'SSIRO_YT_OS', type: 'SSIRO_DISPATCH_AI', target, prompt, images }, '*');
+  } catch (e) { /* safe fallback */ }
+}
+
+// Listen for thumbnails returned back from the existing SSIRO Chrome Bridge Extension
+window.addEventListener('message', (event) => {
+  if (event.source !== window || !event.data) return;
+  if (event.data.type === 'SSIRO_RETURN_THUMBNAILS' && Array.isArray(event.data.images)) {
+    let accepted = 0;
+    event.data.images.slice(0, 3).forEach((img, idx) => {
+      const safeUrl = sanitizeImageUrl(img);
+      if (safeUrl) { state.thumbLab.slots[idx] = safeUrl; accepted++; }
+    });
+    if (accepted > 0) {
+      showToast(`${accepted} thumbnail(s) received`);
+      if (state.activeTab === 'thumbnail') renderAll();
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// MOBILE SEND SHEET: phones have no Chrome extension -> full prompt to clipboard
+// + photos/typography image through the phone's share menu into the ChatGPT / Gemini app
+// ---------------------------------------------------------------------------
+function dataUrlToFile(dUrl, name) {
+  const comma = dUrl.indexOf(',');
+  const mime = (dUrl.slice(5, comma).split(';')[0]) || 'image/jpeg';
+  if (mime.startsWith('font/')) {
+    const bin0 = atob(dUrl.slice(comma + 1)); const a0 = new Uint8Array(bin0.length);
+    for (let i = 0; i < bin0.length; i++) a0[i] = bin0.charCodeAt(i);
+    return new File([a0], /\.ttf$/i.test(name) ? name : `${name}.ttf`, { type: mime });
+  }
+  const bin = atob(dUrl.slice(comma + 1));
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new File([arr], `${name}.${mime.includes('png') ? 'png' : 'jpg'}`, { type: mime });
+}
+function activeRefImage(tl = state.thumbLab) {
+  if (!tl.refId || tl.refId === 'none') return null;
+  const r = getActiveRef(tl);
+  return r ? (REF_STATE.full[r.id] || r.preview || null) : null;
+}
+// Brand font files for ChatGPT (sent as files through the Chrome Bridge on desktop)
+function brandFontDataUrlsSync() {
+  const bk = getBrandKit();
+  if (!bk.enabled || !bk.sendFontFile) return [];
+  return [...new Set([bk.hindiFont, bk.englishFont])].map(id => {
+    const d = __fontFileCache[id];
+    return d ? d.replace('data:font/ttf;base64,', `data:font/ttf;name=${fontMeta(id).file.split('/').pop()};base64,`) : null;
+  }).filter(Boolean);
+}
+function collectThumbSendPack(vr, buildPrompt) {
+  const tl = state.thumbLab;
+  const fullP = buildPrompt(vr);
+  const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '');
+  const aiText = (tl.textMode || 'ai') === 'ai';
+  const hp = getThumbHostPick(tl);
+  const wiki = (tl.selectedWikiUrls || []).slice(0, 3).map(u => tl.wikiDataUrlCache?.[u]).filter(Boolean);
+  const items = [
+    [hp.photo, 'ssiro_1_my_face'],
+    [hp.chart, 'ssiro_2_expression_chart'],
+    [aiText ? renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line') : null, 'ssiro_3_typography'],
+    [tl.opponentPhoto, 'ssiro_4_opponent'],
+    [activeRefImage(tl), 'ssiro_0_design_reference'],
+    ...wiki.map((w, i) => [w, `ssiro_${5 + i}_evidence`])
+  ].filter(([d]) => d && String(d).startsWith('data:image/'));
+  const missingWiki = (tl.selectedWikiUrls || []).slice(0, 3).length - wiki.length;
+  return { fullP, aiText, items, missingWiki };
+}
+function openMobileAiSendSheet(target, vr, buildPrompt) {
+  const label = target === 'gemini' ? 'Gemini' : 'ChatGPT';
+  const pack = collectThumbSendPack(vr, buildPrompt);
+  copyText(pack.fullP, 'पूरा Prompt कॉपी हो गया!');
+  const appUrl = target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/';
+  openModal(`📱 Send to ${label}`, `
+    <div class="space-y-3 text-xs">
+      <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">✅ Prompt copied · ${pack.fullP.length} chars</div>
+      <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
+        <div class="font-bold text-ink">Headline text</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button type="button" data-msend-mode="overlay" class="msend-mode-btn py-2 rounded-lg font-bold ${pack.aiText ? 'bg-white border border-warmborder text-ink' : 'bg-ink text-white'}">🔤 Real Font</button>
+          <button type="button" data-msend-mode="ai" class="msend-mode-btn py-2 rounded-lg font-bold ${pack.aiText ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">🤖 AI + Typography</button>
+        </div>
+        <p class="text-[10px] text-muted leading-snug">${pack.aiText ? '🔤 With typography' : '🔤 Real font in Arena'}</p>
+      </div>
+      ${infoToggle(`1. 📤 Share → ${label} ऐप चुनें (${pack.items.length} फ़ोटो)<br>2. Long-press in chat → Paste<br>3. बनी इमेज Arena में + Attach करें`, 'Steps')}
+      ${pack.missingWiki > 0 ? `<div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">⚠️ ${pack.missingWiki} photo(s) not downloaded yet — retry or pick another</div>` : ''}
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" id="msendShareBtn" class="py-2.5 rounded-xl bg-crimson text-white font-bold ${pack.items.length ? '' : 'opacity-50'}">📤 Share (${pack.items.length})</button>
+        <a href="${appUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-ink text-white font-bold text-center">↗ Open ${label}</a>
+        <button type="button" id="msendCopyBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold">📋 Copy</button>
+        <button type="button" id="msendSaveBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold ${pack.items.length ? '' : 'opacity-50'}">⬇ Save Photos</button>
+        ${target === 'chatgpt' && getBrandKit().enabled && getBrandKit().sendFontFile && pack.aiText ? `<button type="button" id="msendFontBtn" class="col-span-2 py-2 rounded-xl bg-white border border-warmborder text-ink font-bold">⬇ Font file (.ttf) — attach in ChatGPT</button>` : ''}
+      </div>
+      ${pack.items.length ? `<div class="grid grid-cols-4 gap-1.5">${pack.items.map(([d, n]) => `<div class="rounded-lg overflow-hidden border border-warmborder bg-stone-100"><img src="${dataUrlToBlobUrl(d)}" class="w-full h-14 object-cover" /><div class="text-[8px] text-muted px-1 truncate">${escapeHtml(n.replace(/^ssiro_\d_/, ''))}</div></div>`).join('')}</div>` : '<p class="text-[11px] text-muted">No photos — prompt only.</p>'}
+    </div>
+  `);
+  document.querySelectorAll('.msend-mode-btn').forEach(b => b.addEventListener('click', () => {
+    state.thumbLab.textMode = b.getAttribute('data-msend-mode');
+    saveState();
+    openMobileAiSendSheet(target, vr, buildPrompt);
+    if (state.activeTab === 'thumbnail') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); }
+  }));
+  document.getElementById('msendCopyBtn')?.addEventListener('click', () => copyText(pack.fullP, 'Prompt कॉपी हो गया!'));
+  document.getElementById('msendFontBtn')?.addEventListener('click', async () => {
+    const files = await getBrandFontFiles();
+    files.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = dataUrlToBlobUrl(f.dataUrl); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }, i * 400));
+    if (!files.length) showToast('Font file not found', 'error');
+  });
+  document.getElementById('msendShareBtn')?.addEventListener('click', async () => {
+    if (!pack.items.length) { showToast('No photos — paste the prompt in the app', 'info'); return; }
+    const files = pack.items.map(([d, n]) => dataUrlToFile(d, n));
+    try {
+      if (!navigator.share || (navigator.canShare && !navigator.canShare({ files }))) throw new Error('nosupport');
+      await navigator.share({ files, title: 'SSIRO Thumbnail' });
+      showToast(`Paste the prompt in ${label}`);
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+      showToast('Browser cannot share photos — save and attach', 'error');
+    }
+  });
+  document.getElementById('msendSaveBtn')?.addEventListener('click', () => {
+    pack.items.forEach(([d, n], i) => setTimeout(() => {
+      const a = document.createElement('a');
+      a.href = dataUrlToBlobUrl(d); a.download = dataUrlToFile(d, n).name;
+      document.body.appendChild(a); a.click(); a.remove();
+    }, i * 350));
+    showToast(`Saving ${pack.items.length} photos…`);
+  });
+}
+
+// ============================================================================
+// CLEAN ENGINE — "काम पूरा → साफ़": removes OUR work data, never YouTube data
+// KEEP: channels, videos & stats, analytics, OAuth, API keys, settings, expression bank, competitors, impact history
+// CLEAN: thumbnail drafts/slots/photos, SEO drafts, script/trend/X-ray results, chat & logs, caches
+// ============================================================================
+function lightThumbUrl(vid) {
+  const u = vid?.thumbUrl || '';
+  if (String(u).startsWith('data:') && vid.id && !/^(custom|vid_|studio_)/.test(vid.id)) return `https://i.ytimg.com/vi/${vid.id}/hqdefault.jpg`;
+  return String(u).length > 300000 ? '' : u;
+}
+function cleanBytes(o) { try { return new Blob([JSON.stringify(o ?? null)]).size; } catch (e) { return 0; } }
+function fmtBytes(b) { return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
+function allVideoLists() { return [state.videos || [], ...(state.savedChannels || []).map(c => c.videos || [])]; }
+const SEO_WORK_FIELDS = ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'optimizedHashtags', 'aiSuggestedTitle', 'aiSuggestedDescription'];
+const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotsComposed', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx'];
+function hasSeoDraft(v) {
+  if (!v) return false;
+  const same = (a, b) => String(a || '').trim() === String(b || '').trim();
+  const sameArr = (a, b) => JSON.stringify((a || []).map(x => String(x).trim())) === JSON.stringify((b || []).map(x => String(x).trim()));
+  return Boolean((v.optimizedTitle && !same(v.optimizedTitle, v.title)) || (v.optimizedDescription && !same(v.optimizedDescription, v.description))
+    || (v.optimizedTags?.length && !sameArr(v.optimizedTags, v.tags)) || (v.optimizedHashtags?.length && !sameArr(v.optimizedHashtags, v.hashtags))
+    || v.aiSuggestedTitle || v.aiSuggestedDescription);
+}
+function seoLooksApplied(v) {
+  if (!v?.optimizedTitle || !state.fixHistory?.[v.id]?.seoFixed) return false;
+  const same = (a, b) => String(a || '').trim() === String(b || '').trim();
+  return same(v.optimizedTitle, v.title) && (!v.optimizedDescription || same(v.optimizedDescription, v.description));
+}
+function measureWork(scope) {
+  const tl = state.thumbLab;
+  if (scope === 'thumbnail') return cleanBytes(Object.fromEntries(THUMB_WORK_FIELDS.map(f => [f, tl[f]]))) + cleanBytes(state.customThumbPreview) + allVideoLists().flat().reduce((n, v) => n + (String(v.thumbUrl || '').startsWith('data:') ? v.thumbUrl.length : 0), 0);
+  if (scope === 'seo') return allVideoLists().flat().reduce((n, v) => n + cleanBytes(SEO_WORK_FIELDS.map(f => v[f])) - 60, 0) + cleanBytes([state.abTitles, state.chapterPinResult, state.playlistClusters, state.seoPushSuccess]);
+  return cleanBytes([state.scriptResult, state.scriptBp, state.radarResults, state.videoXray, state.compVideos, state.repurposeResult, state.chatMessages, state.logs, state.fullAuditReport, state.clipperLab?.storyboards, state.clipperLab?.customTranscript, state.ssiroSmart?.modLogs, state.ssiroSmart?.seenMsgIds, state.pcEngine?.jobLogs]);
+}
+function clearThumbWork({ removeFace = false } = {}) {
+  const tl = state.thumbLab;
+  const before = measureWork('thumbnail');
+  THUMB_WORK_FIELDS.forEach(f => { delete tl[f]; });
+  Object.assign(tl, { manualTitle: '', docName: '', docText: '', detected: null, researchInsights: null, hooksPreview: [], lockedHookIdx: 0, customLockedHook: '', concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], generatedImages: {}, slots: [null, null, null], winnerSlot: 0, handoffVideoId: null, handoffBanner: '', arenaReview: null, wikiQuery: '', photoSearchStatus: '', wikiImages: [], selectedWikiUrls: [], wikiDataUrlCache: {}, opponentPhoto: null, opponentAiPrompt: '', lastWorkAt: 0, doneAt: 0 });
+  if (removeFace) tl.hostPhoto = null;
+  state.customThumbPreview = null;
+  allVideoLists().flat().forEach(v => { if (String(v.thumbUrl || '').startsWith('data:')) v.thumbUrl = lightThumbUrl(v); });
+  freeBlobCache();
+  return before;
+}
+function clearSeoWork(mode = 'video', videoId = null) {
+  const before = measureWork('seo');
+  let n = 0;
+  allVideoLists().forEach(list => list.forEach(v => {
+    const hit = mode === 'all' || (mode === 'video' && v.id === videoId) || (mode === 'applied' && seoLooksApplied(v));
+    if (hit && hasSeoDraft(v)) { SEO_WORK_FIELDS.forEach(f => { delete v[f]; }); n++; }
+  }));
+  if (mode !== 'applied') { state.abTitles = []; state.chapterPinResult = null; state.seoPushSuccess = null; state.seoToggles = { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false }; }
+  if (mode === 'all') state.playlistClusters = [];
+  return { freed: Math.max(0, before - measureWork('seo')), videos: n };
+}
+function clearOtherWork() {
+  const before = measureWork('other');
+  Object.assign(state, { scriptTopic: '', scriptResult: '', scriptBp: null, radarResults: [], videoXray: {}, compVideos: [], compScannedAt: 0, repurposeResult: null, fullAuditReport: null, logs: [] });
+  state.chatMessages = (state.chatMessages || []).slice(0, 1);
+  if (state.clipperLab) { state.clipperLab.storyboards = {}; state.clipperLab.customTranscript = ''; state.clipperLab.previewRange = null; }
+  if (state.ssiroSmart) { state.ssiroSmart.modLogs = []; state.ssiroSmart.seenMsgIds = []; state.ssiroSmart.strikes = {}; }
+  if (state.pcEngine) state.pcEngine.jobLogs = [];
+  const cut = Date.now() - 60 * 86400000;
+  Object.keys(state.fixHistory || {}).forEach(k => { const r = state.fixHistory[k]; const t = new Date(r?.fixedAt || r?.date || Date.now()).getTime(); if (t >= cut) return; if (getVideoFixStatus(null, r).verdict === 'improved') { r.dailySnapshots = []; if (r.impact) r.impact.daily = []; r.cycles = []; } else delete state.fixHistory[k]; });
+  return before;
+}
+function freeBlobCache() { try { __blobUrlCache.forEach(u => URL.revokeObjectURL(u)); __blobUrlCache.clear(); } catch (e) {} }
+async function purgeOldSwCaches() {
+  try { const keep = 'ssiro-yt-os-'; const ks = await caches.keys(); const cur = ks.filter(k => k.startsWith(keep)).sort().pop(); await Promise.all(ks.filter(k => k !== cur).map(k => caches.delete(k))); } catch (e) {}
+}
+// Auto-sense: runs at start-up and after YouTube sync. Only removes data that is provably finished or stale.
+function autoSenseClean({ silent = false } = {}) {
+  if (state.autoClean === false) return null;
+  let freed = 0; const done = [];
+  allVideoLists().flat().forEach(v => { if (String(v.thumbUrl || '').startsWith('data:')) { freed += v.thumbUrl.length; v.thumbUrl = lightThumbUrl(v); } });
+  const seo = clearSeoWork('applied');
+  if (seo.videos) { freed += seo.freed; done.push(`${seo.videos} applied SEO drafts`); }
+  if (state.seoPushSuccess && Date.now() - new Date(state.seoPushSuccess.at || state.seoPushSuccess.time || 0).getTime() > 86400000) state.seoPushSuccess = null;
+  const tl = state.thumbLab;
+  const stale = tl.lastWorkAt && Date.now() - tl.lastWorkAt > 7 * 86400000;
+  if ((tl.doneAt && Date.now() - tl.doneAt > 30 * 60000) || stale) { freed += clearThumbWork(); done.push(stale ? '7-day-old thumbnail draft' : 'published thumbnail draft'); }
+  const sel = new Set(tl.selectedWikiUrls || []);
+  Object.keys(tl.wikiDataUrlCache || {}).forEach(k => { if (!sel.has(k)) { freed += tl.wikiDataUrlCache[k].length; delete tl.wikiDataUrlCache[k]; } });
+  Object.entries(state.videoXray || {}).forEach(([k, x]) => { if (x?.at && Date.now() - x.at > 30 * 86400000) delete state.videoXray[k]; });
+  state.lastAutoCleanAt = Date.now();
+  if (freed > 2048 || done.length) {
+    saveState();
+    if (!silent && done.length) showToast(`🧹 Auto-clean: ${fmtBytes(freed)} freed`);
+    addLog('Clean Engine', `Auto-clean freed ${fmtBytes(freed)}${done.length ? ' — ' + done.join(', ') : ''}`, 'emerald');
+  }
+  return { freed, done };
+}
+function openCleanConfirm(scope) {
+  const v = getSelectedVideo();
+  const cfg = {
+    thumbnail: { title: '🧹 Clear thumbnail work', remove: ['Title/document, concepts, A/B/C variants', 'Arena slot images', 'Web photos', 'Saved thumbnail images (YouTube link kept)'], keep: ['Expression bank & font settings', 'YouTube channel, videos, stats', 'API keys & login'], extra: `<label class="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" id="cleanFaceCb" class="rounded"> Also remove my face photo (IMAGE #1)</label>` },
+    seo: { title: '🧹 Clear SEO work', remove: [`${v ? `"${escapeHtml(String(v.title).slice(0, 40))}"` : 'selected video'} title/description/tag drafts`, 'A/B titles, chapters, push report'], keep: ['Live YouTube title/description/tags', 'Views, CTR, stats', '14-day impact records'], extra: `<label class="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" id="cleanSeoAllCb" class="rounded"> Clear SEO drafts of all videos</label>` },
+    fresh: { title: '✨ पूरा ऐप फ्रेश करें', remove: ['थंबनेल और सभी वीडियो के SEO ड्राफ़्ट', 'स्क्रिप्ट ब्लूप्रिंट, ट्रेंड, X-Ray, कॉम्पिटिटर वीडियो लिस्ट', 'चैट हिस्ट्री, लॉग, Clipper/Live-Mod के पुराने लॉग', 'पुराना ऐप cache और 60 दिन से पुराना Impact रिकॉर्ड'], keep: ['YouTube चैनल, सारे वीडियो, आँकड़े, Analytics', 'API keys, लॉगिन, सभी सेटिंग', 'Expression Bank, कॉम्पिटिटर चैनल लिस्ट'], extra: '' }
+  }[scope];
+  openModal(cfg.title, `
+    <div class="space-y-3 text-xs">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div class="p-3 rounded-xl bg-red-50 border border-red-200"><div class="font-extrabold text-crimson mb-1">🗑️ Removed</div><ul class="list-disc pl-4 space-y-0.5 text-ink">${cfg.remove.map(x => `<li>${x}</li>`).join('')}</ul></div>
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div class="font-extrabold text-emerald-700 mb-1">🔒 Kept</div><ul class="list-disc pl-4 space-y-0.5 text-ink">${cfg.keep.map(x => `<li>${x}</li>`).join('')}</ul></div>
+      </div>
+      ${cfg.extra}
+      <p class="text-[10px] text-muted">This can't be undone.</p>
+      <button type="button" id="cleanGoBtn" class="w-full py-2.5 rounded-xl font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600">${scope === 'fresh' ? '✨ Fresh start' : '✅ Clear'}</button>
+    </div>`);
+  document.getElementById('cleanGoBtn')?.addEventListener('click', async () => {
+    let freed = 0;
+    if (scope === 'thumbnail') freed = clearThumbWork({ removeFace: document.getElementById('cleanFaceCb')?.checked });
+    else if (scope === 'seo') freed = clearSeoWork(document.getElementById('cleanSeoAllCb')?.checked ? 'all' : 'video', v?.id).freed;
+    else {
+      freed = clearThumbWork() + clearSeoWork('all').freed + clearOtherWork();
+      freeBlobCache();
+      await purgeOldSwCaches();
+    }
+    saveState();
+    closeModal();
+    if (scope === 'fresh') { showToast(`✨ ${fmtBytes(freed)} freed — reloading…`); setTimeout(() => location.reload(), 900); return; }
+    renderAll();
+    showToast(`🧹 Cleaned — ${fmtBytes(freed)} freed`);
+  });
+}
+function renderCleanCard(scope) {
+  const bytes = measureWork(scope);
+  const v = getSelectedVideo();
+  const isThumb = scope === 'thumbnail';
+  const done = isThumb ? Boolean(state.thumbLab.doneAt) : Boolean((state.seoPushSuccess && v && state.seoPushSuccess.videoId === v.id) || seoLooksApplied(v));
+  const hasWork = isThumb ? Boolean(state.thumbLab.manualTitle || state.thumbLab.concepts?.length || state.thumbLab.slots?.some(Boolean) || bytes > 4096) : Boolean(hasSeoDraft(v) || state.abTitles?.length || state.chapterPinResult);
+  return `
+    <div class="clean-card flex justify-end">
+      <button type="button" data-clean-scope="${scope}" title="${isThumb ? 'Thumbnail' : 'SEO'} drafts · ${fmtBytes(bytes)}" class="clean-open-btn px-4 py-2 rounded-xl text-xs font-bold ${done ? 'bg-emerald-600 text-white' : 'bg-white border border-warmborder text-ink'} active:scale-95 transition ${hasWork ? '' : 'opacity-40 pointer-events-none'}">${done ? '✅' : '🧹'} Clean Up</button>
+    </div>`;
+}
+function renderAppHealthCard() {
+  const parts = [['🖼️ Thumbnail', measureWork('thumbnail')], ['🔎 SEO', measureWork('seo')], ['📝 Script · Trends · Logs', measureWork('other')]];
+  const yt = cleanBytes(state.savedChannels) + cleanBytes(state.videos);
+  const work = parts.reduce((n, p) => n + p[1], 0);
+  return `
+    <div class="bento-card p-3 sm:p-4 flex flex-nowrap items-center gap-1.5 sm:gap-2">
+      <h2 class="text-sm font-bold text-ink mr-auto whitespace-nowrap truncate min-w-0" title="Drafts ${fmtBytes(work)} · YouTube data ${fmtBytes(yt)}">✨ Health <span class="text-[11px] font-semibold text-muted">${fmtBytes(work)}</span></h2>
+      <label class="shrink-0 flex items-center gap-1 text-[11px] font-bold text-ink cursor-pointer"><input type="checkbox" id="autoCleanCb" ${state.autoClean !== false ? 'checked' : ''} class="rounded"> Auto</label>
+      <button type="button" id="runAutoCleanNowBtn" class="shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🧹 Clean</button>
+      <button type="button" data-clean-scope="fresh" class="clean-open-btn shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600">✨ Fresh</button>
+    </div>`;
+}
+
+const AI_ICONS = {
+  claude: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.6 6.2L19.8 6l-4.3 4.7L22 12l-6.5 1.3 4.3 4.7-6.2-2.2L12 22l-1.6-6.2L4.2 18l4.3-4.7L2 12l6.5-1.3L4.2 6l6.2 2.2z"/></svg>',
+  chatgpt: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5l7.4 4.25v8.5L12 20.5l-7.4-4.25v-8.5z"/><path d="M12 8v8M8.5 10l7 4M15.5 10l-7 4"/></svg>',
+  gemini: '<svg class="w-4 h-4" viewBox="0 0 24 24"><defs><linearGradient id="aiGemG" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop stop-color="#4285F4"/><stop offset=".5" stop-color="#9B72CB"/><stop offset="1" stop-color="#D96570"/></linearGradient></defs><path d="M12 2c0 5.5 4.5 10 10 10-5.5 0-10 4.5-10 10 0-5.5-4.5-10-10-10 5.5 0 10-4.5 10-10z" fill="url(#aiGemG)"/></svg>',
+  copy: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>'
+};
+function aiSendButtons(cls, attr, disabled = false) {
+  const b = [['claude', 'Claude', 'bg-[#D97757] text-white border-[#D97757]'], ['chatgpt', 'ChatGPT', 'bg-white text-ink border-warmborder'], ['gemini', 'Gemini', 'bg-white text-ink border-warmborder'], ['copy', 'Copy', 'bg-ink text-white border-ink']];
+  return `<div class="grid grid-cols-4 gap-1.5">${b.map(([id, l, c]) => `<button type="button" ${attr}="${id}" class="${cls} flex flex-col sm:flex-row items-center justify-center gap-1 py-2 rounded-xl border text-[11px] font-bold ${c} ${disabled ? 'opacity-40 pointer-events-none' : ''}">${AI_ICONS[id]}<span>${l}</span></button>`).join('')}</div>`;
+}
+function infoToggle(html, label = 'Help') {
+  return '';
+  // eslint-disable-next-line no-unreachable
+  return `<details class="text-[11px] text-muted"><summary class="cursor-pointer select-none font-semibold text-muted">ℹ️ ${label}</summary><div class="mt-1.5 leading-relaxed">${html}</div></details>`;
+}
+
+function launchPaidBridge(target, video = getSelectedVideo(), purpose = 'Full Diagnosis & SEO Fix') {
+  const prompt = buildBridgePrompt(video, purpose);
+  sendToChromeBridgeExtension(target, prompt, []);
+  copyText(prompt, `Full video context copied! Paste into ${target === 'gemini' ? 'Gemini' : 'ChatGPT'}`);
+  const url = target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/';
+  window.open(url, '_blank', 'noopener,noreferrer');
+  addLog('Paid Bridge', `Dispatched context for "${video.title.slice(0,28)}..." → ${target === 'gemini' ? 'My Gemini' : 'My ChatGPT'}`, 'ink');
+}
+
+function openPasteApplyModal(video = getSelectedVideo()) {
+  openModal('Paste AI Output', `
+    
+    <div class="space-y-3">
+      <div>
+        <label class="text-xs font-semibold block mb-1">New Optimized Title</label>
+        <input id="pasteNewTitle" type="text" value="${escapeHtml(video.optimizedTitle)}" class="w-full px-3 py-2 text-xs border border-warmborder rounded-xl focus:outline-none focus:border-ink" />
+      </div>
+      <div>
+        <label class="text-xs font-semibold block mb-1">New SEO Description &amp; Chapters</label>
+        <textarea id="pasteNewDesc" rows="4" class="w-full px-3 py-2 text-xs border border-warmborder rounded-xl focus:outline-none focus:border-ink">${escapeHtml(video.optimizedDescription)}</textarea>
+      </div>
+      <div>
+        <label class="text-xs font-semibold block mb-1">New Tags (comma-separated)</label>
+        <input id="pasteNewTags" type="text" value="${escapeHtml(video.optimizedTags.join(', '))}" class="w-full px-3 py-2 text-xs border border-warmborder rounded-xl focus:outline-none focus:border-ink" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="cancelPasteBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200">Cancel</button>
+        <button id="confirmPasteApplyBtn" class="px-4 py-2 rounded-xl text-xs font-semibold bg-crimson text-white hover:bg-red-600">Save &amp; Apply Fix</button>
+      </div>
+    </div>
+  `);
+  document.getElementById('cancelPasteBtn').addEventListener('click', closeModal);
+  document.getElementById('confirmPasteApplyBtn').addEventListener('click', () => {
+    video.optimizedTitle = document.getElementById('pasteNewTitle').value.trim() || video.optimizedTitle;
+    video.optimizedDescription = document.getElementById('pasteNewDesc').value.trim() || video.optimizedDescription;
+    video.optimizedTags = document.getElementById('pasteNewTags').value.split(',').map(s => s.trim()).filter(Boolean);
+    applyFixToYouTube(video.id);
+    closeModal();
+  });
+}
+
+// ============================================================================
+// REAL YOUTUBE OAUTH UPDATE (WITH SAFE DEMO FALLBACK)
+// ============================================================================
+function trimTagsForYouTube(tags = [], maxTotalChars = 450, maxCount = 15) {
+  const out = [];
+  let total = 0;
+  for (const raw of tags) {
+    const t = String(raw || '').trim().slice(0, 30);
+    if (!t || out.includes(t)) continue;
+    if (total + t.length + 2 > maxTotalChars || out.length >= maxCount) break;
+    out.push(t);
+    total += t.length + 2;
+  }
+  return out;
+}
+
+async function applyFixToYouTube(videoId, opts = {}) {
+  const v = state.videos.find(x => x.id === videoId);
+  if (!v) return false;
+  const beforeSnap = {
+    title: v.title,
+    ctr: v.ctr,
+    views: v.views,
+    avgRetention: v.avgRetention,
+    healthScore: v.healthScore
+  };
+  const safeTitle = String(v.optimizedTitle || v.title || '').trim().slice(0, 100);
+  const safeDesc = String(v.optimizedDescription || v.description || '').trim().slice(0, 5000);
+  const safeTags = trimTagsForYouTube(v.optimizedTags || v.tags || []);
+  if (!safeTitle) { showToast('Title cannot be empty!', 'error'); return false; }
+
+  const isRealVideo = Boolean(v.id && !v.id.startsWith('vid_') && !v.id.startsWith('studio_') && !v.id.startsWith('custom'));
+  const pushLock = getVideoFixLock(v);
+  if (pushLock.locked && !(opts.newThumbnailDataUrl && pushLock.st?.inCooldown && !state.fixHistory?.[v.id]?.thumbFixed) && !opts.allowLocked) { showToast(`${pushLock.reason} — locked for 14 days`, 'info'); return false; }
+  const isLivePush = Boolean(state.oauth.connected && state.oauth.accessToken && isRealVideo);
+
+  if (!isLivePush) {
+    showToast('⚠️ Sign in to YouTube to push changes', 'error');
+    openChannelConnectModal();
+    return false;
+  }
+
+  const prevTagsNorm = JSON.stringify((v.tags || []).map(x => String(x).trim()));
+  const nextTagsNorm = JSON.stringify(safeTags.map(x => String(x).trim()));
+  const hasSeoChange = safeTitle !== String(v.title || '').trim() || safeDesc !== String(v.description || '').trim() || nextTagsNorm !== prevTagsNorm;
+  const hasNewThumb = Boolean(opts.newThumbnailDataUrl && sanitizeImageUrl(opts.newThumbnailDataUrl));
+  if (!hasSeoChange && !hasNewThumb && !opts.pinnedComment) {
+    showToast('⚠️ No changes to push', 'info');
+    openFixReviewModal(v.id);
+    return false;
+  }
+
+  let ytSnippet = null;
+  let seoUpdatedNow = false;
+  if (hasSeoChange) {
+    try {
+      const snippetBody = {
+        title: safeTitle,
+        description: safeDesc,
+        tags: safeTags,
+        categoryId: v.categoryId || '27'
+      };
+      if (v.defaultLanguage) snippetBody.defaultLanguage = v.defaultLanguage;
+      if (v.defaultAudioLanguage) snippetBody.defaultAudioLanguage = v.defaultAudioLanguage;
+      const res = await fetch('https://www.googleapis.com/youtube/v3/videos?part=snippet', {
+        method: 'PUT',
+        headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: v.id, snippet: snippetBody })
+      });
+      if (res.status === 401) {
+        state.oauth.connected = false;
+        state.oauth.accessToken = '';
+        saveState();
+        throw new Error('OAuth token expired (401) — reconnect Google Auth');
+      }
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson?.error?.message || `YouTube API ${res.status}`);
+      }
+      const ytResp = await res.json().catch(() => ({}));
+      ytSnippet = ytResp?.snippet || null;
+      seoUpdatedNow = true;
+    } catch (err) {
+      showToast(`❌ YouTube Update Failed: ${err.message}`, 'error');
+      return false;
+    }
+  }
+
+  let thumbUpdatedNow = false;
+  if (hasNewThumb) {
+    try {
+      const blob = await (await fetch(opts.newThumbnailDataUrl)).blob();
+      const tRes = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(v.id)}&uploadType=media`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': blob.type || 'image/png' },
+        body: blob
+      });
+      if (tRes.status === 401) {
+        state.oauth.connected = false; state.oauth.accessToken = ''; saveState();
+        throw new Error('OAuth token expired (401)');
+      }
+      if (!tRes.ok) throw new Error(`Thumbnails API ${tRes.status}`);
+      thumbUpdatedNow = true;
+      v.thumbUrl = lightThumbUrl({ ...v, thumbUrl: opts.newThumbnailDataUrl });
+      state.thumbLab.doneAt = Date.now();
+      rescanThumbAfterUpload(v, opts.newThumbnailDataUrl);
+    } catch (terr) {
+      showToast(`SEO updated; thumbnail failed: ${terr.message}`, 'error');
+    }
+  }
+
+  let commentPosted = false;
+  if (opts.pinnedComment && String(opts.pinnedComment).trim()) {
+    try {
+      const cRes = await fetch('https://www.googleapis.com/youtube/v3/commentThreads?part=snippet', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ snippet: { videoId: v.id, topLevelComment: { snippet: { textOriginal: String(opts.pinnedComment).trim() } } } })
+      });
+      if (cRes.ok) commentPosted = true;
+      else showToast(`Updated — comment failed (${cRes.status})`, 'info');
+    } catch (ce) {}
+  }
+
+  v.title = ytSnippet?.title || safeTitle;
+  v.optimizedTitle = v.title;
+  v.description = ytSnippet?.description ?? safeDesc;
+  v.optimizedDescription = v.description;
+  v.tags = Array.isArray(ytSnippet?.tags) ? [...ytSnippet.tags] : [...safeTags];
+  v.optimizedTags = [...v.tags];
+  v.hashtags = [...(v.optimizedHashtags || [])];
+  const seoAuditAfter = auditSeoMetadata(v.title, v.description, v.tags);
+  v.healthScore = Math.max(computeVidIqSeoScore(v).total, seoAuditAfter.overall);
+
+  const seoPassed = seoUpdatedNow || seoAuditAfter.overall >= 68;
+  const thumbPassed = thumbUpdatedNow || v.thumbAudit?.verdict === 'strong';
+  const allFixed = Boolean(seoPassed && thumbPassed);
+  const liveChanged = seoUpdatedNow || thumbUpdatedNow;
+  if (liveChanged) {
+    // Every live change is tracked for 14 days — SEO-only and thumbnail-only too.
+    const fixLabel = seoUpdatedNow && thumbUpdatedNow ? 'SEO + Thumbnail' : seoUpdatedNow ? 'SEO' : 'Thumbnail';
+    recordVideoFixInHistory(v, fixLabel, beforeSnap, { liveVerified: true, seoFixed: seoUpdatedNow, thumbFixed: thumbUpdatedNow || v.thumbAudit?.verdict === 'strong' });
+    v.applied = true;
+    v.status = 'healthy';
+    v.lastEditedAt = new Date().toISOString();
+    v.issues = [`Live ${fixLabel} ✓`, `SEO ${v.healthScore}/100`];
+    showToast(`✅ ${fixLabel} updated — 14-day tracking started${thumbPassed ? '' : ' (thumbnail is weak)'}`);
+    waNotifyChange(`🛠 ${fixLabel} updated live\n🎬 ${v.title.slice(0, 90)}\nSEO ${v.healthScore}/100 · 14-day tracking`);
+  }
+  state.seoPushSuccess = {
+    videoId: v.id,
+    videoTitle: v.title,
+    liveUpdated: true,
+    ytUrl: v.type === 'Short' ? `https://www.youtube.com/shorts/${v.id}` : `https://www.youtube.com/watch?v=${v.id}`,
+    message: liveChanged
+      ? `✅ Live Fix Verified! SEO${thumbUpdatedNow ? ' + Thumbnail' : ''}${commentPosted ? ' + Comment' : ''} YouTube पर अपडेट होकर 14-दिन मॉनिटरिंग में जुड़ गया।`
+      : `✅ Comment posted`,
+    time: new Date().toLocaleTimeString(),
+    at: Date.now()
+  };
+  saveState();
+  addLog('SEO Surgeon', `Live fix on "${v.title.slice(0, 32)}..." — 14d tracking`, 'emerald');
+  renderAll();
+  return liveChanged;
+}
+
+async function openFixReviewModal(videoId) {
+  const v = state.videos.find(x => x.id === videoId);
+  if (!v) return;
+  const fixLock = getVideoFixLock(v);
+  if (fixLock.locked) { showToast(`${fixLock.reason} — skipped`, 'info'); return; }
+  state.selectedVideoId = v.id;
+  let pendingThumbDataUrl = null;
+
+  const isOAuthLive = Boolean(state.oauth.connected && state.oauth.accessToken);
+  const hasAiKeys = getActiveProviders().length > 0;
+  const needGenerate = (String(v.optimizedTitle || '').trim() === String(v.title || '').trim())
+    || (String(v.optimizedDescription || '').trim() === String(v.description || '').trim())
+    || ((v.optimizedTags || []).length < 5);
+
+  const renderThumbGateHtml = () => {
+    const aud = v.thumbAudit;
+    if (pendingThumbDataUrl) {
+      return `<span class="text-[11px] font-bold text-emerald-700">✅ New thumbnail attached — goes live on Push</span>`;
+    }
+    if (!aud) {
+      return `<span class="text-[11px] font-bold text-amber-800">⏳ Checking thumbnail…</span>`;
+    }
+    if (aud.verdict === 'strong') {
+      return `<span class="text-[11px] font-bold text-emerald-700">✅ Thumbnail strong (${aud.score}/100)</span>`;
+    }
+    return `<span class="text-[11px] font-bold text-crimson">⚠️ Weak thumbnail (${aud.score}/100): ${escapeHtml((aud.weaknesses || [])[0] || 'Low CTR')}</span>`;
+  };
+
+  openModal(`Review Fix — ${v.title.slice(0, 38)}`, `
+    <div class="space-y-3 text-xs">
+      <div class="p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${isOAuthLive ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-red-50 border-red-200 text-crimson'}">
+        <span class="font-bold">${isOAuthLive ? '🟢 Connected — changes go live on Confirm' : '🔴 Not connected'}</span>
+        ${!isOAuthLive ? `<button type="button" id="revConnectOauthBtn" class="px-2.5 py-1 rounded-lg bg-crimson text-white text-[11px] font-bold shrink-0">⚡ Connect OAuth</button>` : ''}
+      </div>
+
+      <div id="revAiStatusBar" class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap items-center justify-between gap-2">
+        <span id="revAiStatusText" class="text-[11px] font-semibold text-ink">${needGenerate ? (hasAiKeys ? '⏳ Generating drafts…' : '⚠️ No AI key — edit manually') : '✨ Review changes below'}</span>
+        <button type="button" id="revRegenFixBtn" class="px-2.5 py-1 rounded-lg bg-ink text-white text-[10px] font-bold shrink-0">✨ AI Generate Fix</button>
+      </div>
+
+      <!-- THUMBNAIL COMPLETE-FIX GATE -->
+      <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold text-ink">1. Thumbnail Status (Complete Fix Gate)</span>
+          <div class="flex gap-1.5">
+            <button type="button" id="revCheckThumbBtn" class="px-2 py-0.5 rounded-lg bg-white border border-warmborder text-[10px] font-bold hover:border-ink">🔬 Re-Check</button>
+            <button type="button" id="revGoThumbLabBtn" class="px-2 py-0.5 rounded-lg bg-ink text-white text-[10px] font-bold">🎨 Thumbnail Lab</button>
+          </div>
+        </div>
+        <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <img id="revThumbPreviewImg" src="${escapeHtml(v.thumbUrl || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`)}" class="w-28 aspect-video rounded-lg object-cover bg-black border border-warmborder shrink-0" />
+          <div class="flex-1 space-y-1.5">
+            <div id="revThumbGateText">${renderThumbGateHtml()}</div>
+            <label class="inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-warmborder hover:border-crimson text-[10px] font-bold text-ink">
+              + Attach New Thumbnail Image (Direct Upload to YT)
+              <input id="revThumbUploadIn" type="file" accept="image/*" class="hidden" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-2.5 rounded-xl bg-stone-50 border border-warmborder space-y-1">
+        <div class="text-[10px] font-bold uppercase text-muted">Old Title on YouTube</div>
+        <div class="text-xs text-muted line-through">${escapeHtml(v.title)}</div>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-[11px] font-bold text-ink">2. New Title Going to YouTube</label>
+          <span id="revTitleBadge" class="text-[10px] font-bold text-emerald-700"></span>
+        </div>
+        <input id="revNewTitleIn" type="text" value="${escapeHtml(v.optimizedTitle || v.title)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-bold focus:outline-none focus:border-ink" />
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-[11px] font-bold text-ink">3. New Description Going to YouTube</label>
+          <span id="revDescBadge" class="text-[10px] font-bold text-emerald-700"></span>
+        </div>
+        <textarea id="revNewDescIn" rows="4" class="w-full p-2.5 rounded-xl border border-warmborder text-xs leading-relaxed focus:outline-none focus:border-ink">${escapeHtml(v.optimizedDescription || v.description || '')}</textarea>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-[11px] font-bold text-ink">4. New Tags &amp; Live Tag Ranking</label>
+          <span id="revTagsStats" class="text-[10px] font-bold text-muted"></span>
+        </div>
+        <input id="revNewTagsIn" type="text" value="${escapeHtml((v.optimizedTags || v.tags || []).join(', '))}" placeholder="Comma-separated YouTube search tags..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+        <div id="revRankedTagsGrid" class="flex flex-wrap gap-1.5 mt-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder max-h-28 overflow-y-auto"></div>
+      </div>
+
+      <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
+        <label class="flex items-center gap-2 text-[11px] font-bold text-ink cursor-pointer">
+          <input id="revIncludeCommentCb" type="checkbox" class="rounded" />
+          5. Also Post Engaging Comment on YouTube Video (Optional)
+        </label>
+        <textarea id="revCommentIn" rows="2" placeholder="Optional engaging question / pinned comment draft..." class="w-full p-2 rounded-lg bg-white border border-warmborder text-xs">${escapeHtml(v.proposedComment || '')}</textarea>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-warmborder">
+        <span id="revOverallScoreBadge" class="text-xs font-extrabold text-emerald-700"></span>
+        <div class="flex gap-2">
+          <button type="button" id="revCancelBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200">Cancel</button>
+          <button type="button" id="revConfirmPushBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">✅ Push to YouTube</button>
+        </div>
+      </div>
+    </div>
+  `);
+
+  const refreshReviewBadges = () => {
+    const tVal = document.getElementById('revNewTitleIn')?.value || '';
+    const dVal = document.getElementById('revNewDescIn')?.value || '';
+    const tagsArr = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+    const aud = auditSeoMetadata(tVal, dVal, tagsArr);
+    const tb = document.getElementById('revTitleBadge');
+    if (tb) tb.textContent = `${aud.titleVerdict} ${aud.titleScore}/100`;
+    const db = document.getElementById('revDescBadge');
+    if (db) db.textContent = aud.descPassed ? `Passed ✓ (${aud.descScore}/100)` : `${aud.descScore}/100 · ${aud.descMissing.length} missing`;
+    const ts = document.getElementById('revTagsStats');
+    if (ts) ts.textContent = `${aud.tagCount} Tags • ${aud.tagChars}/500 chars`;
+    const ob = document.getElementById('revOverallScoreBadge');
+    if (ob) ob.textContent = `Overall SEO Score: ${aud.overall}/100`;
+    const grid = document.getElementById('revRankedTagsGrid');
+    if (grid) {
+      grid.innerHTML = aud.rankedTags.length ? aud.rankedTags.map(rt => renderRankedTagPill(rt, true)).join('') : '<span class="text-[11px] text-muted">No tags yet</span>';
+      grid.querySelectorAll('.drop-seo-tag-btn').forEach(dbtn => {
+        dbtn.addEventListener('click', () => {
+          const dropVal = dbtn.getAttribute('data-drop-seo-tag');
+          const inp = document.getElementById('revNewTagsIn');
+          if (!inp) return;
+          inp.value = inp.value.split(',').map(s => s.trim()).filter(x => x && x !== dropVal).join(', ');
+          refreshReviewBadges();
+        });
+      });
+    }
+  };
+  refreshReviewBadges();
+
+  ['revNewTitleIn', 'revNewDescIn', 'revNewTagsIn'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', refreshReviewBadges);
+  });
+  document.getElementById('revCancelBtn')?.addEventListener('click', closeModal);
+  document.getElementById('revConnectOauthBtn')?.addEventListener('click', () => {
+    triggerGoogleOAuthConnect({ fastReconnect: false, autoSync: false, keepCurrentTab: true });
+  });
+  document.getElementById('revGoThumbLabBtn')?.addEventListener('click', () => handoffVideoToThumbnailLab(v));
+  document.getElementById('revThumbUploadIn')?.addEventListener('change', e => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = ev => {
+      pendingThumbDataUrl = ev.target.result;
+      const pImg = document.getElementById('revThumbPreviewImg');
+      if (pImg) pImg.src = pendingThumbDataUrl;
+      const gateEl = document.getElementById('revThumbGateText');
+      if (gateEl) gateEl.innerHTML = renderThumbGateHtml();
+    };
+    r.readAsDataURL(f);
+  });
+
+  const runThumbAuditInModal = async () => {
+    await inspectVideoThumbnailWithVision(v);
+    const gateEl = document.getElementById('revThumbGateText');
+    if (gateEl) gateEl.innerHTML = renderThumbGateHtml();
+  };
+  document.getElementById('revCheckThumbBtn')?.addEventListener('click', () => {
+    const b = document.getElementById('revCheckThumbBtn');
+    withButtonLoading(b, 'Checking...', runThumbAuditInModal);
+  });
+  if (!v.thumbAudit) runThumbAuditInModal();
+
+  const runAiDraftInModal = async () => {
+    const stTxt = document.getElementById('revAiStatusText');
+    if (!getActiveProviders().length) {
+      if (stTxt) stTxt.textContent = '⚠️ No AI key — add one in AI Pool or edit manually';
+      return;
+    }
+    if (stTxt) stTxt.textContent = '⏳ Generating title, description, tags & comment…';
+    const curT = document.getElementById('revNewTitleIn')?.value || v.title || '';
+    const curD = document.getElementById('revNewDescIn')?.value || v.description || '';
+    const curTg = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+    const { systemPrompt, userPrompt } = buildProSeoPrompts(v, curT, curD, curTg.length ? curTg : (v.tags || []), false);
+    const res = await runMasterAI({
+      taskType: 'seo',
+      systemPrompt,
+      userPrompt,
+      demoFallbackFn: () => '{}'
+    });
+    try {
+      const parsed = extractJsonFromAI(res.text);
+      if (parsed.title && document.getElementById('revNewTitleIn')) {
+        document.getElementById('revNewTitleIn').value = String(parsed.title).replace(/\*{2,}/g, '').trim().slice(0, 98);
+      }
+      if (parsed.description && document.getElementById('revNewDescIn')) {
+        document.getElementById('revNewDescIn').value = mergeChannelKitIntoDescription(parsed.description, v.description || curD);
+      }
+      if (Array.isArray(parsed.tags) && parsed.tags.length && document.getElementById('revNewTagsIn')) {
+        document.getElementById('revNewTagsIn').value = trimTagsForYouTube(parsed.tags, 480, 15).join(', ');
+      }
+      if (parsed.comment && document.getElementById('revCommentIn')) {
+        document.getElementById('revCommentIn').value = String(parsed.comment).replace(/\*{2,}/g, '').trim();
+      }
+      if (stTxt) stTxt.textContent = `✅ Draft ready (${res.providerUsed}) — review, then Confirm`;
+      refreshReviewBadges();
+    } catch (e) {
+      if (stTxt) stTxt.textContent = `⚠️ Incomplete AI reply (${res.providerUsed}) — regenerate`;
+    }
+  };
+
+  document.getElementById('revRegenFixBtn')?.addEventListener('click', () => {
+    const b = document.getElementById('revRegenFixBtn');
+    withButtonLoading(b, 'Generating...', runAiDraftInModal);
+  });
+  if (needGenerate && hasAiKeys) runAiDraftInModal();
+
+  document.getElementById('revConfirmPushBtn')?.addEventListener('click', () => {
+    const pushBtn = document.getElementById('revConfirmPushBtn');
+    withButtonLoading(pushBtn, 'Pushing to YT...', async () => {
+      if (v.thumbAudit?.verdict === 'weak' && !pendingThumbDataUrl) {
+        showToast('⚠️ Weak thumbnail — attach a new one', 'error');
+        return;
+      }
+      v.optimizedTitle = (document.getElementById('revNewTitleIn')?.value || '').trim() || v.title;
+      v.optimizedDescription = (document.getElementById('revNewDescIn')?.value || '').trim();
+      v.optimizedTags = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+      const incComment = Boolean(document.getElementById('revIncludeCommentCb')?.checked);
+      const commentTxt = incComment ? (document.getElementById('revCommentIn')?.value || '').trim() : '';
+      v.proposedComment = document.getElementById('revCommentIn')?.value || '';
+      const ok = await applyFixToYouTube(v.id, { pinnedComment: commentTxt, newThumbnailDataUrl: pendingThumbDataUrl });
+      if (ok) closeModal();
+    });
+  });
+}
+
+// ============================================================================
+// DOWNLOADABLE 24/7 GITHUB ACTIONS & PC FFMPEG AUTO-CLIPPER GENERATORS
+// ============================================================================
+function generateAutoClipperPython(video) {
+  const keepClips = (video.clips || []).filter(c => c.kind !== 'cut');
+  const outDirEsc = (state.clipperLab?.outputDir || 'D:\\SSIRO_Clips').replace(/\\/g, '\\\\');
+  const clipLines = keepClips.map((c, idx) =>
+    `    {"name": "clip_${idx + 1}_${c.kind}.mp4", "start": "${c.start}", "end": "${c.end}", "vertical_short": ${c.kind === 'short' ? 'True' : 'False'}},`
+  ).join('\n');
+  return `#!/usr/bin/env python3
+"""
+SSIRO YT OS — 1-Click Local FFmpeg Auto-Clipper + <90MB Gemini-Safe Compressor
+Video: ${video.title}
+Output Folder: ${outDirEsc}
+Usage:
+  1. Cut from Local File: python ssiro_auto_clipper.py "your_video.mp4"
+  2. Cut from YouTube URL: python ssiro_auto_clipper.py --url "${(state.clipperLab?.sourceUrl || 'https://www.youtube.com/watch?v=VIDEO_ID').replace(/"/g, '')}"
+  3. Clean Drive Folder  : python ssiro_auto_clipper.py --clean
+"""
+import os, sys, shutil, subprocess, urllib.parse
+try:
+    import requests
+except Exception:
+    requests = None
+
+OUT_DIR = r"${outDirEsc}"
+TARGET_MAX_MB = 88.0  # Safe margin under Gemini's 100 MB limit
+CLIPS = [
+${clipLines}
+]
+
+def to_sec(ts):
+    parts = [int(p) for p in str(ts).split(":")]
+    if len(parts) == 3:
+        return parts[0]*3600 + parts[1]*60 + parts[2]
+    if len(parts) == 2:
+        return parts[0]*60 + parts[1]
+    return parts[0]
+
+def export_gemini_safe(raw_path, gemini_path, dur_sec, is_vertical):
+    # Dynamic bitrate math: keep crisp 96k audio + allocate remaining MB to sharp 720p video
+    total_kbps = (TARGET_MAX_MB * 8192.0) / max(dur_sec, 10)
+    audio_kbps = 96
+    video_kbps = max(240, min(3500, int(total_kbps - audio_kbps)))
+    scale_filter = "crop=ih*9/16:ih,scale=720:1280" if is_vertical else "scale=-2:720"
+    studio_af = (
+        "highpass=f=60,afftdn=nf=-25,"
+        "equalizer=f=110:t=q:w=1.1:g=4.0,"
+        "equalizer=f=300:t=q:w=1.4:g=-2.5,"
+        "equalizer=f=3200:t=q:w=1.2:g=3.0,"
+        "equalizer=f=8500:t=q:w=1.4:g=2.2,"
+        "acompressor=threshold=-16dB:ratio=2.5:attack=10:release=140:makeup=2,"
+        "alimiter=limit=0.92,loudnorm=I=-14:TP=-1.0:LRA=9"
+    )
+    cmd = [
+        "ffmpeg", "-y", "-i", raw_path,
+        "-vf", scale_filter,
+        "-af", studio_af,
+        "-c:v", "libx264", "-preset", "slow",
+        "-b:v", f"{video_kbps}k", "-maxrate", f"{int(video_kbps*1.25)}k", "-bufsize", f"{video_kbps*2}k",
+        "-c:a", "aac", "-b:a", f"{audio_kbps}k",
+        "-movflags", "+faststart",
+        gemini_path
+    ]
+    subprocess.run(cmd, check=True)
+
+def send_telegram_alert(message_text):
+    bot_token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+    if not bot_token or not chat_id: return False
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                          json={"chat_id": chat_id, "text": str(message_text)[:3900], "disable_web_page_preview": True}, timeout=15)
+        return r.ok
+    except Exception:
+        return False
+
+def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "--clean":
+        if os.path.exists(OUT_DIR):
+            shutil.rmtree(OUT_DIR)
+            os.makedirs(OUT_DIR, exist_ok=True)
+            print("Cleaned & refreshed folder:", OUT_DIR)
+        else:
+            print("Folder already clean:", OUT_DIR)
+        return
+    if len(sys.argv) < 2:
+        print("Usage: python ssiro_auto_clipper.py <video.mp4> | --url <youtube_url> | --clean")
+        sys.exit(1)
+    os.makedirs(OUT_DIR, exist_ok=True)
+    if sys.argv[1] == "--url" and len(sys.argv) >= 3:
+        yt_url = sys.argv[2].strip()
+        p = urllib.parse.urlparse(yt_url)
+        if p.scheme not in ("http", "https") or (p.hostname or "").lower() not in {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com"}:
+            print("Invalid YouTube URL")
+            sys.exit(1)
+        src = os.path.join(OUT_DIR, "_downloaded_source.mp4")
+        print("Downloading video via yt-dlp from:", yt_url)
+        subprocess.run(["yt-dlp", "-f", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best", "-o", src, "--", yt_url], check=True)
+    else:
+        src = sys.argv[1]
+    os.makedirs(OUT_DIR, exist_ok=True)
+    for c in CLIPS:
+        raw_path = os.path.join(OUT_DIR, c["name"])
+        cmd = ["ffmpeg", "-y", "-ss", c["start"], "-to", c["end"], "-i", src]
+        if c["vertical_short"]:
+            cmd += ["-vf", "crop=ih*9/16:ih,scale=1080:1920", "-c:v", "libx264", "-preset", "fast", "-c:a", "aac"]
+        else:
+            cmd += ["-c", "copy"]
+        cmd.append(raw_path)
+        print("Exporting Master Cut:", raw_path)
+        subprocess.run(cmd, check=True)
+
+        size_mb = os.path.getsize(raw_path) / (1024 * 1024)
+        dur_sec = max(10, to_sec(c["end"]) - to_sec(c["start"]))
+        if size_mb > TARGET_MAX_MB:
+            gem_path = raw_path.replace(".mp4", "_gemini_under90MB.mp4")
+            print(f"File is {size_mb:.1f} MB (>88 MB). Creating sharp <90MB Gemini-ready copy: {gem_path}")
+            export_gemini_safe(raw_path, gem_path, dur_sec, c["vertical_short"])
+        else:
+            print(f"Already {size_mb:.1f} MB (<90 MB) — ready for Gemini upload!")
+    print("Done! All clips saved inside:", OUT_DIR)
+
+if __name__ == "__main__":
+    main()
+`;
+}
+
+function generateCleanupBat(outputDir) {
+  const safeDir = (outputDir || 'D:\\SSIRO_Clips').trim();
+  return `@echo off
+echo Cleaning SSIRO YT OS Exported Clips Folder: "${safeDir}"
+if exist "${safeDir}" (
+  rmdir /s /q "${safeDir}"
+  mkdir "${safeDir}"
+  echo Done! Drive folder is neat and clean.
+) else (
+  echo Folder already clean.
+)
+pause
+`;
+}
+
+function generateGithubWorkflowYaml() {
+  return `name: SSIRO YT OS 24x7 YouTube Agent
+
+on:
+  schedule:
+    - cron: '0 */${state.scheduleHours} * * *'   # Runs automatically every ${state.scheduleHours} hours (Free)
+  workflow_dispatch:
+
+jobs:
+  ssiro-yt-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Restore Daily Cap & 14-Day Cooldown State
+        uses: actions/cache@v4
+        with:
+          path: ssiro_daily_state.json
+          key: ssiro-state-\${{ github.run_id }}
+          restore-keys: |
+            ssiro-state-
+
+      - name: Install Dependencies
+        run: pip install requests google-auth google-auth-oauthlib google-api-python-client youtube-transcript-api
+
+      - name: Run 24x7 SSIRO YT Agent
+        env:
+          YT_CLIENT_ID: \${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: \${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: \${{ secrets.YT_REFRESH_TOKEN }}
+          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: \${{ secrets.GROQ_API_KEY }}
+          NVIDIA_API_KEY: \${{ secrets.NVIDIA_API_KEY }}
+          OPENROUTER_API_KEY: \${{ secrets.OPENROUTER_API_KEY }}
+          TELEGRAM_BOT_TOKEN: \${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: \${{ secrets.TELEGRAM_CHAT_ID }}
+          AUTO_PILOT_MODE: "${state.autopilot ? 'true' : 'false'}"
+          DAILY_SAFE_CAP: "${state.dailySafeCap}"
+        run: python ssiro_yt_agent.py
+
+      - name: Upload Audit Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ssiro-audit-report
+          path: |
+            ssiro_audit_report.json
+            ssiro_daily_state.json
+          if-no-files-found: ignore
+`;
+}
+
+function generateGithubAgentPython() {
+  return `#!/usr/bin/env python3
+"""SSIRO YT OS — 24/7 Autonomous YouTube Agent (GitHub Actions Worker)"""
+import datetime, json, os, re, requests
+from google.oauth2.credentials import Credentials
+from googleapiclient.discovery import build
+
+try:
+    from youtube_transcript_api import YouTubeTranscriptApi
+except Exception:
+    YouTubeTranscriptApi = None
+
+STATE_PATH = "ssiro_daily_state.json"
+PROVIDERS = [
+    ("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.5-flash", os.getenv("GEMINI_API_KEY")),
+    ("Groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile", os.getenv("GROQ_API_KEY")),
+    ("NVIDIA", "https://integrate.api.nvidia.com/v1/chat/completions", "meta/llama-3.3-70b-instruct", os.getenv("NVIDIA_API_KEY")),
+    ("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free", os.getenv("OPENROUTER_API_KEY")),
+]
+
+def load_daily_state():
+    if os.path.exists(STATE_PATH):
+        try:
+            with open(STATE_PATH, "r", encoding="utf-8") as f:
+                d = json.load(f)
+                if isinstance(d, dict): return d
+        except Exception: pass
+    return {"edited_videos": {}, "daily_counts": {}}
+
+def save_daily_state(st):
+    with open(STATE_PATH, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False, indent=2)
+
+def fetch_transcript_excerpt(video_id):
+    if not YouTubeTranscriptApi: return ""
+    try:
+        items = YouTubeTranscriptApi.get_transcript(video_id, languages=["hi", "en"])
+        return " ".join(x.get("text", "") for x in items)[:1500]
+    except Exception: return ""
+
+def trim_tags_to_youtube_limit(tags, max_total_chars=450, max_count=15):
+    clean, total = [], 0
+    for t in tags or []:
+        t_str = str(t).strip()[:30]
+        if not t_str or t_str in clean: continue
+        if total + len(t_str) + 2 > max_total_chars or len(clean) >= max_count: break
+        clean.append(t_str); total += len(t_str) + 2
+    return clean
+
+def extract_json_object(raw_text):
+    m = re.search(r"\\{[\\s\\S]*\\}", raw_text or "")
+    if not m: raise ValueError("Invalid JSON")
+    return json.loads(m.group(0))
+
+def ask_master_ai(prompt):
+    for name, url, model, key in PROVIDERS:
+        if not key: continue
+        try:
+            r = requests.post(url, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                              json={"model": model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.6}, timeout=45)
+            r.raise_for_status()
+            return r.json()["choices"][0]["message"]["content"]
+        except Exception as e:
+            print(f"[Fallback] {name} failed: {e}")
+    raise RuntimeError("No active AI provider succeeded.")
+
+def get_youtube_service():
+    creds = Credentials(
+        token=None, refresh_token=os.environ["YT_REFRESH_TOKEN"],
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=os.environ["YT_CLIENT_ID"], client_secret=os.environ["YT_CLIENT_SECRET"],
+        scopes=["https://www.googleapis.com/auth/youtube.force-ssl"]
+    )
+    return build("youtube", "v3", credentials=creds)
+
+def send_telegram_alert(message_text):
+    bot_token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+    if not bot_token or not chat_id: return False
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                          json={"chat_id": chat_id, "text": str(message_text)[:3900], "disable_web_page_preview": True}, timeout=15)
+        return r.ok
+    except Exception:
+        return False
+
+def main():
+    yt = get_youtube_service()
+    auto_pilot = os.getenv("AUTO_PILOT_MODE", "false").lower() == "true"
+    daily_cap = max(1, int(os.getenv("DAILY_SAFE_CAP", "4")))
+    today_key = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    daily_state = load_daily_state()
+    edited_today = int(daily_state["daily_counts"].get(today_key, 0))
+    ch = yt.channels().list(part="contentDetails", mine=True).execute()
+    uploads_id = ch["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    pl_items = yt.playlistItems().list(part="snippet", playlistId=uploads_id, maxResults=15).execute().get("items", [])
+    vid_ids = [it["snippet"]["resourceId"]["videoId"] for it in pl_items if it.get("snippet", {}).get("resourceId", {}).get("videoId")]
+    if not vid_ids: return
+    videos = yt.videos().list(part="snippet,statistics", id=",".join(vid_ids[:50])).execute().get("items", [])
+    avg_views = sum(int(v.get("statistics", {}).get("viewCount", 0)) for v in videos) / max(1, len(videos))
+    report, updated = [], 0
+    for v in videos:
+        vid_id = v["id"]; sn = v.get("snippet", {}); title = sn.get("title", ""); desc = sn.get("description", "")
+        tags = sn.get("tags", []); category_id = sn.get("categoryId", "27"); views = int(v.get("statistics", {}).get("viewCount", 0))
+        try: age_hrs = (now_utc - datetime.datetime.fromisoformat(sn.get("publishedAt", "").replace("Z", "+00:00"))).total_seconds() / 3600.0
+        except Exception: age_hrs = 72.0
+        last_edit_iso = daily_state["edited_videos"].get(vid_id)
+        if last_edit_iso and (now_utc - datetime.datetime.fromisoformat(last_edit_iso)).total_seconds() / 86400.0 < 14: continue
+        if age_hrs < 24 or (views >= avg_views * 1.15 and len(title) >= 35 and len(desc) >= 150 and len(tags) >= 5): continue
+        if len(desc) < 150 or len(title) < 35 or len(tags) < 5:
+            suggestion = ask_master_ai(
+                f"Optimize this YouTube video in Hindi/Hinglish STRICT JSON ONLY (keys: title, description, tags). "
+                f"Title rule: punchy high-CTR (45-85 chars), add max 1 sharp contextual symbol ONLY when high-impact/investigative (e.g. 🔍, ⚠️, 📜, ⚡, ⚔️) — NEVER smiley emojis or markdown **. "
+                f"Description rule: clean scannable YouTube sections using UI symbols (🔍 Hook, 📌 Key Points, 📜 Proof/Sources, ⏱️ Chapters 00:00, 🔔 Subscribe, 4 #hashtags) — ZERO markdown **. "
+                f"Title: {title} | Desc: {desc[:500]} | Transcript: {fetch_transcript_excerpt(vid_id)}"
+            )
+            report.append({"videoId": vid_id, "oldTitle": title, "aiSuggestion": suggestion})
+            if auto_pilot and (edited_today + updated) < daily_cap:
+                try:
+                    parsed = extract_json_object(suggestion)
+                    yt.videos().update(part="snippet", body={"id": vid_id, "snippet": {"title": str(parsed.get("title") or title)[:98], "description": str(parsed.get("description") or desc)[:4800], "tags": trim_tags_to_youtube_limit(parsed.get("tags") or tags), "categoryId": category_id}}).execute()
+                    updated += 1; daily_state["edited_videos"][vid_id] = now_utc.isoformat(); daily_state["daily_counts"][today_key] = edited_today + updated
+                except Exception as up_err: print(f"[Safe Skip] {vid_id}: {up_err}")
+    save_daily_state(daily_state)
+    with open("ssiro_audit_report.json", "w", encoding="utf-8") as f: json.dump(report, f, ensure_ascii=False, indent=2)
+    summary_msg = f"📊 SSIRO YT OS 24x7 रिपोर्ट ({today_key})\\n• कमज़ोर SEO वीडियो: {len(report)}\\n• आज ऑटो-अपडेट: {updated} ({edited_today + updated}/{daily_cap})"
+    if report or updated: send_telegram_alert(summary_msg)
+    print(f"Audit complete. Flagged {len(report)} videos, Auto-Updated {updated}.")
+
+if __name__ == "__main__":
+    main()
+`;
+}
+
+// ============================================================================
+// CHART MANAGER
+// ============================================================================
+let activeCharts = [];
+function destroyCharts() {
+  activeCharts.forEach(c => { try { c.destroy(); } catch (e) {} });
+  activeCharts = [];
+}
+
+function renderRetentionChart(canvasId, video) {
+  const ctx = document.getElementById(canvasId);
+  if (!ctx) return;
+  const parent = ctx.parentElement;
+  const oldEmpty = parent?.querySelector('.retention-empty-overlay');
+  if (oldEmpty) oldEmpty.remove();
+
+  const curve = Array.isArray(video?.retentionCurve) ? video.retentionCurve : [];
+  if (!curve.length) {
+    if (parent) {
+      const hasToken = Boolean(state.oauth?.connected && state.oauth?.accessToken);
+      const isFetching = Boolean(video?._retentionFetching);
+      const msg = isFetching
+        ? '⏳ Loading retention curve…'
+        : hasToken
+          ? '📊 Retention data not available yet'
+          : '🔒 Sign in to see the retention curve';
+      const overlay = document.createElement('div');
+      overlay.className = 'retention-empty-overlay absolute inset-0 flex flex-col items-center justify-center text-center p-4 rounded-xl bg-[#F7F6F2] border border-dashed border-warmborder gap-2';
+      overlay.innerHTML = `
+        <div class="text-xs font-semibold text-ink max-w-xs leading-relaxed">${msg}</div>
+        ${hasToken && !isFetching ? `<button type="button" class="retry-retention-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition">Retry YouTube Analytics</button>` : ''}
+      `;
+      parent.appendChild(overlay);
+      const retryBtn = overlay.querySelector('.retry-retention-btn');
+      if (retryBtn && video) {
+        retryBtn.addEventListener('click', () => {
+          video._retentionChecked = false;
+          ensureVideoRealRetentionCurve(video, canvasId);
+        });
+      }
+    }
+    return;
+  }
+
+  if (!window.Chart) return;
+  const chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: video.retentionLabels || curve.map((_, i) => `${Math.round((i / Math.max(1, curve.length - 1)) * 100)}%`),
+      datasets: [{
+        label: 'Audience Retention (%)',
+        data: curve,
+        borderColor: '#18181B',
+        borderWidth: 2.2,
+        tension: 0.42,
+        fill: true,
+        backgroundColor: (context) => {
+          const chartArea = context.chart.chartArea;
+          if (!chartArea) return 'rgba(16, 185, 129, 0.12)';
+          const grad = context.chart.ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+          grad.addColorStop(0, 'rgba(16, 185, 129, 0.28)');
+          grad.addColorStop(0.55, 'rgba(245, 158, 11, 0.12)');
+          grad.addColorStop(1, 'rgba(230, 57, 70, 0.18)');
+          return grad;
+        },
+        pointRadius: 3,
+        pointBackgroundColor: curve.map(v => v >= 60 ? '#10B981' : v <= 35 ? '#E63946' : '#D97706'),
+        pointBorderColor: '#FFFFFF',
+        pointBorderWidth: 1.5
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#18181B',
+          titleFont: { size: 11 },
+          bodyFont: { size: 11 },
+          callbacks: { label: (c) => `Retention: ${c.raw}%` }
+        }
+      },
+      scales: {
+        y: { min: 0, max: Math.max(100, ...curve), grid: { color: '#EFECE5' }, ticks: { font: { size: 10 }, color: '#64625D', callback: v => v + '%' } },
+        x: { grid: { display: false }, ticks: { font: { size: 10 }, color: '#64625D', maxTicksLimit: 6 } }
+      }
+    }
+  });
+  activeCharts.push(chart);
+}
+
+async function fetchRealVideoRetentionCurve(videoId, token, publishedAt = '') {
+  if (!videoId || !token || String(videoId).startsWith('vid_')) return null;
+  try {
+    const endD = new Date().toISOString().slice(0, 10);
+    const pubMs = publishedAt ? new Date(publishedAt).getTime() : 0;
+    const fallbackStart = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+    const startD = pubMs && !Number.isNaN(pubMs) ? new Date(pubMs).toISOString().slice(0, 10) : fallbackStart;
+    const url = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=audienceWatchRatio&dimensions=elapsedVideoTimeRatio&filters=video==${encodeURIComponent(videoId)}`;
+    const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const rows = (data.rows || []).slice().sort((a, b) => Number(a[0]) - Number(b[0]));
+    if (!rows.length) return { retentionCurve: [], retentionLabels: [], retentionCurveReal: false };
+    const maxPts = 16;
+    let sampled = rows;
+    if (rows.length > maxPts) {
+      sampled = [];
+      for (let i = 0; i < maxPts; i++) {
+        const idx = Math.round((i / (maxPts - 1)) * (rows.length - 1));
+        sampled.push(rows[idx]);
+      }
+    }
+    const retentionCurve = sampled.map(r => Math.max(0, Math.min(120, Math.round(Number(r[1]) * 1000) / 10)));
+    const retentionLabels = sampled.map(r => `${Math.round(Number(r[0]) * 100)}%`);
+    return { retentionCurve, retentionLabels, retentionCurveReal: true };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function ensureVideoRealRetentionCurve(video, canvasId = '') {
+  if (!video || String(video.id || '').startsWith('vid_')) return false;
+  if (video.retentionCurveReal || video._retentionFetching || video._retentionChecked) return false;
+  const token = state.oauth?.accessToken;
+  if (!token) return false;
+  video._retentionFetching = true;
+  if (canvasId) renderRetentionChart(canvasId, video);
+  const res = await fetchRealVideoRetentionCurve(video.id, token, video.publishedAt);
+  video._retentionFetching = false;
+  video._retentionChecked = true;
+  if (res && res.retentionCurveReal && res.retentionCurve.length) {
+    video.retentionCurve = res.retentionCurve;
+    video.retentionLabels = res.retentionLabels;
+    video.retentionCurveReal = true;
+    const ch = state.savedChannels.find(x => x.id === state.selectedChannel);
+    if (ch && Array.isArray(ch.videos)) {
+      const idx = ch.videos.findIndex(x => x.id === video.id);
+      if (idx >= 0) ch.videos[idx] = video;
+    }
+    saveState();
+  }
+  if (canvasId && document.getElementById(canvasId) && state.selectedVideoId === video.id) {
+    destroyCharts();
+    renderRetentionChart(canvasId, video);
+  }
+  return Boolean(video.retentionCurveReal);
+}
+
+function renderAuditAnalyticsChart(canvasId, dailyRows = []) {
+  const ctx = document.getElementById(canvasId);
+  if (!ctx || !window.Chart || !dailyRows.length) return;
+  const chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: dailyRows.map(r => (r.day || '').slice(5)),
+      datasets: [{
+        label: 'Daily Views',
+        data: dailyRows.map(r => r.views || 0),
+        borderColor: '#E63946',
+        backgroundColor: 'rgba(230, 57, 70, 0.10)',
+        borderWidth: 2,
+        tension: 0.35,
+        fill: true,
+        pointRadius: 2.5,
+        pointBackgroundColor: '#E63946'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#18181B',
+          callbacks: {
+            label: (c) => {
+              const r = dailyRows[c.dataIndex];
+              return `${r.views.toLocaleString()} views • ${Math.round((r.watchMin || 0) / 60)}h watch • +${r.subs || 0} subs`;
+            }
+          }
+        }
+      },
+      scales: {
+        y: { beginAtZero: true, grid: { color: '#EFECE5' }, ticks: { font: { size: 10 }, color: '#64625D' } },
+        x: { grid: { display: false }, ticks: { font: { size: 9 }, color: '#64625D', maxTicksLimit: 7 } }
+      }
+    }
+  });
+  activeCharts.push(chart);
+}
+
+function renderSeoRevenueChart(canvasId, videos, activeVideoId, nicheKey, currency) {
+  const ctx = document.getElementById(canvasId);
+  if (!ctx || !window.Chart || !videos?.length) return;
+  const isInr = currency !== 'USD';
+  const sym = isInr ? '₹' : '$';
+  const sorted = [...videos].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 5);
+  const activeV = videos.find(x => x.id === activeVideoId);
+  if (activeV && !sorted.some(x => x.id === activeV.id)) sorted[sorted.length - 1] = activeV;
+  const labels = sorted.map(x => (x.title || '').slice(0, 16) + ((x.title || '').length > 16 ? '…' : ''));
+  const estVals = sorted.map(x => Number(estimateRealisticVideoRevenue(x, nicheKey, currency).midRev.toFixed(isInr ? 0 : 2)));
+  const bgColors = sorted.map(x => x.id === activeVideoId ? '#E63946' : (x.type === 'Short' ? '#D97706' : '#10B981'));
+  const chart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{ label: `Est. Revenue (${sym})`, data: estVals, backgroundColor: bgColors, borderRadius: 8, maxBarThickness: 32 }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#18181B',
+          callbacks: {
+            label: (c) => {
+              const vid = sorted[c.dataIndex];
+              const est = estimateRealisticVideoRevenue(vid, nicheKey, currency);
+              return `Est: ${sym}${est.minRev.toFixed(isInr ? 0 : 2)}–${sym}${est.maxRev.toFixed(isInr ? 0 : 2)} (${(vid.views || 0).toLocaleString()} views • ${vid.avgRetention || 42}% Ret)`;
+            }
+          }
+        }
+      },
+      scales: {
+        y: { beginAtZero: true, grid: { color: '#EFECE5' }, ticks: { font: { size: 10 }, color: '#64625D', callback: val => sym + val } },
+        x: { grid: { display: false }, ticks: { font: { size: 9 }, color: '#64625D' } }
+      }
+    }
+  });
+  activeCharts.push(chart);
+}
+
+

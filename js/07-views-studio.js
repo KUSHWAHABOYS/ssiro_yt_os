@@ -1,0 +1,2532 @@
+// ============================================================================
+// VIEW 5: AGENTIC 3-SLOT THUMBNAIL STUDIO (3-STEP FLOW, FONT LOCK, EDITABLE A/B/C, FREE PHOTOS)
+// ============================================================================
+function extractWikiSearchKeywords(text, category = 'all') {
+  const raw = String(text || '');
+  const low = raw.toLowerCase();
+  // Priority ordered specific-to-generic entity/topic dictionary (India + World History + Science + Tech + Scenes)
+  const rules = [
+    [/गौतम बुद्ध|बुद्ध|buddha|bodhisattva|gautam buddha/i, 'Gautama Buddha ancient stone sculpture statue'],
+    [/स्तूप|सांची|sanchi|stupa/i, 'Sanchi Stupa Buddhist monument India'],
+    [/नालंदा|nalanda/i, 'Nalanda Mahavihara ancient ruins'],
+    [/तक्षशिला|takshashila|taxila/i, 'Taxila ancient ruins Gandhara'],
+    [/अजंता|एलोरा|ajanta|ellora/i, 'Ajanta Ellora caves rock cut sculpture'],
+    [/अशोक|ashok/i, 'Ashoka Pillar Lion Capital Sarnath inscription'],
+    [/चाणक्य|कौटिल्य|chanakya|kautilya/i, 'Chanakya statue ancient India Maurya'],
+    [/चंद्रगुप्त|chandragupta/i, 'Chandragupta Maurya ancient India coin sculpture'],
+    [/समुद्रगुप्त|samudragupta/i, 'Samudragupta Gupta empire gold coin sculpture'],
+    [/हर्षवर्धन|हर्ष|harshavardhana/i, 'Harshavardhana Kannauj ancient India sculpture'],
+    [/कनिष्क|kanishka/i, 'Kanishka Kushan statue Mathura museum'],
+    [/विक्रमादित्य|vikramaditya/i, 'Vikramaditya ancient India Ujjain coin sculpture'],
+    [/कृष्णदेवराय|krishnadevaraya/i, 'Krishnadevaraya Vijayanagara Hampi statue'],
+    [/पृथ्वीराज|prithviraj/i, 'Prithviraj Chauhan portrait painting statue'],
+    [/अकबर|akbar/i, 'Emperor Akbar Mughal miniature painting portrait'],
+    [/बाबर|babur/i, 'Emperor Babur Mughal miniature portrait'],
+    [/औरंगज़ेब|औरंगजेब|aurangzeb/i, 'Emperor Aurangzeb Mughal portrait painting'],
+    [/शाहजहाँ|शाहजहां|shah jahan/i, 'Emperor Shah Jahan Mughal portrait painting'],
+    [/पोरस|porus/i, 'King Porus Alexander battle Hydaspes painting'],
+    [/सिकंदर|alexander/i, 'Alexander the Great bust statue mosaic'],
+    [/टीपू|tipu sultan/i, 'Tipu Sultan Mysore historical portrait'],
+    [/लक्ष्मीबाई|झांसी|lakshmibai|jhansi/i, 'Rani Lakshmibai of Jhansi historical portrait'],
+    [/चोल|राजराज|राजेंद्र|chola|rajaraja/i, 'Chola bronze sculpture Brihadisvara temple'],
+    [/बिंबिसार|अजातशत्रु|bimbisara|ajatashatru/i, 'Magadha Rajgir ancient India sculpture'],
+    [/महाराणा प्रताप|maharana pratap/i, 'Maharana Pratap portrait painting Mewar'],
+    [/शिवाजी|shivaji/i, 'Chhatrapati Shivaji Maharaj portrait statue'],
+    [/शंकराचार्य|shankaracharya/i, 'Adi Shankaracharya statue sculpture'],
+    [/विवेकानंद|vivekananda/i, 'Swami Vivekananda historical portrait'],
+    [/गांधी|gandhi/i, 'Mahatma Gandhi historical portrait'],
+    [/अंबेडकर|ambedkar/i, 'B R Ambedkar historical portrait'],
+    [/भगत सिंह|bhagat singh/i, 'Bhagat Singh historical portrait'],
+    [/सुभाष|नेताजी|subhas|bose/i, 'Subhas Chandra Bose historical portrait'],
+    [/रामायण|राम|ramayana/i, 'Ramayana ancient manuscript painting'],
+    [/महाभारत|गीता|mahabharata|gita|krishna/i, 'Mahabharata ancient manuscript painting'],
+    [/ऋग्वेद|वेद|vedas|vedic/i, 'Rigveda ancient Sanskrit manuscript'],
+    [/सिंधु|हड़प्पा|मोहनजोदड़ो|indus|harappa|mohenjo/i, 'Mohenjo-daro Indus Valley civilization ruins'],
+    [/कोणार्क|konark/i, 'Konark Sun Temple stone sculpture'],
+    [/हम्पी|hampi/i, 'Hampi stone chariot temple ruins'],
+    [/खजुराहो|khajuraho/i, 'Khajuraho stone temple sculpture'],
+    [/काशी|वाराणसी|varanasi|banaras/i, 'Varanasi Ganga ghats ancient temple'],
+    [/ताजमहल|taj mahal/i, 'Taj Mahal Agra heritage monument'],
+    [/शिलालेख|अभिलेख|inscription/i, 'ancient stone inscription India'],
+    [/ब्राह्मी|brahmi/i, 'Brahmi script ancient inscription'],
+    [/पाली|pali/i, 'Pali Buddhist palm leaf manuscript'],
+    [/संस्कृत|sanskrit/i, 'Sanskrit palm leaf manuscript'],
+    [/मंदिर|temple/i, 'ancient Indian stone temple architecture'],
+    [/मूर्ति|स्कल्पचर|sculpture|statue/i, 'ancient Indian stone sculpture museum'],
+    [/युद्ध|संग्राम|battle|war/i, 'historical battle painting India'],
+    [/रोबोट|automaton|robot/i, 'mechanical automaton gears robot'],
+    [/अंतरिक्ष|ब्लैक होल|space|galaxy|nasa/i, 'deep space galaxy nebula NASA'],
+    [/चाँद|चंद्रयान|moon|chandrayaan/i, 'moon surface crater NASA'],
+    [/डिबेट|बहस|podcast|debate|माइक/i, 'studio microphone podcast broadcast'],
+    [/विज्ञान|science|physics/i, 'science physics laboratory'],
+    [/इतिहास|history|प्राचीन|ancient/i, 'ancient Indian historical monument heritage']
+  ];
+  let base = '';
+  for (const [re, eng] of rules) {
+    if (re.test(raw)) { base = eng; break; }
+  }
+  if (!base) {
+    const ascii = raw.replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(w => w.length > 2).slice(0, 5).join(' ');
+    if (ascii) base = ascii;
+    else {
+      // Preserve Hindi subject keywords (e.g. राजा/सम्राट नाम) so hi.wikipedia.org finds exact entity
+      const hiWords = raw.replace(/[^\u0900-\u097F\s]/g, ' ').trim().split(/\s+/).filter(w => w.length >= 2 && !/^(और|का|की|के|में|से|को|पर|है|था|थे|क्यों|कैसे|क्या|जब|तब|एक|यह|वह|सच|झूठ|कहानी|इतिहास|वीडियो)$/.test(w)).slice(0, 4).join(' ');
+      base = hiWords || 'ancient Indian monument sculpture';
+    }
+  }
+  const catHint = PHOTO_CATEGORY_HINTS[category] || '';
+  if (catHint && !base.toLowerCase().includes(category)) {
+    return `${base} ${catHint.split(' ')[0]}`.trim();
+  }
+  return base;
+}
+
+function autoClassifyTopicClient(text, forceFormat = 'auto', fontOverride = 'auto') {
+  const t = (text || '').toLowerCase();
+  const isDebate = forceFormat === 'debate' || /(debate|vs|versus|डिबेट|बहस|टकराव|कॉलर|मुकाबला|panel)/i.test(t);
+  let niche = 'General / Documentary', subNiche = 'Deep Explainer', font = 'Khand', heritageLock = false, mood = 'High-Curiosity & Clear';
+  let patterns = [
+    'Direct Value Proof: Clean focal subject + bold 2-line benefit headline',
+    'Before vs After Split: Sharp visual contrast showing transformation',
+    'Minimalist Emotion: Expressive face + 3-word punchy hook'
+  ];
+
+  if (/(pali|sanskrit|history|ashok|indus|harappa|temple|archaeolog|ancient|इतिहास|शिलालेख|प्राचीन|मंदिर|वेद|बुद्ध|सिंधु|ब्राह्मी)/i.test(t)) {
+    niche = 'History & Archaeology';
+    subNiche = 'Primary Evidence & Inscriptions';
+    font = isDebate ? 'Teko' : 'Khand';
+    heritageLock = true;
+    mood = 'Investigative & Museum-Safe';
+    patterns = [
+      'Original Artifact / Inscription + Red Zoom Circle + 2-Line Proof Hook',
+      isDebate ? 'Host vs Opponent Split Face-Off + Primary Text Citation' : 'Myth vs Archaeological Fact Split Comparison',
+      'Expressive Host + Glowing Ancient Manuscript + 3-Word Shock Hook'
+    ];
+  } else if (/(religion|sanatan|dharma|gita|ramayan|mahabharat|myth|सनातन|धर्म|शास्त्र|ग्रंथ)/i.test(t)) {
+    niche = 'Religion & Philosophy';
+    subNiche = 'Scriptural Fact-Check';
+    font = 'Rozha One';
+    heritageLock = true;
+    mood = 'Respectful & Authoritative';
+    patterns = [
+      'Sacred Text Page Highlight + Clean Editorial Headline',
+      isDebate ? 'Live Debate Dual-Card Face-Off + Verse Proof' : 'Popular Claim vs Original Shloka Comparison',
+      'Calm Authoritative Portrait + High-Contrast Gold/Ivory Hook'
+    ];
+  } else if (/(tech|ai|phone|laptop|iphone|android|coding|app|software|gadget|टेक|मोबाइल|एआई)/i.test(t)) {
+    niche = 'Tech & AI';
+    subNiche = 'Review / Comparison / AI Workflow';
+    font = 'Poppins';
+    mood = 'Crisp Studio & Spec-Driven';
+    patterns = [
+      'Clean Product Macro Shot + 1 Shocking Number/Price Tag',
+      'Side-by-Side Device/Tool Comparison (Winner Green vs Loser Red)',
+      'Real-World Test Result + Minimalist 2-Word Verdict'
+    ];
+  } else if (/(science|space|nasa|isro|physics|quantum|black hole|biology|विज्ञान|अंतरिक्ष|ब्लैक होल)/i.test(t)) {
+    niche = 'Science & Space';
+    subNiche = 'Visual Scale & Discovery';
+    font = 'Bebas Neue';
+    mood = 'Awe-Inspiring & Data-Backed';
+    patterns = [
+      'Extreme Scale Contrast (Earth vs Phenomenon) + Glowing Callout',
+      'Before/After Simulation Visual + Clean Scientific Question',
+      'Lab / Telescope Real Photo + Bold 3-Word Curiosity Hook'
+    ];
+  } else if (/(finance|stock|money|tax|business|crypto|nifty|पैसा|शेयर|बिज़नेस)/i.test(t)) {
+    niche = 'Finance & Business';
+    subNiche = 'Wealth & Case Study';
+    font = 'Anton';
+    mood = 'Urgent & Outcome-Focused';
+    patterns = [
+      'Portfolio / Chart Spike (Green/Red) + Exact Rupee/Percent Figure',
+      'Smart vs Mistake Split Layout + Clear Financial Warning',
+      'Clean Portrait + 1 Bold Outcome Number'
+    ];
+  }
+
+  if (fontOverride && fontOverride !== 'auto') font = fontOverride;
+  return { niche, subNiche, format: isDebate ? 'debate' : 'standard', mood, font, heritageLock, patterns };
+}
+
+function buildVariantPromptFromData(vr, topicTitle, factsText, cls, tl) {
+  const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
+  const concept = (tl.concepts && tl.concepts[tl.selectedConceptIdx || 0]) || {
+    num: 1,
+    title: topicTitle,
+    subStyleName: (fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0])?.name || fmtObj.name,
+    whatIsShown: vr.angle || fmtObj.shortDesc
+  };
+  return buildProThumbPrompt(vr, concept, fmtObj, cls, topicTitle, factsText, tl);
+}
+
+function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
+  const cleanTitle = (topicTitle || '').trim() || 'Your Topic';
+  const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
+  const intentObj = getEffectiveThumbIntent(cleanTitle, factsText, tl);
+  const concept = (tl.concepts && tl.concepts[tl.selectedConceptIdx || 0]) || buildFallbackSixConcepts(cleanTitle, factsText, cls, fmtObj, intentObj)[0];
+  const hooksList = tl.hooksPreview || [];
+  const customLocked = String(tl.customLockedHook || '').trim();
+  const lockedIdx = tl.lockedHookIdx ?? 0;
+  const lockedObj = (!customLocked && lockedIdx !== 'all' && hooksList[lockedIdx]) ? hooksList[lockedIdx] : null;
+
+  const pickHook = (i, fallbackHi, fallbackHg, fallbackEn) => {
+    if (customLocked) return { hindi: customLocked, hinglish: customLocked, english: customLocked };
+    if (lockedObj) return { hindi: lockedObj.hindi || fallbackHi, hinglish: lockedObj.hinglish || fallbackHg, english: lockedObj.english || fallbackEn };
+    const slot = hooksList[i];
+    return {
+      hindi: (slot?.hindi) || concept.hookHindi || fallbackHi,
+      hinglish: (slot?.hinglish) || concept.hookHinglish || fallbackHg,
+      english: (slot?.english) || concept.hookEnglish || fallbackEn
+    };
+  };
+
+  const hA = pickHook(0, concept.hookHindi || 'बड़ा प्रमाण?', concept.hookHinglish || 'REAL PROOF?', concept.hookEnglish || 'REAL PROOF?');
+  const hB = pickHook(1, intentObj.id === 'debate' || fmtObj.id === 'debate' ? '1 सवाल | जवाब गायब!' : 'दावा बनाम | असली प्रमाण', 'CLAIM VS | REAL PROOF', 'MYTH VS | REAL FACT');
+  const hC = pickHook(2, concept.hookHindi || 'अनकहा सच?', concept.hookHinglish || 'UNTOLD FACT?', concept.hookEnglish || 'THE UNTOLD TRUTH');
+
+  const specs = [
+    {
+      id: 'A', shortCode: 'A',
+      label: `Variant A — Hero Close-Up & Proof`,
+      angle: `${concept.subStyleName || fmtObj.name}: Hero Close-Up + Primary Proof`,
+      lighting: '-2.5 EV Deep Cobalt-Obsidian backdrop (#071020) + 2px Gold (#FFD700) rim light + spotlight on proof',
+      hooks: hA, activeLang: 'hindi',
+      hindiGuide: {
+        layout: 'दाईं तरफ मुख्य व्यक्ति/चेहरा क्लोज़-अप, बीच में चमकता हुआ मुख्य सबूत, बाईं तरफ गहरे बैकग्राउंड पर बोल्ड टाइटल।',
+        cameraExp: '85mm पोर्ट्रेट लेंस + गहरा जिज्ञासु/चौंकाने वाला भाव (99% असली चेहरा लॉक)।',
+        lightingStyle: 'सब्जेक्ट पर सुनहरी रिम-लाइट और -2.5 EV कोबाल्ट-ब्लैक बैकग्राउंड कंट्रास्ट।'
+      }
+    },
+    {
+      id: 'B', shortCode: 'B',
+      label: (fmtObj.id === 'debate' || intentObj.id === 'debate' || intentObj.id === 'exposing') ? `Variant B — Dual VS Diagonal Split` : `Variant B — 3-Panel Yellow Split`,
+      angle: `3-Panel Yellow Diagonal Split (#FFD700) + 3D Overlap Contrast`,
+      lighting: 'Dual-tone chiaroscuro split: Warm Crimson/Gold Left vs Crisp Emerald/Cyan Spotlight Right',
+      hooks: hB, activeLang: 'hindi',
+      hindiGuide: {
+        layout: 'तिरेछे पीले (#FFD700) डिवाइडर से बंटी स्प्लिट स्क्रीन — एक तरफ दावा/विरोधी और दूसरी तरफ असली प्रमाण + आगे उभरता चेहरा।',
+        cameraExp: 'लो-एंगल 35mm ड्रामाई फ्रेम, तीखी नज़र और पॉइंटिंग जेस्चर।',
+        lightingStyle: 'दो रंगों का तेज़ कंट्रास्ट (गर्म लाल-गोल्ड बनाम ठंडा सियान/एमराल्ड) और साफ़ सेफ़-ज़ोन स्क्रिम।'
+      }
+    },
+    {
+      id: 'C', shortCode: 'C',
+      label: `Variant C — 24mm Cinema Scale & Reveal`,
+      angle: `24mm IMAX Scale Tableau + Foreground Evidence inset`,
+      lighting: 'Volumetric god-rays + deep obsidian shadows + metallic/carved stone micro-detailing',
+      hooks: hC, activeLang: 'hindi',
+      hindiGuide: {
+        layout: 'Netflix/NatGeo पोस्टर जैसी भव्य गहराई — पीछे पूरा दृश्य, कोने में ज़ूम किया हुआ सबूत, ऊपर-बाएँ बोल्ड टाइटल।',
+        cameraExp: '24mm वाइड-एंगल कमांडिंग स्टांस व सिनेमैटिक लाइट किरणें।',
+        lightingStyle: 'ऊपर से आती सुनहरी किरणें (God-Rays) और डीप ऑब्सिडियन परछाई।'
+      }
+    }
+  ];
+
+  return specs.map(vr => {
+    const chosenStr = vr.hooks[vr.activeLang] || vr.hooks.hindi;
+    const { line1, line2 } = splitHookIntoTwoLines(chosenStr);
+    const out = {
+      ...vr,
+      hook1: line1,
+      hook2: tl.lineMode === '1line' ? '' : line2
+    };
+    out.prompt = buildVariantPromptFromData(out, cleanTitle, factsText, cls, tl);
+    return out;
+  });
+}
+
+// ============================================================================
+// BRAND KIT (channel typography) + bundled font files
+// ============================================================================
+const THUMB_FONT_CATALOG = [
+  { id: 'Khand', file: 'fonts/Khand-Bold.ttf', weight: 700, deva: true, note: 'Hindi headline' },
+  { id: 'Teko', file: 'fonts/Teko-Bold.ttf', weight: 700, deva: true, note: 'English / numbers' },
+  { id: 'Rozha One', file: 'fonts/RozhaOne-Regular.ttf', weight: 400, deva: true, note: 'Royal / history' },
+  { id: 'Poppins', file: 'fonts/Poppins-ExtraBold.ttf', weight: 800, deva: true, note: 'Clean modern' },
+  { id: 'Noto Sans Devanagari', file: 'fonts/NotoSansDevanagari-Black.ttf', weight: 900, deva: true, note: 'Safe Hindi' },
+  { id: 'Anton', file: 'fonts/Anton-Regular.ttf', weight: 400, deva: false, note: 'English impact' },
+  { id: 'Bebas Neue', file: 'fonts/BebasNeue-Regular.ttf', weight: 400, deva: false, note: 'English documentary' },
+  { id: 'Montserrat', file: 'fonts/Montserrat-Black.ttf', weight: 900, deva: false, note: 'English bold' },
+  { id: 'Oswald', file: 'fonts/Oswald-Bold.ttf', weight: 700, deva: false, note: 'English condensed' }
+];
+const BRAND_KIT_DEFAULT = { enabled: true, confirmed: false, hindiFont: 'Khand', englishFont: 'Teko', line1Color: '#FFD700', line2Color: '#FFFFFF', strokeColor: '#000000', outline: 'thick', sendFontFile: true };
+function getBrandKit() { return { ...BRAND_KIT_DEFAULT, ...(state.brandKit || {}) }; }
+function fontMeta(id) { return THUMB_FONT_CATALOG.find(f => f.id === id) || THUMB_FONT_CATALOG[0]; }
+const hasDeva = (t) => /[ऀ-ॿ]/.test(String(t || ''));
+function brandFontFor(text) { const bk = getBrandKit(); return hasDeva(text) ? bk.hindiFont : bk.englishFont; }
+// Single font name for places that need one family (prompt text, legacy callers)
+function getThumbFontName(tl = state.thumbLab, cls = null) {
+  const bk = getBrandKit();
+  if (bk.enabled) return bk.hindiFont;
+  return String(cls?.font || tl?.detected?.font || (tl?.selectedFont && tl.selectedFont !== 'auto' ? tl.selectedFont : 'Khand')).replace(' Bold', '').split('/')[0].trim();
+}
+function brandTypographyLine() {
+  const bk = getBrandKit();
+  if (!bk.enabled) return '';
+  const same = bk.hindiFont === bk.englishFont;
+  return same ? `${bk.hindiFont} (all text)` : `${bk.hindiFont} for Hindi/Devanagari words, ${bk.englishFont} for English words and numbers`;
+}
+const __fontFileCache = {};
+async function getFontFileDataUrl(id) {
+  const fm = fontMeta(id);
+  if (__fontFileCache[fm.id]) return __fontFileCache[fm.id];
+  const r = await fetch(fm.file);
+  if (!r.ok) throw new Error(`font ${r.status}`);
+  const buf = await r.arrayBuffer();
+  let bin = ''; const u8 = new Uint8Array(buf);
+  for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  __fontFileCache[fm.id] = `data:font/ttf;base64,${btoa(bin)}`;
+  return __fontFileCache[fm.id];
+}
+// Brand font files (unique) as [{dataUrl, name}] — ready before a send button is pressed
+async function getBrandFontFiles() {
+  const bk = getBrandKit();
+  const ids = [...new Set([bk.hindiFont, bk.englishFont])];
+  const out = [];
+  for (const id of ids) { try { out.push({ dataUrl: await getFontFileDataUrl(id), name: fontMeta(id).file.split('/').pop() }); } catch (e) {} }
+  return out;
+}
+function warmBrandFonts() {
+  const bk = getBrandKit();
+  [bk.hindiFont, bk.englishFont].forEach(id => { getFontFileDataUrl(id).catch(() => {}); try { document.fonts.load(`${fontMeta(id).weight} 60px "${id}"`, 'अआ Aa'); } catch (e) {} });
+}
+
+// ============================================================================
+// REFERENCE LIBRARY — user's favourite / viral thumbnails as design references
+// IndexedDB 'ssiro_refs': store 'refs' (meta + small preview), store 'refImg' (full image)
+// Nothing here is ever deleted automatically.
+// ============================================================================
+const REF_NICHES_DEFAULT = ['History', 'Debate', 'Fact-check', 'Documentary', 'Culture'];
+const REF_NM = { 'इतिहास / पुरातत्व': 'History', 'बहस / Debate': 'Debate', 'धर्म / संस्कृति': 'Culture' };
+const REF_STATE = { loaded: false, loading: null, list: [], full: {}, busy: '', analyzing: false };
+function refDb() {
+  return new Promise((res, rej) => {
+    const rq = indexedDB.open('ssiro_refs', 1);
+    rq.onupgradeneeded = () => { const db = rq.result; if (!db.objectStoreNames.contains('refs')) db.createObjectStore('refs', { keyPath: 'id' }); if (!db.objectStoreNames.contains('refImg')) db.createObjectStore('refImg'); };
+    rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+  });
+}
+async function refTx(stores, mode, fn) {
+  const db = await refDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(stores, mode); let out;
+    Promise.resolve(fn(tx)).then(v => { out = v; });
+    tx.oncomplete = () => { db.close(); res(out); }; tx.onerror = () => { db.close(); rej(tx.error); }; tx.onabort = () => { db.close(); rej(tx.error); };
+  });
+}
+const idbReq = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function loadRefLibrary(force = false) {
+  if (REF_STATE.loaded && !force) return REF_STATE.list;
+  if (REF_STATE.loading) return REF_STATE.loading;
+  REF_STATE.loading = refTx(['refs'], 'readonly', tx => idbReq(tx.objectStore('refs').getAll()))
+    .then(list => { const NM = REF_NM; (list || []).forEach(r => { if (NM[r.niche]) r.niche = NM[r.niche]; if (r.dna && NM[r.dna.niche]) r.dna.niche = NM[r.dna.niche]; }); REF_STATE.list = (list || []).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)); REF_STATE.loaded = true; return REF_STATE.list; })
+    .catch(() => { REF_STATE.loaded = true; return REF_STATE.list; })
+    .finally(() => { REF_STATE.loading = null; });
+  return REF_STATE.loading;
+}
+async function getRefFull(id) {
+  if (REF_STATE.full[id]) return REF_STATE.full[id];
+  const d = await refTx(['refImg'], 'readonly', tx => idbReq(tx.objectStore('refImg').get(id))).catch(() => null);
+  if (d) { REF_STATE.full = { [id]: d, ...Object.fromEntries(Object.entries(REF_STATE.full).slice(0, 4)) }; }
+  return d || null;
+}
+async function saveRef(meta, fullDataUrl) {
+  await refTx(['refs', 'refImg'], 'readwrite', tx => { tx.objectStore('refs').put(meta); if (fullDataUrl) tx.objectStore('refImg').put(fullDataUrl, meta.id); });
+  const i = REF_STATE.list.findIndex(x => x.id === meta.id);
+  if (i >= 0) REF_STATE.list[i] = meta; else REF_STATE.list.unshift(meta);
+}
+async function deleteRefs(ids) {
+  await refTx(['refs', 'refImg'], 'readwrite', tx => { ids.forEach(id => { tx.objectStore('refs').delete(id); tx.objectStore('refImg').delete(id); }); });
+  REF_STATE.list = REF_STATE.list.filter(x => !ids.includes(x.id));
+  ids.forEach(id => { delete REF_STATE.full[id]; });
+  // Remember deleted YouTube refs so Auto-Collect never brings them back
+  const vids = ids.map(id => (id.startsWith('yt_') ? id.slice(3) : '')).filter(Boolean);
+  if (vids.length) state.refDismissed = [...new Set([...(state.refDismissed || []), ...vids])].slice(-600);
+  if (ids.includes(state.thumbLab.refId)) state.thumbLab.refId = '';
+  saveState();
+}
+function imageToJpegDataUrl(src, maxW) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const sc = Math.min(1, maxW / (img.width || maxW));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        resolve({ dataUrl: c.toDataURL('image/jpeg', maxW > 600 ? 0.9 : 0.78), w: img.width, h: img.height });
+      } catch (e) { resolve(null); }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+async function fetchImageAsObjectUrl(url) {
+  try {
+    const r = await fetch(url, { mode: 'cors' });
+    if (r.ok) { const b = await r.blob(); if (b.type.startsWith('image/') && b.size > 2000) return URL.createObjectURL(b); }
+  } catch (e) {}
+  if (state.pcEngine?.connected && state.pcEngine?.pin) {
+    try {
+      const base = (state.pcEngine.url || 'http://127.0.0.1:5050').replace(/\/+$/, '');
+      const pr = await fetch(`${base}/api/image_proxy?url=${encodeURIComponent(url)}`, { headers: { 'X-SSIRO-PIN': state.pcEngine.pin } });
+      if (pr.ok) { const b = await pr.blob(); if (b.size > 2000) return URL.createObjectURL(b); }
+    } catch (e) {}
+  }
+  return url; // last try: <img crossOrigin>
+}
+// Best available YouTube thumbnail: maxres (1280x720) → sd → hq
+async function fetchYtThumbImages(videoId) {
+  for (const q of ['maxresdefault', 'sddefault', 'hqdefault']) {
+    const src = await fetchImageAsObjectUrl(`https://i.ytimg.com/vi/${videoId}/${q}.jpg`);
+    const full = await imageToJpegDataUrl(src, 1280);
+    if (src.startsWith('blob:')) URL.revokeObjectURL(src);
+    if (full && full.w >= 320) {
+      const prev = await imageToJpegDataUrl(full.dataUrl, 360);
+      return { full: full.dataUrl, preview: prev?.dataUrl || full.dataUrl, w: full.w, h: full.h };
+    }
+  }
+  return null;
+}
+function parseYtVideoIds(text) {
+  const ids = new Set();
+  String(text || '').split(/[\s,]+/).forEach(tok => {
+    const m = tok.match(/(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)([\w-]{11})/) || tok.match(/^([\w-]{11})$/);
+    if (m) ids.add(m[1]);
+  });
+  return [...ids];
+}
+async function addYoutubeRefs(videoIds, { source = 'manual', niche = '', meta = {} } = {}) {
+  await loadRefLibrary();
+  const have = new Set(REF_STATE.list.map(r => r.id));
+  const ids = videoIds.filter(id => !have.has(`yt_${id}`));
+  let info = {};
+  if (ids.length && hasYtAccess()) {
+    try { (await ytVideosByIds(ids)).forEach(v => { info[v.id] = v; }); } catch (e) {}
+  }
+  let added = 0, failed = 0;
+  for (const id of ids) {
+    const img = await fetchYtThumbImages(id);
+    if (!img) { failed++; continue; }
+    const v = info[id] || {};
+    await saveRef({
+      id: `yt_${id}`, kind: 'youtube', source, videoId: id,
+      title: v.title || meta[id]?.title || '', channel: v.channel || meta[id]?.channel || '',
+      views: v.views || meta[id]?.views || 0, outlier: meta[id]?.outlier || null,
+      niche: niche || '', preview: img.preview, w: img.w, h: img.h, addedAt: Date.now(), dna: null
+    }, img.full);
+    added++;
+  }
+  return { added, failed, skipped: videoIds.length - ids.length };
+}
+async function addUploadedRefs(files, niche = '') {
+  await loadRefLibrary();
+  let added = 0;
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) continue;
+    const url = URL.createObjectURL(f);
+    const full = await imageToJpegDataUrl(url, 1280);
+    URL.revokeObjectURL(url);
+    if (!full) continue;
+    const prev = await imageToJpegDataUrl(full.dataUrl, 360);
+    await saveRef({ id: `up_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, kind: 'upload', source: 'manual', title: f.name.replace(/\.[^.]+$/, ''), niche, preview: prev?.dataUrl || full.dataUrl, w: full.w, h: full.h, addedAt: Date.now(), dna: null }, full.dataUrl);
+    added++;
+  }
+  return added;
+}
+// Top-performing videos of a channel (views vs that channel's median)
+async function channelOutlierVideos(channelInput, limit = 6) {
+  const ch = typeof channelInput === 'string' ? await resolveCompetitorChannel(channelInput) : channelInput;
+  const pl = await ytApiGet('playlistItems', { part: 'contentDetails', playlistId: ch.uploads, maxResults: 50 });
+  const vids = await ytVideosByIds((pl.items || []).map(x => x.contentDetails?.videoId).filter(Boolean));
+  const longs = vids.filter(v => v.durSec > 75);
+  const sorted = longs.map(v => v.views).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] || 1;
+  return longs.map(v => ({ ...v, outlier: +(v.views / median).toFixed(1), channel: v.channel || ch.title }))
+    .filter(v => v.outlier >= 1.5).sort((a, b) => b.outlier - a.outlier).slice(0, limit);
+}
+// Auto-Collect: viral thumbnails from your competitor channels + niche search. Adds only; never deletes.
+async function autoCollectRefs({ silent = false } = {}) {
+  if (!hasYtAccess()) { if (!silent) showToast('Connect YouTube or add API key', 'info'); return { added: 0 }; }
+  await loadRefLibrary();
+  const dismissed = new Set(state.refDismissed || []);
+  const have = new Set(REF_STATE.list.map(r => r.videoId).filter(Boolean));
+  const pool = new Map();
+  for (const c of (state.competitors || []).slice(0, 6)) {
+    try { (await channelOutlierVideos(c, 4)).forEach(v => pool.set(v.id, v)); } catch (e) {}
+  }
+  const terms = String(state.refNicheQuery || MY_NICHE_DEFAULT).split(/[,|]/).map(x => x.trim()).filter(Boolean).slice(0, 2);
+  for (const q of terms) {
+    try {
+      const sr = await ytApiGet('search', { part: 'snippet', type: 'video', order: 'viewCount', videoDuration: 'medium', publishedAfter: new Date(Date.now() - 120 * 86400000).toISOString(), maxResults: 10, q, regionCode: 'IN', relevanceLanguage: 'hi' });
+      const vids = await ytVideosByIds((sr.items || []).map(x => x.id?.videoId).filter(Boolean));
+      vids.forEach(v => { if (!pool.has(v.id)) pool.set(v.id, { ...v, outlier: null }); });
+    } catch (e) {}
+  }
+  const picks = [...pool.values()].filter(v => !have.has(v.id) && !dismissed.has(v.id))
+    .sort((a, b) => ((b.outlier || 0) * 1e6 + b.views) - ((a.outlier || 0) * 1e6 + a.views)).slice(0, 10);
+  const meta = Object.fromEntries(picks.map(v => [v.id, v]));
+  const res = picks.length ? await addYoutubeRefs(picks.map(v => v.id), { source: 'auto', meta }) : { added: 0, failed: 0 };
+  state.refAutoAt = Date.now();
+  saveState();
+  if (!silent) showToast(res.added ? `✅ ${res.added} thumbnails added` : 'No new thumbnails', res.added ? 'success' : 'info');
+  if (res.added) analyzePendingRefs({ silent: true });
+  return res;
+}
+// Vision "Design DNA": read each reference once and store a reusable composition recipe
+async function analyzePendingRefs({ silent = false, ids = null } = {}) {
+  if (REF_STATE.analyzing) return 0;
+  await loadRefLibrary();
+  const pending = REF_STATE.list.filter(r => (ids ? ids.includes(r.id) : !r.dna)).slice(0, 12);
+  if (!pending.length) return 0;
+  if (!getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id))) { if (!silent) showToast('Add a Gemini key for Design DNA', 'info'); return 0; }
+  REF_STATE.analyzing = true;
+  let done = 0;
+  const niches = [...new Set((state.refNiches?.length ? state.refNiches : REF_NICHES_DEFAULT).map(n => REF_NM[n] || n))];
+  try {
+    for (let i = 0; i < pending.length; i += 3) {
+      const batch = pending.slice(i, i + 3);
+      const imgs = [];
+      for (const r of batch) imgs.push({ dataUrl: (await getRefFull(r.id)) || r.preview, label: `Thumbnail ${imgs.length + 1}` });
+      const res = await runMasterAI({
+        taskType: 'vision', json: true, maxTokens: 1400, timeoutMs: 60000,
+        systemPrompt: `You are a senior YouTube thumbnail art director. For each attached thumbnail, extract its reusable DESIGN DNA (composition, not content). Return STRICT JSON: {"items":[{"n":1,"niche":"one of: ${niches.join(' | ')}","angle":"short pattern name e.g. claim-vs-proof, shock-reveal, face-off, mystery-object, evidence-closeup, map-explainer","topics":["3-6 topic keywords in Hindi or English"],"layout":"where the face/subject/evidence/text sit (thirds)","subject":"what the hero element is","text":"headline position, word count, colours","palette":"2-3 dominant colours","emotion":"one word","graphics":"arrows/circles/split/none","why":"one line why it gets clicks","recipe":"2 sentences: a reusable composition recipe with NO names, NO brand, NO exact text"}]}`,
+        userPrompt: `Analyze ${batch.length} thumbnail(s) in order.${batch.map((r, k) => r.title ? `\n${k + 1}. video title: ${r.title.slice(0, 90)}` : '').join('')}`,
+        images: imgs,
+        demoFallbackFn: () => '{}'
+      });
+      if (/^(Demo|API Error)/.test(res.providerUsed || '')) break;
+      let items = [];
+      try { items = extractJsonFromAI(res.text).items || []; } catch (e) {}
+      for (let k = 0; k < batch.length; k++) {
+        const it = items.find(x => Number(x.n) === k + 1) || items[k];
+        if (!it) continue;
+        const r = batch[k];
+        r.dna = { niche: it.niche || '', angle: it.angle || '', topics: (it.topics || []).slice(0, 8), layout: it.layout || '', subject: it.subject || '', text: it.text || '', palette: it.palette || '', emotion: it.emotion || '', graphics: it.graphics || '', why: it.why || '', recipe: it.recipe || '', by: res.providerUsed };
+        if (!r.niche && it.niche) r.niche = it.niche;
+        await saveRef(r);
+        done++;
+      }
+    }
+  } finally { REF_STATE.analyzing = false; }
+  if (!silent) showToast(done ? `🧠 Design DNA ready for ${done}` : 'No DNA returned — try later', done ? 'success' : 'info');
+  return done;
+}
+// Rank references for the current topic (local, instant — no quota)
+function rankRefsForTopic(title, facts = '', tl = state.thumbLab) {
+  const words = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2);
+  const tw = new Set(words(`${title} ${String(facts).slice(0, 400)}`));
+  const intent = getEffectiveThumbIntent(title, facts, tl);
+  const fmtWords = { debate: ['face', 'debate', 'vs', 'claim'], documentary: ['proof', 'evidence', 'artifact', 'documentary'], mystery_rev: ['mystery', 'reveal', 'dark'], explainer: ['map', 'explainer', 'comparison'], news: ['news', 'event'], podcast: ['podcast', 'studio'] }[tl.formatId] || [];
+  return REF_STATE.list.map(r => {
+    const d = r.dna || {};
+    const bag = words(`${(d.topics || []).join(' ')} ${r.title} ${d.subject} ${d.angle} ${r.niche || d.niche}`);
+    let s = bag.filter(w => tw.has(w)).length * 3;
+    const ang = String(d.angle || '').toLowerCase();
+    if (fmtWords.some(w => ang.includes(w) || String(d.subject || '').toLowerCase().includes(w))) s += 3;
+    if (String(d.emotion || '').toLowerCase().includes(String(intent.mood || intent.id || '').toLowerCase().slice(0, 4))) s += 1;
+    if (state.thumbLab.refNicheFilter && (r.niche || d.niche) === state.thumbLab.refNicheFilter) s += 2;
+    if (r.outlier) s += Math.min(2, r.outlier / 3);
+    if (r.pinned) s += 1;
+    if (!r.dna) s -= 1;
+    return { r, s: +s.toFixed(1) };
+  }).filter(x => x.s > 0).sort((a, b) => b.s - a.s);
+}
+function getActiveRef(tl = state.thumbLab) {
+  if (!tl.refId) return null;
+  if (tl.refId === 'auto') {
+    const ctx = tl._lastPromptCtx || {};
+    return rankRefsForTopic(ctx.title || tl.manualTitle || '', ctx.facts || tl.docText || '', tl)[0]?.r || null;
+  }
+  return REF_STATE.list.find(r => r.id === tl.refId) || null;
+}
+// Prompt block that turns the chosen reference into composition rules (concept only — never a copy)
+function refPromptBlock(ref) {
+  if (!ref) return '';
+  const d = ref.dna || {};
+  return `
+3b. DESIGN REFERENCE (attached image "DESIGN REFERENCE")
+- Use it ONLY as an art-direction guide: copy its composition, subject scale, text placement, lighting and colour contrast idea.
+- Do NOT copy its people, faces, logos, watermark, channel branding or its exact words. Our subject, our photos and our headline replace them.
+${d.recipe ? `- Recipe: ${d.recipe}` : ''}${d.layout ? `\n- Layout: ${d.layout}` : ''}${d.text ? `\n- Headline placement idea: ${d.text}` : ''}${d.graphics ? `\n- Graphics: ${d.graphics}` : ''}`;
+}
+
+// ---------------- UI ----------------
+function renderThumbStepNav(activeTitle) {
+  const tl = state.thumbLab;
+  const steps = [
+    ['thumbStep1', 'Topic', Boolean(tl.concepts?.length)],
+    ['thumbRefSection', 'Reference', Boolean(tl.refId)],
+    ['thumbBrandSection', 'Font', getBrandKit().confirmed],
+    ['thumbPhotosSection', 'Photos', Boolean(tl.hostPhoto)],
+    ['thumbHooksSection', 'Hook', Boolean(tl.variants?.length)],
+    ['thumbStudioSection', 'Send', Boolean(Object.keys(tl.generatedImages || {}).length)],
+    ['thumbArenaSection', 'Test', Boolean((tl.slots || []).some(Boolean))]
+  ];
+  const next = steps.findIndex(x => !x[2]);
+  return `
+    <nav class="thumb-step-nav sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-[#FBFAF7]/95 backdrop-blur border-b border-warmborder">
+      <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
+        ${steps.map(([id, label, done], i) => `
+          <a href="#${id}" class="thumb-step-chip shrink-0 flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold border ${done ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : i === next ? 'bg-ink text-white border-ink' : 'bg-white border-warmborder text-muted'}">
+            <span>${done ? '✓' : i + 1}</span>${label}
+          </a>${i < steps.length - 1 ? '<span class="text-stone-300 text-[10px] shrink-0">›</span>' : ''}`).join('')}
+      </div>
+    </nav>`;
+}
+function renderBrandKitCard() {
+  const bk = getBrandKit();
+  const opts = (sel, devaOnly) => THUMB_FONT_CATALOG.filter(f => !devaOnly || f.deva).map(f => `<option value="${escapeHtml(f.id)}" ${sel === f.id ? 'selected' : ''}>${escapeHtml(f.id)} — ${escapeHtml(f.note)}</option>`).join('');
+  if (bk.confirmed && !state.thumbLab.brandOpen) {
+    return `
+      <div class="bento-card p-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          ${thumbStepBadge(3, true)}
+          <span class="text-xs font-bold text-ink">Brand Font</span>
+          <span class="text-[11px] text-muted truncate"><span style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:15px" class="text-ink">${escapeHtml(bk.hindiFont)} Hindi</span> + <span style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:15px" class="text-ink">${escapeHtml(bk.englishFont)} English</span></span>
+        </div>
+        <button type="button" id="brandEditBtn" class="px-2.5 py-1 rounded-lg bg-[#F7F6F2] border border-warmborder text-[11px] font-bold text-ink">Edit</button>
+      </div>`;
+  }
+  return `
+    <div class="bento-card p-4 space-y-3 ${bk.confirmed ? '' : 'ring-2 ring-amber-300'}">
+      <div class="flex items-center gap-2">${thumbStepBadge(3, bk.confirmed)}<h2 class="text-sm font-bold text-ink">Brand Font</h2>${bk.confirmed ? '' : '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">Confirm</span>'}</div>
+      
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <label class="text-[11px] font-bold text-muted">Hindi font
+          <select id="bkHindiFont" class="mt-1 w-full text-xs bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2 text-ink">${opts(bk.hindiFont, true)}</select>
+        </label>
+        <label class="text-[11px] font-bold text-muted">English / numbers font
+          <select id="bkEnglishFont" class="mt-1 w-full text-xs bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2 text-ink">${opts(bk.englishFont, false)}</select>
+        </label>
+      </div>
+      <div class="flex flex-wrap items-center gap-3 text-[11px] font-bold text-muted">
+        <label class="flex items-center gap-1.5">Line 1 <input id="bkLine1Color" type="color" value="${escapeHtml(bk.line1Color)}" class="w-8 h-7 rounded border border-warmborder"></label>
+        <label class="flex items-center gap-1.5">Line 2 <input id="bkLine2Color" type="color" value="${escapeHtml(bk.line2Color)}" class="w-8 h-7 rounded border border-warmborder"></label>
+        <label class="flex items-center gap-1.5">Outline <input id="bkStrokeColor" type="color" value="${escapeHtml(bk.strokeColor)}" class="w-8 h-7 rounded border border-warmborder"></label>
+        <label class="flex items-center gap-1.5"><input id="bkSendFontFile" type="checkbox" ${bk.sendFontFile ? 'checked' : ''} class="rounded"> Also send font file (.ttf)</label>
+      </div>
+      <div class="rounded-xl bg-[#0b1220] p-3 text-center leading-tight">
+        <div style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:34px;color:${escapeHtml(bk.line1Color)};-webkit-text-stroke:1.5px ${escapeHtml(bk.strokeColor)};paint-order:stroke fill">असली प्रमाण</div>
+        <div style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:30px;color:${escapeHtml(bk.line2Color)};-webkit-text-stroke:1.5px ${escapeHtml(bk.strokeColor)};paint-order:stroke fill">2300 YEARS OLD PROOF</div>
+      </div>
+      ${infoToggle('Font की असली .ttf files app के साथ आती हैं। <b>Desktop (Chrome Bridge):</b>  <b>Phone:</b> share में सिर्फ़ फ़ोटो जा सकती हैं, इसलिए "⬇ Font" से file save करके ChatGPT में attach करें। Gemini और Claude font file नहीं लेते — उन्हें आपके font में बनी Typography image जाती है।', 'Font file कैसे जाती है')}
+      <div class="flex flex-wrap gap-2">
+        <button type="button" id="brandSaveBtn" class="px-4 py-2 rounded-xl bg-crimson text-white text-xs font-bold">✓ Set as brand font</button>
+        <button type="button" id="brandDlFontBtn" class="px-3 py-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs font-bold text-ink">⬇ Font files</button>
+        <label class="flex items-center gap-1.5 text-[11px] text-muted"><input id="bkEnabled" type="checkbox" ${bk.enabled ? 'checked' : ''} class="rounded"> Brand font set</label>
+      </div>
+    </div>`;
+}
+function thumbStepBadge(n, done) {
+  return `<span class="w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-extrabold ${done ? 'bg-emeraldpro text-white' : 'bg-ink text-white'}">${done ? '✓' : n}</span>`;
+}
+function renderRefLibraryCard(activeTitle, facts) {
+  const tl = state.thumbLab;
+  if (!REF_STATE.loaded) { loadRefLibrary().then(() => { if (state.activeTab === 'thumbnail') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); } }); }
+  const niches = [...new Set((state.refNiches?.length ? state.refNiches : REF_NICHES_DEFAULT).map(n => REF_NM[n] || n))];
+  const filt = tl.refNicheFilter || '';
+  const list = REF_STATE.list.filter(r => !filt || (r.niche || r.dna?.niche) === filt);
+  const ranked = activeTitle && activeTitle !== 'Your Video Title' ? rankRefsForTopic(activeTitle, facts, tl).slice(0, 3) : [];
+  const active = getActiveRef(tl);
+  const pendingDna = REF_STATE.list.filter(r => !r.dna).length;
+  const showLib = tl.refLibOpen || !REF_STATE.list.length;
+  const card = (r, big = false) => `
+    <div class="relative group rounded-xl overflow-hidden border ${active?.id === r.id ? 'border-crimson ring-2 ring-red-200' : 'border-warmborder'} bg-black">
+      <button type="button" data-ref-pick="${escapeHtml(r.id)}" class="ref-pick-btn block w-full" title="${escapeHtml(r.title || '')}">
+        <img src="${dataUrlToBlobUrl(r.preview)}" alt="" loading="lazy" class="w-full aspect-video object-cover ${active?.id === r.id ? '' : 'opacity-95'}" />
+      </button>
+      ${big ? '' : `<button type="button" data-ref-del="${escapeHtml(r.id)}" title="Delete" class="ref-del-btn absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white text-[11px] font-bold">✕</button>`}
+      <div class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/85 to-transparent px-1.5 pt-3 pb-1 text-[9px] text-white flex items-center justify-between gap-1 pointer-events-none">
+        <span class="truncate">${escapeHtml(r.dna?.angle || r.niche || (r.source === 'auto' ? 'Auto' : 'Mine'))}</span>
+        <span class="shrink-0">${r.outlier ? `${r.outlier}×` : r.views ? fmtCount(r.views) : ''}${r.dna ? '' : ' ·DNA?'}</span>
+      </div>
+    </div>`;
+  return `
+    <div id="thumbRefSection" class="bento-card p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">${thumbStepBadge(2, Boolean(active) || tl.refId === 'none')}<h2 class="text-sm font-bold text-ink">Design Reference</h2><span class="text-[10px] text-muted">${REF_STATE.list.length} saved</span></div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="refNoneBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold ${tl.refId === 'none' ? 'bg-ink text-white' : 'bg-[#F7F6F2] border border-warmborder text-muted'}">Skip</button>
+          <button type="button" id="refToggleLibBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#F7F6F2] border border-warmborder text-ink">${showLib ? 'Close Library' : 'Library'}</button>
+        </div>
+      </div>
+
+      ${active ? `
+        <div class="flex gap-3 p-2.5 rounded-xl bg-red-50/40 border border-red-200">
+          <div class="w-36 sm:w-44 shrink-0">${card(active, true)}</div>
+          <div class="min-w-0 text-[11px] space-y-1">
+            <div class="font-bold text-ink">${tl.refId === 'auto' ? 'Auto-matched reference' : 'Selected reference'}${active.title ? ` · <span class="font-normal text-muted">${escapeHtml(active.title.slice(0, 60))}</span>` : ''}</div>
+            ${active.dna ? `<div class="text-ink">${escapeHtml(active.dna.recipe || active.dna.layout)}</div><div class="text-muted">${escapeHtml([active.dna.palette, active.dna.emotion, active.dna.why].filter(Boolean).join(' · '))}</div>` : `<div class="text-amber-800">No Design DNA yet <button type="button" id="refAnalyzeOneBtn" data-ref-id="${escapeHtml(active.id)}" class="font-bold underline">Analyze</button></div>`}
+            <button type="button" id="refClearBtn" class="text-[10px] font-bold text-crimson">Remove</button>
+          </div>
+        </div>` : ''}
+
+      ${ranked.length ? `
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2"><span class="text-[11px] font-bold text-muted">Matching this topic</span>
+            <button type="button" id="refAutoPickBtn" class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${tl.refId === 'auto' ? 'bg-crimson text-white' : 'bg-[#F7F6F2] border border-warmborder text-ink'}">Auto-match</button></div>
+          <div class="grid grid-cols-3 gap-2">${ranked.map(x => card(x.r, true)).join('')}</div>
+        </div>` : REF_STATE.list.length && activeTitle && activeTitle !== 'Your Video Title' ? `<div class="text-[11px] text-muted">No matching reference</div>` : ''}
+
+      ${showLib ? `
+        <div class="space-y-2.5 pt-2 border-t border-warmborder">
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <input id="refLinkIn" type="text" placeholder="YouTube video or channel links" class="sm:col-span-7 px-3 py-2 rounded-xl border border-warmborder bg-[#F7F6F2] text-xs" />
+            <button type="button" id="refAddLinkBtn" class="sm:col-span-2 px-3 py-2 rounded-xl bg-ink text-white text-xs font-bold">+ Add</button>
+            <label class="sm:col-span-3 cursor-pointer px-3 py-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs font-bold text-ink text-center">⬆ Upload images<input id="refUploadIn" type="file" accept="image/*" multiple class="hidden" /></label>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" id="refAutoCollectBtn" class="px-3 py-1.5 rounded-xl bg-crimson text-white text-[11px] font-bold">✨ Auto-Collect viral</button>
+            ${pendingDna ? `<button type="button" id="refAnalyzeBtn" class="px-3 py-1.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] font-bold text-ink">🧠 Design DNA (${pendingDna})</button>` : ''}
+            <label class="flex items-center gap-1 text-[10px] text-muted"><input id="refAutoWeeklyCb" type="checkbox" ${state.refAutoCollect !== false ? 'checked' : ''} class="rounded"> Weekly auto</label>
+            ${REF_STATE.busy ? `<span class="text-[10px] font-bold text-crimson animate-pulse">${escapeHtml(REF_STATE.busy)}</span>` : ''}
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${['', ...niches].map(n => `<button type="button" data-ref-niche="${escapeHtml(n)}" class="ref-niche-pill px-2.5 py-1 rounded-lg text-[10px] font-bold ${filt === n ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted'}">${n ? escapeHtml(n) : 'All'} (${n ? REF_STATE.list.filter(r => (r.niche || r.dna?.niche) === n).length : REF_STATE.list.length})</button>`).join('')}
+            <button type="button" id="refAddNicheBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold text-crimson">+ Niche</button>
+          </div>
+          ${list.length ? `<div class="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 max-h-[420px] overflow-y-auto pr-1">${list.map(r => card(r)).join('')}</div>`
+            : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-dashed border-warmborder text-center text-[11px] text-muted">${REF_STATE.loaded ? 'Empty' : 'Loading…'}</div>`}
+          ${infoToggle('Auto-Collect आपके Competitor Watch channels के सबसे ज़्यादा चले videos (उनके औसत से 1.5× ऊपर) और आपकी niche के top videos से thumbnails लाता है — YouTube की सबसे बड़ी quality 1280×720 में। हर reference को AI Vision एक बार पढ़कर उसका "Design DNA" (layout, रंग, text कहाँ, क्यों चलता है) save करता है। Topic डालते ही मेल खाते references ऊपर दिखते हैं। कुछ भी अपने-आप delete नहीं होता — ✕ से आप ही हटाते हैं, और हटाया हुआ दोबारा auto-collect नहीं होता।', 'यह कैसे काम करता है')}
+        </div>` : ''}
+    </div>`;
+}
+async function refUiRun(label, fn) {
+  REF_STATE.busy = label;
+  const rerender = () => { if (state.activeTab === 'thumbnail') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); } };
+  rerender();
+  try { return await fn(); } catch (e) { showToast(`❌ ${e.message || e}`, 'error'); } finally { REF_STATE.busy = ''; rerender(); }
+}
+function bindRefAndBrandEvents() {
+  const tl = state.thumbLab;
+  const rerender = () => { const y = window.scrollY; renderAll(); window.scrollTo(0, y); };
+  const setBk = (patch) => { state.brandKit = { ...getBrandKit(), ...patch }; saveState(); };
+  document.getElementById('brandEditBtn')?.addEventListener('click', () => { tl.brandOpen = true; rerender(); });
+  [['bkHindiFont', 'hindiFont'], ['bkEnglishFont', 'englishFont'], ['bkLine1Color', 'line1Color'], ['bkLine2Color', 'line2Color'], ['bkStrokeColor', 'strokeColor']].forEach(([id, key]) => {
+    document.getElementById(id)?.addEventListener('change', (e) => { setBk({ [key]: e.target.value }); warmBrandFonts(); rerender(); });
+  });
+  document.getElementById('bkSendFontFile')?.addEventListener('change', (e) => setBk({ sendFontFile: e.target.checked }));
+  document.getElementById('bkEnabled')?.addEventListener('change', (e) => { setBk({ enabled: e.target.checked }); rerender(); });
+  document.getElementById('brandSaveBtn')?.addEventListener('click', () => { setBk({ confirmed: true }); tl.brandOpen = false; warmBrandFonts(); showToast('✅ Brand font saved'); rerender(); });
+  document.getElementById('brandDlFontBtn')?.addEventListener('click', async () => {
+    const files = await getBrandFontFiles();
+    if (!files.length) { showToast('Font file not found (offline?)', 'error'); return; }
+    files.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = f.dataUrl; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }, i * 400));
+  });
+
+  document.querySelectorAll('.ref-pick-btn').forEach(b => b.addEventListener('click', () => {
+    const id = b.getAttribute('data-ref-pick');
+    tl.refId = tl.refId === id ? '' : id;
+    saveState(); getRefFull(id); rerender();
+  }));
+  document.querySelectorAll('.ref-del-btn').forEach(b => b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    await deleteRefs([b.getAttribute('data-ref-del')]);
+    showToast('Reference removed'); rerender();
+  }));
+  document.getElementById('refNoneBtn')?.addEventListener('click', () => { tl.refId = tl.refId === 'none' ? '' : 'none'; saveState(); rerender(); });
+  document.getElementById('refClearBtn')?.addEventListener('click', () => { tl.refId = ''; saveState(); rerender(); });
+  document.getElementById('refAutoPickBtn')?.addEventListener('click', () => { tl.refId = 'auto'; saveState(); const r = getActiveRef(tl); if (r) getRefFull(r.id); rerender(); });
+  document.getElementById('refToggleLibBtn')?.addEventListener('click', () => { tl.refLibOpen = !(tl.refLibOpen || !REF_STATE.list.length); rerender(); });
+  document.querySelectorAll('.ref-niche-pill').forEach(b => b.addEventListener('click', () => { tl.refNicheFilter = b.getAttribute('data-ref-niche') || ''; rerender(); }));
+  document.getElementById('refAddNicheBtn')?.addEventListener('click', () => {
+    const n = (prompt('नई niche का नाम') || '').trim().slice(0, 30);
+    if (!n) return;
+    state.refNiches = [...new Set([...(state.refNiches?.length ? state.refNiches : REF_NICHES_DEFAULT), n])];
+    saveState(); rerender();
+  });
+  document.getElementById('refAutoWeeklyCb')?.addEventListener('change', (e) => { state.refAutoCollect = e.target.checked; saveState(); });
+  document.getElementById('refUploadIn')?.addEventListener('change', (e) => {
+    const files = [...(e.target.files || [])];
+    refUiRun('Saving…', async () => {
+      const n = await addUploadedRefs(files, tl.refNicheFilter || '');
+      showToast(`✅ ${n} reference save`);
+      if (n) analyzePendingRefs({ silent: true }).then(() => { if (state.activeTab === 'thumbnail') rerender(); });
+    });
+  });
+  document.getElementById('refAddLinkBtn')?.addEventListener('click', () => {
+    const txt = document.getElementById('refLinkIn')?.value || '';
+    const vids = parseYtVideoIds(txt);
+    const chLinks = txt.split(/\s+/).filter(t => /youtube\.com\/(@|channel\/|c\/)|^@\w/.test(t) && !/watch\?v=|shorts\//.test(t));
+    if (!vids.length && !chLinks.length) { showToast('Enter a YouTube link', 'info'); return; }
+    refUiRun('Fetching thumbnails…', async () => {
+      let added = 0, failed = 0;
+      if (vids.length) { const r = await addYoutubeRefs(vids, { niche: tl.refNicheFilter || '' }); added += r.added; failed += r.failed; }
+      for (const ch of chLinks.slice(0, 3)) {
+        if (!hasYtAccess()) { showToast('Connect YouTube or add API key', 'info'); break; }
+        const top = await channelOutlierVideos(ch, 6);
+        const r = await addYoutubeRefs(top.map(v => v.id), { niche: tl.refNicheFilter || '', meta: Object.fromEntries(top.map(v => [v.id, v])) });
+        added += r.added; failed += r.failed;
+      }
+      showToast(added ? `✅ ${added} thumbnails save${failed ? ` · ${failed} failed` : ''}` : failed ? 'Image failed — start PC Engine or upload' : 'Already in library', added ? 'success' : 'info');
+      const inp = document.getElementById('refLinkIn'); if (inp) inp.value = '';
+      if (added) analyzePendingRefs({ silent: true }).then(() => { if (state.activeTab === 'thumbnail') rerender(); });
+    });
+  });
+  document.getElementById('refAutoCollectBtn')?.addEventListener('click', () => refUiRun('Collecting viral thumbnails…', () => autoCollectRefs()));
+  document.getElementById('refAnalyzeBtn')?.addEventListener('click', () => refUiRun('Analyzing…', () => analyzePendingRefs()));
+  document.getElementById('refAnalyzeOneBtn')?.addEventListener('click', (e) => refUiRun('Analyzing…', () => analyzePendingRefs({ ids: [e.target.getAttribute('data-ref-id')] })));
+  // Weekly auto-collect (adds only), and keep the selected reference image ready for instant sending
+  if (state.refAutoCollect !== false && hasYtAccess() && (state.competitors || []).length && Date.now() - (state.refAutoAt || 0) > 7 * 86400000 && !REF_STATE.busy) {
+    state.refAutoAt = Date.now(); saveState();
+    setTimeout(() => autoCollectRefs({ silent: true }).then(r => { if (r?.added && state.activeTab === 'thumbnail') rerender(); }), 2500);
+  }
+  const act = getActiveRef(tl); if (act) getRefFull(act.id);
+  warmBrandFonts();
+}
+
+function renderThumbnailView() {
+  const v = getSelectedVideo() || { id: 'custom_thumb', title: state.thumbLab.manualTitle || state.thumbLab.docName || '', ctr: 0, views: 0, duration: '00:00', thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: 'NONE', thumbTextNew: 'NEW', transcript: '', description: '' };
+  const tl = state.thumbLab;
+  const det = tl.detected;
+  const activeTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || 'Your Video Title');
+  const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
+  const activeSub = fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0];
+  const activeConcept = (tl.concepts && tl.concepts[tl.selectedConceptIdx || 0]) || null;
+  const effectiveIntent = getEffectiveThumbIntent(activeTitle, tl.docText || v.transcript || '', tl);
+  const fonts = [
+    { id: 'auto', label: 'Font: Auto (Niche)' },
+    { id: 'Khand', label: 'Khand Bold (Viral Hindi)' },
+    { id: 'Teko', label: 'Teko Bold (Debate/News)' },
+    { id: 'Rozha One', label: 'Rozha One (Royal/History)' },
+    { id: 'Poppins', label: 'Poppins ExtraBold' },
+    { id: 'Anton', label: 'Anton Impact' },
+    { id: 'Bebas Neue', label: 'Bebas Neue (Doc)' },
+    { id: 'Montserrat', label: 'Montserrat Black' }
+  ];
+
+  return `
+    ${moduleHeader('thumbnail', `
+      <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        <select id="thumbSizeSel" class="w-full sm:w-auto text-xs font-medium bg-white border border-warmborder rounded-xl px-2 py-1.5 min-w-0">
+          <option value="16:9" ${tl.sizeRatio === '16:9' ? 'selected' : ''}>16:9 YT</option>
+          <option value="9:16" ${tl.sizeRatio === '9:16' ? 'selected' : ''}>9:16 Shorts</option>
+          <option value="4:5" ${tl.sizeRatio === '4:5' ? 'selected' : ''}>4:5 Feed</option>
+          <option value="1:1" ${tl.sizeRatio === '1:1' ? 'selected' : ''}>1:1 Square</option>
+        </select>
+        <select id="thumbLineModeSel" class="w-full sm:w-auto text-xs font-medium bg-white border border-warmborder rounded-xl px-2 py-1.5 min-w-0">
+          <option value="2line" ${tl.lineMode === '2line' ? 'selected' : ''}>2-Line Hook</option>
+          <option value="1line" ${tl.lineMode === '1line' ? 'selected' : ''}>1-Line Only</option>
+        </select>
+      </div>
+    `)}
+
+    <!-- LIVE PROGRESS / COUNTER-HANDOFF BANNER -->
+    ${tl.handoffProgress?.active ? `
+      <div id="thumbHandoffProgressBox" class="bento-card p-4 border-2 border-crimson bg-red-50/40 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-extrabold text-crimson">⏳ AI Counter-Redesign Pipeline Running...</span>
+          <span class="text-[10px] font-bold text-ink truncate max-w-xs">${escapeHtml(tl.handoffProgress.videoTitle || '')}</span>
+        </div>
+        <div data-hp-msg class="text-xs font-semibold text-ink">${escapeHtml(tl.handoffProgress.msg || '')}</div>
+        <div class="w-full h-2 rounded-full bg-stone-200 overflow-hidden">
+          <div data-hp-bar class="h-full bg-crimson transition-all duration-300" style="width:${Math.round(((tl.handoffProgress.step || 1) / 3) * 100)}%"></div>
+        </div>
+      </div>
+    ` : tl.handoffBanner ? `
+      <div class="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="text-emerald-950 font-medium">✅ ${escapeHtml(tl.handoffBanner)}</div>
+        <a href="#thumbArenaSection" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-700 shrink-0">↓ Old vs New Test Arena</a>
+      </div>
+    ` : ''}
+
+    ${renderThumbStepNav(activeTitle)}
+
+    <!-- STEP 1: 6-SYSTEM FORMAT + SUB-STYLE + TOPIC/PDF + SMART INTENT -->
+    <div id="thumbStep1" class="bento-card p-4 sm:p-5 space-y-3.5">
+      <div class="flex items-center gap-2">${thumbStepBadge(1, Boolean(tl.concepts?.length))}<h2 class="text-sm font-bold text-ink">Topic &amp; Format</h2></div>
+      <!-- 6 Thumbnail Formats Clean Grid (No clutter) -->
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-muted">Format</span>
+          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${escapeHtml(effectiveIntent.label)}</span>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          ${Object.values(YT_THUMB_FORMATS_DB).map(f => {
+            const act = f.id === fmtObj.id;
+            return `<button type="button" data-thumb-fmt="${f.id}" class="thumb-fmt-pill flex-auto px-3 py-2 rounded-xl text-[11px] font-bold border transition text-center ${act ? 'bg-ink text-white border-ink shadow-xs' : 'bg-[#F7F6F2] text-ink border-warmborder hover:border-ink'}">${f.icon} ${escapeHtml(f.name.split('/')[0].trim())}</button>`;
+          }).join('')}
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center pt-0.5">
+          <div class="sm:col-span-12">
+            <select id="thumbSubStyleSel" class="w-full text-xs font-semibold bg-[#F7F6F2] border border-warmborder rounded-xl px-2.5 py-2">
+              ${fmtObj.subStyles.map(s => `<option value="${s.id}" ${s.id === activeSub?.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+            </select>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Input Mode + Primary Action -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-warmborder">
+        <div class="flex flex-wrap gap-1.5">
+          <button data-tl-mode="title" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'title' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">1. Title</button>
+          <button data-tl-mode="doc" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'doc' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">2. PDF / Word</button>
+          <button data-tl-mode="video" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'video' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">3. Channel Video</button>
+        </div>
+        <div class="flex flex-wrap gap-1.5 w-full sm:w-auto">
+          <button id="runAgentThumbPipelineBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Build 6 Concepts
+          </button>
+          <button id="runThumbAutoPilotBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-xl text-xs font-bold bg-ink hover:bg-zinc-800 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
+            🚀 Auto-Pilot
+          </button>
+        </div>
+      </div>
+
+      ${tl.inputMode === 'video' ? `
+        <select id="thumbVideoPicker" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-[#F7F6F2] font-medium">
+          ${state.videos.length ? state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)} (CTR ${x.ctr}%)</option>`).join('') : '<option value="">No channel video synced yet — use Title or PDF mode</option>'}
+        </select>
+      ` : tl.inputMode === 'title' ? `
+        <div class="space-y-2">
+          <input id="tlManualTitleInput" type="text" value="${escapeHtml(tl.manualTitle)}" placeholder="Video title…" class="w-full px-3.5 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+          <textarea id="tlTopicBriefIn" rows="2" placeholder="Video brief (optional)…" class="w-full px-3.5 py-2 rounded-xl border border-warmborder text-[11px] bg-[#F7F6F2] focus:outline-none focus:border-ink">${escapeHtml(tl.docText || '')}</textarea>
+        </div>
+      ` : `
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+          <label class="md:col-span-5 cursor-pointer border-2 border-dashed border-warmborder hover:border-ink rounded-xl p-3.5 text-center bg-[#F7F6F2] transition">
+            <div class="text-xs font-bold text-ink">📄 Drop or Select PDF / .docx / .txt</div>
+            <div class="text-[10px] text-muted mt-0.5">${tl.docName ? `Loaded: ${escapeHtml(tl.docName)} (${tl.docText.length} chars)` : '100% Free Browser Parsing'}</div>
+            <input id="tlDocUploadInput" type="file" accept=".pdf,.pptx,.ppsx,.docx,.txt,.md" class="hidden" />
+          </label>
+          <textarea id="tlDocTextPreview" rows="3" placeholder="Document summary or script…" class="md:col-span-7 w-full p-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(tl.docText.slice(0, 1200))}</textarea>
+        </div>
+      `}
+
+      <!-- Compact Intent + Collapsible Mood & Pattern Controls (Zero clutter) -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div class="flex flex-wrap items-center gap-1">
+          <span class="text-[10px] font-bold text-muted mr-1">Intent:</span>
+          ${[['auto', '🤖 Auto'], ['exposing', '🔍 Exposing'], ['shock', '😱 Shock'], ['tribute', '🙏 Tribute'], ['debate', '⚔️ Debate'], ['documentary', '📚 Doc']].map(([k, lbl]) => `
+            <button type="button" data-tl-intent="${k}" class="tl-intent-btn px-2 py-1 rounded-lg text-[10px] font-bold transition ${(tl.intent || 'auto') === k ? 'bg-ink text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink border border-warmborder'}">${lbl}</button>
+          `).join('')}
+        </div>
+        <details class="text-[11px]">
+          <summary class="cursor-pointer font-bold text-crimson select-none">⚙️ Mood · ${escapeHtml(tl.mood || 'auto')}</summary>
+          <div class="mt-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap gap-3">
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="text-[10px] font-bold text-muted">Mood:</span>
+              ${[['auto', 'Auto'], ['curiosity', 'Curiosity'], ['shock', 'Shock'], ['debate', 'Debate'], ['authority', 'Authority']].map(([m, l]) => `
+                <button type="button" data-tl-mood="${m}" class="tl-mood-btn px-2 py-0.5 rounded text-[10px] font-bold ${(tl.mood || 'auto') === m ? 'bg-crimson text-white' : 'bg-white border border-warmborder text-ink'}">${l}</button>
+              `).join('')}
+            </div>
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="text-[10px] font-bold text-muted">Pattern:</span>
+              ${[['auto', 'Auto'], ['heritage', 'Heritage 3-Layer'], ['yellow_split', 'Yellow Split'], ['faceoff', '24mm Faceoff']].map(([p, l]) => `
+                <button type="button" data-tl-pattern="${p}" class="tl-pattern-btn px-2 py-0.5 rounded text-[10px] font-bold ${(tl.patternOverride || 'auto') === p ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">${l}</button>
+              `).join('')}
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <!-- STEP 2: DESIGN REFERENCE -->
+    ${renderRefLibraryCard(activeTitle, tl.docText || v.transcript || '')}
+
+    <!-- STEP 3: BRAND FONT -->
+    <div id="thumbBrandSection">${renderBrandKitCard()}</div>
+
+    <!-- STEP 4: YOUR PHOTOS & FACE LOCK -->
+    <div id="thumbPhotosSection" class="bento-card p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">${thumbStepBadge(4, Boolean(tl.hostPhoto))}<h2 class="text-sm font-bold text-ink">Your Photos &amp; Face Lock</h2></div>
+        <div class="flex items-center gap-3">
+          <button type="button" id="dlFontSpecBtn" class="text-[11px] font-bold text-ink bg-[#F7F6F2] hover:bg-stone-200 border border-warmborder px-2.5 py-1 rounded-lg">⬇ Font Blueprint</button>
+          <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
+            <input id="strictPhotoLockCb" type="checkbox" ${tl.strictPhotoLock ? 'checked' : ''} class="rounded" />
+            Strict Photo Lock
+          </label>
+        </div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery)}" placeholder="Search free internet photos (e.g. Gautam Buddha sculpture, Ashoka Pillar, Nalanda, Scene)..." class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+        <button id="wikiSearchBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Find Free Photos</button>
+        <label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink text-center shrink-0">
+          ${tl.hostPhoto ? '✓ Face Locked (Change)' : '+ Upload My Face (IMAGE #1)'}
+          <input id="tlHostPhotoInput" type="file" accept="image/*" class="hidden" />
+        </label>
+        <label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-100 hover:bg-amber-200 text-ink text-center shrink-0" title="Add face photos">
+          📸 Expression Bank (${(tl.hostBank || []).length})
+          <input id="tlHostBankInput" type="file" accept="image/*" multiple class="hidden" />
+        </label>
+      </div>
+      ${(tl.hostBank || []).length ? `
+        <div class="flex flex-wrap gap-2 p-2 rounded-xl bg-amber-50/60 border border-amber-200">
+          ${(tl.hostBank || []).map((b, i) => `
+            <div class="w-[92px] space-y-1">
+              <div class="relative w-[92px] h-[92px] rounded-lg overflow-hidden border ${getThumbHostPick(tl).photo === b.dataUrl ? 'border-emeraldpro border-2' : 'border-warmborder'} bg-white">
+                <img src="${escapeHtml(sanitizeImageUrl(b.dataUrl) || '')}" class="w-full h-full object-cover" />
+                <button type="button" data-bank-del="${i}" class="bank-del-btn absolute top-0.5 right-0.5 w-5 h-5 rounded bg-black/60 text-white text-[10px] font-bold">✕</button>
+              </div>
+              <select data-bank-tag="${i}" class="bank-tag-sel w-full px-1 py-0.5 rounded border border-warmborder bg-white text-[10px]">
+                ${Object.entries(THUMB_BANK_TAGS).map(([k, lbl]) => `<option value="${k}" ${b.tag === k ? 'selected' : ''}>${lbl}</option>`).join('')}
+              </select>
+            </div>`).join('')}
+          
+        </div>` : ''}
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1">
+          ${[['all', '🌐 All'], ['sculpture', '🗿 Sculpture'], ['portrait', '👤 Historical Person'], ['monument', '🏛️ Monument'], ['manuscript', '📜 Proof / Text'], ['scene', '🌄 Scene']].map(([ck, clbl]) => `
+            <button type="button" data-photo-cat="${ck}" class="photo-cat-pill px-2 py-1 rounded-lg text-[10px] font-bold transition ${(tl.photoCategory || 'all') === ck ? 'bg-ink text-white' : 'bg-[#F7F6F2] text-muted border border-warmborder hover:text-ink'}">${clbl}</button>
+          `).join('')}
+        </div>
+        <details class="text-[10px]">
+          <summary class="cursor-pointer font-bold text-muted hover:text-ink select-none">+ Photo API keys</summary>
+          <div class="mt-1.5 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap gap-1.5">
+            <input id="tlPixabayKeyIn" type="password" value="${escapeHtml(tl.pixabayKey || '')}" placeholder="Free Pixabay API Key" class="px-2 py-1 rounded-lg border border-warmborder text-[11px] bg-white w-40" />
+            <input id="tlPexelsKeyIn" type="password" value="${escapeHtml(tl.pexelsKey || '')}" placeholder="Free Pexels API Key" class="px-2 py-1 rounded-lg border border-warmborder text-[11px] bg-white w-40" />
+            <button type="button" id="savePhotoKeysBtn" class="px-2.5 py-1 rounded-lg bg-ink text-white font-bold text-[10px]">Save</button>
+          </div>
+        </details>
+      </div>
+
+      ${tl.photoSearchStatus ? `<div class="text-[10px] text-emerald-700 font-semibold">🔎 Query: ${escapeHtml(tl.photoSearchStatus)}</div>` : ''}
+      ${tl.personSceneContext?.secondPersonName ? `<div class="text-[10px] font-bold text-ink bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg inline-block">🎯 Scene: ${escapeHtml(tl.personSceneContext.mode.replace(/_/g, ' '))} — ${escapeHtml(tl.personSceneContext.secondPersonName)}</div>` : ''}
+
+      ${(tl.hostPhoto || tl.opponentPhoto || tl.selectedWikiUrls.length) ? `
+        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
+          <div class="flex items-center justify-between text-[10px] font-bold text-ink">
+            <span>✅ Attached to Prompt &amp; ChatGPT/Gemini (${(tl.hostPhoto ? 1 : 0) + (tl.opponentPhoto ? 1 : 0) + tl.selectedWikiUrls.length} Photos + Font Blueprint)</span>
+            ${tl.selectedWikiUrls.length ? `<button type="button" id="tlClearWikiBtn" class="text-crimson hover:underline">Clear Internet Photos</button>` : ''}
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            ${tl.hostPhoto ? `
+              <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-emeraldpro bg-black shrink-0">
+                <img src="${escapeHtml(tl.hostPhoto)}" class="w-full h-full object-cover" />
+                <span class="absolute bottom-0 inset-x-0 bg-emerald-700/90 text-white text-[8px] font-bold text-center py-0.5">My Face #1</span>
+                <button type="button" id="tlClearHostPhotoBtn" title="Remove Face" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white text-[9px] font-bold flex items-center justify-center">×</button>
+              </div>
+            ` : ''}
+            ${tl.opponentPhoto ? `
+              <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-amber-500 bg-black shrink-0">
+                <img src="${escapeHtml(tl.opponentPhoto)}" class="w-full h-full object-cover" />
+                <span class="absolute bottom-0 inset-x-0 bg-amber-600/90 text-white text-[8px] font-bold text-center py-0.5">2nd Person</span>
+              </div>
+            ` : ''}
+            <div class="px-2.5 py-2 rounded-xl bg-zinc-900 text-amber-300 border border-warmborder text-[10px] font-bold shrink-0">
+              🔤 Font: ${escapeHtml(getThumbFontName(state.thumbLab).replace(' Bold', ''))} (${tl.lineMode === '1line' ? '1-Line' : '2-Line'})
+            </div>
+            ${tl.selectedWikiUrls.map((u, idx) => `
+              <div class="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-ink bg-black shrink-0">
+                <img src="${escapeHtml(u)}" class="w-full h-full object-cover" />
+                <span class="absolute bottom-0 inset-x-0 bg-black/80 text-white text-[8px] font-bold text-center py-0.5">Ref #${idx + 1}</span>
+                <button type="button" data-wiki-remove-url="${idx}" class="wiki-remove-url-btn absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-crimson text-white text-[9px] font-bold flex items-center justify-center">×</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      ${tl.wikiImages.length ? `
+        <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
+          ${tl.wikiImages.map((img, i) => {
+            const isSel = tl.selectedWikiUrls.includes(img.url);
+            return `
+              <button type="button" data-wiki-toggle="${i}" class="wiki-pick-btn relative rounded-xl overflow-hidden border-2 ${isSel ? 'border-emeraldpro ring-2 ring-emerald-200' : 'border-warmborder'} h-20 bg-stone-100 group" title="${escapeHtml(img.title)} (${escapeHtml(img.source || 'Free')})">
+                <img src="${escapeHtml(img.thumb)}" alt="${escapeHtml(img.title)}" loading="lazy" class="w-full h-full object-cover pointer-events-none" />
+                <span class="absolute bottom-0 inset-x-0 px-1 py-0.5 bg-black/65 pointer-events-none text-[8px] font-bold text-white truncate text-left">${escapeHtml(img.source || 'Free')} • ${escapeHtml(img.title.slice(0, 18))}</span>
+                ${isSel ? '<span class="absolute inset-0 bg-emerald-600/35 pointer-events-none"></span>' : ''}<span class="absolute top-1 right-1 px-1.5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center pointer-events-none ${isSel ? 'bg-emeraldpro text-white' : 'bg-black/60 text-white'}">${isSel ? '✓ Selected' : '+ Select'}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+          <span>${tl.selectedWikiUrls.length} internet photo(s) attached as Evidence</span>
+          <button id="dlRefSheetBtn" class="font-bold text-crimson hover:underline">Download Combined Reference Sheet PNG</button>
+        </div>
+      ` : ''}
+
+      ${(fmtObj.id === 'debate' || effectiveIntent.id === 'debate' || effectiveIntent.id === 'exposing') ? `
+        <div class="pt-2.5 border-t border-warmborder flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[11px] font-bold text-crimson">2-Person Split:</span>
+            <button data-debate-mode="both" class="debate-mode-btn px-2 py-1 rounded-lg text-[10px] font-semibold ${tl.debatePhotoMode === 'both' ? 'bg-crimson text-white' : 'bg-stone-100'}">Both Photos</button>
+            <button data-debate-mode="my_plus_ai" class="debate-mode-btn px-2 py-1 rounded-lg text-[10px] font-semibold ${tl.debatePhotoMode === 'my_plus_ai' ? 'bg-crimson text-white' : 'bg-stone-100'}">My Photo + AI</button>
+            <button data-debate-mode="symbolic" class="debate-mode-btn px-2 py-1 rounded-lg text-[10px] font-semibold ${tl.debatePhotoMode === 'symbolic' ? 'bg-crimson text-white' : 'bg-stone-100'}">Symbolic VS</button>
+          </div>
+          ${tl.debatePhotoMode === 'both' ? `
+            <label class="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F7F6F2] border border-warmborder text-[11px] font-semibold">
+              ${tl.opponentPhoto ? '✓ 2nd Person Attached' : '+ Upload 2nd Person'}
+              <input id="tlOpponentPhotoInput" type="file" accept="image/*" class="hidden" />
+            </label>
+          ` : tl.debatePhotoMode === 'my_plus_ai' ? `
+            <input id="tlOpponentAiPromptInput" type="text" value="${escapeHtml(tl.opponentAiPrompt)}" placeholder="AI 2nd person description..." class="flex-1 min-w-[180px] px-2.5 py-1 rounded-lg border border-warmborder text-[11px]" />
+          ` : ''}
+        </div>
+      ` : ''}
+    </div>
+
+    <!-- STEP 3: 2-4 WORD PUNCHLINE HOOKS + 6 CONCEPTS SWITCHER (CLEAN TABBED BENTO) -->
+    ${(tl.concepts && tl.concepts.length) ? `
+      <div id="thumbHooksSection" class="bento-card p-4 sm:p-5 space-y-3">
+        <div class="flex items-center gap-2">${thumbStepBadge(5, Boolean(tl.variants?.length))}<h2 class="text-sm font-bold text-ink">Hook &amp; Concept</h2></div>
+        <!-- 3 AI Topic-Unique Hooks -->
+        ${(tl.hooksPreview && tl.hooksPreview.length) ? `
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-extrabold text-ink uppercase tracking-wider">⚡ Lock 2–4 Word Viral Hook (Cliché-Free)</span>
+              <button type="button" id="useAll3HooksBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold border transition ${tl.lockedHookIdx === 'all' ? 'bg-crimson text-white border-crimson' : 'bg-[#F7F6F2] border-warmborder text-ink'}">Use All 3 Across A/B/C</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              ${tl.hooksPreview.slice(0, 3).map((hk, hIdx) => {
+                const isAct = tl.lockedHookIdx === hIdx && !tl.customLockedHook;
+                const { line1, line2 } = splitHookIntoTwoLines(hk.hindi);
+                return `
+                  <button type="button" data-pick-hook="${hIdx}" class="pick-hook-pill text-left p-2.5 rounded-xl border transition ${isAct ? 'border-crimson bg-red-50/50 ring-1 ring-red-200' : 'border-warmborder bg-[#F7F6F2] hover:border-ink'}">
+                    <div class="flex items-center justify-between text-[9px] font-bold text-muted mb-0.5">
+                      <span>HOOK ${hIdx + 1}</span>
+                      <span class="text-emerald-700">${hk.score ? `CTR ${hk.score}/10` : '2–4w'}</span>
+                    </div>
+                    <div class="text-xs font-extrabold text-ink truncate">${escapeHtml(line1)}${line2 ? ` <span class="text-crimson">|</span> ${escapeHtml(line2)}` : ''}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+            <div class="flex gap-2">
+              <input id="customLockedHookIn" type="text" value="${escapeHtml(tl.customLockedHook || '')}" placeholder="Custom headline (Line 1 | Line 2)…" class="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+              <button type="button" id="lockCustomHookBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-ink text-white shrink-0">Lock Custom</button>
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- 6 Concepts Compact Switcher Pills -->
+        <div class="pt-2 border-t border-warmborder space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] font-extrabold text-ink uppercase tracking-wider">6 Thumbnail Concepts (Select 1 to View Variants A, B, C)</span>
+            <button type="button" id="regenConceptsVariantsBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">↻ New Angles</button>
+          </div>
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+            ${tl.concepts.slice(0, 6).map((c, cIdx) => {
+              const isAct = cIdx === (tl.selectedConceptIdx || 0);
+              return `<button type="button" data-pick-concept="${cIdx}" class="pick-concept-pill px-2 py-1.5 rounded-xl text-[11px] font-bold border transition truncate ${isAct ? 'bg-crimson text-white border-crimson' : 'bg-[#F7F6F2] text-ink border-warmborder hover:border-ink'}">Concept ${cIdx + 1}</button>`;
+            }).join('')}
+          </div>
+          ${activeConcept ? `
+            <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div class="space-y-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[10px] font-extrabold px-2 py-0.5 rounded bg-ink text-white">CONCEPT ${(tl.selectedConceptIdx || 0) + 1}</span>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-warmborder text-crimson">${escapeHtml(activeConcept.subStyleName || fmtObj.name)}</span>
+                </div>
+                <div class="text-xs font-bold text-ink">${escapeHtml(activeConcept.title)}</div>
+                <div class="text-[11px] text-ink/90 leading-snug">🇮🇳 ${escapeHtml(activeConcept.whatIsShownHindi || activeConcept.whatIsShown)}</div>
+                <div class="text-[10px] text-emerald-700 font-semibold">Why: ${escapeHtml(activeConcept.whyItWorksHindi || activeConcept.whyItWorks)}</div>
+              </div>
+              ${tl.researchInsights ? `
+                <details class="text-[10px] shrink-0 sm:max-w-xs bg-white p-2 rounded-xl border border-warmborder">
+                  <summary class="cursor-pointer font-bold text-ink select-none">📊 3-Layer AI Insights</summary>
+                  <div class="mt-1.5 space-y-1 text-muted">
+                    <div><strong class="text-ink">Curiosity:</strong> ${escapeHtml(tl.researchInsights.curiosityQuestion || '')}</div>
+                    <div><strong class="text-ink">Visual Anchor:</strong> ${escapeHtml(tl.researchInsights.bestVisualAnchor || '')}</div>
+                  </div>
+                </details>
+              ` : ''}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    ` : ''}
+
+    <!-- STEP 4: THUMBNAIL STUDIO, FONT BLUEPRINT & SAFE-ZONE DISPATCH -->
+    ${tl.variants.length ? (() => {
+      const vr = tl.variants[0];
+      const genImg = sanitizeImageUrl(tl.generatedImages?.[vr.id] || '');
+      const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '').split('/')[0].trim();
+      const fontPng = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line');
+      const szRule = YT_THUMB_SIZES_DB[tl.sizeRatio]?.safeZone || 'Keep bottom-right corner clear for duration timestamp.';
+      const extActive = typeof document !== 'undefined' && document.documentElement?.dataset?.ssiroBridge === '1';
+      return `
+      <div id="thumbStudioSection" class="bento-card p-4 sm:p-5 space-y-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            ${thumbStepBadge(6, Boolean(genImg))}<h2 class="text-sm font-bold text-ink">Prompt &amp; Send</h2>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">${escapeHtml(fontFam)} • ${escapeHtml(tl.sizeRatio)}</span>
+          </div>
+          <span class="text-[10px] font-semibold ${extActive ? 'text-emerald-700' : 'text-amber-700'}">${extActive ? '🟢 Extension Active (Auto-Attach Photos)' : '🟡 ChatGPT: Prompt via URL + Photos via Ctrl+V'}</span>
+        </div>
+
+        ${genImg ? `
+          <div class="rounded-xl overflow-hidden border-2 border-emeraldpro bg-zinc-950 space-y-1.5 p-2">
+            <img src="${escapeHtml(genImg)}" alt="AI Generated Thumbnail" class="w-full max-h-[360px] object-contain rounded-lg mx-auto" />
+            <div class="flex items-center justify-between gap-1 px-1">
+              <span class="text-[10px] font-bold text-emerald-400">✓ AI Generated 8K Thumbnail</span>
+              <div class="flex gap-1.5">
+                <button type="button" data-use-gen="${vr.id}" class="use-gen-slot-btn px-2.5 py-1 rounded-lg bg-emeraldpro text-white text-[10px] font-bold">→ Arena Slot A</button>
+                <a href="${escapeHtml(genImg)}" download="ssiro_thumb.png" class="px-2.5 py-1 rounded-lg bg-white text-ink text-[10px] font-bold">Save</a>
+              </div>
+            </div>
+          </div>
+        ` : `
+          <div class="rounded-xl overflow-hidden border border-warmborder bg-[#071020] p-3 text-center space-y-2">
+            <img id="tlFontPreviewImg" src="${escapeHtml(fontPng)}" alt="Font Blueprint" class="max-h-40 mx-auto rounded-lg object-contain" />
+            <div class="text-[10px] text-amber-200/90 font-medium">📐 Safe Zone (${escapeHtml(tl.sizeRatio)}): ${escapeHtml(szRule)}</div>
+          </div>
+        `}
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex gap-1">
+            ${[['hindi', 'Hindi'], ['hinglish', 'Hinglish'], ['english', 'Eng']].map(([lk, ll]) => `
+              <button type="button" data-var-lang="${vr.id}:${lk}" class="var-lang-btn px-2.5 py-1 rounded-lg text-[10px] font-bold ${(vr.activeLang || 'hindi') === lk ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">${ll}</button>
+            `).join('')}
+          </div>
+          <div class="grid grid-cols-4 gap-1.5 w-full sm:w-80">
+            <button type="button" data-copy-var="${vr.id}" title="Copy Prompt" aria-label="Copy Prompt" class="copy-var-btn flex items-center justify-center gap-1 h-9 rounded-xl text-[10px] font-bold bg-ink text-white hover:bg-zinc-800 transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><span>Copy</span>
+            </button>
+            <button type="button" data-gen-img="${vr.id}" title="Generate 8K Image" aria-label="Generate 8K Image" class="gen-img-var-btn flex items-center justify-center gap-1 h-9 rounded-xl text-[10px] font-bold bg-crimson text-white hover:bg-red-600 transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg><span>Image</span>
+            </button>
+            <button type="button" data-bridge-var="gemini:${vr.id}" title="Send to Gemini" aria-label="Send to Gemini" class="bridge-var-btn flex items-center justify-center gap-1 h-9 rounded-xl text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none"><path d="M12 2C12 7.52285 16.4772 12 22 12C16.4772 12 12 16.4772 12 22C12 16.4772 7.52285 12 2 12C7.52285 12 12 7.52285 12 2Z" fill="url(#gemGrad_${vr.id})"/><defs><linearGradient id="gemGrad_${vr.id}" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop stop-color="#4285F4"/><stop offset="0.5" stop-color="#9B72CB"/><stop offset="1" stop-color="#D96570"/></linearGradient></defs></svg><span>Gemini</span>
+            </button>
+            <button type="button" data-bridge-var="chatgpt:${vr.id}" title="Send to ChatGPT" aria-label="Send to ChatGPT" class="bridge-var-btn flex items-center justify-center gap-1 h-9 rounded-xl text-[10px] font-bold bg-emerald-50 border border-emerald-200 text-[#10A37F] hover:bg-emerald-100 transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg><span>ChatGPT</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="text-[10px] font-bold text-muted block mb-0.5">Line 1 (Yellow #FFD700)</label>
+            <input data-edit-hook="${vr.id}:hook1" type="text" value="${escapeHtml(vr.hook1)}" class="edit-hook-in w-full px-2.5 py-1.5 rounded-lg bg-[#F7F6F2] border border-warmborder text-xs font-bold text-ink focus:outline-none focus:border-ink" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-muted block mb-0.5">Line 2 (White #FFFFFF)</label>
+            <input data-edit-hook="${vr.id}:hook2" type="text" value="${escapeHtml(vr.hook2)}" class="edit-hook-in w-full px-2.5 py-1.5 rounded-lg bg-[#F7F6F2] border border-warmborder text-xs font-bold text-crimson focus:outline-none focus:border-ink" />
+          </div>
+        </div>
+
+        <details class="rounded-xl bg-[#F7F6F2] border border-warmborder p-2.5 text-[11px]">
+          <summary class="cursor-pointer font-bold text-ink select-none">Full Prompt (${escapeHtml(tl.sizeRatio)})</summary>
+          <pre id="varPromptText_${vr.id}" class="mt-2 text-[10px] text-muted font-mono whitespace-pre-wrap leading-relaxed bg-white p-2 rounded-lg border border-warmborder max-h-40 overflow-y-auto scrollbar-thin">${escapeHtml(vr.prompt)}</pre>
+        </details>
+      </div>
+      `;
+    })() : `
+      <div ${tl.concepts?.length ? '' : 'id="thumbHooksSection"'} class="bento-card p-4 flex items-center justify-between gap-3">
+        <span class="flex items-center gap-2">${thumbStepBadge(5, false)}<span class="text-sm font-bold text-ink whitespace-nowrap">Hook &amp; Concept</span></span>
+        <span class="text-[11px] text-muted">Click <strong>Build 6 Concepts + A/B/C</strong> above to generate</span>
+      </div>
+    `}
+
+    <!-- STEP 4: 3-SLOT YOUTUBE TEST ARENA -->
+    <div id="thumbArenaSection" class="bento-card p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-warmborder">
+        <div class="flex items-center gap-2">${thumbStepBadge(7, Boolean((tl.slots || []).some(Boolean)))}<h2 class="text-sm font-bold text-ink">Test &amp; Upload <span class="font-normal text-muted text-xs">(A vs B vs C)</span></h2></div>
+        <div class="grid grid-cols-3 sm:inline-flex gap-1 bg-stone-100 p-1 rounded-xl w-full sm:w-auto shrink-0">
+          <button data-sim-view="mobile" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'mobile' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}">Mobile</button>
+          <button data-sim-view="dark" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'dark' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}">Dark</button>
+          <button data-sim-view="sidebar" class="sim-view-btn px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${tl.simView === 'sidebar' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}">Sidebar</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- LEFT 7 COLS: SPACIOUS A (OLD), B (NEW 1), C (NEW 2) + AI VISION COMPARE -->
+        <div class="lg:col-span-7 space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            ${['A', 'B', 'C'].map((ltr, idx) => {
+              const slotSrc = sanitizeImageUrl(tl.slots[idx]);
+              const isWin = tl.winnerSlot === idx;
+              const roleLbl = idx === 0 && (tl.handoffVideoId || slotSrc) ? `Slot ${ltr} • Old` : `Slot ${ltr} • New`;
+              return `
+                <div class="p-3 rounded-2xl border-2 transition ${isWin ? 'border-emeraldpro bg-emerald-50/40 shadow-xs' : 'border-warmborder bg-[#F7F6F2]'} flex flex-col gap-2">
+                  <div class="flex items-center justify-between gap-1.5 min-w-0">
+                    <span class="text-[11px] font-extrabold text-ink truncate">${roleLbl}</span>
+                    <button data-pick-winner="${idx}" class="pick-winner-btn whitespace-nowrap shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-lg transition ${isWin ? 'bg-emeraldpro text-white shadow-xs' : 'bg-white text-ink border border-warmborder hover:border-ink'}">${isWin ? '✓ Winner' : 'Select'}</button>
+                  </div>
+                  <label class="cursor-pointer block group">
+                    ${slotSrc
+                      ? `<div class="w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-warmborder flex items-center justify-center relative"><img src="${escapeHtml(slotSrc)}" alt="Slot ${ltr}" class="w-full h-full object-contain" /><div class="arena-xray-overlay hidden">${renderXrayScanOverlayHtml(`🔬 X-RAY SLOT ${ltr}...`)}</div></div>`
+                      : `<div class="w-full aspect-video rounded-xl border-2 border-dashed border-stone-300 group-hover:border-ink bg-white flex flex-col items-center justify-center gap-1 text-center p-2 transition">
+                           <i data-lucide="image-plus" class="w-4 h-4 text-muted group-hover:text-ink"></i>
+                           <span class="text-[11px] font-bold text-ink">+ Attach ${ltr}</span>
+                           <span class="text-[9px] text-muted">PNG / JPG</span>
+                         </div>`}
+                    <input data-slot-upload="${idx}" type="file" accept="image/*" class="slot-upload-input hidden" />
+                  </label>
+                  <div class="flex items-center justify-between gap-1 text-[10px]">
+                    <span class="${slotSrc ? 'text-emerald-700 font-semibold' : 'text-muted'} truncate">${slotSrc ? '● Loaded' : 'Empty'}</span>
+                    ${slotSrc ? `<button type="button" data-realfont-slot="${idx}" class="realfont-slot-btn px-2 py-0.5 rounded bg-amber-100 border border-amber-300 hover:border-ink text-[10px] font-bold text-ink shrink-0" title="Apply headline in real font">🔤 Real Font</button>` : ''}
+                    <button type="button" data-paste-slot="${idx}" class="paste-slot-btn px-2 py-0.5 rounded bg-white border border-warmborder hover:border-ink text-[10px] font-bold text-ink shrink-0">📋 Paste</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-[11px] font-bold text-ink flex items-center gap-1.5">Headline:
+              <select id="thumbTextModeSel" class="px-2 py-1 rounded-lg border border-warmborder bg-white text-[11px]">
+                <option value="overlay" ${(tl.textMode || 'ai') === 'overlay' ? 'selected' : ''}>🔤 Real font (app)</option>
+                <option value="ai" ${(tl.textMode || 'ai') === 'ai' ? 'selected' : ''}>✅ AI text + image</option>
+              </select>
+            </label>
+            <button type="button" id="compareArenaVisionBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-ink hover:bg-zinc-800 text-white shadow-xs">
+              ⚖️ AI Vision Compare All
+            </button>
+          </div>
+
+          ${tl.arenaReview ? `
+            <div id="thumbArenaReviewBox" class="p-3.5 rounded-2xl bg-white border border-warmborder space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-extrabold text-emerald-700">🏆 AI Vision Verdict (${escapeHtml(tl.arenaReview.providerUsed || 'Vision')})</span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Recommended: Slot ${['A', 'B', 'C'][tl.arenaReview.winnerSlot || 0]}</span>
+              </div>
+              <p class="text-xs font-semibold text-ink leading-snug">${escapeHtml(tl.arenaReview.headlineHindi || '')}</p>
+              ${(tl.arenaReview.slots && tl.arenaReview.slots.length) ? `
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  ${tl.arenaReview.slots.map(s => `
+                    <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
+                      <div class="flex items-center justify-between text-[11px] font-extrabold text-ink">
+                        <span>Slot ${escapeHtml(s.label)}</span>
+                        <span class="${Number(s.score) >= 78 ? 'text-emerald-700' : 'text-crimson'}">${s.score}/100</span>
+                      </div>
+                      <div class="text-[10px] font-bold text-crimson">${escapeHtml(s.verdict || '')}</div>
+                      <div class="text-[10px] text-ink/90 leading-snug">${escapeHtml(s.reviewHindi || '')}</div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+          ` : `<div id="thumbArenaReviewStatus" class="hidden text-xs font-semibold text-crimson px-1"></div>`}
+        </div>
+
+        <!-- RIGHT 5 COLS: LIVE YOUTUBE FEED MONITOR + PUSH CTA -->
+        <div class="lg:col-span-5 space-y-3">
+          <div class="rounded-2xl p-3.5 sm:p-4 border border-warmborder ${tl.simView === 'dark' ? 'bg-zinc-950 text-white' : 'bg-[#F7F6F2] text-ink'} space-y-3">
+            <div class="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider ${tl.simView === 'dark' ? 'text-zinc-400' : 'text-muted'}">
+              <span>Live YouTube ${tl.simView === 'mobile' ? 'Mobile Feed' : tl.simView === 'dark' ? 'Dark Mode' : 'Suggested Sidebar'}</span>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 font-bold">Slot ${['A','B','C'][tl.winnerSlot]}</span>
+            </div>
+
+            <div class="rounded-xl p-2.5 border ${tl.simView === 'dark' ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-warmborder'} ${tl.simView === 'sidebar' ? 'flex flex-col sm:flex-row gap-3 items-start' : 'space-y-2.5'}">
+              <div class="${tl.simView === 'sidebar' ? 'w-full sm:w-44 shrink-0' : 'w-full'} relative aspect-video rounded-xl overflow-hidden bg-zinc-950">
+                ${sanitizeImageUrl(tl.slots[tl.winnerSlot])
+                  ? `<img src="${escapeHtml(sanitizeImageUrl(tl.slots[tl.winnerSlot]))}" class="w-full h-full object-contain" />`
+                  : `<div class="w-full h-full flex flex-col items-center justify-center text-center px-3 text-xs ${tl.simView === 'dark' ? 'text-zinc-400 bg-zinc-900' : 'text-muted bg-stone-100'}">
+                       <span>Upload Slot ${['A','B','C'][tl.winnerSlot]} image to preview</span>
+                     </div>`}
+                <span class="absolute bottom-1.5 right-1.5 bg-black/85 text-white text-[10px] font-bold px-1.5 py-0.5 rounded font-mono">${escapeHtml(v.duration || '12:40')}</span>
+              </div>
+              <div class="min-w-0 flex items-start gap-2.5 w-full">
+                ${tl.simView !== 'sidebar' ? `<div class="w-8 h-8 rounded-full bg-crimson text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">${escapeHtml((state.oauth.channelTitle || 'S')[0] || 'S')}</div>` : ''}
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-bold leading-snug line-clamp-2">${escapeHtml(activeTitle)}</div>
+                  <div class="text-[10px] mt-1 ${tl.simView === 'dark' ? 'text-zinc-400' : 'text-muted'} truncate">${escapeHtml(state.oauth.channelTitle || 'SSIRO Creator')} • ${(v.views || 0).toLocaleString()} views</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button id="pushWinnerThumbBtn" class="w-full py-3 px-4 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white shadow-sm transition flex items-center justify-center gap-2">
+            <i data-lucide="upload-cloud" class="w-4 h-4"></i> Push ${['A','B','C'][tl.winnerSlot]} to YouTube
+          </button>
+        </div>
+      </div>
+    </div>
+    ${renderCleanCard('thumbnail')}
+  `;
+}
+
+// ============================================================================
+// VIEW 6: TREND & COMPETITOR RADAR
+// ============================================================================
+// ============================================================================
+// TREND READER + COMPETITOR WATCH + VIDEO X-RAY  (data layer)
+// ============================================================================
+const MY_NICHE_DEFAULT = 'प्राचीन भारतीय इतिहास, पुरातत्व, शिलालेख';
+function tsToSec(t) { const p = String(t || '').trim().split(':').map(Number); if (p.some(isNaN) || !p.length) return NaN; return p.reduce((a, x) => a * 60 + x, 0); }
+function secToTs(n) { n = Math.max(0, Math.round(n)); const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s2 = n % 60; return `${h ? h + ':' + String(m).padStart(2, '0') : m}:${String(s2).padStart(2, '0')}`; }
+// Own-video captions with timestamps (captions.list 50u + download 200u), cached per session
+async function fetchOwnTimedTranscript(v) {
+  window.__capCache = window.__capCache || {};
+  if (window.__capCache[v.id]) return window.__capCache[v.id];
+  if (!state.oauth.accessToken) throw new Error('YouTube sign-in required');
+  const list = await ytApiGet('captions', { part: 'snippet', videoId: v.id });
+  const tracks = list.items || [];
+  if (!tracks.length) throw new Error('No captions on this video');
+  const pick = tracks.find(t => t.snippet?.language?.startsWith('hi') && t.snippet?.trackKind !== 'asr') || tracks.find(t => t.snippet?.language?.startsWith('hi')) || tracks[0];
+  const r = await fetchWithTimeout(`https://www.googleapis.com/youtube/v3/captions/${pick.id}?tfmt=srt`, { headers: { Authorization: `Bearer ${state.oauth.accessToken}` } }, 30000);
+  if (!r.ok) throw new Error(r.status === 403 ? 'Caption download not allowed (own videos only)' : `Caption ${r.status}`);
+  const srt = await r.text();
+  const lines = []; let bucket = null;
+  for (const blk of srt.split(/\r?\n\r?\n/)) {
+    const m = blk.match(/(\d{2}):(\d{2}):(\d{2})[,.]\d+\s*-->/);
+    if (!m) continue;
+    const sec = (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]);
+    const txt = blk.split(/\r?\n/).slice(2).join(' ').replace(/<[^>]+>/g, '').trim();
+    if (!txt) continue;
+    if (!bucket || sec - bucket.sec >= 20) { bucket = { sec, txt }; lines.push(bucket); } else bucket.txt += ' ' + txt;
+  }
+  const out = lines.map(l => `[${secToTs(l.sec)}] ${l.txt}`).join('\n');
+  if (out.length < 100) throw new Error('Captions empty');
+  window.__capCache[v.id] = out;
+  return out;
+}
+function hasYtAccess() { return Boolean(state.oauth.accessToken || state.oauth.ytApiKey); }
+async function ytApiGet(path, params = {}) {
+  const qs = new URLSearchParams(params);
+  const headers = {};
+  if (state.oauth.accessToken) headers.Authorization = `Bearer ${state.oauth.accessToken}`;
+  else if (state.oauth.ytApiKey) qs.set('key', state.oauth.ytApiKey);
+  else throw new Error('Connect YouTube or add API key');
+  const r = await fetchWithTimeout(`https://www.googleapis.com/youtube/v3/${path}?${qs}`, { headers }, 20000);
+  if (!r.ok) throw new Error(`YouTube API ${r.status}: ${(await r.text().catch(() => '')).slice(0, 120)}`);
+  return r.json();
+}
+function parseIsoDurSec(d) { const m = String(d || '').match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0; }
+function fmtCount(n) { n = Number(n || 0); return n >= 1e7 ? (n / 1e7).toFixed(1) + ' Cr' : n >= 1e5 ? (n / 1e5).toFixed(1) + ' L' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n); }
+function mapYtVideo(it) {
+  const views = Number(it.statistics?.viewCount || 0);
+  const ageH = Math.max(1, (Date.now() - new Date(it.snippet.publishedAt).getTime()) / 3600000);
+  return {
+    id: it.id, title: it.snippet.title, channelId: it.snippet.channelId, channel: it.snippet.channelTitle,
+    publishedAt: it.snippet.publishedAt, views, comments: Number(it.statistics?.commentCount || 0),
+    vph: Math.round(views / ageH), ageDays: Math.round(ageH / 24), durSec: parseIsoDurSec(it.contentDetails?.duration),
+    thumb: it.snippet.thumbnails?.medium?.url || '', desc: String(it.snippet.description || '').slice(0, 600)
+  };
+}
+async function ytVideosByIds(ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const d = await ytApiGet('videos', { part: 'snippet,statistics,contentDetails', id: ids.slice(i, i + 50).join(',') });
+    out.push(...(d.items || []).map(mapYtVideo));
+  }
+  return out;
+}
+function mapYtChannel(c) {
+  return { id: c.id, title: c.snippet.title, handle: c.snippet.customUrl || '', thumb: c.snippet.thumbnails?.default?.url || '', subs: Number(c.statistics?.subscriberCount || 0), uploads: c.contentDetails?.relatedPlaylists?.uploads || ('UU' + c.id.slice(2)) };
+}
+async function resolveCompetitorChannel(input) {
+  const raw = String(input || '').trim();
+  if (!raw) throw new Error('Enter channel link or @handle');
+  let m, params = null;
+  if ((m = raw.match(/channel\/(UC[\w-]{20,})/)) || (m = raw.match(/^(UC[\w-]{20,})$/))) params = { id: m[1] };
+  else if ((m = raw.match(/@([^\s/?#]+)/))) params = { forHandle: '@' + decodeURIComponent(m[1]) };
+  if (params) {
+    const d = await ytApiGet('channels', { part: 'snippet,statistics,contentDetails', ...params });
+    if (d.items?.[0]) return mapYtChannel(d.items[0]);
+  }
+  const sr = await ytApiGet('search', { part: 'snippet', type: 'channel', maxResults: 1, q: raw.replace(/^https?:\/\/[^/]+\//, '') });
+  const cid = sr.items?.[0]?.id?.channelId || sr.items?.[0]?.snippet?.channelId;
+  if (!cid) throw new Error('Channel not found');
+  const d = await ytApiGet('channels', { part: 'snippet,statistics,contentDetails', id: cid });
+  return mapYtChannel(d.items[0]);
+}
+async function scanCompetitors() {
+  const all = [];
+  for (const c of state.competitors || []) {
+    try {
+      const pl = await ytApiGet('playlistItems', { part: 'contentDetails', playlistId: c.uploads, maxResults: 25 });
+      const ids = (pl.items || []).map(x => x.contentDetails?.videoId).filter(Boolean);
+      const vids = await ytVideosByIds(ids);
+      const sorted = vids.map(v => v.views).sort((a, b) => a - b);
+      const median = sorted[Math.floor(sorted.length / 2)] || 1;
+      const byNewest = [...vids].sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
+      byNewest.forEach((v, i) => {
+        v.outlier = +(v.views / Math.max(1, median)).toFixed(1);
+        v.isRecent = i < 3;
+        v.isViral = v.outlier >= 2;
+      });
+      all.push(...byNewest.filter(v => v.isRecent || v.isViral));
+    } catch (e) { addLog('Competitor Watch', `${c.title}: ${e.message}`, 'amber'); }
+  }
+  state.compVideos = all.sort((a, b) => (Number(b.isViral) - Number(a.isViral)) || (b.outlier - a.outlier)).slice(0, 60);
+  state.compScannedAt = Date.now();
+}
+async function scanNicheTrends(nicheInput) {
+  const terms = String(nicheInput || MY_NICHE_DEFAULT).split(/[,|]/).map(x => x.trim()).filter(Boolean).slice(0, 4);
+  const found = new Map();
+  if (hasYtAccess()) {
+    const pubAfter = new Date(Date.now() - 30 * 86400000).toISOString();
+    for (const q of terms) {
+      try {
+        const sr = await ytApiGet('search', { part: 'snippet', type: 'video', order: 'viewCount', publishedAfter: pubAfter, maxResults: 20, q, regionCode: 'IN' });
+        const ids = (sr.items || []).map(x => x.id?.videoId).filter(Boolean);
+        (await ytVideosByIds(ids)).forEach(v => found.set(v.id, { ...v, source: 'search' }));
+      } catch (e) { addLog('Trend Reader', e.message, 'amber'); }
+    }
+  }
+  (state.compVideos || []).filter(v => v.isViral && v.ageDays <= 60).forEach(v => found.set(v.id, { ...v, source: 'competitor' }));
+  const refs = [...found.values()].sort((a, b) => b.vph - a.vph).slice(0, 15);
+  const channelName = state.oauth.channelTitle || 'Sanaatan Samiksha';
+  const res = await runMasterAI({
+    taskType: 'reasoning', json: true, maxTokens: 3500,
+    systemPrompt: `You are the content strategist of the Hindi YouTube channel "${channelName}" (niche: ${terms.join(', ')}; evidence-first, respectful, research based). Return STRICT JSON ONLY:
+{"ideas":[{"ref":0,"kind":"reply|inspired|new","titleHindi":"my video title (max 70 chars, natural Hindi, no clickbait lies)","angle":"1-2 lines: my unique evidence-based angle","why":"why it can perform now"}]}
+Rules: produce 12 to 15 ideas. For each trending reference video (ref = its index) give an idea: "reply" if it makes claims worth answering with evidence, otherwise "inspired". If fewer than 12 references exist, add "new" ideas (ref = -1) from the niche. Never invent facts in titles; no communal or insulting framing.`,
+    userPrompt: `Niche: ${terms.join(', ')}\nTrending reference videos (last 30 days):\n${refs.map((v, i) => `${i}. "${v.title}" — ${v.channel}, ${fmtCount(v.views)} views, ${v.vph} views/hour, ${v.ageDays} days old`).join('\n') || '(no YouTube data available)'}`,
+    demoFallbackFn: () => '{}'
+  });
+  let ideas = [];
+  try { ideas = (extractJsonFromAI(res.text)?.ideas || []).slice(0, 15); } catch (e) {}
+  if (!ideas.length) ideas = refs.map((v, i) => ({ ref: i, kind: 'inspired', titleHindi: v.title, angle: 'इस ट्रेंड पर अपने प्रमाणों के साथ बेहतर वीडियो बनाएँ।', why: `${v.vph} views/hour` }));
+  state.radarResults = ideas.map(it => {
+    const r = refs[Number(it.ref)] || null;
+    return {
+      topic: String(it.titleHindi || r?.title || '').slice(0, 120), kind: ['reply', 'inspired', 'new'].includes(it.kind) ? it.kind : 'inspired',
+      angle: String(it.angle || ''), why: String(it.why || ''),
+      ref: r ? { id: r.id, title: r.title, channel: r.channel, views: r.views, vph: r.vph, ageDays: r.ageDays, source: r.source, desc: r.desc } : null
+    };
+  }).filter(x => x.topic);
+  state.radarQuery = terms.join(', ');
+  return { count: state.radarResults.length, refs: refs.length, provider: res.providerUsed };
+}
+// Gemini can watch & listen to a public YouTube video directly from its URL
+async function xrayVideo(v) {
+  const channelName = state.oauth.channelTitle || 'Sanaatan Samiksha';
+  const sys = `You are the senior research editor of the Hindi YouTube channel "${channelName}" (ancient Indian history, archaeology, inscriptions; evidence first). Analyse another creator's video fairly and precisely. Return STRICT JSON ONLY:
+{"summaryHindi":"3-4 lines","mainClaims":[{"time":"mm:ss","claim":"..."}],"issues":[{"time":"mm:ss","type":"factual error|missing evidence|misquote|weak logic|outdated","detailHindi":"what is wrong and why","checkWith":"primary source to verify"}],"replyAngles":[{"titleHindi":"...","hookHindi":"first 2 spoken lines","whyItCanWork":"..."}],"whatWorkedForThem":"why this video performed (topic, hook, packaging)","caution":"what is uncertain and must be verified before replying"}
+Rules: list only issues you can justify (max 6); uncertain points go to caution. Criticise claims, never the person. No insults, no communal framing. Exactly 3 reply angles.`;
+  const url = `https://www.youtube.com/watch?v=${v.id}`;
+  const userText = `Video: "${v.title}" by ${v.channel} (${fmtCount(v.views)} views). URL: ${url}\nDescription: ${v.desc || ''}`;
+  const gem = state.providers.find(p => p.id === 'gemini' && p.enabled && p.apiKey && p.apiKey.trim().length > 6);
+  if (gem) {
+    try {
+      const model = /gemini-(2\.5|3)/.test(gem.model || '') ? gem.model : 'gemini-2.5-flash';
+      const gcfg = { temperature: 0.3, maxOutputTokens: 4096, responseMimeType: 'application/json', mediaResolution: 'MEDIA_RESOLUTION_LOW' };
+      if (/2\.5-flash/.test(model)) gcfg.thinkingConfig = { thinkingBudget: 0 };
+      const r = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gem.apiKey.trim())}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ fileData: { fileUri: url, mimeType: 'video/*' } }, { text: userText }] }], generationConfig: gcfg })
+      }, 180000);
+      if (r.ok) {
+        const d = await r.json();
+        const j = extractJsonFromAI((d?.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join(''));
+        if (j && j.summaryHindi) return { ...j, mode: 'watched', provider: `Gemini (${model}) — वीडियो देखा और सुना`, at: Date.now() };
+      } else addLog('Video X-Ray', `Gemini could not read the video (HTTP ${r.status}) — using title/description`, 'amber');
+    } catch (e) { addLog('Video X-Ray', e.message, 'amber'); }
+  }
+  const res = await runMasterAI({ taskType: 'reasoning', json: true, maxTokens: 2500, systemPrompt: sys + '\nIMPORTANT: you only have the title and description, not the video itself. Keep issues tentative and say so in caution.', userPrompt: userText, demoFallbackFn: () => '{}' });
+  if (/^(Demo|API Error)/.test(res.providerUsed || '')) return null;
+  const j = extractJsonFromAI(res.text) || {};
+  return j.summaryHindi ? { ...j, mode: 'metadata', provider: `${res.providerUsed} — सिर्फ़ टाइटल/विवरण से (वीडियो नहीं देखा)`, at: Date.now() } : null;
+}
+function renderXrayHtml(v, x) {
+  const li = (arr, fn) => (Array.isArray(arr) && arr.length) ? arr.map(fn).join('') : '<li class="text-muted">—</li>';
+  return `
+    <div class="space-y-3 text-xs">
+      <div class="p-2 rounded-lg ${x.mode === 'watched' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'} font-semibold">${escapeHtml(x.provider || '')}</div>
+      <div><b>Summary:</b> ${escapeHtml(x.summaryHindi || '')}</div>
+      <div><b>What worked:</b> ${escapeHtml(x.whatWorkedForThem || '')}</div>
+      <div><b>❗ Issues</b><ul class="list-disc pl-5 space-y-1 mt-1">${li(x.issues, it => `<li><b>${escapeHtml(it.time || '')}</b> [${escapeHtml(it.type || '')}] ${escapeHtml(it.detailHindi || '')}${it.checkWith ? ` <span class="text-muted">· ${escapeHtml(it.checkWith)}</span>` : ''}</li>`)}</ul></div>
+      <div><b>🎬 Reply angles</b><ul class="list-disc pl-5 space-y-1 mt-1">${li(x.replyAngles, a => `<li><b>${escapeHtml(a.titleHindi || '')}</b><br><span class="text-muted">Hook: ${escapeHtml(a.hookHindi || '')}</span></li>`)}</ul></div>
+      ${x.caution ? `<div class="p-2 rounded-lg bg-[#F7F6F2] border border-warmborder"><b>⚠️ Verify:</b> ${escapeHtml(x.caution)}</div>` : ''}
+      ${infoToggle('AI से ग़लती हो सकती है — reply से पहले हर बिंदु मूल स्रोत से जाँचें।', 'Note')}
+      <button type="button" data-xray-script="${escapeHtml(v.id)}" class="xray-to-script-btn w-full py-2 rounded-xl text-xs font-bold bg-crimson text-white">📝 Reply Blueprint</button>
+    </div>`;
+}
+
+const COMP_UI = { list: false, manage: false };
+function renderRadarView() {
+  const ideas = state.radarResults || [];
+  const comps = state.competitors || [];
+  const cvids = state.compVideos || [];
+  const kindBadge = { reply: ['bg-red-50 text-red-700', '↩ Reply'], inspired: ['bg-emerald-50 text-emerald-700', '✨ Inspired'], new: ['bg-sky-50 text-sky-700', '🆕 New'] };
+  return `
+    ${moduleHeader('radar')}
+    ${!hasYtAccess() ? `<div class="bento-card p-3 text-xs text-amber-800 bg-amber-50 border border-amber-200">⚠️ Connect YouTube or add an API key for live data.</div>` : ''}
+    <div class="bento-card p-5 space-y-3">
+      <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-bold text-ink flex items-center gap-1.5">👥 Competitors · <span class="px-1.5 py-0.5 rounded-lg bg-crimson text-white text-[11px]">${comps.length}/8</span></h2>
+        ${comps.length ? `<button id="scanCompBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white">↻ Scan</button>` : ''}</div>
+      <input id="compAddInput" type="text" placeholder="Channel link or @handle" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+      <button id="compAddBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-crimson text-white">+ Add Competitor</button>
+      ${comps.length && !COMP_UI.list ? `<div id="compStrip" class="flex gap-1 overflow-x-auto pb-1" style="scrollbar-width:none">${comps.map((c, i) => `
+        <div class="relative flex flex-col items-center w-[52px] shrink-0">
+          ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-10 h-10 rounded-full object-cover border-2 ${i === 0 ? 'border-crimson' : 'border-warmborder'}" />` : `<div class="w-10 h-10 rounded-full bg-[#F7F6F2] border-2 border-warmborder flex items-center justify-center text-xs font-bold text-ink">${escapeHtml((c.title || '?').slice(0, 1))}</div>`}
+          <span class="mt-1 w-full text-center text-[10px] font-semibold text-ink leading-tight line-clamp-2 break-words">${escapeHtml(c.title)}</span>
+          ${COMP_UI.manage ? `<button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn absolute -top-1 right-0 w-4 h-4 rounded-full bg-crimson text-white text-[9px] leading-none">✕</button>` : ''}
+        </div>`).join('')}</div>
+      <div class="flex justify-center"><div class="relative w-10 h-1 rounded-full bg-[#E7E5DF] overflow-hidden"><div id="compStripBar" class="absolute inset-y-0 left-0 w-1/2 rounded-full bg-crimson transition-transform"></div></div></div>` : ''}
+      ${comps.length && COMP_UI.list ? `<div class="divide-y divide-warmborder rounded-xl border border-warmborder max-h-64 overflow-y-auto scrollbar-thin">${comps.map(c => `
+        <div class="flex items-center gap-2.5 px-3 py-2">
+          ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-7 h-7 rounded-full" />` : ''}
+          <span class="flex-1 min-w-0 text-[11px] font-semibold text-ink truncate">${escapeHtml(c.title)}</span>
+          <span class="text-[10px] text-muted">${fmtCount(c.subs)}</span>
+          ${COMP_UI.manage ? `<button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn text-muted hover:text-crimson text-[11px]">✕</button>` : ''}
+        </div>`).join('')}</div>` : ''}
+      ${comps.length ? `<div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#F1F0EC]">
+        <button id="compListBtn" class="py-1.5 rounded-xl text-[11px] font-bold text-ink ${COMP_UI.list ? 'bg-white shadow-sm' : ''}">☰ List View</button>
+        <button id="compManageBtn" class="py-1.5 rounded-xl text-[11px] font-bold text-ink ${COMP_UI.manage ? 'bg-white shadow-sm' : ''}">${COMP_UI.manage ? '✓ Done' : '⚙ Manage'}</button>
+      </div>` : ''}
+      ${cvids.length ? `
+        <div class="text-[10px] text-muted">Scanned ${state.compScannedAt ? new Date(state.compScannedAt).toLocaleString() : '—'} · 🔥 2x+ channel average</div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-96 overflow-y-auto scrollbar-thin">${cvids.map(v => `
+          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex gap-2.5">
+            ${v.thumb ? `<img src="${escapeHtml(v.thumb)}" class="w-28 h-16 object-cover rounded-lg shrink-0" />` : ''}
+            <div class="min-w-0 flex-1 space-y-1">
+              <a href="https://www.youtube.com/watch?v=${escapeHtml(v.id)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-ink leading-snug line-clamp-2 hover:underline">${escapeHtml(v.title)}</a>
+              <div class="text-[10px] text-muted">${escapeHtml(v.channel)} • ${fmtCount(v.views)} views • ${v.ageDays}d ${v.isViral ? `• <b class="text-crimson">🔥 ${v.outlier}x</b>` : ''}${v.isRecent ? ' • 🆕' : ''}</div>
+              <button data-xray-vid="${escapeHtml(v.id)}" class="xray-btn px-2 py-0.5 rounded-lg text-[10px] font-bold ${state.videoXray?.[v.id] ? 'bg-emeraldpro text-white' : 'bg-white border border-warmborder text-ink'}">${state.videoXray?.[v.id] ? '✅ X-Ray' : '🔍 X-Ray'}</button>
+            </div>
+          </div>`).join('')}</div>` : (comps.length ? '<p class="text-[11px] text-muted">Tap Scan.</p>' : '<p class="text-[11px] text-muted">Add 2–5 channels from your niche.</p>')}
+    </div>
+
+    <div class="bento-card p-5 space-y-4">
+      <h2 class="text-sm font-bold text-ink">📈 Trend Reader</h2>
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input id="radarNicheInput" type="text" placeholder="${escapeHtml(MY_NICHE_DEFAULT)} (comma separated)" value="${escapeHtml(state.radarQuery || '')}" class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs" />
+        <button id="runRadarBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">Scan Trends</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        ${ideas.map((it, i) => {
+          const kb = kindBadge[it.kind] || kindBadge.inspired;
+          return `
+          <div class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-col justify-between gap-3">
+            <div class="space-y-2">
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${kb[0]}">${kb[1]}</span>
+              <div class="text-xs font-bold text-ink leading-snug">${escapeHtml(it.topic || '')}</div>
+              ${it.angle ? `<p class="text-[11px] text-ink/80">${escapeHtml(it.angle)}</p>` : ''}
+              ${it.ref ? `<a href="https://www.youtube.com/watch?v=${escapeHtml(it.ref.id)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-muted hover:underline">↗ "${escapeHtml(String(it.ref.title || '').slice(0, 70))}" — ${escapeHtml(it.ref.channel || '')} • ${fmtCount(it.ref.views)} views · ${it.ref.vph}/hr</a>` : ''}
+              ${it.why ? `<p class="text-[10px] text-emerald-700">${escapeHtml(it.why)}</p>` : ''}
+            </div>
+            <div class="flex gap-1.5">
+              <button data-idea-script="${i}" class="idea-script-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white">📝 Blueprint</button>
+              ${it.ref ? `<button data-xray-vid="${escapeHtml(it.ref.id)}" class="xray-btn px-2 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-ink">🔍 X-Ray</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// VIEW 7: SCRIPT BLUEPRINT ARCHITECT (guides + master prompt; the writing happens in Claude / ChatGPT / Gemini)
+// ============================================================================
+const SCRIPT_FORMATS = {
+  documentary: { label: 'Documentary (8–12 min)', min: 10 },
+  explainer: { label: 'Explainer (6-8 मिनट)', min: 7 },
+  reply: { label: 'Reply / खंडन वीडियो', min: 10 },
+  short: { label: 'YouTube Short (60 सेकंड)', min: 1 },
+  podcast: { label: 'Podcast / बातचीत', min: 15 }
+};
+function buildScriptMasterPrompt(bp) {
+  const fmt = SCRIPT_FORMATS[bp.format] || SCRIPT_FORMATS.documentary;
+  const mins = Number(bp.minutes) || fmt.min;
+  const words = Math.round(mins * 140);
+  const g = bp.guide || null;
+  const x = bp.refVideoId ? state.videoXray?.[bp.refVideoId] : null;
+  const channelName = state.oauth.channelTitle || 'Sanaatan Samiksha';
+  const lang = bp.lang || 'Hindi (Devanagari)';
+  const parts = [];
+  parts.push(`You are my scriptwriter AND video edit planner for my ${lang} YouTube channel "${channelName}" (ancient Indian history, archaeology, inscriptions — evidence first, calm and respectful tone).
+Write everything now in one reply. Do not ask me questions first.`);
+  parts.push(`=== VIDEO ===
+Topic / working title: ${bp.topic}
+Format: ${fmt.label} — target about ${mins} minute(s) ≈ ${words} spoken words (140 words per minute).
+${bp.angle ? `My angle / stance: ${bp.angle}` : ''}
+${bp.notes ? `My research notes & evidence (use these, they are my sources):\n${bp.notes}` : ''}`.trim());
+  if (bp.refTitle) {
+    parts.push(`=== REPLY CONTEXT ===
+This video answers / is inspired by: "${bp.refTitle}" (${bp.refChannel || 'another channel'}).
+${x?.issues?.length ? `Points to answer (verify each before using):\n${x.issues.map(it => `- ${it.time || ''} ${it.detailHindi || ''} (check: ${it.checkWith || 'primary source'})`).join('\n')}` : ''}
+Answer the claims with evidence. Never insult or mock the other creator; name the claim, not the person's character.`);
+  }
+  if (g) {
+    parts.push(`=== BLUEPRINT TO FOLLOW ===
+Core question: ${g.coreQuestion || ''}
+Promise to the viewer: ${g.audiencePromise || ''}
+Hook options (pick the strongest or improve): ${(g.hookOptions || []).map((h, i) => `\n${i + 1}. ${h}`).join('')}
+Story beats:${(g.beats || []).map((b, i) => `\n${i + 1}. ${b.title || ''} — say: ${b.whatToSay || ''} | show: ${b.evidenceToShow || ''} | feeling: ${b.emotion || ''}`).join('')}
+Sources to cite: ${(g.mustCite || []).join('; ')}
+Avoid: ${(g.avoid || []).join('; ')}
+Ending / CTA idea: ${g.ctaIdea || ''}`);
+  }
+  parts.push(`=== WRITING RULES (human, not AI) ===
+- Write the way I actually speak to my viewers: short spoken sentences, simple everyday ${lang.startsWith('Hindi') ? 'Hindi (Sanskrit/Urdu words only where natural)' : lang}, direct "आप", real curiosity.
+- First 30 seconds: a sharp question or surprising fact + why it matters + what the viewer will see; no greetings, no "आज हम जानेंगे", no "दोस्तों स्वागत है".
+- Every 60-90 seconds add a small re-hook (a question, a contrast, "लेकिन असली बात यहाँ है…").
+- Banned clichés: "आज हम जानेंगे", "गहन विश्लेषण", "99% लोग नहीं जानते", "चौंकाने वाला सच", "अंत तक देखें".
+- Tone: confident, fair, respectful to every community and faith; present opposing views honestly before answering them.`);
+  parts.push(`=== FACT RULES ===
+- Use only facts from my notes or well-established scholarship. Never invent quotes, dates, numbers, inscriptions or book names.
+- After each factual sentence add the source in brackets: [स्रोत: book/author/page, inscription, report]. If the source is not from my notes, write it as [स्रोत: ... — जाँचें] so I verify it before recording.
+- If you are not sure, write [VERIFY: what to check] instead of guessing.`);
+  parts.push(`=== DELIVER IN 4 PARTS ===
+PART A — RECORDING SCRIPT (धारा-प्रवाह): the continuous narration exactly as I will speak it, in paragraphs, no scene labels. Mark natural pauses with "…". About ${words} words.
+
+PART B — SCENE-BY-SCENE EDIT PLAN as a table with columns:
+# | समय (mm:ss–mm:ss) | Narration (exact words from Part A) | Visual on screen | प्रमाण / Screenshot (exact source, page, inscription line — or "—") | On-screen text (max 5 words) | B-roll: stock search term or AI image prompt | Music & SFX | Transition | Editor note
+Rules: a new visual every 3-6 seconds; faster cuts in the first 30 seconds; every factual claim gets a proof scene (screenshot of the book page / inscription / report / map); timings follow 140 words per minute; together the scenes must cover ALL of Part A with no gaps.
+
+PART C — EDITOR JSON: the same scenes as a JSON array in one code block:
+[{"n":1,"start":"00:00","end":"00:04","narration":"","visual":"","proof":"","onScreenText":"","broll":"","aiImagePrompt":"","music":"","sfx":"","transition":"","note":""}]
+
+PART D — PROOF CHECKLIST: every screenshot / document / map I must collect before editing, with where to find it.`);
+  return parts.join('\n\n');
+}
+
+function renderScriptView() {
+  const bp = state.scriptBp || {};
+  const topic = bp.topic || state.scriptTopic || '';
+  const g = bp.guide || null;
+  const prompt = topic ? buildScriptMasterPrompt({ ...bp, topic }) : '';
+  const fmtOpts = Object.entries(SCRIPT_FORMATS).map(([k, f]) => `<option value="${k}" ${(bp.format || 'documentary') === k ? 'selected' : ''}>${f.label}</option>`).join('');
+  const langOpts = ['Hindi (Devanagari)', 'Hinglish', 'English'].map(l => `<option ${(bp.lang || 'Hindi (Devanagari)') === l ? 'selected' : ''}>${l}</option>`).join('');
+  const lbl = (t) => `<label class="text-[11px] font-bold text-muted uppercase tracking-wide block mb-1">${t}</label>`;
+  return `
+    ${moduleHeader('script')}
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-5 bento-card p-5 space-y-3">
+        <div>${lbl('Topic')}<input id="bpTopicIn" type="text" value="${escapeHtml(topic)}" placeholder="Ask anything…" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" /></div>
+        ${bp.refTitle ? `<div class="flex items-center gap-2 p-2 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-800"><span class="truncate flex-1">↩ ${escapeHtml(bp.refTitle)}${state.videoXray?.[bp.refVideoId] ? ' · X-Ray' : ''}</span><button id="bpClearRefBtn" class="font-bold shrink-0">✕</button></div>` : ''}
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">${lbl('Format')}<select id="bpFormatSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${fmtOpts}</select></div>
+          <div>${lbl('Minutes')}<input id="bpMinutesIn" type="number" min="1" max="60" value="${escapeHtml(String(bp.minutes || (SCRIPT_FORMATS[bp.format || 'documentary'] || {}).min || 10))}" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs" /></div>
+        </div>
+        <div>${lbl('Language')}<select id="bpLangSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${langOpts}</select></div>
+        <div>${lbl('Angle')}<textarea id="bpAngleIn" rows="2" placeholder="Optional" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(bp.angle || '')}</textarea></div>
+        <div>${lbl('Sources & Notes')}<textarea id="bpNotesIn" rows="4" placeholder="Optional — book, page, inscription, report" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(bp.notes || '')}</textarea></div>
+        <button id="bpGuideBtn" class="w-full py-2.5 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white">🧭 Build Blueprint</button>
+        ${infoToggle('ऐप ख़ुद स्क्रिप्ट नहीं लिखता। Blueprint ढाँचा बताता है; Master Prompt को Claude / ChatGPT / Gemini में भेजने पर वहाँ recording script, scene-by-scene edit plan, Editor JSON और proof checklist बनेगी।', 'How it works')}
+      </div>
+      <div class="lg:col-span-7 space-y-4">
+        ${g ? `<div class="bento-card p-5 space-y-2 text-xs">
+          <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-bold text-ink">Blueprint</h2><span class="text-[10px] text-muted truncate">${escapeHtml(bp.guideProvider || '')}</span></div>
+          <div><b>Question:</b> ${escapeHtml(g.coreQuestion || '')}</div>
+          <div><b>Promise:</b> ${escapeHtml(g.audiencePromise || '')}</div>
+          <div><b>Hooks</b><ol class="list-decimal pl-5">${(g.hookOptions || []).map(h => `<li>${escapeHtml(h)}</li>`).join('')}</ol></div>
+          <div><b>Beats</b><ol class="list-decimal pl-5 space-y-1">${(g.beats || []).map(b => `<li><b>${escapeHtml(b.title || '')}</b> — ${escapeHtml(b.whatToSay || '')}<br><span class="text-muted">🖼 ${escapeHtml(b.evidenceToShow || '')} · ${escapeHtml(b.emotion || '')}</span></li>`).join('')}</ol></div>
+          ${(g.mustCite || []).length ? `<div><b>Sources:</b> ${escapeHtml(g.mustCite.join('; '))}</div>` : ''}
+          ${(g.avoid || []).length ? `<div><b>Avoid:</b> ${escapeHtml(g.avoid.join('; '))}</div>` : ''}
+          ${g.ctaIdea ? `<div><b>CTA:</b> ${escapeHtml(g.ctaIdea)}</div>` : ''}
+        </div>` : ''}
+        <div class="bento-card p-5 space-y-3">
+          <h2 class="text-sm font-bold text-ink">🚀 Master Prompt</h2>
+          ${aiSendButtons('send-prompt-btn', 'data-send-prompt', !prompt)}
+          <pre id="bpPromptPre" class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] leading-relaxed max-h-96 overflow-y-auto scrollbar-thin whitespace-pre-wrap">${escapeHtml(prompt || 'Enter a topic to generate the prompt.')}</pre>
+          ${infoToggle('लंबा prompt हो तो Claude / ChatGPT खुलने पर चैट बॉक्स में Paste करें (prompt पहले से कॉपी रहता है)। Gemini में Chrome extension अपने-आप भर देता है।')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// VIEW 8: COMMENT MINER & AUTO-REPLY STUDIO
+// ============================================================================
+function renderCommentsView() {
+  const v = getSelectedVideo();
+  const isChanScope = state.commentScope !== 'video';
+  const filterTab = state.commentFilter || 'pending';
+  const allCm = state.comments || [];
+  const pendingList = allCm.filter(c => !c.replied && c.threadStatus !== 'answered' && c.needsReply !== false);
+  const lowSignalList = allCm.filter(c => !c.replied && c.threadStatus !== 'answered' && c.needsReply === false);
+  const answeredList = allCm.filter(c => c.replied || c.threadStatus === 'answered');
+  const visibleList = filterTab === 'low' ? lowSignalList : filterTab === 'answered' ? answeredList : pendingList;
+
+  return `
+    ${moduleHeader('comments', `
+      <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white border border-warmborder">
+          <button type="button" data-cm-scope="channel" class="cm-scope-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${isChanScope ? 'bg-ink text-white' : 'text-muted hover:text-ink'}">All Channel</button>
+          <button type="button" data-cm-scope="video" class="cm-scope-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${!isChanScope ? 'bg-ink text-white' : 'text-muted hover:text-ink'}">This Video</button>
+        </div>
+        ${pendingList.length ? `<button id="aiRewriteAllCommentsBtn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-emeraldpro text-white hover:bg-emerald-600">✨ AI Draft (${pendingList.length})</button>` : ''}
+        <button id="pullLiveCommentsBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600">${allCm.length ? '↻ Refresh' : 'Pull Comments'}</button>
+      </div>
+    `)}
+
+    ${renderCommentBrainCard()}
+
+    ${allCm.length ? `
+      <div class="bento-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1">
+          <button type="button" data-cm-filter="pending" class="cm-filter-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${filterTab === 'pending' ? 'bg-crimson text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink'}">Needs Reply (${pendingList.length})</button>
+          <button type="button" data-cm-filter="low" class="cm-filter-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${filterTab === 'low' ? 'bg-ink text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink'}">Heart Only / Skip (${lowSignalList.length})</button>
+          <button type="button" data-cm-filter="answered" class="cm-filter-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${filterTab === 'answered' ? 'bg-emerald-700 text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink'}">Answered (${answeredList.length})</button>
+        </div>
+        <span class="text-[10px] text-muted">Already replied &amp; low-value comments auto-filtered</span>
+      </div>
+    ` : ''}
+
+    ${!allCm.length ? `
+      <div class="bento-card p-6 text-center space-y-2">
+        <div class="text-sm font-bold text-ink">No Comments Loaded Yet</div>
+        <p class="text-xs text-muted">${v ? `▶ Pull Comments` : 'Sync your channel first'}</p>
+      </div>
+    ` : !visibleList.length ? `
+      <div class="bento-card p-6 text-center space-y-1.5">
+        <div class="text-sm font-bold text-ink">${filterTab === 'pending' ? '🎉 All Engaging Comments Answered!' : 'Nothing in This Filter'}</div>
+        <p class="text-xs text-muted">${filterTab === 'pending' ? '✅ All replied' : 'Nothing here'}</p>
+      </div>
+    ` : `
+      <div class="space-y-3">
+        ${visibleList.map(cm => `
+          <div class="bento-card p-3.5 sm:p-4 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span class="text-xs font-bold text-ink">${escapeHtml(cm.author)}</span>
+                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${cm.category === 'spam' ? 'bg-red-50 text-crimson' : cm.category === 'question' ? 'bg-emerald-50 text-emerald-700' : cm.category === 'criticism' || cm.category === 'abuse' ? 'bg-red-50 text-crimson' : cm.category === 'low_signal' ? 'bg-stone-100 text-muted' : cm.category === 'praise' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}">${escapeHtml(cm.category === 'low_signal' ? 'heart only' : cm.category)}</span>
+                ${cm.category === 'abuse' ? (() => { const pp = cb().people[cm.replyTo?.id || cm.authorId]; return pp ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-red-50 text-crimson">⚠ ${pp.closed ? 'closed' : `strike ${pp.strikes || 0}/3`}</span>` : ''; })() : ''}
+                ${cm.draftReply && cm.confidence === 'low' && !cm.replied ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800">check facts</span>` : ''}
+                ${cm.threadStatus === 'followup' ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900">💬 Viewer Replied Back</span>` : ''}
+                ${cm.videoTitle ? `<span class="text-[10px] text-muted truncate max-w-[200px] sm:max-w-[300px]">on: ${escapeHtml(cm.videoTitle)}</span>` : ''}
+              </div>
+              ${(cm.replied || cm.threadStatus === 'answered') ? `<span class="text-[11px] font-semibold text-emerald-700">Answered ✓</span>` : ''}
+            </div>
+            <p class="text-xs text-ink leading-relaxed bg-[#F7F6F2] p-2.5 rounded-xl border border-warmborder">${escapeHtml(stripHtmlPlain(cm.text))}</p>
+            ${cm.threadStatus === 'followup' ? `
+              <div class="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200 text-[11px] space-y-1">
+                ${cm.lastCreatorReply ? `<div><strong class="text-muted">Your earlier reply:</strong> ${escapeHtml(cm.lastCreatorReply)}</div>` : ''}
+                ${(cm.thread || []).length > 3 ? `<details><summary class="cursor-pointer text-muted font-semibold">Full thread (${cm.thread.length})</summary><div class="mt-1 space-y-0.5">${cm.thread.slice(1, -1).map(t => `<div><b class="${t.who === 'me' ? 'text-emerald-700' : 'text-ink'}">${t.who === 'me' ? 'You' : escapeHtml(t.author)}:</b> ${escapeHtml(t.text)}</div>`).join('')}</div></details>` : ''}
+                <div><strong class="text-amber-900">${escapeHtml(cm.replyTo?.name || 'Viewer')}:</strong> ${escapeHtml(cm.followupText)}</div>
+              </div>
+            ` : ''}
+            ${(cm.replied || cm.threadStatus === 'answered') ? `
+              <div class="p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200 text-xs text-emerald-900">
+                <strong class="text-[10px] uppercase tracking-wider text-emerald-700 block mb-0.5">Your Sent Reply (Locked — Won't Repeat):</strong>
+                ${escapeHtml(cm.lastCreatorReply || cm.draftReply || 'Already answered on YouTube ✓')}
+              </div>
+            ` : cm.category === 'spam' ? `
+              <div class="text-[11px] text-crimson font-medium">Spam flagged — auto-skipped</div>
+            ` : cm.needsReply === false ? `
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <span class="text-[11px] text-muted">${escapeHtml(cm.triageReason || 'Generic applause — Heart on YouTube is enough, no bot reply needed.')}</span>
+                <button type="button" data-ai-reply="${cm.id}" class="ai-single-reply-btn px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder hover:border-ink text-ink">Draft Reply Anyway</button>
+              </div>
+              ${cm.draftReply ? `
+                <div class="space-y-1.5 pt-1">
+                  <textarea data-reply-input="${cm.id}" rows="2" class="w-full px-3 py-2 rounded-xl bg-white border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(cm.draftReply)}</textarea>
+                  <button data-post-reply="${cm.id}" class="post-reply-btn px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Post Reply</button>
+                </div>
+              ` : ''}
+            ` : `
+              <div class="space-y-1.5 pt-0.5">
+                <textarea data-reply-input="${cm.id}" rows="2" class="w-full px-3 py-2 rounded-xl bg-white border border-warmborder text-xs focus:outline-none focus:border-ink">${escapeHtml(cm.draftReply)}</textarea>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button data-post-reply="${cm.id}" class="post-reply-btn px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Post Reply</button>
+                  <button data-ai-reply="${cm.id}" class="ai-single-reply-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">✨ Rewrite Human Reply</button>
+                  ${(cm.category === 'question' || cm.category === 'criticism') ? `<button data-idea-from-cm="${escapeHtml(stripHtmlPlain(cm.text))}" class="idea-from-cm-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100">+ Script Idea</button>` : ''}
+                </div>
+              </div>
+            `}
+          </div>
+        `).join('')}
+      </div>
+    `}
+  `;
+}
+
+// ============================================================================
+// VIEW 8B: SSIRO SMART — LIVE STREAM AI MODERATOR, FACT-CHECKER & VOICE LINKER
+// ============================================================================
+// ============ SSIRO SMART — LIVE CHAT ASSISTANT (safe by default) ============
+const LIVE_STOP = new Set(['है','हैं','का','की','के','को','में','से','पर','और','यह','वह','भी','तो','ही','था','थे','क्या','कौन','कब','कहाँ','क्यों','कैसे','आप','हम','मैं','इस','उस','एक','लिए','नहीं','बात','वीडियो','video','link','लिंक','the','and','for','you','what','why','how','sir','bhai','please','plz','दो','दीजिए','दे','बताओ','बताइए','चाहिए']);
+const LIVE_ABUSE = /(चूतिया|चुतिया|मादरचोद|बहनचोद|भोसड|गांडू|गाँडू|हरामी|रंडी|कमीने|madarchod|behenchod|bhenchod|chutiya|bhosd|gandu|harami|randi|\bmc\b|\bbc\b|fuck|bitch)/i;
+const LIVE_PROMO = /(https?:\/\/(?!(www\.)?(youtube\.com|youtu\.be))|bit\.ly|t\.me\/|wa\.me|whatsapp\s*(me|करो|number)|telegram\s*(join|link)|earn\s*\$|free\s*money|paisa\s*kamao|crypto|investment\s*plan|सब्सक्राइब\s*करो\s*मेरा|sub\s*4\s*sub)/i;
+const LIVE_QUESTION = /(\?|क्या|कौन|कब|कहाँ|कहां|क्यों|कैसे|किस|कितने|कितना|बताइए|बताओ|बताएं|प्रमाण|proof|source|स्रोत|लिंक|link|वीडियो दो|video do|kya|kaun|kab|kyon|kyu|kaise|why|what|when|where|which|how)/i;
+function findBestChannelVideoForTopic(queryText) {
+  const qWords = [...new Set(String(queryText || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2 && !LIVE_STOP.has(w)))];
+  if (!state.videos.length || !qWords.length) return null;
+  let best = null, bestScore = 0;
+  for (const vid of state.videos) {
+    const title = String(vid.title || '').toLowerCase();
+    const rest = `${vid.description || ''} ${(vid.tags || []).join(' ')}`.toLowerCase();
+    let sc = 0;
+    for (const w of qWords) sc += title.includes(w) ? 2 : rest.includes(w) ? 1 : 0;
+    if (sc > bestScore) { bestScore = sc; best = vid; }
+  }
+  // needs a real match: at least two title words, or most of the query
+  return bestScore >= Math.max(3, Math.ceil(qWords.length * 0.8)) ? best : null;
+}
+function smToken() { return state.ssiroSmart.botToken || state.oauth.accessToken; }
+function smQuotaAdd(u) {
+  const sm = state.ssiroSmart; const day = new Date().toISOString().slice(0, 10);
+  if (sm.quotaDay !== day) { sm.quotaDay = day; sm.quotaUsed = 0; }
+  sm.quotaUsed += u;
+}
+async function smPostChat(text) {
+  const sm = state.ssiroSmart; const tok = smToken();
+  if (!tok || !sm.liveChatId) { showToast('Detect live first', 'info'); return false; }
+  const r = await fetch('https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet', {
+    method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'textMessageEvent', textMessageDetails: { messageText: String(text).slice(0, 195) } } })
+  }).catch(() => null);
+  smQuotaAdd(50);
+  sm.lastReplyAt = Date.now();
+  return Boolean(r && r.ok);
+}
+async function smTimeout(channelId, seconds = 300) {
+  const sm = state.ssiroSmart; const tok = smToken();
+  if (!tok || !sm.liveChatId || !channelId) return false;
+  const r = await fetch('https://www.googleapis.com/youtube/v3/liveChat/bans?part=snippet', {
+    method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'temporary', banDurationSeconds: seconds, bannedUserDetails: { channelId } } })
+  }).catch(() => null);
+  smQuotaAdd(200);
+  return Boolean(r && r.ok);
+}
+function smRerender() { if (state.activeTab === 'ssiro_smart') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); } }
+// Decide what to do with one viewer message. Nothing is posted here unless Auto mode is on.
+async function smProcessMessage(author, text, channelId = null, { test = false } = {}) {
+  const sm = state.ssiroSmart;
+  const msg = String(text || '').trim();
+  if (msg.length < 4) return;
+  const queue = (item) => {
+    sm.pending = [{ id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, at: Date.now(), viewer: author, channelId, comment: msg, ...item }, ...(sm.pending || [])].slice(0, 40);
+  };
+  const log = (kind, reply) => { sm.modLogs = [{ viewer: author, comment: msg, reply, kind }, ...(sm.modLogs || [])].slice(0, 60); };
+  const auto = sm.mode === 'auto' && !test;
+
+  // 1) Abuse / promo spam → warn; repeat → timeout (only with your approval unless Auto-Timeout is ticked)
+  if (LIVE_ABUSE.test(msg) || LIVE_PROMO.test(msg)) {
+    sm.strikes[author] = (sm.strikes[author] || 0) + 1;
+    const strike = sm.strikes[author];
+    if (strike >= 2 && channelId) {
+      if (auto && sm.autoBanOnRepeat) { const ok = await smTimeout(channelId); log('ban', ok ? '⏱ 5 min timeout' : 'timeout failed'); }
+      else queue({ kind: 'ban', reply: `⏱ 5 मिनट timeout (${strike} बार)` });
+    } else {
+      const warn = `@${author} कृपया चैट में अभद्र भाषा या प्रचार लिंक न डालें 🙏`;
+      if (auto) { await smPostChat(warn); log('warn', warn); } else queue({ kind: 'warn', reply: warn });
+    }
+    return;
+  }
+  // 2) Only real questions / link requests get an answer (saves quota, no chat flooding)
+  if (!LIVE_QUESTION.test(msg)) return;
+  const vid = findBestChannelVideoForTopic(msg);
+  const wantsLink = /(लिंक|link|वीडियो|video|देखें|dekh)/i.test(msg);
+  if (vid && wantsLink) { // answered locally — no AI call
+    const reply = `@${author} इस विषय पर हमारा वीडियो: "${String(vid.title).slice(0, 70)}" 👉 https://youtu.be/${vid.id}`;
+    if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('link', reply); } else queue({ kind: 'link', reply });
+    return;
+  }
+  const res = await runMasterAI({
+    taskType: 'general', maxTokens: 160,
+    systemPrompt: `You help the host of the Hindi YouTube live stream "${state.oauth.channelTitle || 'channel'}" (ancient Indian history, archaeology, inscriptions; evidence first, respectful to all).
+Write ONE short reply (max 170 characters) in the viewer's language, starting with @${author}.
+Rules: answer only if you are sure from the facts below or well-established scholarship; otherwise say the host will answer this point in the live. Never invent dates, quotes or sources. No hashtags, no emojis except one at most.
+Host facts: ${String(sm.channelKnowledge || '').slice(0, 900) || '-'}
+${vid ? `Relevant channel video: "${vid.title}" https://youtu.be/${vid.id}` : ''}`,
+    userPrompt: msg,
+    demoFallbackFn: () => ''
+  });
+  if (!aiOk(res)) return; // no AI available → stay silent instead of posting a canned line
+  const reply = String(res.text).replace(/\s+/g, ' ').trim().slice(0, 190);
+  if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('reply', reply); } else queue({ kind: 'reply', reply });
+}
+async function smPollOnce() {
+  const sm = state.ssiroSmart; const tok = smToken();
+  if (!tok || !sm.liveChatId) { showToast('Detect live first', 'info'); return 0; }
+  if ((sm.quotaUsed || 0) > 8500) { smStop(); showToast('Daily quota nearly used — live assistant stopped', 'error'); return 0; }
+  const url = `https://www.googleapis.com/youtube/v3/liveChat/messages?liveChatId=${encodeURIComponent(sm.liveChatId)}&part=snippet,authorDetails&maxResults=200${sm.nextPageToken ? `&pageToken=${encodeURIComponent(sm.nextPageToken)}` : ''}`;
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${tok}` } });
+  smQuotaAdd(5);
+  if (r.status === 401) { smStop(); throw new Error('Login expired — reconnect'); }
+  if (r.status === 403) { smStop(); throw new Error('Live chat closed or quota used'); }
+  if (!r.ok) throw new Error(`LiveChat ${r.status}`);
+  const data = await r.json();
+  sm.nextPageToken = data.nextPageToken || sm.nextPageToken;
+  sm.pollMs = Math.max(10000, Number(data.pollingIntervalMillis) || 10000);
+  const items = data.items || [];
+  if (sm.skipBacklog) { // first poll after start: ignore old messages
+    sm.skipBacklog = false;
+    sm.seenMsgIds = items.map(i => i.id).slice(-300);
+    return 0;
+  }
+  let handled = 0;
+  for (const item of items) {
+    if (sm.seenMsgIds.includes(item.id)) continue;
+    sm.seenMsgIds.push(item.id); if (sm.seenMsgIds.length > 300) sm.seenMsgIds.shift();
+    const a = item.authorDetails || {};
+    if (a.isChatOwner || a.isChatModerator) continue;
+    await smProcessMessage(a.displayName || 'Viewer', item.snippet?.displayMessage || '', a.channelId || null);
+    handled++;
+  }
+  if (handled) smRerender();
+  return handled;
+}
+function smLoop() {
+  const sm = state.ssiroSmart;
+  if (!sm.running) return;
+  smPollOnce().catch(e => showToast(`Live: ${e.message}`, 'error')).finally(() => {
+    if (sm.running) window.__ssiroSmartPollTimer = setTimeout(smLoop, sm.pollMs || 12000);
+  });
+}
+function smStop() {
+  state.ssiroSmart.running = false;
+  stopSsiroSmartLoops();
+  smRerender();
+}
+function smStart() {
+  const sm = state.ssiroSmart;
+  if (!sm.liveChatId || !smToken()) { showToast('Detect live first', 'info'); return; }
+  stopSsiroSmartLoops();
+  sm.running = true; sm.skipBacklog = true; sm.nextPageToken = ''; sm.voiceLinks = {};
+  smLoop();
+  if (sm.voiceListen) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR) {
+      const rec = new SR();
+      rec.lang = 'hi-IN'; rec.continuous = true; rec.interimResults = false;
+      rec.onresult = (ev) => {
+        if (!sm.running) return;
+        const spoken = ev.results?.[ev.results.length - 1]?.[0]?.transcript || '';
+        const match = findBestChannelVideoForTopic(spoken);
+        if (!match || (Date.now() - (sm.voiceLinks[match.id] || 0)) < 15 * 60000) return; // same video at most every 15 min
+        sm.voiceLinks[match.id] = Date.now();
+        const reply = `📌 संदर्भ वीडियो: "${String(match.title).slice(0, 80)}" 👉 https://youtu.be/${match.id}`;
+        sm.pending = [{ id: `v${Date.now()}`, at: Date.now(), viewer: '🎙 Your voice', comment: spoken, kind: 'link', reply }, ...(sm.pending || [])].slice(0, 40);
+        smRerender();
+      };
+      rec.onend = () => { if (sm.running && sm.voiceListen) { try { rec.start(); } catch (e) {} } };
+      window.__ssiroSmartRec = rec;
+      try { rec.start(); } catch (e) {}
+    }
+  }
+  showToast(sm.mode === 'auto' ? 'Live assistant on (Auto)' : 'Live assistant on — replies need approval');
+  smRerender();
+}
+
+function renderSsiroSmartView() {
+  const sm = state.ssiroSmart;
+  return `
+    ${moduleHeader('ssiro_smart', `
+      <div class="flex items-center gap-2">
+        <span class="text-[11px] font-bold px-2.5 py-1 rounded-full ${sm.running ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-stone-100 text-muted'}">${sm.running ? '● LIVE ACTIVE' : 'STANDBY'}</span>
+        <span class="text-[11px] font-mono font-bold ${(sm.quotaUsed || 0) > 7000 ? 'text-crimson' : 'text-muted'}" title="YouTube daily quota">${sm.quotaUsed || 0}/10000</span>
+      </div>
+    `)}
+
+    <!-- BOT ACCOUNT & LIVE STREAM CONNECTION -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-5 bento-card p-4 sm:p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-ink">1. Separate Moderator Bot Setup</h2>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">Main Channel Safe</span>
+        </div>
+        <div class="space-y-2">
+          <div>
+            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Bot Display Name</label>
+            <input id="smBotNameIn" type="text" value="${escapeHtml(sm.botName)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-bold" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button id="smConnectBotBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">${sm.botToken ? '✓ Bot' : 'Bot Login'}</button>
+            <button id="smDetectLiveBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink">Detect Live</button>
+          </div>
+          <div>
+            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Live URL or ID</label>
+            <input id="smLiveVideoIn" type="text" value="${escapeHtml(sm.liveVideoInput)}" placeholder="Paste Live Video URL or ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Channel facts</label>
+            <textarea id="smKnowledgeIn" rows="3" placeholder="Key facts & references for replies…" class="w-full p-2.5 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.channelKnowledge)}</textarea>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <label class="flex items-center gap-1.5 text-[11px] font-bold text-ink cursor-pointer">
+              <input id="smAutoBanCb" type="checkbox" ${sm.autoBanOnRepeat ? 'checked' : ''} class="rounded" /> Auto 5-min timeout (Auto mode)
+            </label>
+            <label class="flex items-center gap-1.5 text-[11px] font-bold text-crimson cursor-pointer">
+              <input id="smVoiceListenCb" type="checkbox" ${sm.voiceListen ? 'checked' : ''} class="rounded" /> Listen My Live Voice
+            </label>
+          </div>
+          <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] font-bold">
+            <button type="button" data-sm-mode="suggest" class="sm-mode-btn py-1.5 rounded-lg ${sm.mode !== 'auto' ? 'bg-ink text-white' : 'text-muted'}">✋ Approve</button>
+            <button type="button" data-sm-mode="auto" class="sm-mode-btn py-1.5 rounded-lg ${sm.mode === 'auto' ? 'bg-crimson text-white' : 'text-muted'}">⚡ Auto</button>
+          </div>
+          <button id="smToggleRunBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold ${sm.running ? 'bg-zinc-800 text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">
+            ${sm.running ? '⏹ Stop Live Bot' : '▶ Start Live Bot'}
+          </button>
+        </div>
+      </div>
+
+      <!-- RIGHT: LIVE CHAT MONITOR + SIMULATE/TEST VIEWER COMMENT -->
+      <div class="lg:col-span-7 bento-card p-4 sm:p-5 flex flex-col justify-between gap-3">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-ink">2. Live Chat</h2>
+            <button id="smPollNowBtn" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">↻ Poll</button>
+          </div>
+
+          <!-- Test / Simulate Viewer Message -->
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="smTestCommentIn" type="text" placeholder="Test a viewer message…" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs" />
+            <button id="smTestReplyBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600 shrink-0">Test Bot</button>
+          </div>
+
+          ${(sm.pending || []).length ? `
+          <div class="space-y-2">
+            <div class="flex items-center justify-between"><span class="text-[11px] font-bold text-ink">✋ Pending (${sm.pending.length})</span><button type="button" id="smClearPendingBtn" class="text-[10px] font-bold text-muted">Clear all</button></div>
+            ${sm.pending.slice(0, 15).map(pd => `
+              <div class="p-2.5 rounded-xl border ${pd.kind === 'ban' || pd.kind === 'warn' ? 'border-red-200 bg-red-50/50' : 'border-warmborder bg-white'} text-xs space-y-1.5">
+                <div class="text-muted"><b class="text-ink">${escapeHtml(pd.viewer)}</b>: ${escapeHtml(pd.comment)}</div>
+                ${pd.kind === 'ban' ? '' : `<textarea data-sm-edit="${pd.id}" rows="2" class="w-full p-2 rounded-lg border border-warmborder text-xs">${escapeHtml(pd.reply)}</textarea>`}
+                <div class="flex gap-1.5 justify-end">
+                  <button type="button" data-sm-skip="${pd.id}" class="sm-skip-btn px-2.5 py-1 rounded-lg bg-stone-100 text-[11px] font-bold text-ink">✕</button>
+                  <button type="button" data-sm-ok="${pd.id}" class="sm-ok-btn px-3 py-1 rounded-lg ${pd.kind === 'ban' ? 'bg-crimson' : 'bg-emeraldpro'} text-white text-[11px] font-bold">${pd.kind === 'ban' ? escapeHtml(pd.reply) : '✓ Send'}</button>
+                </div>
+              </div>`).join('')}
+          </div>` : ''}
+          <div id="smLogFeed" class="space-y-2 max-h-80 overflow-y-auto scrollbar-thin pr-1">
+            ${sm.modLogs.length ? sm.modLogs.map(lg => `
+              <div class="p-3 rounded-xl border ${lg.kind === 'ban' ? 'bg-red-50/60 border-red-200' : lg.kind === 'link' ? 'bg-emerald-50/60 border-emerald-200' : 'bg-[#F7F6F2] border-warmborder'} text-xs space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-ink">${escapeHtml(lg.viewer)}</span>
+                  <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white border border-warmborder">${escapeHtml(lg.kind)}</span>
+                </div>
+                <div class="text-muted">${escapeHtml(lg.comment)}</div>
+                <div class="font-semibold text-ink pt-1 border-t border-warmborder">🤖 ${escapeHtml(sm.botName)}: ${escapeHtml(lg.reply)}</div>
+              </div>
+            `).join('') : `<div class="text-xs text-muted text-center py-10">Nothing yet</div>`}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// VIEW 9: SHORTS & CROSS-PLATFORM REPURPOSER
+// ============================================================================
+function renderRepurposeView() {
+  const v = getSelectedVideo();
+  if (!v) {
+    return `
+      ${moduleHeader('repurpose')}
+      <div class="bento-card p-6 text-center space-y-2">
+        <div class="text-sm font-bold text-ink">No Video Loaded</div>
+        <p class="text-xs text-muted">Sync your YouTube video first.</p>
+      </div>
+    `;
+  }
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const mode = state.repurposeMode || 'video_promo';
+  const tone = state.repurposeTone || 'heartfelt';
+  const focusNote = state.repurposeFocus || '';
+  const rawRep = state.repurposeResult;
+  const isStale = !rawRep || rawRep.dateKey !== todayKey || rawRep.videoId !== v.id;
+  const rep = normalizeRepurposeResult(isStale ? buildDailyRepurposeFallback(v, mode, tone, focusNote) : rawRep, v, mode, tone, focusNote);
+  const rt = state.repurposeToggles || { yt: false, broadcast: false, social: false, x: false };
+  const doneMap = (state.repurposePosted && state.repurposePosted[todayKey]) || {};
+  const doneCount = ['yt', 'broadcast', 'social', 'x'].filter(k => doneMap[k]).length;
+  const iconBtn = 'w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white border border-warmborder hover:border-ink flex items-center justify-center transition shrink-0 shadow-2xs';
+  const cardCtrl = (k, titleLabel) => {
+    const isDone = !!doneMap[k];
+    const isSpin = state.repurposeCardLoading === k;
+    return `
+      <button type="button" data-rep-posted="${k}" title="${isDone ? 'Posted Today' : `Mark ${titleLabel} Done`}" class="rep-posted-btn w-7 h-7 sm:w-8 sm:h-8 rounded-xl border flex items-center justify-center transition shrink-0 ${isDone ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-muted border-warmborder hover:border-ink hover:text-ink'}">${BRAND_SVG.check}</button>
+      <button type="button" data-rep-refresh="${k}" title="Rewrite ${titleLabel}" class="rep-card-refresh-btn ${iconBtn} text-muted hover:text-ink ${isSpin ? 'animate-spin text-crimson' : ''}">${BRAND_SVG.refresh}</button>
+    `;
+  };
+  const donePill = (k) => doneMap[k]
+    ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Done</span>'
+    : '';
+  const vidUrl = getRepurposeVideoUrl(v);
+  const shortUrl = getRepurposeShortUrl(v);
+  const isRealVid = isRepurposeRealVideo(v);
+  const linkPreviewPill = (slotKey, postText, fallback = vidUrl) => {
+    const href = extractFirstPostUrl(postText, fallback);
+    return `<div class="mt-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-between gap-2">
+      <a data-rep-preview-link="${slotKey}" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-mono text-blue-600 underline truncate min-w-0">🔗 ${escapeHtml(href)}</a>
+      <span class="text-[9px] font-bold text-emerald-700 shrink-0">Clickable ✓</span>
+    </div>`;
+  };
+
+  return `
+    ${moduleHeader('repurpose', `
+      <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        <select id="repVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 flex-1 sm:max-w-[220px] truncate">
+          ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
+        </select>
+        <button id="regenRepurposeBtn" title="Refresh All Platforms" class="w-8 h-8 rounded-xl bg-crimson text-white hover:bg-red-600 flex items-center justify-center text-xs font-bold transition shrink-0">${BRAND_SVG.refresh}</button>
+        <button id="repNativeShareBtn" title="Share via Phone" class="w-8 h-8 rounded-xl bg-white border border-warmborder hover:border-ink flex items-center justify-center transition shrink-0 shadow-2xs">${BRAND_SVG.share}</button>
+      </div>
+    `)}
+
+    <!-- SLIM DAILY MODE, TONE & CHECKLIST BAR -->
+    <div class="bento-card px-3.5 py-2.5 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1">
+          ${[['video_promo', 'Promo'], ['daily_debate', 'Poll'], ['daily_fact', 'Fact']].map(([mk, ml]) => `
+            <button type="button" data-rep-mode="${mk}" class="rep-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${mode === mk ? 'bg-ink text-white' : 'text-muted hover:text-ink hover:bg-stone-100'}">${ml}</button>
+          `).join('')}
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${doneCount === 4 ? 'bg-emerald-600 text-white' : 'bg-[#F7F6F2] text-ink border border-warmborder'}">
+            ${doneCount}/4 Done
+          </span>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isStale ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
+            ${todayKey}
+          </span>
+        </div>
+      </div>
+      <div class="pt-2 border-t border-warmborder/60 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1">
+          <span class="text-[10px] font-semibold text-muted mr-1">Tone:</span>
+          ${[['heartfelt', 'Heartfelt'], ['curious', 'Curious'], ['bold', 'Bold']].map(([tk, tl]) => `
+            <button type="button" data-rep-tone="${tk}" class="rep-tone-btn px-2.5 py-0.5 rounded-lg text-[10px] font-bold transition ${tone === tk ? 'bg-crimson text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink'}">${tl}</button>
+          `).join('')}
+        </div>
+        <input id="repFocusIn" type="text" value="${escapeHtml(focusNote)}" placeholder="Focus angle (optional)..." class="text-[11px] bg-[#F7F6F2] border border-warmborder rounded-lg px-2.5 py-1 w-full sm:w-56 focus:outline-none focus:border-ink" />
+      </div>
+      <div class="pt-2 border-t border-warmborder/60 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 min-w-0 flex-1">
+          <span class="text-[10px] font-bold text-muted shrink-0">Share Link:</span>
+          <a id="repActiveVideoAnchor" href="${escapeHtml(vidUrl)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-mono text-blue-600 underline truncate min-w-0">${escapeHtml(vidUrl)}</a>
+          ${!isRealVid ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">Demo URL</span>' : ''}
+        </div>
+        <button type="button" id="copyRepVidUrlBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-[#F7F6F2] border border-warmborder hover:border-ink text-ink shrink-0">Copy Link</button>
+      </div>
+    </div>
+
+    ${state.repurposeLoading ? `
+      <div class="px-4 py-2.5 rounded-xl border border-crimson bg-red-50/40 text-xs font-semibold text-crimson animate-pulse">
+        ⏳ Crafting soulful posts...
+      </div>
+    ` : ''}
+
+    <!-- SYSTEMATIC ACCORDION CARDS (ZERO INNER SCROLL — FULL-HEIGHT TOGGLES + CLEAN SVG BRAND ICONS) -->
+    <div class="space-y-3">
+      <!-- 1. YOUTUBE COMMUNITY -->
+      <div class="bento-card p-3.5 sm:p-4">
+        <div data-rep-toggle="yt" class="rep-toggle-hdr flex items-center justify-between gap-2 cursor-pointer select-none">
+          <div class="min-w-0">
+            <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
+              <span>${rt.yt ? '▾' : '▸'}</span>
+              <span class="truncate">YouTube Community</span>
+              ${donePill('yt')}
+            </div>
+            <div class="text-[10px] text-muted pl-4">Poll &amp; Story Post</div>
+          </div>
+          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            ${cardCtrl('yt', 'YouTube Community')}
+            <button type="button" data-copy-field="communityPoll" title="Copy Poll" class="copy-field-btn ${iconBtn}">${BRAND_SVG.copy}</button>
+            <button type="button" data-social-launch="yt_poll" title="Post on YouTube" class="social-launch-btn ${iconBtn}">${BRAND_SVG.youtube}</button>
+          </div>
+        </div>
+        <div class="${rt.yt ? 'mt-3 pt-3 border-t border-warmborder grid grid-cols-1 lg:grid-cols-2 gap-3' : 'hidden'}">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[10px] font-bold text-muted">
+              <span>Poll</span>
+              <div class="flex items-center gap-1">
+                <button type="button" data-copy-field="communityPoll" class="copy-field-btn px-2 py-0.5 rounded bg-[#F7F6F2] border border-warmborder text-ink">Copy</button>
+                <button type="button" data-social-launch="yt_poll" title="Open YT Community" class="social-launch-btn w-6 h-6 rounded bg-white border border-warmborder flex items-center justify-center">${BRAND_SVG.youtube}</button>
+              </div>
+            </div>
+            <textarea id="repPollIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.communityPoll)}</textarea>
+            ${linkPreviewPill('poll', rep.communityPoll)}
+          </div>
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[10px] font-bold text-muted">
+              <span>Post</span>
+              <div class="flex items-center gap-1">
+                <button type="button" data-copy-field="communityPost" class="copy-field-btn px-2 py-0.5 rounded bg-[#F7F6F2] border border-warmborder text-ink">Copy</button>
+                <button type="button" data-social-launch="yt_post" title="Open YT Community" class="social-launch-btn w-6 h-6 rounded bg-white border border-warmborder flex items-center justify-center">${BRAND_SVG.youtube}</button>
+              </div>
+            </div>
+            <textarea id="repPostIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.communityPost)}</textarea>
+            ${linkPreviewPill('post', rep.communityPost)}
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. BROADCAST (TELEGRAM & WHATSAPP) -->
+      <div class="bento-card p-3.5 sm:p-4">
+        <div data-rep-toggle="broadcast" class="rep-toggle-hdr flex items-center justify-between gap-2 cursor-pointer select-none">
+          <div class="min-w-0">
+            <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
+              <span>${rt.broadcast ? '▾' : '▸'}</span>
+              <span class="truncate">Broadcast</span>
+              ${donePill('broadcast')}
+            </div>
+            <div class="text-[10px] text-muted pl-4">Telegram &amp; WhatsApp</div>
+          </div>
+          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            ${cardCtrl('broadcast', 'Broadcast')}
+            <button type="button" data-copy-field="broadcastPost" title="Copy Broadcast" class="copy-field-btn ${iconBtn}">${BRAND_SVG.copy}</button>
+            <button type="button" data-social-launch="telegram" title="Send on Telegram" class="social-launch-btn ${iconBtn}">${BRAND_SVG.telegram}</button>
+            <button type="button" data-social-launch="whatsapp" title="Send on WhatsApp" class="social-launch-btn ${iconBtn}">${BRAND_SVG.whatsapp}</button>
+          </div>
+        </div>
+        <div class="${rt.broadcast ? 'mt-3 pt-3 border-t border-warmborder' : 'hidden'}">
+          <textarea id="repBroadcastIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.broadcastPost)}</textarea>
+          ${linkPreviewPill('broadcast', rep.broadcastPost)}
+        </div>
+      </div>
+
+      <!-- 3. SOCIAL FEED (IG, FACEBOOK & THREADS) -->
+      <div class="bento-card p-3.5 sm:p-4">
+        <div data-rep-toggle="social" class="rep-toggle-hdr flex items-center justify-between gap-2 cursor-pointer select-none">
+          <div class="min-w-0">
+            <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
+              <span>${rt.social ? '▾' : '▸'}</span>
+              <span class="truncate">Social Feed</span>
+              ${donePill('social')}
+            </div>
+            <div class="text-[10px] text-muted pl-4">IG, Facebook &amp; Threads</div>
+          </div>
+          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            ${cardCtrl('social', 'Social Feed')}
+            <button type="button" data-copy-field="igFbCaption" title="Copy Caption" class="copy-field-btn ${iconBtn}">${BRAND_SVG.copy}</button>
+            <button type="button" data-social-launch="threads" title="Post on Threads" class="social-launch-btn ${iconBtn}">${BRAND_SVG.threads}</button>
+            <button type="button" data-social-launch="facebook" title="Share on Facebook" class="social-launch-btn ${iconBtn}">${BRAND_SVG.facebook}</button>
+            <button type="button" data-social-launch="instagram" title="Open Instagram" class="social-launch-btn ${iconBtn}">${BRAND_SVG.instagram}</button>
+          </div>
+        </div>
+        <div class="${rt.social ? 'mt-3 pt-3 border-t border-warmborder' : 'hidden'}">
+          <textarea id="repIgFbIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.igFbCaption)}</textarea>
+          ${linkPreviewPill('social', rep.igFbCaption)}
+        </div>
+      </div>
+
+      <!-- 4. X THREAD (SEPARATE TWEET CARDS) -->
+      <div class="bento-card p-3.5 sm:p-4">
+        <div data-rep-toggle="x" class="rep-toggle-hdr flex items-center justify-between gap-2 cursor-pointer select-none">
+          <div class="min-w-0">
+            <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
+              <span>${rt.x ? '▾' : '▸'}</span>
+              <span class="truncate">X Thread</span>
+              ${donePill('x')}
+            </div>
+            <div class="text-[10px] text-muted pl-4">${rep.xTweets.length} Separate Posts</div>
+          </div>
+          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            ${cardCtrl('x', 'X Thread')}
+            <button type="button" id="copyFullXThreadBtn" title="Copy All Tweets" class="${iconBtn}">${BRAND_SVG.copy}</button>
+            <button type="button" data-post-tw="0" title="Post Tweet 1 on X" class="post-tw-btn ${iconBtn}">${BRAND_SVG.x}</button>
+          </div>
+        </div>
+        <div class="${rt.x ? 'mt-3 pt-3 border-t border-warmborder grid grid-cols-1 md:grid-cols-3 gap-3' : 'hidden'}">
+          ${rep.xTweets.map((tw, idx, arr) => {
+            const len = tw.length;
+            const hasTwUrl = /https?:\/\/\S+/i.test(tw) || idx === arr.length - 1;
+            return `
+              <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5 text-[10px] font-bold">
+                    <span class="px-2 py-0.5 rounded bg-ink text-white">#${idx + 1}</span>
+                    <span data-tw-count="${idx}" class="${len > 280 ? 'text-crimson' : 'text-emerald-700'} font-mono">${len}/280</span>
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <button type="button" data-copy-tw="${idx}" title="Copy Tweet ${idx + 1}" class="copy-tw-btn w-7 h-7 rounded-lg bg-white border border-warmborder hover:border-ink flex items-center justify-center">${BRAND_SVG.copy}</button>
+                    <button type="button" data-post-tw="${idx}" title="Post Tweet ${idx + 1} on X" class="post-tw-btn w-7 h-7 rounded-lg bg-white border border-warmborder hover:border-ink flex items-center justify-center">${BRAND_SVG.x}</button>
+                  </div>
+                </div>
+                <textarea data-tw-input="${idx}" rows="3" class="rep-autogrow rep-tweet-in w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(tw)}</textarea>
+                ${hasTwUrl ? linkPreviewPill(`tw_${idx}`, tw, shortUrl) : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// VIEW 10: INBUILT AI COMMAND CHAT + PAID APP BRIDGE
+// ============================================================================
+function renderChatView() {
+  const active = getActiveProviders();
+  return `
+    ${moduleHeader('chat', `
+      <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        <select id="chatProviderSelect" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 flex-1 sm:flex-none min-w-0">
+          <option value="auto">Auto (best AI)</option>
+          ${active.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
+        </select>
+        <button id="clearAllChatBtn" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-red-50 text-crimson border border-red-200 hover:bg-red-100 transition shrink-0">Clear Chat</button>
+      </div>
+    `)}
+
+    <div class="bento-card p-3.5 sm:p-5 flex flex-col h-[calc(100vh-280px)] min-h-[380px] max-h-[580px]">
+      <div id="chatMessagesBox" class="flex-1 overflow-y-auto scrollbar-thin space-y-3 pr-1">
+        ${state.chatMessages.map((m, idx) => `
+          <div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'} group">
+            <div class="relative max-w-[85%] rounded-2xl px-4 py-2.5 pr-7 text-xs leading-relaxed ${m.role === 'user' ? 'bg-ink text-white' : 'bg-[#F7F6F2] border border-warmborder text-ink'}">
+              <button data-del-msg="${idx}" class="del-msg-btn absolute top-2 right-2 text-[10px] opacity-50 hover:opacity-100 font-bold" title="Delete message">✕</button>
+              ${m.provider ? `<div class="text-[10px] font-bold text-crimson mb-1">${escapeHtml(m.provider)}</div>` : ''}
+              <div class="${m.role === 'user' ? 'whitespace-pre-wrap' : 'leading-relaxed'}">${m.role === 'user' ? escapeHtml(m.text) : formatAiRichHtml(m.text)}</div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="pt-3 mt-3 border-t border-warmborder space-y-2">
+        <div class="flex flex-wrap gap-1.5">
+          <button data-quick-prompt="मेरे सबसे कमजोर वीडियो का टाइटल और 30-सेकंड हुक सुधारो" class="quick-chat-chip text-[11px] px-2.5 py-1 rounded-full bg-stone-100 hover:bg-stone-200 text-ink">Fix Weakest Video</button>
+          <button data-quick-prompt="लाइव स्ट्रीम से 3 वायरल शॉर्ट्स के टाइमस्टैम्प और टाइटल बताओ" class="quick-chat-chip text-[11px] px-2.5 py-1 rounded-full bg-stone-100 hover:bg-stone-200 text-ink">Extract 3 Shorts</button>
+          <button id="chatBridgeGeminiBtn" class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100">↗ Open in My Gemini</button>
+          <button id="chatBridgeChatGPTBtn" class="text-[11px] px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 font-semibold hover:bg-amber-100">↗ Open in My ChatGPT</button>
+        </div>
+        <div class="flex gap-2">
+          <button id="mainMicBtn" class="px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-ink shrink-0" title="Voice Command (Auto-Wipes After Reply)">
+            <i data-lucide="mic" class="w-4 h-4"></i>
+          </button>
+          <input id="chatInput" type="text" placeholder="Speak or ask any agent..." class="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+          <button id="sendChatBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition shrink-0">Send</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// VIEW 11: AI POOL (1 TO 10 KEYS), GOOGLE OAUTH & 24/7 GITHUB KIT
+// ============================================================================
+function renderAutopilotView() {
+  const active = getActiveProviders();
+  return `
+    ${moduleHeader('autopilot')}
+
+    <!-- MASTER MANAGER DYNAMIC AI POOL -->
+    <div class="bento-card p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-bold text-ink">AI Keys (${active.length} active)</h2>
+
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        ${state.providers.map(p => `
+          <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2" title="${escapeHtml(p.skill)} · ${escapeHtml(p.freeNote)}">
+            <div class="flex items-center justify-between gap-2 min-w-0">
+              <div class="min-w-0">
+                <div class="text-[13px] font-bold text-ink truncate">${escapeHtml(p.name)}</div>
+                <div class="text-[11px] text-muted truncate">${escapeHtml(p.model)}</div>
+              </div>
+              <span class="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold ${p.apiKey ? 'text-emerald-700' : 'text-muted'}"><span class="w-1.5 h-1.5 rounded-full ${p.apiKey ? 'bg-emerald-500' : 'bg-stone-300'}"></span>${p.apiKey ? 'Active' : 'Off'}</span>
+            </div>
+            <div class="flex gap-1.5">
+              <input data-key-prov="${p.id}" type="password" value="${escapeHtml(p.apiKey)}" placeholder="API key" class="prov-key-input flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-warmborder text-xs focus:outline-none focus:border-ink" />
+              <button data-test-prov="${p.id}" class="test-prov-btn px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-ink text-white hover:bg-zinc-800 shrink-0">Save</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <!-- YOUTUBE CHANNEL CONNECTION + 24/7 AUTOMATION KIT -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bento-card p-5 space-y-3.5">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-ink flex items-center gap-2">
+            <i data-lucide="shield-check" class="w-4 h-4 text-emeraldpro"></i> YouTube Channel Connect
+          </h2>
+          <button id="oauthGuideBtn" class="shrink-0 text-[11px] font-bold text-crimson hover:underline">Setup Guide</button>
+        </div>
+
+        ${state.savedChannels.length ? `
+          <div class="space-y-1.5">
+            ${state.savedChannels.map(ch => `
+              <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" class="w-7 h-7 rounded-full object-cover shrink-0" />` : `<div class="w-7 h-7 rounded-full bg-crimson text-white text-xs font-bold flex items-center justify-center shrink-0">${escapeHtml(ch.title[0] || 'Y')}</div>`}
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-ink truncate">${escapeHtml(ch.title)}</div>
+                    <div class="text-[10px] text-emerald-700 font-semibold">● Connected ${ch.subs ? `• ${ch.subs} subs` : ''}</div>
+                  </div>
+                </div>
+                <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill px-2.5 py-1 rounded-lg text-[10px] font-bold ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">${ch.id === state.selectedChannel ? 'Active' : 'Open'}</button>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <div class="space-y-2">
+          <input id="oauthClientIdInput" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          <input id="oauthSecretInput" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (stay signed in)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+          ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 Stay signed in</div>' : ''}
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button id="googleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth</button>
+            <button id="saveOauthBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save ID</button>
+          </div>
+          ${hasSyncAccount() ? `<div class="flex items-center gap-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <span class="flex-1 min-w-0 text-[11px] font-semibold text-ink truncate">☁ Sync: ${escapeHtml(syncAuth().email || 'connected')}</span>
+            <button id="syncNowBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-ink text-white">Sync now</button>
+            <button id="syncOffBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-muted">✕</button>
+          </div>` : `<button id="syncConnectBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">☁ Connect Sync Account</button>`}
+        </div>
+
+        <details class="text-[11px] text-muted pt-1">
+          <summary class="cursor-pointer font-semibold text-ink">Handle, Logo &amp; Backup</summary>
+          <div class="mt-2.5 space-y-2.5">
+            <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
+              <div class="text-[11px] font-bold text-ink">Sync by @Handle + YouTube API Key</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <input id="quickYtHandleIn" type="text" value="${escapeHtml(state.oauth.quickHandle || '')}" placeholder="@SanatanSamiksha" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
+                <input id="quickYtApiKeyIn" type="password" value="${escapeHtml(state.oauth.ytApiKey || '')}" placeholder="YouTube API Key" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
+              </div>
+              <button id="quickSyncHandleBtn" class="w-full py-1.5 rounded-lg text-[11px] font-bold bg-emeraldpro text-white">Sync Channel Videos</button>
+            </div>
+            <div class="flex gap-2">
+              <input id="oauthTokenInput" type="password" value="${escapeHtml(state.oauth.accessToken)}" placeholder="Manual OAuth Access Token..." class="flex-1 px-2.5 py-1.5 rounded-lg border border-warmborder text-xs" />
+              <button id="syncLiveYtBtn" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-stone-200 text-ink">Sync</button>
+            </div>
+            <div class="flex items-center justify-between p-2 rounded-lg bg-[#F7F6F2] border border-warmborder">
+              <span class="text-xs font-semibold text-ink">Custom App Logo</span>
+              <div class="flex gap-1.5">
+                <label class="cursor-pointer px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white">Upload<input id="customLogoUploadIn" type="file" accept="image/*" class="hidden" /></label>
+                ${state.customLogo ? `<button id="resetLogoBtn" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-stone-200">Reset</button>` : ''}
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button id="copyMobileSyncBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">PC ↔ Mobile Sync</button>
+              <button id="pasteMobileSyncBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white">Paste Sync</button>
+              <button id="exportVaultBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 text-ink">Export</button>
+              <label class="cursor-pointer px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 text-ink">Import<input id="importVaultIn" type="file" accept=".json" class="hidden" /></label>
+              <button id="wipeAllDataBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-red-50 text-crimson">Wipe All</button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- CLEAN, NON-OVERFLOWING 24/7 GITHUB AUTOMATION KIT -->
+      <div class="bento-card p-5 space-y-3.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-ink flex items-center gap-2">
+            <i data-lucide="github" class="w-4 h-4 text-ink"></i> 24/7 Cloud
+          </h2>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">Free</span>
+        </div>
+        <details class="text-[11px] text-muted">
+          <summary class="cursor-pointer font-semibold text-ink">Setup &amp; Telegram</summary>
+          <ul class="list-disc pl-4 mt-1 space-y-0.5">
+            <li>Put Workflow file inside <code>.github/workflows/</code> and Python Agent in root.</li>
+            <li>Save API/OAuth keys in <strong>GitHub Actions Secrets</strong> (optional: add <code>TELEGRAM_BOT_TOKEN</code> &amp; <code>TELEGRAM_CHAT_ID</code> for daily Hindi reports).</li>
+          </ul>
+        </details>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="text-[11px] font-semibold text-muted">Scan Interval</label>
+            <select id="scheduleHoursSelect" class="mt-1 w-full px-2.5 py-2 rounded-xl border border-warmborder text-xs bg-white">
+              <option value="6" ${state.scheduleHours == 6 ? 'selected' : ''}>Every 6 Hours</option>
+              <option value="12" ${state.scheduleHours == 12 ? 'selected' : ''}>Every 12 Hours</option>
+              <option value="24" ${state.scheduleHours == 24 ? 'selected' : ''}>Every 24 Hours</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[11px] font-semibold text-muted">Daily cap</label>
+            <input id="safeCapInput" type="number" min="1" max="10" value="${state.dailySafeCap}" class="mt-1 w-full px-2.5 py-2 rounded-xl border border-warmborder text-xs" />
+          </div>
+        </div>
+        <div class="space-y-2 pt-1">
+          <button id="dlWorkflowBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition flex items-center justify-between">
+            <span>1. Workflow</span>
+            <span class="text-[10px] opacity-80 font-mono">.yml</span>
+          </button>
+          <button id="dlAgentPyBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition flex items-center justify-between">
+            <span>2. Cloud Agent</span>
+            <span class="text-[10px] opacity-80 font-mono">.py</span>
+          </button>
+          <button id="dlClipperKitBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink transition flex items-center justify-between">
+            <span>3. PC Clipper</span>
+            <span class="text-[10px] text-muted font-mono">.py</span>
+          </button>
+        </div>
+      </div>
+    </div>
+    ${renderAppHealthCard()}
+  `;
+}
+
