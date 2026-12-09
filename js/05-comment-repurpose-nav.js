@@ -398,9 +398,8 @@ function channelHealthDigest(videos = state.videos) {
   const by = { growing: [], stable: [], slowing: [], dead: [], new: [] };
   (videos || []).forEach(v => { const c = v.health?.code; if (by[c]) by[c].push(v); });
   const withA = (videos || []).filter(v => v.a28);
-  const imprVids = withA.filter(v => v.a28.ctr28 != null && v.a28.imp28 > 0);
-  const impr = imprVids.reduce((s, v) => s + v.a28.imp28, 0);
-  const ctr = impr ? +(imprVids.reduce((s, v) => s + v.a28.imp28 * v.a28.ctr28, 0) / impr).toFixed(1) : null;
+  const impr = withA.filter(v => v.a28.ctr28 != null && v.a28.imp28 > 0).reduce((s, v) => s + v.a28.imp28, 0);
+  const ctr = channelAvgCtr(videos);
   const queue = getAutoFixQueueVideos(videos);
   const tagCount = {};
   queue.forEach(v => (v.health?.tags || []).forEach(t => { tagCount[t] = (tagCount[t] || 0) + 1; }));

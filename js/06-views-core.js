@@ -54,8 +54,8 @@ function renderDashboardView() {
     `;
   }
 
-  const realCtrVids = state.videos.filter(x => !x.ctrEstimated && x.ctr > 0);
-  const avgCtr = realCtrVids.length ? `${(realCtrVids.reduce((s, x) => s + x.ctr, 0) / realCtrVids.length).toFixed(1)}%` : '—';
+  const _ctr = channelAvgCtr(state.videos);
+  const avgCtr = _ctr != null ? `${_ctr}%` : '—';
   const realRetVids = state.videos.filter(x => (x.retentionReal || String(x.id || '').startsWith('vid_')) && x.avgRetention > 0);
   const avgRet = realRetVids.length ? `${Math.round(realRetVids.reduce((s, x) => s + x.avgRetention, 0) / realRetVids.length)}%` : '—';
   const fixQueue = getAutoFixQueueVideos(state.videos);

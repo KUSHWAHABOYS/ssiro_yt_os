@@ -318,6 +318,14 @@ async function ytAnalyticsWithImpr(params) {
   rows.forEach(r => { r._ctr = null; });
   return { rows, impr: false };
 }
+// Single source for channel Avg CTR: impression-weighted from 28d stats, else mean of real per-video CTR.
+function channelAvgCtr(videos = state.videos) {
+  const vs = videos || [], imp = vs.filter(v => v.a28 && v.a28.ctr28 != null && v.a28.imp28 > 0);
+  const tot = imp.reduce((s, v) => s + v.a28.imp28, 0);
+  if (tot) return +(imp.reduce((s, v) => s + v.a28.imp28 * v.a28.ctr28, 0) / tot).toFixed(1);
+  const real = vs.filter(v => !v.ctrEstimated && v.ctr > 0);
+  return real.length ? +(real.reduce((s, v) => s + v.ctr, 0) / real.length).toFixed(1) : null;
+}
 function normCtrValues(rows) {
   const vals = rows.map(r => Number(r.videoThumbnailImpressionsClickRate)).filter(x => x > 0);
   const isFraction = vals.length > 0 && Math.max(...vals) <= 1;

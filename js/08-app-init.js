@@ -2715,6 +2715,8 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   document.querySelectorAll('.idea-from-cm-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       state.scriptTopic = btn.getAttribute('data-idea-from-cm') || '';
+      const _t = String(state.scriptTopic).trim().slice(0, 200);
+      if (_t && !ibList().some(x => x.title === _t)) ibList().unshift({ id: plId(), title: _t, src: 'comment' });
       state.activeTab = 'script';
       saveState();
       renderAll();
@@ -2727,8 +2729,6 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   if (smBotIn) smBotIn.addEventListener('input', e => { state.ssiroSmart.botName = e.target.value; });
   const smLiveIn = document.getElementById('smLiveVideoIn');
   if (smLiveIn) smLiveIn.addEventListener('input', e => { state.ssiroSmart.liveVideoInput = e.target.value; });
-  const smKnowIn = document.getElementById('smKnowledgeIn');
-  if (smKnowIn) smKnowIn.addEventListener('input', e => { state.ssiroSmart.channelKnowledge = e.target.value; });
   const smBanCb = document.getElementById('smAutoBanCb');
   if (smBanCb) smBanCb.addEventListener('change', e => { state.ssiroSmart.autoBanOnRepeat = e.target.checked; });
   const smVoiceCb = document.getElementById('smVoiceListenCb');

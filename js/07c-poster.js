@@ -1,5 +1,5 @@
 // ===== Poster Studio: code-generated daily posters + one-tap Share All (no AI, no API) =====
-const PS = { date: new Date().toISOString().slice(0, 10), sel: 0, kind: 'video', vid: '', text: '', caption: '', done: {} };
+const PS = { date: new Date().toISOString().slice(0, 10), sel: 0, kind: 'video', text: '' };
 const PS_PAL = {
   stone: [['#6b6e72', '#4a4d51', '#f1efe9', '#e0b95a'], ['#8a7f72', '#5e554b', '#f6efe2', '#c8553d'], ['#5f6b66', '#3d4743', '#eef3ef', '#d9a441']],
   palm: [['#e6cf9f', '#c9ad73', '#3b2a14', '#8c3b1f'], ['#dcc48e', '#b99a5c', '#2c2010', '#7a2d2d'], ['#efdcb0', '#d1b57b', '#40301a', '#355e3b']],
@@ -85,30 +85,25 @@ function psDraw(canvas, opt, T) {
   }
 }
 function psData() {
-  const vids = (state.videos || []).slice().sort((a, b) => new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0)).slice(0, 15);
-  const v = vids.find(x => x.id === PS.vid) || vids[0];
-  const ch = state.oauth?.channelTitle || 'Sanaatan Samiksha';
-  if (PS.kind === 'video') return { title: v?.title || 'New video', tag: 'नया वीडियो', sub: ch, date: PS.date, url: v ? `https://www.youtube.com/watch?v=${v.id}` : '', vids, v };
-  return { title: PS.text.trim() || 'आज का प्रमाण', tag: PS.kind === 'fact' ? 'क्या आप जानते हैं?' : 'उद्धरण', sub: ch, date: PS.date, url: '', vids, v };
+  const v = getSelectedVideo(), ch = state.oauth?.channelTitle || 'Sanaatan Samiksha';
+  if (PS.kind === 'video') return { title: v?.optimizedTitle || v?.title || 'New video', tag: 'नया वीडियो', sub: ch, date: PS.date, url: v?.id ? getRepurposeVideoUrl(v) : '', v };
+  return { title: PS.text.trim() || 'आज का प्रमाण', tag: PS.kind === 'fact' ? 'क्या आप जानते हैं?' : 'उद्धरण', sub: ch, date: PS.date, url: '', v };
 }
-function psCaption(d) {
-  if (PS.caption) return PS.caption;
-  const tags = ['#' + (d.sub || '').replace(/\s+/g, ''), '#इतिहास', '#भारत', '#प्रमाण'].join(' ');
-  return d.url ? `🎬 नया वीडियो\n\n${d.title}\n\n▶ ${d.url}\n\n${tags}` : `${d.tag}\n\n${d.title}\n\n— ${d.sub}\n\n${tags}`;
+// Captions & posting live in Shorts & Social (single place); the poster only reuses that caption.
+function psShareText(d) {
+  const rep = state.repurposeResult?.broadcastPost;
+  if (PS.kind === 'video' && rep && d.url) return ensureClickablePostUrl(rep, d.url, { requireUrl: true });
+  return d.url ? `${d.title}\n${d.url}` : `${d.tag}\n\n${d.title}\n— ${d.sub}`;
 }
 function renderPosterStudioCard() { setTimeout(psPaint, 0); return `<div id="posterStudio" class="bento-card p-4 sm:p-5 space-y-3">${psInner()}</div>`; }
 function psInner() {
-  const d = psData(), cap = psCaption(d);
-  const share = [['telegram', 'Telegram'], ['whatsapp', 'WhatsApp'], ['facebook', 'Facebook'], ['x', 'X'], ['linkedin', 'LinkedIn'], ['youtube', 'YT Community']];
   return `
     <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-bold text-ink">🖼 Daily Poster</h2>
       <div class="flex items-center gap-1"><button data-ps="prev" class="w-8 h-8 rounded-full bg-white border border-warmborder text-xs font-bold">◀</button><input data-ps-f="date" type="date" value="${PS.date}" class="px-2 py-1.5 rounded-xl border border-warmborder text-[11px]" /><button data-ps="next" class="w-8 h-8 rounded-full bg-white border border-warmborder text-xs font-bold">▶</button></div></div>
     <div class="grid grid-cols-3 gap-2">${[0, 1, 2].map(i => `<button data-ps="opt" data-i="${i}" class="rounded-xl overflow-hidden border-2 ${PS.sel === i ? 'border-crimson' : 'border-warmborder'}"><canvas data-ps-cv="${i}" class="w-full aspect-square block bg-stone-100"></canvas></button>`).join('')}</div>
     <div class="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#F1F0EC]">${[['video', 'Video'], ['fact', 'Fact'], ['quote', 'Quote']].map(([k, l]) => `<button data-ps="kind" data-k="${k}" class="py-1.5 rounded-full text-[11px] font-bold text-ink ${PS.kind === k ? 'bg-white shadow-xs' : ''}">${l}</button>`).join('')}</div>
-    ${PS.kind === 'video' ? `<select data-ps-f="vid" class="w-full text-xs bg-white border border-warmborder rounded-xl px-2 py-2">${d.vids.map(x => `<option value="${x.id}" ${x.id === (d.v?.id) ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}</select>` : `<textarea data-ps-f="text" rows="2" placeholder="Text" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(PS.text)}</textarea>`}
-    <textarea data-ps-f="caption" rows="4" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(cap)}</textarea>
-    <div class="grid grid-cols-2 gap-2"><button data-ps="native" class="py-2 rounded-full text-xs font-bold bg-crimson text-white">Share…</button><button data-ps="dl" class="py-2 rounded-full text-xs font-bold bg-ink text-white">Download</button></div>
-    <div class="grid grid-cols-3 gap-1.5">${share.map(([k, l]) => `<button data-ps="to" data-k="${k}" class="py-1.5 rounded-xl text-[11px] font-bold ${PS.done[k] ? 'bg-emerald-600 text-white' : 'bg-white border border-warmborder text-ink'}">${PS.done[k] ? '✓ ' : ''}${l}</button>`).join('')}</div>`;
+    ${PS.kind !== 'video' ? `<textarea data-ps-f="text" rows="2" placeholder="Text" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(PS.text)}</textarea>` : ''}
+    <div class="grid grid-cols-2 gap-2"><button data-ps="native" class="py-2 rounded-full text-xs font-bold bg-crimson text-white">Share…</button><button data-ps="dl" class="py-2 rounded-full text-xs font-bold bg-ink text-white">Download</button></div>`;
 }
 async function psPaint() {
   try { await Promise.all(['700 40px Khand', '600 30px Poppins', '500 30px Poppins', '700 40px "Noto Sans Devanagari"'].map(f => document.fonts.load(f, 'अआ AB'))); } catch (e) {}
@@ -120,29 +115,22 @@ function psRemember() { const o = psPick(PS.date, PS.sel); psHist().push({ date:
 function psRefresh() { const el = document.getElementById('posterStudio'); if (el) { el.innerHTML = psInner(); psPaint(); } }
 if (!window.__psBound) {
   window.__psBound = true;
-  const shift = (n) => { const x = new Date(PS.date + 'T00:00:00'); x.setDate(x.getDate() + n); PS.date = x.toISOString().slice(0, 10); PS.sel = 0; PS.done = {}; psRefresh(); };
+  const shift = (n) => { const x = new Date(PS.date + 'T00:00:00'); x.setDate(x.getDate() + n); PS.date = x.toISOString().slice(0, 10); PS.sel = 0; psRefresh(); };
   document.addEventListener('input', (e) => {
     const f = e.target.getAttribute?.('data-ps-f'); if (!f) return;
     if (f === 'date') { PS.date = e.target.value || PS.date; PS.sel = 0; psRefresh(); }
-    else if (f === 'vid') { PS.vid = e.target.value; PS.caption = ''; psRefresh(); }
-    else if (f === 'text') { PS.text = e.target.value; PS.caption = ''; psPaint(); }
-    else if (f === 'caption') PS.caption = e.target.value;
+    else if (f === 'text') { PS.text = e.target.value; psPaint(); }
   });
   document.addEventListener('click', async (e) => {
     const b = e.target.closest?.('[data-ps]'); if (!b) return; const a = b.getAttribute('data-ps');
     if (a === 'prev') shift(-1); else if (a === 'next') shift(1);
     else if (a === 'opt') { PS.sel = Number(b.getAttribute('data-i')); psRefresh(); }
-    else if (a === 'kind') { PS.kind = b.getAttribute('data-k'); PS.caption = ''; psRefresh(); }
+    else if (a === 'kind') { PS.kind = b.getAttribute('data-k'); psRefresh(); }
     else if (a === 'dl') { const bl = await psBlob(), u = URL.createObjectURL(bl), l = document.createElement('a'); l.href = u; l.download = `poster-${PS.date}.png`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 4000); psRemember(); }
     else if (a === 'native') {
-      const bl = await psBlob(), file = new File([bl], `poster-${PS.date}.png`, { type: 'image/png' }), text = psCaption(psData());
+      const bl = await psBlob(), file = new File([bl], `poster-${PS.date}.png`, { type: 'image/png' }), text = psShareText(psData());
       if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], text }); psRemember(); } catch (err) {} }
       else { try { await navigator.clipboard.writeText(text); } catch (err) {} showToast('Caption copied · use Download', 'info'); }
-    } else if (a === 'to') {
-      const k = b.getAttribute('data-k'), d = psData(), text = psCaption(d), u = encodeURIComponent(d.url || ''), t = encodeURIComponent(text);
-      try { await navigator.clipboard.writeText(text); } catch (err) {}
-      const urls = { telegram: `https://t.me/share/url?url=${u || encodeURIComponent('https://youtube.com')}&text=${t}`, whatsapp: `https://wa.me/?text=${t}`, facebook: `https://www.facebook.com/sharer/sharer.php?u=${u}&quote=${t}`, x: `https://twitter.com/intent/tweet?text=${encodeURIComponent(text.slice(0, 260))}`, linkedin: `https://www.linkedin.com/feed/?shareActive=true&text=${t}`, youtube: 'https://studio.youtube.com/' };
-      window.open(urls[k], '_blank', 'noopener'); PS.done[k] = true; psRemember(); psRefresh(); showToast('Caption copied');
     }
   });
 }

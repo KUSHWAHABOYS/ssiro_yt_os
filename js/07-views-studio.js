@@ -2022,7 +2022,7 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
     systemPrompt: `You help the host of the Hindi YouTube live stream "${state.oauth.channelTitle || 'channel'}" (ancient Indian history, archaeology, inscriptions; evidence first, respectful to all).
 Write ONE short reply (max 170 characters) in the viewer's language, starting with @${author}.
 Rules: answer only if you are sure from the facts below or well-established scholarship; otherwise say the host will answer this point in the live. Never invent dates, quotes or sources. No hashtags, no emojis except one at most.
-Host facts: ${String(sm.channelKnowledge || '').slice(0, 900) || '-'}
+Host facts (Research Vault): ${rsFactsForBot(msg) || '-'}
 ${vid ? `Relevant channel video: "${vid.title}" https://youtu.be/${vid.id}` : ''}`,
     userPrompt: msg,
     demoFallbackFn: () => ''
@@ -2134,10 +2134,7 @@ function renderSsiroSmartView() {
             <label class="text-[10px] font-bold uppercase text-muted block mb-1">Live URL or ID</label>
             <input id="smLiveVideoIn" type="text" value="${escapeHtml(sm.liveVideoInput)}" placeholder="Paste Live Video URL or ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           </div>
-          <div>
-            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Channel facts</label>
-            <textarea id="smKnowledgeIn" rows="3" placeholder="Key facts & references for replies…" class="w-full p-2.5 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.channelKnowledge)}</textarea>
-          </div>
+          <div class="text-[11px] text-muted">Facts: <b class="text-ink">${(state.evidence || []).length}</b> in Research Vault</div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
             <label class="flex items-center gap-1.5 text-[11px] font-bold text-ink cursor-pointer">
               <input id="smAutoBanCb" type="checkbox" ${sm.autoBanOnRepeat ? 'checked' : ''} class="rounded" /> Auto 5-min timeout (Auto mode)

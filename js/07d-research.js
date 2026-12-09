@@ -109,3 +109,17 @@ if (!window.__rsBound) {
     else if (a === 'fact') rsFact();
   });
 }
+
+// Fact Bot (SSIRO Smart) reads facts from the Vault: best matches for the viewer message, else newest entries.
+function rsFactsForBot(msg) {
+  const hits = rsMatch(msg || '', 6), pick = hits.length ? hits : rsList().slice(0, 6);
+  return pick.map(rsCite).join(' | ').slice(0, 900);
+}
+// One-time migration of the old free-text "Channel facts" into the Vault.
+function rsMigrateLegacyFacts() {
+  const t = (state.ssiroSmart?.channelKnowledge || '').trim();
+  if (!t || state.evidenceMigrated) return;
+  rsList().push({ id: rsId(), title: t.slice(0, 600), source: 'Imported from Fact Bot notes', ref: '', note: '', videoId: '', videoTitle: '' });
+  state.ssiroSmart.channelKnowledge = ''; state.evidenceMigrated = true; saveState();
+}
+setTimeout(() => { try { rsMigrateLegacyFacts(); } catch (e) {} }, 3000);

@@ -63,16 +63,15 @@ function weeklyReportData() {
   const pub = vids.filter(v => v.publishedAt && now - new Date(v.publishedAt).getTime() <= wk);
   const grow = vids.filter(v => v.health?.code === 'growing' && v.a28).sort((a, b) => (b.a28.v28 - b.a28.p28) - (a.a28.v28 - a.a28.p28)).slice(0, 3);
   const fix = vids.filter(v => v.health?.fixable && !v.applied);
-  const real = vids.filter(v => !v.ctrEstimated && v.ctr > 0);
-  const ctr = real.length ? (real.reduce((s, x) => s + x.ctr, 0) / real.length).toFixed(1) + '%' : '—';
+  const growAll = vids.filter(v => v.health?.code === 'growing').length;
   const today = plToday(), plan = plList();
   const due = plan.filter(x => x.stage < 5 && x.date >= today && x.date <= plAddDays(today, 7));
   const late = plan.filter(x => x.stage < 5 && x.date < today);
-  return { pub, grow, fix, ctr, due, late };
+  return { pub, grow, growAll, fix, due, late };
 }
 function weeklyReportText() {
   const r = weeklyReportData(), L = [];
-  L.push(`Weekly report ${plToday()}`, `Published (7d): ${r.pub.length}`, `Avg CTR: ${r.ctr}`, `Need fix: ${r.fix.length}`);
+  L.push(`Weekly report ${plToday()}`, `Published (7d): ${r.pub.length}`, `Growing: ${r.growAll}`, `Need fix: ${r.fix.length}`);
   if (r.grow.length) L.push('Growing: ' + r.grow.map(v => v.title).join(' | '));
   if (r.due.length) L.push('Due this week: ' + r.due.map(x => `${x.title} (${x.date})`).join(' | '));
   if (r.late.length) L.push('Overdue: ' + r.late.map(x => x.title).join(' | '));
@@ -90,7 +89,7 @@ function renderWeeklyReportCard() {
     <div class="bento-card p-4 sm:p-5 space-y-3">
       <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-bold text-ink">🗓 Weekly Report</h2>
         <button data-pl-act="wr-copy" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-warmborder text-ink">Copy</button></div>
-      <div class="grid grid-cols-4 gap-1.5">${tile('Published', r.pub.length)}${tile('Avg CTR', r.ctr)}${tile('Need fix', r.fix.length)}${tile('Due', r.due.length)}</div>
+      <div class="grid grid-cols-4 gap-1.5">${tile('Published', r.pub.length)}${tile('Growing', r.growAll)}${tile('Need fix', r.fix.length)}${tile('Due', r.due.length)}</div>
       ${r.grow.length ? `<div class="space-y-1"><div class="text-[10px] font-bold text-muted">GROWING</div>${r.grow.map(v => `<div class="text-[11px] font-semibold text-ink truncate">↑ ${escapeHtml(v.title)}</div>`).join('')}</div>` : ''}
       ${next.length ? `<div class="space-y-1"><div class="text-[10px] font-bold text-muted">NEXT</div>${next.map(t => `<div class="text-[11px] font-semibold text-ink">→ ${t}</div>`).join('')}</div>` : ''}
     </div>`;
