@@ -1695,7 +1695,25 @@ function showProviderFix(p, err) {
 async function testAllProviders() {
   const list = state.providers.filter(p => p.apiKey);
   const res = await Promise.all(list.map(async p => {
-    try { await autoDiscoverBestFreeModel(p); await callSingleProvider(p, 'Reply with OK.', 'Say OK'); p.status = 'ok'; p.err = null; return null; }
+    try {
+      await autoDiscoverBestFreeModel(p);
+      try {
+        await callSingleProvider(p, 'Reply with OK.', 'Say OK');
+      } catch (e1) {
+        if (p.id === 'nvidia' && e1?.status === 404) {
+          const fallbacks = ['meta/llama-3.1-8b-instruct', 'meta/llama-3.1-70b-instruct', 'meta/llama-3.3-70b-instruct', 'qwen/qwen2.5-72b-instruct', 'deepseek-ai/deepseek-r1', 'mistralai/mixtral-8x7b-instruct-v0.1', 'google/gemma-2-27b-it'].filter(m => m !== p.model);
+          let ok = false;
+          for (const m of fallbacks) {
+            p.model = m;
+            try { await callSingleProvider(p, 'Reply with OK.', 'Say OK'); ok = true; break; } catch (e2) { if (e2?.status !== 404) throw e2; }
+          }
+          if (!ok) throw e1;
+        } else {
+          throw e1;
+        }
+      }
+      p.status = 'ok'; p.err = null; return null;
+    }
     catch (e) { p.status = 'warn'; p.err = { status: e.status || 0, msg: String(e.message || '').slice(0, 160) }; return [p, e]; }
   }));
   saveState(); renderAll();
