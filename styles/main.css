@@ -380,7 +380,7 @@ body.dark-mode .fix-score-track {
   text-overflow: ellipsis;
 }
 
-/* ── Thumbnail Lab Accordions ── */
+/* ── Thumbnail Lab Accordions & Unified Red/White + Dark Pattern ── */
 .thumb-acc > summary {
   list-style: none;
   cursor: pointer;
@@ -391,7 +391,35 @@ body.dark-mode .fix-score-track {
 }
 .thumb-acc-chev {
   transition: transform 0.2s ease;
+  color: #E63946;
 }
 .thumb-acc[open] > summary .thumb-acc-chev {
   transform: rotate(180deg);
+}
+.thumb-step-icon-box {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: rgba(230, 57, 70, 0.09);
+  color: #E63946;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+body.dark-mode .thumb-step-icon-box {
+  background: rgba(230, 57, 70, 0.18);
+  color: #FCA5A5;
+}
+body.dark-mode .thumb-acc > summary:hover {
+  background-color: rgba(255, 255, 255, 0.03) !important;
+}
+.bento-card {
+  border-radius: 18px;
+}
+button.bg-crimson, .bg-crimson {
+  background-color: #E63946;
+}
+button.bg-crimson:hover {
+  background-color: #D62839;
 }

@@ -570,10 +570,20 @@ function renderThumbStepNav(activeTitle) {
   return `
     <nav class="thumb-step-nav sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-[#FBFAF7]/95 backdrop-blur border-b border-warmborder">
       <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
-        ${steps.map(([id, label, done], i) => `
-          <a href="#${id}" class="thumb-step-chip shrink-0 flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold border ${done ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : i === next ? 'bg-ink text-white border-ink' : 'bg-white border-warmborder text-muted'}">
-            <span>${done ? '✓' : i + 1}</span>${label}
-          </a>${i < steps.length - 1 ? '<span class="text-stone-300 text-[10px] shrink-0">›</span>' : ''}`).join('')}
+        ${steps.map(([id, label, done], i) => {
+          const isCur = i === (next === -1 ? 0 : next);
+          const chipCls = isCur
+            ? 'bg-crimson text-white border-crimson shadow-xs'
+            : done
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-white border-warmborder text-ink';
+          const numCls = isCur ? 'bg-white text-crimson' : done ? 'bg-emeraldpro text-white' : 'bg-stone-100 text-ink';
+          return `
+            <a href="#${id}" class="thumb-step-chip shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${chipCls}">
+              <span class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-extrabold ${numCls}">${done && !isCur ? '✓' : i + 1}</span>
+              <span>${label}</span>
+            </a>${i < steps.length - 1 ? '<span class="text-stone-300 text-xs shrink-0">›</span>' : ''}`;
+        }).join('')}
       </div>
     </nav>`;
 }
@@ -585,16 +595,17 @@ function renderBrandKitCard() {
   return `
     <details id="thumbBrandAcc" data-acc-key="brandOpen" class="bento-card thumb-acc overflow-hidden ${bk.confirmed ? '' : 'ring-2 ring-amber-300'}" ${isOpen ? 'open' : ''}>
       <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
-        <span class="flex items-center gap-2.5 min-w-0">
+        <span class="flex items-center gap-2 min-w-0">
+          <span class="thumb-step-icon-box"><i data-lucide="type" class="w-3.5 h-3.5"></i></span>
           ${thumbStepBadge(3, bk.confirmed)}
-          <span class="min-w-0">
+          <span class="min-w-0 truncate">
             <span class="text-xs sm:text-sm font-bold text-ink">Brand Font</span>
             <span class="text-[11px] text-muted ml-2 hidden sm:inline">Headline: ${escapeHtml(bk.hindiFont)} | English: ${escapeHtml(bk.englishFont)}</span>
           </span>
         </span>
         <span class="flex items-center gap-2 shrink-0">
-          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${escapeHtml(bk.hindiFont)} (${tl.lineMode === '1line' ? '1-Line' : '2-Line'})</span>
-          <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4 text-muted"></i>
+          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-warmborder text-ink">${escapeHtml(bk.hindiFont)} (${tl.lineMode === '1line' ? '1-Line' : '2-Line'})</span>
+          <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4"></i>
         </span>
       </summary>
       <div class="p-4 pt-2 border-t border-warmborder space-y-3">
@@ -626,7 +637,7 @@ function renderBrandKitCard() {
     </details>`;
 }
 function thumbStepBadge(n, done) {
-  return `<span class="w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-extrabold ${done ? 'bg-emeraldpro text-white' : 'bg-ink text-white'}">${done ? '✓' : n}</span>`;
+  return `<span class="w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-extrabold ${done ? 'bg-emeraldpro text-white' : 'bg-crimson text-white'}">${done ? '✓' : n}</span>`;
 }
 function renderRefLibraryCard(activeTitle, facts) {
   const tl = state.thumbLab;
@@ -653,16 +664,17 @@ function renderRefLibraryCard(activeTitle, facts) {
   return `
     <details id="thumbRefSection" data-acc-key="refAccOpen" class="bento-card thumb-acc overflow-hidden" ${refOpen ? 'open' : ''}>
       <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
-        <span class="flex items-center gap-2.5 min-w-0">
+        <span class="flex items-center gap-2 min-w-0">
+          <span class="thumb-step-icon-box"><i data-lucide="image" class="w-3.5 h-3.5"></i></span>
           ${thumbStepBadge(2, Boolean(active) || tl.refId === 'none')}
-          <span class="min-w-0">
+          <span class="min-w-0 truncate">
             <span class="text-xs sm:text-sm font-bold text-ink">Design Reference</span>
             <span class="text-[11px] text-muted ml-2 hidden sm:inline truncate">${active ? escapeHtml(active.title || 'Reference selected') : 'Add reference links or images'}</span>
           </span>
         </span>
         <span class="flex items-center gap-2 shrink-0">
-          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${REF_STATE.list.length} Saved</span>
-          <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4 text-muted"></i>
+          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-warmborder text-ink">${REF_STATE.list.length} Saved</span>
+          <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4"></i>
         </span>
       </summary>
       <div class="p-4 pt-2 border-t border-warmborder space-y-3">
@@ -878,7 +890,7 @@ function renderThumbnailView() {
         <div class="flex flex-wrap gap-1.5">
           ${Object.values(YT_THUMB_FORMATS_DB).map(f => {
             const act = f.id === fmtObj.id;
-            return `<button type="button" data-thumb-fmt="${f.id}" class="thumb-fmt-pill flex-auto px-3 py-2 rounded-xl text-[11px] font-bold border transition text-center ${act ? 'bg-ink text-white border-ink shadow-xs' : 'bg-[#F7F6F2] text-ink border-warmborder hover:border-ink'}">${f.icon} ${escapeHtml(f.name.split('/')[0].trim())}</button>`;
+            return `<button type="button" data-thumb-fmt="${f.id}" class="thumb-fmt-pill flex-auto px-3 py-2 rounded-xl text-[11px] font-bold border transition text-center ${act ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white text-ink border-warmborder hover:border-crimson/60'}">${f.icon} ${escapeHtml(f.name.split('/')[0].trim())}</button>`;
           }).join('')}
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center pt-0.5">
@@ -894,15 +906,15 @@ function renderThumbnailView() {
       <!-- Input Mode + Primary Action -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-warmborder">
         <div class="flex flex-wrap gap-1.5">
-          <button data-tl-mode="title" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'title' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">1. Title</button>
-          <button data-tl-mode="doc" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'doc' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">2. PDF / Word</button>
-          <button data-tl-mode="video" class="tl-mode-btn px-3 py-1.5 rounded-xl text-xs font-semibold ${tl.inputMode === 'video' ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">3. Channel Video</button>
+          <button data-tl-mode="title" class="tl-mode-btn px-3 py-1.5 rounded-full text-xs font-bold border transition ${tl.inputMode === 'title' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">1. Title</button>
+          <button data-tl-mode="doc" class="tl-mode-btn px-3 py-1.5 rounded-full text-xs font-bold border transition ${tl.inputMode === 'doc' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">2. PDF / Word</button>
+          <button data-tl-mode="video" class="tl-mode-btn px-3 py-1.5 rounded-full text-xs font-bold border transition ${tl.inputMode === 'video' ? 'bg-crimson text-white border-crimson shadow-xs' : 'bg-white border-warmborder text-ink hover:border-crimson/60'}">3. Channel Video</button>
         </div>
         <div class="flex flex-wrap gap-1.5 w-full sm:w-auto">
-          <button id="runAgentThumbPipelineBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
+          <button id="runAgentThumbPipelineBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
             <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Build 6 Concepts
           </button>
-          <button id="runThumbAutoPilotBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-xl text-xs font-bold bg-ink hover:bg-zinc-800 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
+          <button id="runThumbAutoPilotBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-full text-xs font-bold bg-ink hover:bg-zinc-800 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
             🚀 Auto-Pilot
           </button>
         </div>
@@ -966,16 +978,17 @@ function renderThumbnailView() {
     <!-- STEP 4: YOUR PHOTOS & FACE LOCK -->
     <details id="thumbPhotosSection" data-acc-key="photosAccOpen" class="bento-card thumb-acc overflow-hidden" ${tl.photosAccOpen ? 'open' : ''}>
       <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
-        <span class="flex items-center gap-2.5 min-w-0">
+        <span class="flex items-center gap-2 min-w-0">
+          <span class="thumb-step-icon-box"><i data-lucide="scan-face" class="w-3.5 h-3.5"></i></span>
           ${thumbStepBadge(4, Boolean(tl.hostPhoto))}
-          <span class="min-w-0">
+          <span class="min-w-0 truncate">
             <span class="text-xs sm:text-sm font-bold text-ink">Your Photos &amp; Face Lock</span>
             <span class="text-[11px] text-muted ml-2 hidden sm:inline">Add your photos, face lock and elements</span>
           </span>
         </span>
         <span class="flex items-center gap-2 shrink-0">
-          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${tl.hostPhoto ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-[#F7F6F2] border border-warmborder text-ink'}">${tl.hostPhoto ? '1 Photo' : '0 Photos'}${tl.strictPhotoLock ? ' • Lock' : ''}</span>
-          <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4 text-muted"></i>
+          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${tl.hostPhoto ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-white border border-warmborder text-ink'}">${tl.hostPhoto ? '1 Photo' : '0 Photos'}${tl.strictPhotoLock ? ' • Lock' : ''}</span>
+          <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4"></i>
         </span>
       </summary>
       <div class="p-4 pt-2 border-t border-warmborder space-y-3">
@@ -1113,16 +1126,17 @@ function renderThumbnailView() {
     ${(tl.concepts && tl.concepts.length) ? `
       <details id="thumbHooksSection" data-acc-key="hooksAccOpen" class="bento-card thumb-acc overflow-hidden" ${tl.hooksAccOpen ? 'open' : ''}>
         <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
-          <span class="flex items-center gap-2.5 min-w-0">
+          <span class="flex items-center gap-2 min-w-0">
+            <span class="thumb-step-icon-box"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i></span>
             ${thumbStepBadge(5, Boolean(tl.variants?.length))}
-            <span class="min-w-0">
+            <span class="min-w-0 truncate">
               <span class="text-xs sm:text-sm font-bold text-ink">Hook &amp; Concept</span>
               <span class="text-[11px] text-muted ml-2 hidden sm:inline">Set hook, angle and concept</span>
             </span>
           </span>
           <span class="flex items-center gap-2 shrink-0">
-            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${tl.concepts.length} Concepts</span>
-            <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4 text-muted"></i>
+            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-warmborder text-ink">${tl.concepts.length} Concepts</span>
+            <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4"></i>
           </span>
         </summary>
         <div class="p-4 sm:p-5 pt-2 border-t border-warmborder space-y-3">
@@ -1205,16 +1219,17 @@ function renderThumbnailView() {
       return `
       <details id="thumbStudioSection" data-acc-key="studioAccOpen" class="bento-card thumb-acc overflow-hidden" ${tl.studioAccOpen ? 'open' : ''}>
         <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
-          <span class="flex items-center gap-2.5 min-w-0">
+          <span class="flex items-center gap-2 min-w-0">
+            <span class="thumb-step-icon-box"><i data-lucide="more-horizontal" class="w-3.5 h-3.5"></i></span>
             ${thumbStepBadge(6, Boolean(genImg))}
-            <span class="min-w-0">
+            <span class="min-w-0 truncate">
               <span class="text-xs sm:text-sm font-bold text-ink">Prompt &amp; Send</span>
               <span class="text-[11px] text-muted ml-2 hidden sm:inline">Advanced settings, prompts and AI dispatch</span>
             </span>
           </span>
           <span class="flex items-center gap-2 shrink-0">
-            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-ink">${genImg ? 'Generated' : 'Expanded Tools'}</span>
-            <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4 text-muted"></i>
+            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-warmborder text-ink">${genImg ? 'Generated' : 'Expanded Tools'}</span>
+            <i data-lucide="chevron-down" class="thumb-acc-chev w-4 h-4"></i>
           </span>
         </summary>
         <div class="p-4 sm:p-5 pt-2 border-t border-warmborder space-y-3.5">
