@@ -1297,9 +1297,13 @@ function renderThumbnailView() {
       </details>
       `;
     })() : `
-      <div ${tl.concepts?.length ? '' : 'id="thumbHooksSection"'} class="bento-card p-3.5 flex items-center justify-between gap-3">
-        <span class="flex items-center gap-2">${thumbStepBadge(5, false)}<span class="text-xs sm:text-sm font-bold text-ink whitespace-nowrap">Hook &amp; Concept</span></span>
-        <span class="text-[11px] text-muted truncate">Click <strong>Build 6 Concepts</strong> above to generate</span>
+      <div ${tl.concepts?.length ? '' : 'id="thumbHooksSection"'} class="bento-card p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3">
+        <span class="flex items-center gap-2 shrink-0">
+          <span class="thumb-step-icon-box"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i></span>
+          ${thumbStepBadge(5, false)}
+          <span class="text-xs sm:text-sm font-bold text-ink whitespace-nowrap">Hook &amp; Concept</span>
+        </span>
+        <span class="text-[11px] text-muted sm:text-right pl-9 sm:pl-0">Click <strong>Build 6 Concepts</strong> above to generate</span>
       </div>
     `}
 
