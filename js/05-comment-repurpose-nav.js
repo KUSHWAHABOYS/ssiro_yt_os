@@ -1032,7 +1032,7 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
     const chItem = chData.items?.[0];
     if (!chItem) throw new Error('Channel not found — check @Handle');
     const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
-    const { shortsSet, liveSet, videosSet } = await fetchChannelPlaylistSets(chItem.id, {}, apiKey);
+    const setsP = fetchChannelPlaylistSets(chItem.id, {}, apiKey); setsP.catch(() => {}); // runs while the uploads list pages in
     let allIds = [], pageTok = '';
     for (let pg = 0; pg < 5; pg++) {
       const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}&key=${encodeURIComponent(apiKey)}`);
@@ -1042,11 +1042,10 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
       if (!plData.nextPageToken) break;
       pageTok = plData.nextPageToken;
     }
-    let allItems = [];
-    for (let i = 0; i < allIds.length; i += 50) {
-      const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${allIds.slice(i, i + 50).join(',')}&key=${encodeURIComponent(apiKey)}`);
-      if (vRes.ok) { const vd = await vRes.json(); allItems.push(...(vd.items || [])); }
-    }
+    const chunksA = []; for (let i = 0; i < allIds.length; i += 50) chunksA.push(allIds.slice(i, i + 50));
+    const partsA = await Promise.all(chunksA.map(async (ch) => { const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${ch.join(',')}&key=${encodeURIComponent(apiKey)}`); return vRes.ok ? ((await vRes.json()).items || []) : []; }));
+    const allItems = partsA.flat();
+    const { shortsSet, liveSet, videosSet } = await setsP;
     const vids = hydrateVideosWithFixHistory(allItems.filter(it => !isPhantomVideo(it)).map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, {}, videosSet)));
     state.videos = vids;
     const ex = state.savedChannels.findIndex(x => x.id === chItem.id);
@@ -1107,7 +1106,7 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
     if (!chItem) throw new Error('No YouTube channel found on this account');
     const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
     const authHdr = { 'Authorization': `Bearer ${token}` };
-    const { shortsSet, liveSet, videosSet } = await fetchChannelPlaylistSets(chItem.id, authHdr);
+    const setsP = fetchChannelPlaylistSets(chItem.id, authHdr); setsP.catch(() => {});
     let allIds = [], pageTok = '';
     for (let pg = 0; pg < 5; pg++) {
       const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}`, {
@@ -1120,23 +1119,14 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
       pageTok = plData.nextPageToken;
     }
     if (!allIds.length) throw new Error('No uploaded videos found');
-    let allItems = [];
-    for (let i = 0; i < allIds.length; i += 50) {
-      const chunk = allIds.slice(i, i + 50);
-      const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${chunk.join(',')}`, {
-        headers: authHdr
-      });
-      if (vRes.ok) {
-        const vd = await vRes.json();
-        allItems.push(...(vd.items || []));
-      }
-    }
+    const chunksB = []; for (let i = 0; i < allIds.length; i += 50) chunksB.push(allIds.slice(i, i + 50));
+    const itemsP = Promise.all(chunksB.map(async (chunk) => { const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${chunk.join(',')}`, { headers: authHdr }); return vRes.ok ? ((await vRes.json()).items || []) : []; }));
     let retentionMap = {};
+    const retP = (async () => {
     try {
       const endD = new Date().toISOString().slice(0, 10);
       const startD = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
-      for (let i = 0; i < allIds.length; i += 50) {
-        const chunk = allIds.slice(i, i + 50);
+      await Promise.all(chunksB.map(async (chunk) => {
         const aUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=averageViewPercentage&dimensions=video&filters=video==${chunk.join(',')}`;
         const aRes = await fetch(aUrl, { headers: authHdr });
         if (aRes.ok) {
@@ -1145,8 +1135,11 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
             if (r[1] !== undefined && r[1] !== null) retentionMap[r[0]] = Number(Number(r[1]).toFixed(1));
           });
         }
-      }
+      }));
     } catch (e) { /* Analytics optional fallback */ }
+    })();
+    const allItems = (await itemsP).flat(); await retP;
+    const { shortsSet, liveSet, videosSet } = await setsP;
     state.videos = hydrateVideosWithFixHistory(allItems.filter(it => !isPhantomVideo(it)).map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, retentionMap, videosSet)));
     // Fetch real per-second audienceWatchRatio curves for the latest 3 videos via YouTube Analytics API
     await Promise.all(state.videos.slice(0, 3).map(async (vid) => {

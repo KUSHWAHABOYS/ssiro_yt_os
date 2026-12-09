@@ -1669,6 +1669,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if (!state.thumbLab.wikiDataUrlCache) state.thumbLab.wikiDataUrlCache = {};
       if (!Array.isArray(state.thumbLab.selectedWikiUrls)) state.thumbLab.selectedWikiUrls = [];
 
+      if (ext === 'pdf') await ssiroLoadLib('./vendor/pdf.min.js');
+      if (ext === 'docx') await ssiroLoadLib('./vendor/mammoth.browser.min.js');
       if (ext === 'pdf' && window.pdfjsLib) {
         pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js';
         const buf = await file.arrayBuffer();
@@ -3683,6 +3685,10 @@ document.addEventListener('paste', (ev) => {
   };
   r.readAsDataURL(file);
 });
+function ssiroLoadLib(src) { // heavy libraries (PDF/Word readers) load only when first needed
+  window.__libP = window.__libP || {};
+  return window.__libP[src] = window.__libP[src] || new Promise((ok) => { const s = document.createElement('script'); s.src = src; s.onload = () => ok(true); s.onerror = () => ok(false); document.head.appendChild(s); });
+}
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const hadCtrl = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
