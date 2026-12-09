@@ -1371,6 +1371,97 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
   return out;
 }
 
+// ===== CLOUD SYNC (Google Drive appDataFolder): same Google account → same data on phone & PC. Keys/tokens never synced. =====
+const SYNC_KEYS = ['competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments'];
+const SYNC_FILE = 'ssiro_sync.json', SYNC_META_KEY = 'ssiro_sync_meta';
+const SYNC = { busy: false, ready: false, timer: null, warned: false, applying: false };
+const syncMeta = () => { try { return JSON.parse(localStorage.getItem(SYNC_META_KEY)) || {}; } catch (e) { return {}; } };
+const setSyncMeta = (m) => { try { localStorage.setItem(SYNC_META_KEY, JSON.stringify({ ...syncMeta(), ...m })); } catch (e) {} };
+function syncPayload() { const o = {}; SYNC_KEYS.forEach(k => { if (state[k] !== undefined) o[k] = state[k]; }); return o; }
+function syncHash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return `${str.length}_${h >>> 0}`; }
+function cloudSyncMarkDirty() {
+  if (SYNC.applying) return;
+  const h = syncHash(JSON.stringify(syncPayload())), m = syncMeta();
+  if (h === m.hash) return;
+  setSyncMeta({ hash: h, at: Date.now() });
+  if (SYNC.ready) { clearTimeout(SYNC.timer); SYNC.timer = setTimeout(cloudSyncPush, 4000); }
+}
+async function driveSyncFetch(url, opts = {}) {
+  if (!state.oauth?.accessToken) throw new Error('no-token');
+  await ensureFreshToken();
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${state.oauth.accessToken}` } });
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    if (!SYNC.warned && (r.status === 403 || r.status === 401)) {
+      SYNC.warned = true;
+      showToast(/accessNotConfigured|has not been used|disabled/i.test(t) ? 'Sync off: enable Google Drive API in your Cloud project' : 'Sync off: reconnect Google once to allow Sync', 'error');
+    }
+    throw new Error(`drive ${r.status}`);
+  }
+  return r;
+}
+async function driveSyncFileId() {
+  const q = encodeURIComponent(`name='${SYNC_FILE}'`);
+  const j = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,modifiedTime)&pageSize=1`)).json();
+  return j.files?.[0]?.id || '';
+}
+async function cloudSyncPull({ silent = true } = {}) {
+  if (SYNC.busy || !state.oauth?.accessToken) { SYNC.ready = true; return; }
+  SYNC.busy = true;
+  try {
+    const id = await driveSyncFileId();
+    const m = syncMeta();
+    if (id) {
+      const remote = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
+      if (!m.synced && remote.data) {
+        // First sync on this device: merge instead of overwrite, so nothing from either device is lost.
+        const empty = v => v == null || v === '' || (Array.isArray(v) ? !v.length : (typeof v === 'object' && !Object.keys(v).length));
+        SYNC.applying = true;
+        SYNC_KEYS.forEach(k => {
+          if (!(k in remote.data)) return;
+          if (k === 'competitors') { const all = [...(remote.data.competitors || []), ...(state.competitors || [])]; state.competitors = all.filter((c, i) => all.findIndex(x => x.id === c.id) === i).slice(0, 8); }
+          else if (empty(state[k])) state[k] = remote.data[k];
+        });
+        saveState(); SYNC.applying = false;
+        setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: Date.now(), pushedAt: 0 });
+        try { renderAll(); } catch (e) {}
+        SYNC.busy = false; SYNC.ready = true;
+        if (!silent) showToast('☁ Synced from cloud');
+        return cloudSyncPush();
+      }
+      if ((remote.updatedAt || 0) > (m.at || 0) && remote.data) {
+        SYNC.applying = true;
+        SYNC_KEYS.forEach(k => { if (k in remote.data) state[k] = remote.data[k]; });
+        saveState();
+        SYNC.applying = false;
+        setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: remote.updatedAt, pushedAt: remote.updatedAt });
+        try { renderAll(); } catch (e) {}
+        if (!silent) showToast('☁ Synced from cloud');
+      } else if ((m.at || 0) > (m.pushedAt || 0)) { SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
+    } else { setSyncMeta({ synced: true }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
+  } catch (e) { SYNC.applying = false; addLog?.('Cloud Sync', e.message, 'amber'); }
+  SYNC.busy = false; SYNC.ready = true;
+}
+async function cloudSyncPush() {
+  if (SYNC.busy || !state.oauth?.accessToken) return;
+  const m = syncMeta();
+  if (!m.at || (m.pushedAt || 0) >= m.at) return;
+  SYNC.busy = true;
+  try {
+    const body = JSON.stringify({ updatedAt: m.at, data: syncPayload() });
+    const id = await driveSyncFileId();
+    if (id) {
+      await driveSyncFetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+    } else {
+      const fd = new FormData();
+      fd.append('metadata', new Blob([JSON.stringify({ name: SYNC_FILE, parents: ['appDataFolder'] })], { type: 'application/json' }));
+      fd.append('file', new Blob([body], { type: 'application/json' }));
+      await driveSyncFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', body: fd });
+    }
+    setSyncMeta({ pushedAt: m.at });
+  } catch (e) { addLog?.('Cloud Sync', e.message, 'amber'); }
+  SYNC.busy = false;
+}
 function saveState() {
   if (!VAULT_READY) return;
   if (state.activeTab === 'thumbnail' && (state.thumbLab.manualTitle || state.thumbLab.concepts?.length)) state.thumbLab.lastWorkAt = Date.now();
@@ -1529,6 +1620,7 @@ function saveState() {
       // Core Vault + IndexedDB still preserved safely!
     }
   }
+  try { cloudSyncMarkDirty(); } catch (e) {}
 }
 
 // ============================================================================
@@ -7302,7 +7394,7 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
 }
 
 // ============ STAY LOGGED IN (refresh token, like vidIQ) ============
-const YT_OAUTH_SCOPES = 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email';
+const YT_OAUTH_SCOPES = 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/drive.appdata';
 function applyFreshAccessToken(accessToken, expiresIn) {
   const expMs = Date.now() + (Math.max(300, Number(expiresIn) || 3500) * 1000);
   state.oauth.accessToken = accessToken;
@@ -7408,7 +7500,7 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
   const needsAccurateResync = !curCh?.typeVerified || curCh.typeVerified < 3;
   const clientConfig = {
     client_id: cid,
-    scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email',
+    scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/drive.appdata',
     prompt: fastReconnect ? '' : 'select_account consent',
     callback: async (resp) => {
       if (resp && resp.access_token) {
@@ -7473,7 +7565,7 @@ function attemptSilentOAuthRefresh() {
     const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
     const client = google.accounts.oauth2.initTokenClient({
       client_id: cid,
-      scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email',
+      scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/drive.appdata',
       prompt: 'none',
       hint: curCh?.email || undefined,
       callback: (resp) => {
@@ -15627,8 +15719,10 @@ renderAll();
 try { if (document.fonts?.load) ['Khand', 'Anton', 'Bebas Neue', 'Montserrat', 'Noto Sans Devanagari', 'Poppins'].forEach(f => document.fonts.load(`700 48px "${f}"`, 'अआक AB').catch(() => {})); } catch (e) {}
 initVaultKey().then(() => { loadState(); saveState(); try { renderAll(); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
+  .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
   .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
 setInterval(() => { if (state.oauth.refreshToken) ensureFreshToken(); }, 10 * 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => cloudSyncPull({ silent: false }), 1500); else cloudSyncPush(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.oauth.refreshToken) ensureFreshToken().then(ok => { if (ok) renderHeaderAndPoolStatus?.(); }); });
 window.addEventListener('online', () => { if (state.oauth.refreshToken) ensureFreshToken(); });
 let deferredPwaPrompt = null;
