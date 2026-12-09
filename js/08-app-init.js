@@ -3183,6 +3183,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
 
   document.getElementById('syncConnectBtn')?.addEventListener('click', connectSyncAccount);
   document.getElementById('syncOffBtn')?.addEventListener('click', disconnectSyncAccount);
+  document.getElementById('setupWizardBtn')?.addEventListener('click', () => openSetupWizard());
   document.getElementById('syncPwBtn')?.addEventListener('click', openSyncPasswordMenu);
   const syncNow = document.getElementById('syncNowBtn');
   if (syncNow) syncNow.addEventListener('click', () => withButtonLoading(syncNow, '...', async () => { SYNC.warned = false; await cloudSyncPull({ silent: false }); await cloudSyncPush(); showToast('☁ Sync done'); }));
@@ -3688,4 +3689,41 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       location.reload();
     }
   });
+}
+
+// ===== One-time Google setup wizard (each user uses their own free Google project) =====
+function openSetupWizard(step) {
+  const KEY = 'ssiro_setup_step', n = Math.max(0, Math.min(5, step ?? (Number(localStorage.getItem(KEY)) || 0)));
+  try { localStorage.setItem(KEY, String(n)); } catch (e) {}
+  const origin = location.origin;
+  const cp = (id, txt) => `<div class="flex items-center gap-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><code class="flex-1 min-w-0 text-[10px] break-all">${escapeHtml(txt)}</code><button data-copy="${escapeHtml(txt)}" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">Copy</button></div>`;
+  const link = (u, t) => `<a href="${u}" target="_blank" rel="noopener noreferrer" class="block text-center py-2 rounded-xl text-xs font-bold bg-ink text-white">${t} ↗</a>`;
+  const mock = (label, hot) => `<div class="rounded-xl border border-warmborder bg-white p-3 flex items-center gap-2"><div class="w-2 h-2 rounded-full bg-stone-300"></div><div class="flex-1 h-2 rounded bg-stone-100"></div><span class="px-2.5 py-1 rounded-lg text-[10px] font-bold ${hot ? 'bg-crimson text-white ring-2 ring-red-200' : 'bg-stone-100 text-muted'}">${label}</span></div>`;
+  const steps = [
+    { t: 'Create project', b: mock('New Project', true) + link('https://console.cloud.google.com/projectcreate', 'Open Google Cloud') + '<div class="text-[11px] text-muted">Name: SSIRO · Create</div>' },
+    { t: 'Enable 3 APIs', b: link('https://console.cloud.google.com/apis/library/youtube.googleapis.com', 'YouTube Data API v3') + link('https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com', 'YouTube Analytics API') + link('https://console.cloud.google.com/apis/library/drive.googleapis.com', 'Google Drive API') + mock('Enable', true) },
+    { t: 'Consent screen', b: link('https://console.cloud.google.com/auth/overview', 'Open Auth Platform') + '<div class="text-[11px] text-muted">External → app name → your email. Add scopes:</div>' + cp('s1', 'https://www.googleapis.com/auth/youtube.force-ssl') + cp('s2', 'https://www.googleapis.com/auth/yt-analytics.readonly') + cp('s3', 'https://www.googleapis.com/auth/userinfo.email') + cp('s4', 'https://www.googleapis.com/auth/drive.appdata') + '<div class="text-[11px] text-muted">Then Audience → <b>Publish app</b></div>' },
+    { t: 'OAuth client', b: link('https://console.cloud.google.com/auth/clients/create', 'Create client') + '<div class="text-[11px] text-muted">Type: Web application. Authorized JavaScript origin:</div>' + cp('o', origin) + mock('Create', true) },
+    { t: 'Paste keys', b: `<input id="wizCid" type="password" value="${escapeHtml(state.oauth.clientId || '')}" placeholder="Client ID" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" /><input id="wizSec" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" /><button id="wizSave" class="w-full py-2 rounded-xl text-xs font-bold bg-crimson text-white">Save</button>` },
+    { t: 'Connect', b: `<button id="wizGoogle" class="w-full py-2 rounded-xl text-xs font-bold bg-crimson text-white">Connect YouTube</button><button id="wizSync" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">☁ Connect Sync Account</button><div class="text-[11px] text-muted">"Unverified app" → Advanced → Continue</div>` }
+  ];
+  const st = steps[n];
+  openModal(`Setup · ${n + 1}/6 · ${st.t}`, `
+    <div class="h-1 rounded-full bg-stone-100 overflow-hidden"><div class="h-full bg-crimson" style="width:${((n + 1) / 6) * 100}%"></div></div>
+    <div class="space-y-2 pt-3">${st.b}</div>
+    <div class="flex justify-between pt-3">
+      <button id="wizBack" class="px-4 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink ${n === 0 ? 'invisible' : ''}">Back</button>
+      <button id="wizNext" class="px-4 py-2 rounded-xl text-xs font-bold bg-ink text-white">${n === 5 ? 'Done' : 'Next'}</button>
+    </div>`);
+  document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => { try { navigator.clipboard.writeText(b.getAttribute('data-copy')); showToast('Copied'); } catch (e) {} }));
+  document.getElementById('wizBack').addEventListener('click', () => openSetupWizard(n - 1));
+  document.getElementById('wizNext').addEventListener('click', () => { if (n === 5) { localStorage.setItem(KEY, '0'); closeModal(); } else openSetupWizard(n + 1); });
+  document.getElementById('wizSave')?.addEventListener('click', () => {
+    state.oauth.clientId = (document.getElementById('wizCid')?.value || '').trim();
+    state.oauth.clientSecret = (document.getElementById('wizSec')?.value || '').trim();
+    if (!/\.apps\.googleusercontent\.com$/.test(state.oauth.clientId)) { showToast('Client ID looks wrong', 'error'); return; }
+    saveState(); showToast('Saved'); openSetupWizard(5);
+  });
+  document.getElementById('wizGoogle')?.addEventListener('click', () => { closeModal(); triggerGoogleOAuthConnect(); });
+  document.getElementById('wizSync')?.addEventListener('click', () => { closeModal(); connectSyncAccount(); });
 }
