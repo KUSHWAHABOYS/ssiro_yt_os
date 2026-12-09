@@ -1442,6 +1442,7 @@ function renderClipperView() {
         <button id="pcEngineAnalyzeBtn" class="sm:col-span-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600">Subtitles</button>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        ${state.pcEngine.connected ? '' : '<button id="pcEngineStartBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">▶ Start PC Engine</button>'}
         <button id="pcEngineExtractBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Cut on PC</button>
         <button id="pcEngineRefreshFilesBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">Refresh</button>
         ${state.pcEngine.lastJobId ? `<span class="text-[11px] font-mono text-muted">Job ${escapeHtml(state.pcEngine.lastJobId)}: <strong>${escapeHtml(state.pcEngine.jobStatus || 'running')}</strong></span>` : ''}

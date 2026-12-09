@@ -38,7 +38,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v106';
+const APP_VERSION = 'v107';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -964,6 +964,21 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       showToast(`PC Engine: not connected`, 'error'); try { pcEngineFixPopup(err); } catch (e) {}
     }
   }));
+  const pcStartBtn = document.getElementById('pcEngineStartBtn');
+  if (pcStartBtn) pcStartBtn.addEventListener('click', async () => {
+    if (!/^\d{6}$/.test(state.pcEngine.pin || '')) {
+      state.pcEngine.pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+      try { sessionStorage.setItem('ssiro_pc_pin', state.pcEngine.pin); localStorage.setItem('ssiro_pc_pin_e', venc(state.pcEngine.pin, 'pcpin')); } catch (e) {}
+    }
+    pcStartBtn.textContent = 'Starting…'; pcStartBtn.disabled = true;
+    const a = document.createElement('a'); a.href = 'ssiro-engine://start?pin=' + state.pcEngine.pin; document.body.appendChild(a); a.click(); a.remove();
+    for (let i = 0; i < 25; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      if (await pcQuickConnect()) { try { state.pcEngine.files = await pcFetch('/api/files'); } catch (e) {} showToast('✓ PC Engine started & connected'); renderAll(); return; }
+    }
+    pcStartBtn.textContent = '▶ Start PC Engine'; pcStartBtn.disabled = false;
+    openModal('PC Engine did not start', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1"><li>One-time setup: double-click <b>Install_One_Click.bat</b> in the pc-engine folder</li><li>Come back and press Start PC Engine again</li><li>If Chrome asks, tick "Always allow" and press Open</li></ol><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
+  });
   const pcRefreshBtn = document.getElementById('pcEngineRefreshFilesBtn');
   if (pcRefreshBtn) pcRefreshBtn.addEventListener('click', () => withButtonLoading(pcRefreshBtn, '...', async () => {
     try {
