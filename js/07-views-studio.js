@@ -1663,19 +1663,11 @@ function renderRadarView() {
     </div>
 
     ${cvids.length ? `
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
         ${cvids.map(v => `
-          <div class="bento-card p-3 rounded-2xl flex gap-3 items-start">
-            <div class="relative w-32 aspect-video rounded-xl overflow-hidden shrink-0 bg-black">
-              ${v.thumb ? `<img src="${escapeHtml(v.thumb)}" class="w-full h-full object-cover" loading="lazy" />` : ''}
-              ${v.duration && v.duration !== '0:00' ? `<span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-white text-[10px] font-bold leading-none">${escapeHtml(v.duration)}</span>` : ''}
-            </div>
-            <div class="min-w-0 flex-1 space-y-1.5">
-              <a href="https://www.youtube.com/watch?v=${escapeHtml(v.id)}" target="_blank" rel="noopener noreferrer" class="text-[13px] font-bold text-ink leading-snug line-clamp-2 hover:underline block">${escapeHtml(v.title)}</a>
-              <div class="text-[11px] text-muted">${escapeHtml(v.channel)} · ${fmtCount(v.views)} views · ${v.ageDays}d ${v.isViral ? `· <b class="text-crimson">🔥 ${v.outlier}x</b>` : ''}${v.isRecent ? ' · 🆕' : ''}</div>
-              <button data-xray-vid="${escapeHtml(v.id)}" class="xray-btn px-3 py-1 rounded-full text-[11px] font-bold ${state.videoXray?.[v.id] ? 'bg-emeraldpro text-white' : 'bg-white border border-warmborder text-ink'}">${state.videoXray?.[v.id] ? '✅ X-Ray' : '🔍 X-Ray'}</button>
-            </div>
-          </div>`).join('')}
+          <button type="button" data-comp-vid-modal="${escapeHtml(v.id)}" title="${escapeHtml(v.title)}" class="comp-vid-thumb-btn group relative aspect-video w-full rounded-2xl overflow-hidden bg-black border border-warmborder hover:border-crimson shadow-xs transition block p-0">
+            ${v.thumb ? `<img src="${escapeHtml(v.thumb)}" alt="${escapeHtml(v.title)}" class="w-full h-full object-cover group-hover:scale-[1.03] transition duration-200" loading="lazy" />` : `<div class="w-full h-full flex items-center justify-center text-xs text-white/70 p-2">${escapeHtml(v.title)}</div>`}
+          </button>`).join('')}
       </div>` : `<div class="px-1 text-[11px] text-muted">${comps.length ? 'Tap Scan.' : 'Add 2–5 channels from your niche.'}</div>`}
 
     <div class="bento-card p-5 space-y-4">

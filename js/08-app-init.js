@@ -2541,6 +2541,58 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   }));
   const findVideoById = (id) => (state.compVideos || []).find(v => v.id === id)
     || (() => { const r = (state.radarResults || []).find(it => it.ref?.id === id)?.ref; return r ? { ...r } : null; })();
+  const openCompVideoModal = (v) => {
+    if (!v) return;
+    const x = state.videoXray?.[v.id];
+    openModal(v.channel || 'Competitor Video', `
+      <div class="space-y-4">
+        <div class="relative aspect-video w-full rounded-2xl overflow-hidden bg-black border border-warmborder shadow-sm">
+          ${v.thumb ? `<img src="${escapeHtml(v.thumb)}" alt="" class="w-full h-full object-cover" />` : ''}
+          ${v.duration && v.duration !== '0:00' ? `<span class="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/85 text-white text-[11px] font-bold">${escapeHtml(v.duration)}</span>` : ''}
+        </div>
+        <div class="space-y-2">
+          <h3 class="text-sm sm:text-base font-bold text-ink leading-snug">${escapeHtml(v.title)}</h3>
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span class="px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder font-semibold text-ink">${escapeHtml(v.channel || 'Channel')}</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-muted">${fmtCount(v.views)} views</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-muted">${v.ageDays}d ago</span>
+            ${v.isViral ? `<span class="px-2.5 py-0.5 rounded-full bg-red-50 border border-red-200 text-crimson font-bold">🔥 ${v.outlier}x Viral</span>` : ''}
+            ${v.isRecent ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold">🆕 Recent</span>` : ''}
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <button type="button" id="modalCompXrayBtn" class="px-4 py-2 rounded-full text-xs font-bold ${x ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} shadow-xs transition">${x ? '✅ X-Ray Ready (Re-open)' : '🔍 Run AI X-Ray'}</button>
+          <a href="https://www.youtube.com/watch?v=${escapeHtml(v.id)}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-full text-xs font-bold bg-white border border-warmborder hover:border-ink text-ink transition">▶ Watch on YouTube</a>
+        </div>
+        ${x ? `<div class="pt-3 border-t border-warmborder">${renderXrayHtml(v, x)}</div>` : ''}
+      </div>
+    `);
+    document.querySelector('.xray-to-script-btn')?.addEventListener('click', () => {
+      const first = (x?.replyAngles || [])[0] || {};
+      state.scriptBp = { ...(state.scriptBp || {}), topic: first.titleHindi || v.title, format: 'reply', minutes: 10, refVideoId: v.id, refTitle: v.title, refChannel: v.channel, guide: null };
+      state.activeTab = 'script';
+      closeModal?.();
+      saveState(); renderAll();
+    });
+    const xBtn = document.getElementById('modalCompXrayBtn');
+    if (xBtn) xBtn.addEventListener('click', () => withButtonLoading(xBtn, 'Analyzing…', async () => {
+      let xr = state.videoXray?.[v.id];
+      if (!xr) {
+        showToast('Analyzing video…', 'info');
+        xr = await xrayVideo(v);
+        if (!xr) { showToast('X-Ray failed — check Gemini key', 'error'); return; }
+        state.videoXray = { ...(state.videoXray || {}), [v.id]: xr };
+        saveState();
+      }
+      openCompVideoModal(v);
+    }));
+  };
+  document.querySelectorAll('.comp-vid-thumb-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const v = findVideoById(btn.getAttribute('data-comp-vid-modal'));
+      openCompVideoModal(v);
+    });
+  });
   document.querySelectorAll('.xray-btn').forEach(btn => btn.addEventListener('click', () => withButtonLoading(btn, 'Analyzing…', async () => {
     const id = btn.getAttribute('data-xray-vid');
     const v = findVideoById(id);
