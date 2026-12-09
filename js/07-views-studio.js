@@ -2259,6 +2259,8 @@ function renderRepurposeView() {
       </div>
     `)}
 
+    ${renderPosterStudioCard()}
+
     <!-- SLIM DAILY MODE, TONE & CHECKLIST BAR -->
     <div class="bento-card px-3.5 py-2.5 space-y-2">
       <div class="flex flex-wrap items-center justify-between gap-2">

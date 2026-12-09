@@ -747,6 +747,7 @@ function applySavedStateObj(saved) {
   if (typeof saved.radarQuery === 'string') state.radarQuery = saved.radarQuery;
   if (Array.isArray(saved.radarResults)) state.radarResults = saved.radarResults;
   if (Array.isArray(saved.competitors)) state.competitors = saved.competitors.slice(0, 8);
+  if (Array.isArray(saved.posterHistory)) state.posterHistory = saved.posterHistory.slice(-60);
   if (Array.isArray(saved.planner)) state.planner = saved.planner.slice(0, 300);
   if (Array.isArray(saved.ideaBank)) state.ideaBank = saved.ideaBank.slice(0, 300);
   if (Array.isArray(saved.compVideos)) state.compVideos = saved.compVideos.slice(0, 60);
@@ -1250,6 +1251,7 @@ function saveState() {
     radarResults: (state.radarResults || []).slice(0, 15),
     competitors: state.competitors || [],
     planner: state.planner || [],
+    posterHistory: state.posterHistory || [],
     ideaBank: state.ideaBank || [],
     compVideos: (state.compVideos || []).slice(0, 60),
     compScannedAt: state.compScannedAt || 0,
