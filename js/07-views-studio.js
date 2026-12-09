@@ -626,12 +626,11 @@ function renderBrandKitCard() {
         <div class="flex flex-wrap items-center gap-3 text-[11px] font-bold text-muted">
           <label class="flex items-center gap-1.5">Line 1 <input id="bkLine1Color" type="color" value="${escapeHtml(bk.line1Color)}" class="w-8 h-7 rounded border border-warmborder"></label>
           <label class="flex items-center gap-1.5">Line 2 <input id="bkLine2Color" type="color" value="${escapeHtml(bk.line2Color)}" class="w-8 h-7 rounded border border-warmborder"></label>
-          <label class="flex items-center gap-1.5">Outline <input id="bkStrokeColor" type="color" value="${escapeHtml(bk.strokeColor)}" class="w-8 h-7 rounded border border-warmborder"></label>
           <label class="flex items-center gap-1.5"><input id="bkSendFontFile" type="checkbox" ${bk.sendFontFile ? 'checked' : ''} class="rounded"> Also send font file (.ttf)</label>
         </div>
         <div class="rounded-xl bg-[#0b1220] p-3 text-center leading-tight">
-          <div style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:34px;color:${escapeHtml(bk.line1Color)};-webkit-text-stroke:1.5px ${escapeHtml(bk.strokeColor)};paint-order:stroke fill">असली प्रमाण</div>
-          <div style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:30px;color:${escapeHtml(bk.line2Color)};-webkit-text-stroke:1.5px ${escapeHtml(bk.strokeColor)};paint-order:stroke fill">2300 YEARS OLD PROOF</div>
+          <div style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:34px;color:${escapeHtml(bk.line1Color)};-webkit-text-stroke:1.5px #000;paint-order:stroke fill">असली प्रमाण</div>
+          <div style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:30px;color:${escapeHtml(bk.line2Color)};-webkit-text-stroke:1.5px #000;paint-order:stroke fill">2300 YEARS OLD PROOF</div>
         </div>
         ${infoToggle('Font की असली .ttf files app के साथ आती हैं। <b>Desktop (Chrome Bridge):</b>  <b>Phone:</b> share में सिर्फ़ फ़ोटो जा सकती हैं, इसलिए "⬇ Font" से file save करके ChatGPT में attach करें। Gemini और Claude font file नहीं लेते — उन्हें आपके font में बनी Typography image जाती है।', 'Font file कैसे जाती है')}
         <div class="flex flex-wrap gap-2">
@@ -744,7 +743,7 @@ function bindRefAndBrandEvents() {
   const rerender = () => { const y = window.scrollY; renderAll(); window.scrollTo(0, y); };
   const setBk = (patch) => { state.brandKit = { ...getBrandKit(), ...patch }; saveState(); };
   document.getElementById('brandEditBtn')?.addEventListener('click', () => { tl.brandOpen = true; rerender(); });
-  [['bkHindiFont', 'hindiFont'], ['bkEnglishFont', 'englishFont'], ['bkLine1Color', 'line1Color'], ['bkLine2Color', 'line2Color'], ['bkStrokeColor', 'strokeColor']].forEach(([id, key]) => {
+  [['bkHindiFont', 'hindiFont'], ['bkEnglishFont', 'englishFont'], ['bkLine1Color', 'line1Color'], ['bkLine2Color', 'line2Color']].forEach(([id, key]) => {
     document.getElementById(id)?.addEventListener('change', (e) => { setBk({ [key]: e.target.value }); warmBrandFonts(); rerender(); });
   });
   document.getElementById('bkSendFontFile')?.addEventListener('change', (e) => setBk({ sendFontFile: e.target.checked }));
