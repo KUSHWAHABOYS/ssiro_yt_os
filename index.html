@@ -11079,6 +11079,7 @@ function renderXrayHtml(v, x) {
     </div>`;
 }
 
+const COMP_UI = { list: false, manage: false };
 function renderRadarView() {
   const ideas = state.radarResults || [];
   const comps = state.competitors || [];
@@ -11089,15 +11090,30 @@ function renderRadarView() {
     ${!hasYtAccess() ? `<div class="bento-card p-3 text-xs text-amber-800 bg-amber-50 border border-amber-200">⚠️ Connect YouTube or add an API key for live data.</div>` : ''}
     <div class="bento-card p-5 space-y-3">
       <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-bold text-ink">👥 Competitors · ${comps.length}/8</h2>
-        ${comps.length ? `<button id="scanCompBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white">↻ Scan</button>` : ''}</div>
-      <div class="flex flex-col sm:flex-row gap-2">
+        <div class="flex items-center gap-1.5">
+          ${comps.length ? `<button id="compListBtn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold ${COMP_UI.list ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">☰ List</button>
+          <button id="compManageBtn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold ${COMP_UI.manage ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">${COMP_UI.manage ? '✓ Done' : '⚙ Manage'}</button>
+          <button id="scanCompBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white">↻ Scan</button>` : ''}</div></div>
+      ${(!comps.length || COMP_UI.manage) ? `<div class="flex flex-col sm:flex-row gap-2">
         <input id="compAddInput" type="text" placeholder="Channel link or @handle" class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs" />
         <button id="compAddBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white shrink-0">+ Add</button>
-      </div>
-      ${comps.length ? `<div class="flex flex-wrap gap-2">${comps.map(c => `
-        <span class="inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full bg-[#F7F6F2] border border-warmborder text-[11px] font-semibold">
-          ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-5 h-5 rounded-full" />` : ''}${escapeHtml(c.title)} <span class="text-muted">${fmtCount(c.subs)}</span>
-          <button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn text-muted hover:text-crimson">✕</button></span>`).join('')}</div>` : ''}
+      </div>` : ''}
+      ${comps.length && !COMP_UI.list ? `<div class="flex gap-3 overflow-x-auto scrollbar-thin pb-1">${comps.map(c => `
+        <div class="relative flex flex-col items-center w-14 shrink-0" title="${escapeHtml(c.title)} · ${fmtCount(c.subs)}">
+          ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-11 h-11 rounded-full border border-warmborder object-cover" />` : `<div class="w-11 h-11 rounded-full bg-[#F7F6F2] border border-warmborder flex items-center justify-center text-xs font-bold text-ink">${escapeHtml((c.title || '?').slice(0, 1))}</div>`}
+          <span class="mt-1 w-full text-center text-[10px] font-semibold text-ink truncate">${escapeHtml(c.title)}</span>
+          <span class="text-[9px] text-muted">${fmtCount(c.subs)}</span>
+          ${COMP_UI.manage ? `<button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn absolute -top-1 right-0.5 w-4 h-4 rounded-full bg-crimson text-white text-[9px] leading-none">✕</button>` : ''}
+        </div>`).join('')}
+        ${comps.length < 8 && !COMP_UI.manage ? `<button id="compPlusBtn" class="flex flex-col items-center w-14 shrink-0"><span class="w-11 h-11 rounded-full border border-dashed border-warmborder flex items-center justify-center text-lg text-muted">+</span><span class="mt-1 text-[10px] text-muted">Add</span></button>` : ''}
+      </div>` : ''}
+      ${comps.length && COMP_UI.list ? `<div class="divide-y divide-warmborder rounded-xl border border-warmborder max-h-64 overflow-y-auto scrollbar-thin">${comps.map(c => `
+        <div class="flex items-center gap-2.5 px-3 py-2">
+          ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" class="w-7 h-7 rounded-full" />` : ''}
+          <span class="flex-1 min-w-0 text-[11px] font-semibold text-ink truncate">${escapeHtml(c.title)}</span>
+          <span class="text-[10px] text-muted">${fmtCount(c.subs)}</span>
+          <button data-comp-del="${escapeHtml(c.id)}" class="comp-del-btn text-muted hover:text-crimson text-[11px]">✕</button>
+        </div>`).join('')}</div>` : ''}
       ${cvids.length ? `
         <div class="text-[10px] text-muted">Scanned ${state.compScannedAt ? new Date(state.compScannedAt).toLocaleString() : '—'} · 🔥 2x+ channel average</div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-96 overflow-y-auto scrollbar-thin">${cvids.map(v => `
@@ -14519,6 +14535,12 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     state.compVideos = (state.compVideos || []).filter(v => v.channelId !== id);
     saveState(); renderAll();
   }));
+  const compList = document.getElementById('compListBtn');
+  if (compList) compList.addEventListener('click', () => { COMP_UI.list = !COMP_UI.list; renderAll(); });
+  const compManage = document.getElementById('compManageBtn');
+  if (compManage) compManage.addEventListener('click', () => { COMP_UI.manage = !COMP_UI.manage; renderAll(); });
+  const compPlus = document.getElementById('compPlusBtn');
+  if (compPlus) compPlus.addEventListener('click', () => { COMP_UI.manage = true; renderAll(); setTimeout(() => document.getElementById('compAddInput')?.focus(), 0); });
   const scanComp = document.getElementById('scanCompBtn');
   if (scanComp) scanComp.addEventListener('click', () => withButtonLoading(scanComp, 'Reading…', async () => {
     await scanCompetitors();
