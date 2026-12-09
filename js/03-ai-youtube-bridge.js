@@ -244,7 +244,7 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
       return await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts);
     } catch (err) {
       const h = PROVIDER_HEALTH[prov.id] || (PROVIDER_HEALTH[prov.id] = { coolUntil: 0, ewma: 0, discovered: false });
-      if (err.status === 404 && !h.discovered && !outer.signal.aborted) { // model retired -> discover once per session
+      if ((err.status === 404 || err.status === 410) && !h.discovered && !outer.signal.aborted) { // model retired -> discover once per session
         h.discovered = true;
         const prevModel = prov.model;
         await autoDiscoverBestFreeModel(prov);
@@ -1678,7 +1678,7 @@ function providerFix(p, err) {
   if (st === 402) return ['No credit on this account', ['Add a small credit on the provider site, or', 'Use a different provider key', 'Then press Save again']];
   if (st === 403) return ['Key blocked or no permission', ['Check the key is enabled and not restricted', 'Create a fresh key and Save it', p.id === 'gemini' ? 'In Google AI Studio make sure the key has Gemini API access' : 'Check your account is not suspended']];
   if (st === 429) return ['Free limit reached for now', ['Wait 1 minute and test again', 'Daily free quota resets automatically', 'Other keys keep working meanwhile']];
-  if (st === 404) return ['Model not available', ['Press Save again: the app picks a working model', p.id === 'openrouter' ? 'OpenRouter: open openrouter.ai/settings/privacy and allow free models' : 'If it repeats, create a new key']];
+  if (st === 404 || st === 410) return ['Model not available', ['Press Save again: the app picks a working model', p.id === 'openrouter' ? 'OpenRouter: open openrouter.ai/settings/privacy and allow free models' : 'If it repeats, create a new key']];
   if (st === 0 || /timeout|network|failed to fetch/i.test(msg)) {
     if (p.id === 'nvidia' && !(state.pcEngine?.connected && state.pcEngine?.pin)) {
       return ['PC Engine not connected', ['NVIDIA NIM blocks direct browser calls (CORS)', 'Go to Live Clipper → Connect PC Engine (http://127.0.0.1:5050) with your PIN, then retest']];
@@ -1702,7 +1702,7 @@ async function testAllProviders() {
       try {
         await callSingleProvider(p, 'Reply with OK.', 'Say OK');
       } catch (e1) {
-        if (p.id === 'nvidia' && (e1?.status === 404 || e1?.status === 400 || e1?.status === 422 || /Empty AI response/i.test(String(e1?.message || '')))) {
+        if (p.id === 'nvidia' && (e1?.status === 404 || e1?.status === 410 || e1?.status === 400 || e1?.status === 422 || /Empty AI response/i.test(String(e1?.message || '')))) {
           const fallbacks = [
             'nvidia/nemotron-3-ultra-550b-a55b',
             'mistralai/mistral-large-4-1t-a52b',
