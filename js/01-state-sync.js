@@ -952,6 +952,72 @@ const hasSyncAccount = () => Boolean(syncAuth().rt);
 const SYNC_PW_KEY = 'ssiro_sync_pw';
 const syncPass = () => { try { return vdec(localStorage.getItem(SYNC_PW_KEY) || '', 'sync_pw'); } catch (e) { return ''; } };
 const hasSyncPass = () => syncPass().length >= 6;
+const SYNC_REC_KEY = 'ssiro_sync_rec';
+async function newRecoveryKey(pw) {
+  const al = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(16));
+  const key = Array.from(r, x => al[x % al.length]).join('').replace(/(.{4})(?=.)/g, '$1-');
+  localStorage.setItem(SYNC_REC_KEY, await aesEncryptPayload(pw, key));
+  setSyncMeta({ at: Date.now(), pushedAt: 0 });
+  openModal('🗝 Recovery Key', `
+    <p class="text-xs text-muted">Save this key somewhere safe (not in this app). It is the only way to recover your Sync password. Shown once.</p>
+    <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-center text-sm font-extrabold tracking-wider select-all">${key}</div>
+    <div class="flex justify-end gap-2 pt-2"><button id="recCopyBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">Copy</button><button id="recDoneBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">I saved it</button></div>`);
+  document.getElementById('recCopyBtn').addEventListener('click', () => { try { navigator.clipboard.writeText(key); showToast('Copied'); } catch (e) {} });
+  document.getElementById('recDoneBtn').addEventListener('click', closeModal);
+  cloudSyncPush();
+}
+function openSyncPasswordMenu() {
+  if (!hasSyncPass()) { openSyncPasswordModal(); return; }
+  openModal('🔐 Sync Password', `
+    <div class="space-y-2">
+      ${SYNC.blocked ? '<div class="text-[11px] font-semibold text-amber-800">Saved password does not match the cloud.</div>' : '<button id="spChangeBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">Change password</button>'}
+      <button id="spEnterBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">Enter a different password</button>
+      <button id="spRecoverBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">Forgot? Use recovery key</button>
+      <button id="spResetBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-red-200 text-crimson">Reset cloud data</button>
+    </div>`);
+  document.getElementById('spEnterBtn').addEventListener('click', () => { closeModal(); openSyncPasswordModal(); });
+  document.getElementById('spChangeBtn')?.addEventListener('click', () => {
+    openModal('Change password', `
+      <input id="spOldIn" type="password" placeholder="Current password" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+      <input id="spNewIn" type="password" placeholder="New password (min 6)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs mt-2" />
+      <p class="text-[10px] text-muted pt-1">Other devices will ask for the new password once.</p>
+      <div class="flex justify-end pt-2"><button id="spChangeGo" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Change</button></div>`);
+    document.getElementById('spChangeGo').addEventListener('click', async () => {
+      const o = (document.getElementById('spOldIn')?.value || '').trim(), n = (document.getElementById('spNewIn')?.value || '').trim();
+      if (o !== syncPass()) { showToast('Current password is wrong', 'error'); return; }
+      if (n.length < 6) { showToast('Min 6 characters', 'error'); return; }
+      localStorage.setItem(SYNC_PW_KEY, venc(n, 'sync_pw')); closeModal();
+      await newRecoveryKey(n); showToast('Password changed');
+    });
+  });
+  document.getElementById('spRecoverBtn').addEventListener('click', () => {
+    openModal('Recovery key', `
+      <input id="spKeyIn" type="text" placeholder="XXXX-XXXX-XXXX-XXXX" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs uppercase" />
+      <div class="flex justify-end pt-2"><button id="spKeyGo" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Recover</button></div>`);
+    document.getElementById('spKeyGo').addEventListener('click', async () => {
+      const k = (document.getElementById('spKeyIn')?.value || '').trim().toUpperCase();
+      try {
+        const id = await driveSyncFileId();
+        const remote = id ? await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json() : null;
+        if (!remote?.rec) { showToast('No recovery key was set for this cloud data', 'error'); return; }
+        const pw = await aesDecryptPayload(remote.rec, k);
+        localStorage.setItem(SYNC_PW_KEY, venc(pw, 'sync_pw')); localStorage.setItem(SYNC_REC_KEY, remote.rec);
+        SYNC.blocked = false; SYNC.warned = false; setSyncMeta({ synced: false, pushedAt: 0 }); closeModal();
+        await cloudSyncPull({ silent: false }); try { renderAll(); } catch (e) {}
+        showToast('Password recovered');
+      } catch (e) { showToast('Wrong recovery key', 'error'); }
+    });
+  });
+  document.getElementById('spResetBtn').addEventListener('click', async () => {
+    if (!confirm('Delete the encrypted cloud copy? Data on this device stays. You will set a new password.')) return;
+    try {
+      const id = await driveSyncFileId();
+      if (id) await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}`, { method: 'DELETE' });
+      localStorage.removeItem(SYNC_PW_KEY); localStorage.removeItem(SYNC_REC_KEY);
+      SYNC.blocked = false; setSyncMeta({ synced: false, pushedAt: 0 }); closeModal(); showToast('Cloud data reset'); openSyncPasswordModal();
+    } catch (e) { showToast('Reset failed: ' + e.message, 'error'); }
+  });
+}
 function openSyncPasswordModal(after) {
   openModal('🔐 Sync Password', `
     <p class="text-xs text-muted">Same password on every device. It encrypts your keys &amp; data in Drive. If you forget it, the cloud copy cannot be opened.</p>
@@ -964,6 +1030,7 @@ function openSyncPasswordModal(after) {
     SYNC.blocked = false; SYNC.warned = false; setSyncMeta({ synced: false, pushedAt: 0 });
     closeModal();
     await cloudSyncPull({ silent: false }); try { renderAll(); } catch (e) {}
+    if (!SYNC.blocked && !localStorage.getItem(SYNC_REC_KEY)) await newRecoveryKey(v);
     if (after) after();
   });
 }
@@ -1030,7 +1097,8 @@ async function cloudSyncPull({ silent = true } = {}) {
     const m = syncMeta();
     if (id) {
       const remote = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
-      if (remote.enc) { try { remote.data = JSON.parse(await aesDecryptPayload(remote.enc, syncPass())); } catch (e) { SYNC.blocked = true; showToast('Sync: wrong password — tap ☁ Password', 'error'); throw e; } }
+      if (remote.rec) { try { localStorage.setItem(SYNC_REC_KEY, remote.rec); } catch (e) {} }
+      if (remote.enc) { try { remote.data = JSON.parse(await aesDecryptPayload(remote.enc, syncPass())); } catch (e) { SYNC.blocked = true; showToast('Sync: wrong password — tap 🔐', 'error'); throw e; } }
       if (!m.synced && remote.data) {
         // First sync on this device: merge instead of overwrite, so nothing from either device is lost.
         const empty = v => v == null || v === '' || (Array.isArray(v) ? !v.length : (typeof v === 'object' && !Object.keys(v).length));
@@ -1068,7 +1136,7 @@ async function cloudSyncPush() {
   if (!m.at || (m.pushedAt || 0) >= m.at) return;
   SYNC.busy = true;
   try {
-    const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(syncPayload()), syncPass()) });
+    const body = JSON.stringify({ updatedAt: m.at, rec: localStorage.getItem(SYNC_REC_KEY) || '', enc: await aesEncryptPayload(JSON.stringify(syncPayload()), syncPass()) });
     const id = await driveSyncFileId();
     if (id) {
       await driveSyncFetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });

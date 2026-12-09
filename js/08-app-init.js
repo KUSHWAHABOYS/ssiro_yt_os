@@ -3183,7 +3183,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
 
   document.getElementById('syncConnectBtn')?.addEventListener('click', connectSyncAccount);
   document.getElementById('syncOffBtn')?.addEventListener('click', disconnectSyncAccount);
-  document.getElementById('syncPwBtn')?.addEventListener('click', () => openSyncPasswordModal());
+  document.getElementById('syncPwBtn')?.addEventListener('click', openSyncPasswordMenu);
   const syncNow = document.getElementById('syncNowBtn');
   if (syncNow) syncNow.addEventListener('click', () => withButtonLoading(syncNow, '...', async () => { SYNC.warned = false; await cloudSyncPull({ silent: false }); await cloudSyncPush(); showToast('☁ Sync done'); }));
   const saveOauth = document.getElementById('saveOauthBtn');
