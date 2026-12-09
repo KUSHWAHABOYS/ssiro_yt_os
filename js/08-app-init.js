@@ -3689,12 +3689,20 @@ initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); try { r
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
   .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
 setInterval(() => { if (state.oauth.refreshToken) ensureFreshToken(); }, 10 * 60000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => cloudSyncPull({ silent: false }), 1500); else cloudSyncPush(); });
+setInterval(() => {
+  if (document.visibilityState === 'visible' && navigator.onLine && typeof hasSyncAccount === 'function' && hasSyncAccount() && !SYNC.busy && !SYNC.authBad) {
+    cloudSyncPull({ silent: true });
+  }
+}, 25000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => cloudSyncPull({ silent: false }), 800); else cloudSyncPush(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.oauth.refreshToken) ensureFreshToken().then(ok => { if (ok) renderHeaderAndPoolStatus?.(); }); });
-window.addEventListener('online', () => { if (state.oauth.refreshToken) ensureFreshToken(); });
+window.addEventListener('online', () => {
+  if (state.oauth.refreshToken) ensureFreshToken();
+  if (typeof hasSyncAccount === 'function' && hasSyncAccount()) { cloudSyncPush().then(() => cloudSyncPull({ silent: true })); }
+});
 let __scrT = null;
 window.addEventListener('scroll', () => { clearTimeout(__scrT); __scrT = setTimeout(() => { try { sessionStorage.setItem('ssiro_scroll', JSON.stringify({ tab: state.activeTab, y: window.scrollY })); } catch (e) {} }, 300); }, { passive: true });
-window.addEventListener('pagehide', () => { try { saveState(); } catch (e) {} });
+window.addEventListener('pagehide', () => { try { saveState(); cloudSyncPush(); } catch (e) {} });
 let deferredPwaPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();

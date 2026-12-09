@@ -478,9 +478,11 @@ async function aesEncryptPayload(plainText, passphrase) {
   combined.set(salt, 0);
   combined.set(iv, salt.length);
   combined.set(cipher, salt.length + iv.length);
-  let bin = '';
-  for (let i = 0; i < combined.length; i++) bin += String.fromCharCode(combined[i]);
-  return 'AESv2:' + btoa(bin);
+  const parts = [];
+  for (let i = 0; i < combined.length; i += 0x8000) {
+    parts.push(String.fromCharCode.apply(null, combined.subarray(i, i + 0x8000)));
+  }
+  return 'AESv2:' + btoa(parts.join(''));
 }
 
 async function aesDecryptPayload(packed, passphrase) {
@@ -925,7 +927,7 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
 }
 
 // ===== CLOUD SYNC (Google Drive appDataFolder): same Google account → same data on phone & PC. Keys/tokens never synced. =====
-const SYNC_KEYS = ['evidence', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments'];
+const SYNC_KEYS = ['evidence', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'posterHistory'];
 const SYNC_FILE = 'ssiro_sync.json', SYNC_META_KEY = 'ssiro_sync_meta';
 // One short, human message per problem; the same message is logged at most once per 30 min (no red spam on the dashboard)
 function syncLog(prefix, e) {
@@ -964,7 +966,7 @@ function cloudSyncMarkDirty() {
   const h = syncHash(JSON.stringify(syncPayload())), m = syncMeta();
   if (h === m.hash) return;
   setSyncMeta({ hash: h, at: Date.now() });
-  if (SYNC.ready) { clearTimeout(SYNC.timer); SYNC.timer = setTimeout(cloudSyncPush, 4000); }
+  if (SYNC.ready) { clearTimeout(SYNC.timer); SYNC.timer = setTimeout(cloudSyncPush, 1500); }
 }
 // One fixed "Sync account" (its own Gmail), independent of which channel is selected. Refresh token is vault-encrypted on device.
 const SYNC_AUTH_KEY = 'ssiro_sync_auth';
@@ -980,7 +982,7 @@ function syncEmail() {
 const SYNC_PW_KEY = 'ssiro_sync_pw';
 // No user password: the cloud copy is AES-encrypted with a key derived from your Google OAuth Client ID + Secret (already needed on every device).
 const legacyPass = () => { try { return vdec(localStorage.getItem(SYNC_PW_KEY) || '', 'sync_pw'); } catch (e) { return ''; } };
-const syncPass = () => { const o = state.oauth || {}; return hasSyncAccount() && o.clientId && o.clientSecret ? `ssiro-sync|${o.clientId}|${o.clientSecret}` : ''; };
+const syncPass = () => { const o = state.oauth || {}; const cid = String(o.clientId || '').trim(); const csec = String(o.clientSecret || '').trim(); return hasSyncAccount() && cid && csec ? `ssiro-sync|${cid}|${csec}` : ''; };
 const hasSyncPass = () => syncPass().length > 0;
 async function syncDecrypt(enc) { // new key first; falls back to an old password this device still has (then the copy is re-encrypted)
   try { return { text: await aesDecryptPayload(enc, syncPass()), legacy: false }; }
