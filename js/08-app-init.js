@@ -21,7 +21,24 @@ function lightenInlineImages(html) {
   return html.replace(/src="(data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]{20000,})"/g, (m, d) => `src="${dataUrlToBlobUrl(d)}"`);
 }
 
-const APP_VERSION = 'v92';
+// PC Engine: silent auto-connect + plain-language fix popup
+async function pcQuickConnect() {
+  const base = String(state.pcEngine?.url || 'http://127.0.0.1:5050').replace(/\/+$/, ''), pin = (state.pcEngine?.pin || '').trim();
+  if (!pin) return false;
+  try {
+    const r = await fetch(base + '/api/status', { headers: { 'X-SSIRO-PIN': pin } });
+    if (!r.ok) return false;
+    state.pcEngine.status = await r.json(); state.pcEngine.connected = true; return true;
+  } catch (e) { return false; }
+}
+function pcEngineFixPopup(err) {
+  const m = String(err?.message || ''), pinBad = /PIN|401|403|locked|429/i.test(m), noPin = /Enter 6-digit/i.test(m);
+  const steps = noPin ? ['Open pc-engine/studio_config.json (or the black engine window)', 'Copy the 6-digit PIN into the PIN box', 'Press Connect PC']
+    : pinBad ? ['PIN is wrong (or locked for 5 min after 5 wrong tries)', 'Copy the PIN shown in the black engine window', 'Paste it in the PIN box and press Connect PC']
+    : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
+  openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
+}
+const APP_VERSION = 'v106';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -898,7 +915,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   const pcPinIn = document.getElementById('pcEnginePinIn');
   if (pcPinIn) pcPinIn.addEventListener('input', e => {
     state.pcEngine.pin = e.target.value.trim();
-    try { sessionStorage.setItem('ssiro_pc_pin', state.pcEngine.pin); } catch (err) {}
+    try { sessionStorage.setItem('ssiro_pc_pin', state.pcEngine.pin); localStorage.setItem('ssiro_pc_pin_e', venc(state.pcEngine.pin, 'pcpin')); } catch (err) {}
   });
   const pcFetch = async (path, opts = {}) => {
     const base = (state.pcEngine.url || 'http://127.0.0.1:5050').replace(/\/+$/, '');
@@ -944,7 +961,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       renderAll();
     } catch (err) {
       state.pcEngine.connected = false;
-      showToast(`PC Engine Error: ${err.message}`, 'error');
+      showToast(`PC Engine: not connected`, 'error'); try { pcEngineFixPopup(err); } catch (e) {}
     }
   }));
   const pcRefreshBtn = document.getElementById('pcEngineRefreshFilesBtn');
@@ -1218,7 +1235,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(CORE_STORAGE_KEY);
       localStorage.removeItem(MEDIA_STORAGE_KEY);
-      sessionStorage.removeItem('ssiro_pc_pin');
+      sessionStorage.removeItem('ssiro_pc_pin'); localStorage.removeItem('ssiro_pc_pin_e');
     } catch (e) {}
     idbClearSnapshot();
     state.providers.forEach(p => { p.apiKey = ''; p.status = 'idle'; });
@@ -3691,7 +3708,7 @@ try {
 } catch (e) { /* ignore invalid hash */ }
 renderAll();
 try { if (document.fonts?.load) ['Khand', 'Anton', 'Bebas Neue', 'Montserrat', 'Noto Sans Devanagari', 'Poppins'].forEach(f => document.fonts.load(`700 48px "${f}"`, 'अआक AB').catch(() => {})); } catch (e) {}
-initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); try { renderAll(); } catch (e) {} try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
+initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); try { renderAll(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { renderAll(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
   .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });

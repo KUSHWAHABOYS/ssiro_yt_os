@@ -730,6 +730,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, X-SSIRO-PIN")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Private-Network", "true")  # Chrome: public site -> localhost preflight
 
     def _pin_check(self):
         client_ip = self.client_address[0]
@@ -1145,5 +1146,5 @@ if __name__ == "__main__":
     lan = CFG.get("lan_mode") is True
     bind_host = "0.0.0.0" if lan else "127.0.0.1"
     print(f"SSIRO Studio OS v4.5 PC Engine running at http://127.0.0.1:{PORT}" + (f" (LAN: http://{get_lan_ip()}:{PORT})" if lan else " (localhost only; set \"lan_mode\": true in studio_config.json for Wi-Fi access)"))
-    print(f"PIN configured in {CONFIG_FILE}")
+    print(f"PIN: {CFG['pin']}   (paste in the app's PIN box)  - keep this window open")
     Server((bind_host, PORT), Handler).serve_forever()

@@ -846,7 +846,7 @@ function loadState() {
     const rawMedia = localStorage.getItem(MEDIA_STORAGE_KEY);
     if (rawMedia) applySavedStateObj(JSON.parse(rawMedia));
     try {
-      const sesPin = sessionStorage.getItem('ssiro_pc_pin');
+      const sesPin = sessionStorage.getItem('ssiro_pc_pin') || vdec(localStorage.getItem('ssiro_pc_pin_e') || '', 'pcpin');
       if (sesPin) state.pcEngine.pin = sesPin;
     } catch (e) {}
   } catch (e) { /* sandbox-safe fallback */ }
