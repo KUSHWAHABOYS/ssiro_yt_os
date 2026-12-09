@@ -3193,7 +3193,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   document.getElementById('syncOffBtn')?.addEventListener('click', disconnectSyncAccount);
   document.getElementById('appLockBtn')?.addEventListener('click', openLockSettings);
   const syncNow = document.getElementById('syncNowBtn');
-  if (syncNow) syncNow.addEventListener('click', () => withButtonLoading(syncNow, '...', async () => { SYNC.warned = false; await cloudSyncPull({ silent: false }); await cloudSyncPush(); showToast('☁ Sync done'); }));
+  if (syncNow) syncNow.addEventListener('click', () => withButtonLoading(syncNow, '...', async () => { SYNC.warned = false; await cloudSyncPull({ silent: false }); await cloudSyncPush(); showToast(SYNC.err || MEDIA_SYNC.err ? '⚠ ' + (SYNC.err || MEDIA_SYNC.err) : '☁ Sync done', SYNC.err || MEDIA_SYNC.err ? 'error' : undefined); try { renderAll(); } catch (e) {} }));
   const saveOauth = document.getElementById('saveOauthBtn');
   if (saveOauth) saveOauth.addEventListener('click', () => {
     state.oauth.clientId = document.getElementById('oauthClientIdInput').value.trim();

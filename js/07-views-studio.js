@@ -2667,7 +2667,8 @@ function renderAutopilotView() {
             <span class="flex-1 min-w-0 text-[11px] font-semibold text-ink truncate">☁ Sync: ${escapeHtml(syncAuth().email || 'connected')}</span>
             <button id="syncNowBtn" class="px-3 py-1 rounded-full text-[10px] font-bold bg-crimson text-white hover:bg-red-600">Sync now</button>
             <button id="syncOffBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-muted">✕</button>
-          </div>` : `<button id="syncConnectBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">☁ Connect Sync Account</button>`}
+          </div>
+          <div class="text-[10px] text-muted px-1">🖼 Photos: ${(state.thumbLab.hostBank || []).length} here · ${MEDIA_SYNC.cloud ?? '?'} in cloud · ${SYNC.err || MEDIA_SYNC.err ? '⚠ ' + escapeHtml(SYNC.err || MEDIA_SYNC.err) : SYNC.okAt ? '✓ synced' : '…'}</div>` : `<button id="syncConnectBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">☁ Connect Sync Account</button>`}
           <button id="appLockBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🔒 App Lock: ${window.SSIRO_LOCK?.enabled() ? 'On' : 'Off'}</button>
         </div>
 

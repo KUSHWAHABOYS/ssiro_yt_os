@@ -1028,7 +1028,7 @@ async function driveSyncFileId() {
 async function cloudSyncPull(opts = {}) { await cloudSyncPullData(opts); try { await cloudMediaPull(); } catch (e) {} }
 async function cloudSyncPullData({ silent = true } = {}) {
   if (SYNC.busy || !hasSyncAccount() || !hasSyncPass()) { SYNC.ready = true; return; }
-  SYNC.busy = true; SYNC.blocked = false;
+  SYNC.busy = true; SYNC.blocked = false; SYNC.err = '';
   try {
     const id = await driveSyncFileId();
     const m = syncMeta();
@@ -1064,7 +1064,8 @@ async function cloudSyncPullData({ silent = true } = {}) {
       } else if ((m.at || 0) > (m.pushedAt || 0)) { SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
       if (SYNC.reencrypt) { SYNC.reencrypt = false; setSyncMeta({ at: Date.now(), pushedAt: 0 }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
     } else { setSyncMeta({ synced: true }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
-  } catch (e) { SYNC.applying = false; addLog?.('Cloud Sync', e.message, 'amber'); }
+  } catch (e) { SYNC.applying = false; SYNC.err = String(e.message || e).slice(0, 60); addLog?.('Cloud Sync', e.message, 'amber'); }
+  if (!SYNC.err) SYNC.okAt = Date.now();
   SYNC.busy = false; SYNC.ready = true;
 }
 async function cloudSyncPush() {
@@ -1125,14 +1126,15 @@ async function cloudMediaPush() {
 }
 async function cloudMediaPull() {
   if (MEDIA_SYNC.busy || SYNC.blocked || !hasSyncAccount() || !hasSyncPass()) return;
-  MEDIA_SYNC.busy = true;
+  MEDIA_SYNC.busy = true; MEDIA_SYNC.err = '';
   let push = false, legacyM = false;
   try {
     const id = await mediaFileId(), m = mMeta(), tl = state.thumbLab, has = () => (tl.hostBank || []).length || tl.hostPhoto || state.customLogo;
-    if (!id) { setMMeta({ synced: true }); if (has()) { setMMeta({ at: Date.now(), pushedAt: 0 }); push = true; } }
+    if (!id) { MEDIA_SYNC.cloud = 0; setMMeta({ synced: true }); if (has()) { setMMeta({ at: Date.now(), pushedAt: 0 }); push = true; } }
     else {
       const remote = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
       let data; try { const d = await syncDecrypt(remote.enc); data = JSON.parse(d.text); legacyM = d.legacy; } catch (e) { syncDecryptFailed(); throw e; }
+      MEDIA_SYNC.cloud = (data.hostBank || []).length;
       const apply = (fn) => { MEDIA_SYNC.applying = true; fn(); saveState(); MEDIA_SYNC.applying = false; try { renderAll(); } catch (e) {} };
       if (!m.synced) { // first sync on this device: merge, keep photos from both
         apply(() => {
@@ -1148,7 +1150,7 @@ async function cloudMediaPull() {
       } else if ((m.at || 0) > (m.pushedAt || 0)) push = true;
       if (legacyM) { setMMeta({ at: Date.now(), pushedAt: 0 }); push = true; }
     }
-  } catch (e) { MEDIA_SYNC.applying = false; addLog?.('Cloud Sync', 'media: ' + e.message, 'amber'); }
+  } catch (e) { MEDIA_SYNC.applying = false; MEDIA_SYNC.err = String(e.message || e).slice(0, 60); addLog?.('Cloud Sync', 'media: ' + e.message, 'amber'); }
   MEDIA_SYNC.busy = false;
   if (push) await cloudMediaPush();
 }
