@@ -2650,6 +2650,7 @@ function renderAutopilotView() {
           </div>
           ${hasSyncAccount() ? `<div class="flex items-center gap-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
             <span class="flex-1 min-w-0 text-[11px] font-semibold text-ink truncate">☁ Sync: ${escapeHtml(syncAuth().email || 'connected')}</span>
+            ${SYNC.authBad ? '<button id="syncConnectBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-100 text-amber-800">Reconnect</button>' : ''}
             <button id="syncNowBtn" class="px-3 py-1 rounded-full text-[10px] font-bold bg-crimson text-white hover:bg-red-600">Sync now</button>
             <button id="syncOffBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-muted">✕</button>
           </div>

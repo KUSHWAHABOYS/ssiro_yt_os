@@ -927,6 +927,17 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
 // ===== CLOUD SYNC (Google Drive appDataFolder): same Google account → same data on phone & PC. Keys/tokens never synced. =====
 const SYNC_KEYS = ['evidence', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments'];
 const SYNC_FILE = 'ssiro_sync.json', SYNC_META_KEY = 'ssiro_sync_meta';
+// One short, human message per problem; the same message is logged at most once per 30 min (no red spam on the dashboard)
+function syncLog(prefix, e) {
+  const raw = String(e?.message || e || ''); let m = raw.slice(0, 80);
+  if (/invalid_grant|sync token|no-sync-account|authBad/.test(raw)) { m = 'Sync login expired — tap Reconnect (Google test-mode logins last 7 days)'; SYNC.authBad = true; SYNC.badAt = Date.now(); }
+  else if (/drive 40[13]/.test(raw)) m = 'Drive access denied — reconnect Sync, and enable Google Drive API';
+  else if (/Failed to fetch|NetworkError|Load failed/i.test(raw)) m = 'Offline — will retry';
+  else if (/operation|decrypt|OperationError/i.test(raw)) m = 'Open the app once on your PC to upgrade sync';
+  const key = prefix + m, now = Date.now();
+  if (!(SYNC.lastLogKey === key && now - (SYNC.lastLogAt || 0) < 30 * 60000)) { SYNC.lastLogKey = key; SYNC.lastLogAt = now; addLog?.('Cloud Sync', prefix + m, /Offline/.test(m) ? 'ink' : 'amber'); }
+  return m;
+}
 const SYNC = { blocked: false, busy: false, ready: false, timer: null, warned: false, applying: false };
 const syncMeta = () => { try { return JSON.parse(localStorage.getItem(SYNC_META_KEY)) || {}; } catch (e) { return {}; } };
 const setSyncMeta = (m) => { try { localStorage.setItem(SYNC_META_KEY, JSON.stringify({ ...syncMeta(), ...m })); } catch (e) {} };
@@ -978,6 +989,7 @@ async function syncAccessToken() {
     body: new URLSearchParams({ client_id: state.oauth.clientId, client_secret: state.oauth.clientSecret, refresh_token: rt, grant_type: 'refresh_token' }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.access_token) throw new Error('sync token: ' + (j.error || r.status));
+  SYNC.authBad = false;
   SYNC_TOK.at = j.access_token; SYNC_TOK.exp = Date.now() + (j.expires_in || 3600) * 1000;
   return SYNC_TOK.at;
 }
@@ -998,7 +1010,7 @@ function connectSyncAccount() {
         const u = await (await __origFetch('https://www.googleapis.com/oauth2/v2/userinfo', { headers: { Authorization: `Bearer ${j.access_token}` } })).json().catch(() => ({}));
         localStorage.setItem(SYNC_AUTH_KEY, JSON.stringify({ email: u.email || '', rt: venc(j.refresh_token, 'sync_rt') }));
         SYNC_TOK.at = j.access_token; SYNC_TOK.exp = Date.now() + (j.expires_in || 3600) * 1000;
-        SYNC.warned = false; setSyncMeta({ synced: false, pushedAt: 0 });
+        SYNC.warned = false; SYNC.authBad = false; setSyncMeta({ synced: false, pushedAt: 0 });
         showToast(`☁ Sync account: ${u.email || 'connected'}`);
         try { renderAll(); } catch (e) {}
         cloudSyncPull({ silent: false });
@@ -1008,7 +1020,8 @@ function connectSyncAccount() {
 }
 function disconnectSyncAccount() { localStorage.removeItem(SYNC_AUTH_KEY); SYNC_TOK.at = ''; setSyncMeta({ synced: false, pushedAt: 0 }); showToast('Sync account removed'); try { renderAll(); } catch (e) {} }
 async function driveSyncFetch(url, opts = {}) {
-  const tok = await syncAccessToken();
+  if (SYNC.authBad && Date.now() - (SYNC.badAt || 0) < 10 * 60000) throw new Error('authBad');
+  let tok; try { tok = await syncAccessToken(); } catch (e) { if (/invalid_grant|sync token/.test(String(e.message))) SYNC.badAt = Date.now(); throw e; }
   const r = await __origFetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${tok}` } });
   if (!r.ok) {
     const t = await r.text().catch(() => '');
@@ -1064,7 +1077,7 @@ async function cloudSyncPullData({ silent = true } = {}) {
       } else if ((m.at || 0) > (m.pushedAt || 0)) { SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
       if (SYNC.reencrypt) { SYNC.reencrypt = false; setSyncMeta({ at: Date.now(), pushedAt: 0 }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
     } else { setSyncMeta({ synced: true }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
-  } catch (e) { SYNC.applying = false; SYNC.err = String(e.message || e).slice(0, 60); addLog?.('Cloud Sync', e.message, 'amber'); }
+  } catch (e) { SYNC.applying = false; SYNC.err = syncLog('', e); }
   if (!SYNC.err) SYNC.okAt = Date.now();
   SYNC.busy = false; SYNC.ready = true;
 }
@@ -1085,7 +1098,7 @@ async function cloudSyncPush() {
       await driveSyncFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', body: fd });
     }
     setSyncMeta({ pushedAt: m.at });
-  } catch (e) { addLog?.('Cloud Sync', e.message, 'amber'); }
+  } catch (e) { syncLog('', e); }
   SYNC.busy = false;
 }
 
@@ -1121,7 +1134,7 @@ async function cloudMediaPush() {
       await driveSyncFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', body: fd });
     }
     setMMeta({ pushedAt: m.at });
-  } catch (e) { addLog?.('Cloud Sync', 'media: ' + e.message, 'amber'); }
+  } catch (e) { syncLog('media: ', e); }
   MEDIA_SYNC.busy = false;
 }
 async function cloudMediaPull() {
@@ -1150,7 +1163,7 @@ async function cloudMediaPull() {
       } else if ((m.at || 0) > (m.pushedAt || 0)) push = true;
       if (legacyM) { setMMeta({ at: Date.now(), pushedAt: 0 }); push = true; }
     }
-  } catch (e) { MEDIA_SYNC.applying = false; MEDIA_SYNC.err = String(e.message || e).slice(0, 60); addLog?.('Cloud Sync', 'media: ' + e.message, 'amber'); }
+  } catch (e) { MEDIA_SYNC.applying = false; MEDIA_SYNC.err = syncLog('media: ', e); }
   MEDIA_SYNC.busy = false;
   if (push) await cloudMediaPush();
 }
