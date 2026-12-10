@@ -516,7 +516,7 @@ Transcript:
         }).encode("utf-8")
         text_out = None
         last_err = None
-        for model_name in ("gemini-2.5-flash", "gemini-flash-latest"):
+        for model_name in ("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-flash-latest", "gemini-2.5-flash"):
             try:
                 req = urllib.request.Request(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={urllib.parse.quote(key)}",

@@ -64,7 +64,7 @@ async function autoDiscoverBestFreeModel(prov) {
           .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
           .map(m => (m.name || '').replace('models/', ''))
           .filter(n => !/(embedding|imagen|veo|tts|aqa|robotics|computer-use)/i.test(n));
-        const preferred = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-pro', 'gemini-3-flash-preview'];
+        const preferred = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash'];
         const hit = preferred.find(p => names.includes(p)) || names.find(n => n.includes('flash')) || names[0];
         if (hit) prov.model = hit;
       }
@@ -169,7 +169,7 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
   const tMs = opts.timeoutMs || 30000, sig = opts.signal || null;
   const validImgs = (Array.isArray(images) ? images : []).filter(im => im && (im.dataUrl || im.url));
   if (prov.id === 'gemini') {
-    const modelsToTry = Array.from(new Set([prov.model || 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-flash-latest']));
+    const modelsToTry = Array.from(new Set([prov.model || 'gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest', 'gemini-2.5-flash']));
     let lastErr = '';
     for (const mName of modelsToTry) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${mName}:generateContent?key=${encodeURIComponent(key)}`;
@@ -208,7 +208,7 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
       } else {
         const errBody = await res.text().catch(() => '');
         lastErr = `Gemini ${mName} HTTP ${res.status} ${errBody.slice(0, 120)}`;
-        if (res.status !== 404) throw providerHttpError(lastErr, res.status);
+        if (res.status !== 404 && res.status !== 410) throw providerHttpError(lastErr, res.status);
       }
     }
     throw providerHttpError(lastErr || 'Gemini call failed', 404);

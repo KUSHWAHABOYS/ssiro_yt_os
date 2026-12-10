@@ -11,7 +11,7 @@ except Exception:
 
 STATE_PATH = "ssiro_daily_state.json"
 PROVIDERS = [
-    ("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.5-flash", os.getenv("GEMINI_API_KEY")),
+    ("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-3.8-flash", os.getenv("GEMINI_API_KEY")),
     ("Groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile", os.getenv("GROQ_API_KEY")),
     ("NVIDIA", "https://integrate.api.nvidia.com/v1/chat/completions", "meta/llama-3.3-70b-instruct", os.getenv("NVIDIA_API_KEY")),
     ("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free", os.getenv("OPENROUTER_API_KEY")),

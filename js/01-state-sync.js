@@ -178,7 +178,7 @@ const DEFAULT_LOGS = [
 ];
 
 const AI_PROVIDERS_CATALOG = [
-  { id: 'gemini', name: 'Google Gemini (AI Studio)', skill: 'Vision + Long Context (2M)', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', freeNote: 'Free Tier (No Card)', badge: 'Vision + Transcript' },
+  { id: 'gemini', name: 'Google Gemini (AI Studio)', skill: 'Vision + Long Context (1M)', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-4-hydrogen', freeNote: 'Free Tier (No Card)', badge: 'Vision + Transcript' },
   { id: 'groq', name: 'Groq Cloud', skill: 'Ultra-Fast SEO & Replies', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile', freeNote: 'Generous Free Tier', badge: 'Fastest Speed' },
   { id: 'nvidia', name: 'NVIDIA NIM', skill: 'Deep Reasoning & X-Ray', endpoint: 'https://integrate.api.nvidia.com/v1/chat/completions', model: 'meta/llama-3.3-70b-instruct', freeNote: 'Free Developer Credits', badge: 'Deep Analysis' },
   { id: 'github', name: 'GitHub Models', skill: 'GPT-4o Free Access', endpoint: 'https://models.inference.ai.azure.com/chat/completions', model: 'gpt-4o-mini', freeNote: 'Free with GitHub Token', badge: 'GPT-4o Free' },
@@ -725,7 +725,7 @@ function applySavedStateObj(saved) {
   if (saved.providers && Array.isArray(saved.providers)) {
     state.providers = AI_PROVIDERS_CATALOG.map(cat => {
       const match = saved.providers.find(x => x.id === cat.id);
-      const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash'];
+      const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash'];
       const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model;
       const decKey = vdec(match?.apiKey || '', `prov_${cat.id}`);
       return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? 'ready' : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };

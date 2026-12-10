@@ -1633,7 +1633,7 @@ Rules: list only issues you can justify (max 6); uncertain points go to caution.
   const gem = state.providers.find(p => p.id === 'gemini' && p.enabled && p.apiKey && p.apiKey.trim().length > 6);
   if (gem) {
     try {
-      const model = /gemini-(2\.5|3)/.test(gem.model || '') ? gem.model : 'gemini-2.5-flash';
+      const model = (/gemini-(2\.5|3|4)/.test(gem.model || '') && !/2\.5-pro/.test(gem.model || '')) ? gem.model : 'gemini-4-hydrogen';
       const gcfg = { temperature: 0.3, maxOutputTokens: 4096, responseMimeType: 'application/json', mediaResolution: 'MEDIA_RESOLUTION_LOW' };
       if (/2\.5-flash/.test(model)) gcfg.thinkingConfig = { thinkingBudget: 0 };
       const r = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gem.apiKey.trim())}`, {

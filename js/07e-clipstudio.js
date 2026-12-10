@@ -77,27 +77,38 @@ Return STRICT JSON only:
   async function geminiCall(url, a, b, total) {
     const prov = state.providers.find(p => p.id === 'gemini');
     if (!prov?.apiKey) throw Object.assign(new Error('Add your Gemini API key first (AI Keys in Settings).'), { status: 401 });
-    const model = CS.model === 'deep' ? 'gemini-2.5-pro' : (/flash/.test(prov.model || '') ? prov.model : 'gemini-2.5-flash');
+    const saved = (prov.model || '').trim();
+    const validSaved = saved && !/gemini-(1\.5|2\.0|2\.5-pro)/i.test(saved) ? saved : '';
+    const modelsToTry = Array.from(new Set(
+      CS.model === 'deep'
+        ? ['gemini-4-carbon', 'gemini-4-argon', 'gemini-3.1-pro-preview', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest']
+        : [validSaved, 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash'].filter(Boolean)
+    ));
     const part = { fileData: { fileUri: url } };
     if (b) part.videoMetadata = { startOffset: Math.floor(a) + 's', endOffset: Math.floor(b) + 's' };
     const body = { contents: [{ role: 'user', parts: [part, { text: PROMPT(a, b, total) }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3, maxOutputTokens: 32768, mediaResolution: 'MEDIA_RESOLUTION_LOW' } };
     let last;
-    for (let k = 0; k < 3; k++) {
-      const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 12 * 60000);
-      try {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(prov.apiKey)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
-        if (r.ok) {
-          const d = await r.json();
-          const txt = (d?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
-          if (!txt) throw Object.assign(new Error('Gemini returned nothing (' + (d?.candidates?.[0]?.finishReason || d?.promptFeedback?.blockReason || 'empty') + ')'), { status: 0 });
-          return parseJson(txt);
-        }
-        const eb = await r.text().catch(() => '');
-        last = Object.assign(new Error('Gemini HTTP ' + r.status + ' ' + eb.slice(0, 220)), { status: r.status });
-        if (![429, 500, 503].includes(r.status)) throw last;
-        await new Promise(x => setTimeout(x, 6000 * (k + 1)));
-      } catch (e) { if (e.name === 'AbortError') throw new Error('Gemini took too long (12 min). Try Fast mode or enter the video length to analyze in parts.'); if (e.status && ![429, 500, 503].includes(e.status)) throw e; last = e; }
-      finally { clearTimeout(t); }
+    for (const model of modelsToTry) {
+      let tryNextModel = false;
+      for (let k = 0; k < 3; k++) {
+        const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 12 * 60000);
+        try {
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(prov.apiKey)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
+          if (r.ok) {
+            const d = await r.json();
+            const txt = (d?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+            if (!txt) throw Object.assign(new Error('Gemini returned nothing (' + (d?.candidates?.[0]?.finishReason || d?.promptFeedback?.blockReason || 'empty') + ')'), { status: 0 });
+            return parseJson(txt);
+          }
+          const eb = await r.text().catch(() => '');
+          last = Object.assign(new Error('Gemini HTTP ' + r.status + ' ' + eb.slice(0, 220)), { status: r.status });
+          if (r.status === 404 || r.status === 410) { tryNextModel = true; break; }
+          if (![429, 500, 503].includes(r.status)) throw last;
+          await new Promise(x => setTimeout(x, 6000 * (k + 1)));
+        } catch (e) { if (e.name === 'AbortError') throw new Error('Gemini took too long (12 min). Try Fast mode or enter the video length to analyze in parts.'); if (e.status && ![429, 500, 503].includes(e.status)) throw e; last = e; }
+        finally { clearTimeout(t); }
+      }
+      if (!tryNextModel && last && ![404, 410].includes(last.status)) break;
     }
     throw last || new Error('Gemini failed');
   }
