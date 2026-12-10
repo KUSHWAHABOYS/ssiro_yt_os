@@ -113,6 +113,67 @@ Return STRICT JSON only:
     throw last || new Error('Gemini failed');
   }
 
+  async function fetchTranscriptForAI(url, cache) {
+    if (cache[url]) return cache[url];
+    if (!(await ensureEngine())) throw Object.assign(new Error('PC Engine is off — start PC Engine to use NVIDIA/Backup AI on YouTube videos.'), { status: 0 });
+    const d = await pc('/api/yt_transcript', { url }, 120000);
+    if (!d?.items?.length) throw new Error('No subtitles found on this video.');
+    cache[url] = d;
+    return d;
+  }
+
+  async function multiAiCall(url, a, b, total, cache, pref = 'auto') {
+    if (typeof runMasterAI !== 'function') throw new Error('AI manager not loaded');
+    const tr = await fetchTranscriptForAI(url, cache);
+    const items = b > 0 ? tr.items.filter(x => x.t >= Math.max(0, a - 15) && x.t <= b + 15) : tr.items;
+    let lines = (items.length ? items : tr.items).map(x => `[${x.tc}] ${x.text}`);
+    let transcript = lines.join('\n');
+    if (transcript.length > 42000) {
+      const step = Math.ceil(lines.length / Math.floor(42000 / 55));
+      transcript = lines.filter((_, i) => i % Math.max(1, step) === 0).join('\n').slice(0, 42000);
+    }
+    const durTotal = total || tr.duration || 0;
+    const res = await runMasterAI({
+      taskType: 'reasoning',
+      preferredProvider: pref,
+      json: true,
+      maxTokens: 8192,
+      timeoutMs: 120000,
+      temperature: 0.3,
+      systemPrompt: 'You are a senior Hindi YouTube video editor. Return STRICT JSON ONLY matching the requested schema.',
+      userPrompt: `${PROMPT(a, b, durTotal)}\n\nVIDEO TITLE: ${tr.title || ''}\nTIMESTAMPED TRANSCRIPT:\n${transcript}`
+    });
+    if (!res || /^(Demo|API Error)/.test(res.providerUsed || '')) {
+      throw Object.assign(new Error(res?.text || 'All AI providers failed'), { status: 429 });
+    }
+    const parsed = parseJson(res.text);
+    if (!parsed.video_title && tr.title) parsed.video_title = tr.title;
+    if (!parsed.duration && tr.duration) parsed.duration = tc(tr.duration);
+    return { raw: parsed, via: res.providerUsed };
+  }
+
+  async function smartCall(url, a, b, total, cache) {
+    const others = (state.providers || []).some(p => p.id !== 'gemini' && p.enabled && (p.apiKey || p.id === 'ollama'));
+    if (CS.model === 'nvidia') {
+      CS.note = 'Fetching transcript & analyzing with NVIDIA / Multi-AI…'; render();
+      const { raw, via } = await multiAiCall(url, a, b, total, cache, 'nvidia');
+      CS.via = via;
+      return raw;
+    }
+    try {
+      const raw = await geminiCall(url, a, b, total);
+      CS.via = 'Gemini';
+      return raw;
+    } catch (gemErr) {
+      if (!others) throw gemErr;
+      CS.note = 'Gemini limit/error — switching to NVIDIA / Backup AI…'; render();
+      showToast('Gemini limit hit — switching to NVIDIA / Backup AI');
+      const { raw, via } = await multiAiCall(url, a, b, total, cache, 'nvidia');
+      CS.via = via;
+      return raw;
+    }
+  }
+
   function normalize(raw, offset, a, b) {
     const out = [];
     let all = (raw.segments || []);
@@ -134,7 +195,8 @@ Return STRICT JSON only:
   async function analyze() {
     const url = (CS.url || '').trim();
     if (!/^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(url)) { showToast('Paste a YouTube video link', 'error'); return; }
-    CS.status = 'analyzing'; CS.err = ''; CS.note = 'AI is watching and listening… this takes 1-6 minutes. You can keep this tab open.'; render();
+    CS.status = 'analyzing'; CS.err = ''; CS.via = ''; CS.note = CS.model === 'nvidia' ? 'Fetching transcript & analyzing with NVIDIA / Multi-AI…' : 'AI is watching and listening… this takes 1-6 minutes. You can keep this tab open.'; render();
+    const trCache = {};
     try {
       const total = (parseFloat(CS.length) || 0) * 60;
       let segs = [], meta = {};
@@ -142,8 +204,8 @@ Return STRICT JSON only:
         const step = 3000, ov = 120;
         for (let a = 0, n = 1; a < total; a += step, n++) {
           const b = Math.min(total, a + step + ov);
-          CS.note = `AI is watching part ${n} of ${Math.ceil(total / step)}…`; render();
-          const raw = await geminiCall(url, a, b, total);
+          CS.note = `AI is analyzing part ${n} of ${Math.ceil(total / step)}…`; render();
+          const raw = await smartCall(url, a, b, total, trCache);
           if (!meta.video_title) meta = raw;
           segs = segs.concat(normalize(raw, 0, a, b));
         }
@@ -153,15 +215,15 @@ Return STRICT JSON only:
         for (const s of segs) if (!keep.some(k => Math.min(k.end, s.end) - Math.max(k.start, s.start) > 0.5 * Math.min(k.end - k.start, s.end - s.start))) keep.push(s);
         segs = keep;
       } else {
-        const raw = await geminiCall(url, 0, 0, total); meta = raw; segs = normalize(raw, 0, 0, 0);
+        const raw = await smartCall(url, 0, 0, total, trCache); meta = raw; segs = normalize(raw, 0, 0, 0);
       }
       segs.sort((x, y) => x.start - y.start);
       segs.forEach((s, i) => { s.id = 'c' + (i + 1); });
       if (!segs.length) throw new Error('AI found no strong clips in this video.');
-      CS.analysis = { url, title: meta.video_title || '', duration: meta.duration || '', speakers: meta.speakers || [], segments: segs, at: Date.now() };
+      CS.analysis = { url, title: meta.video_title || '', duration: meta.duration || '', speakers: meta.speakers || [], segments: segs, at: Date.now(), via: CS.via || '' };
       CS.sel = {}; segs.forEach(s => { CS.sel[s.id] = s.score >= 7; });
       CS.status = 'ready'; CS.note = ''; save(); render();
-      showToast(`✓ ${segs.filter(s => s.kind === 'long').length} long + ${segs.filter(s => s.kind === 'short').length} short clips found`);
+      showToast(`✓ ${segs.filter(s => s.kind === 'long').length} long + ${segs.filter(s => s.kind === 'short').length} short clips found${CS.via ? ' (' + CS.via + ')' : ''}`);
     } catch (e) {
       CS.status = CS.analysis ? 'ready' : 'idle'; CS.note = '';
       CS.err = e.message || String(e);
@@ -339,8 +401,9 @@ Return STRICT JSON only:
         </div>
         <div class="flex flex-wrap items-center gap-2 text-[11px]">
           <div class="flex gap-1 p-0.5 rounded-lg bg-stone-100">
-            <button data-cs="model" data-v="fast" class="px-2.5 py-1 rounded-md font-bold ${CS.model !== 'deep' ? 'bg-white shadow-sm text-ink' : 'text-muted'}">Fast</button>
-            <button data-cs="model" data-v="deep" class="px-2.5 py-1 rounded-md font-bold ${CS.model === 'deep' ? 'bg-white shadow-sm text-ink' : 'text-muted'}">Deep (Pro)</button></div>
+            <button data-cs="model" data-v="fast" class="px-2.5 py-1 rounded-md font-bold ${CS.model !== 'deep' && CS.model !== 'nvidia' ? 'bg-white shadow-sm text-ink' : 'text-muted'}">Fast</button>
+            <button data-cs="model" data-v="deep" class="px-2.5 py-1 rounded-md font-bold ${CS.model === 'deep' ? 'bg-white shadow-sm text-ink' : 'text-muted'}">Deep (Pro)</button>
+            <button data-cs="model" data-v="nvidia" class="px-2.5 py-1 rounded-md font-bold ${CS.model === 'nvidia' ? 'bg-white shadow-sm text-emerald-700' : 'text-muted'}">NVIDIA / Multi-AI</button></div>
           <label class="flex items-center gap-1 text-muted">Video length <input data-cs="length" value="${esc(CS.length)}" placeholder="min" class="w-14 px-2 py-1 rounded-lg border border-warmborder text-xs" /> <span class="text-[10px]">(only for 1h+ videos)</span></label>
         </div>
         <div class="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">

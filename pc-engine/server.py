@@ -1077,6 +1077,57 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json({"error": f"NVIDIA proxy error: {str(ex)}"}, 502)
             return
 
+        if parsed.path == "/api/yt_transcript":
+            body = self._read_json() or {}
+            yt_url = str(body.get("url", "")).strip()
+            if not is_valid_youtube_url(yt_url):
+                self._json({"error": "Invalid YouTube URL"}, 400)
+                return
+            tmp_dir = Path(tempfile.mkdtemp(prefix="ssiro_tr_"))
+            try:
+                rc, out = run_cmd([
+                    "yt-dlp", "--skip-download", "--write-auto-sub", "--write-sub",
+                    "--sub-lang", "hi,en", "--convert-subs", "srt",
+                    "--print", "%(title)s\t%(duration)s", "--no-simulate",
+                    "-o", str(tmp_dir / "sub.%(ext)s"), "--", yt_url,
+                ])
+                title, duration = "", 0
+                for ln in reversed(out.splitlines()):
+                    if "\t" in ln and not ln.startswith("["):
+                        parts = ln.split("\t", 1)
+                        title = parts[0].strip()
+                        try:
+                            duration = int(float(parts[1].strip()))
+                        except Exception:
+                            duration = 0
+                        break
+                srts = sorted(tmp_dir.glob("*.srt"), key=lambda p: (0 if ".hi." in p.name else 1, p.name))
+                if not srts:
+                    self._json({"error": "No Hindi/English subtitles available on this video for transcript fallback."}, 404)
+                    return
+                raw_srt = srts[0].read_text(encoding="utf-8", errors="replace")
+                items = []
+                last_txt = ""
+                for blk in re.split(r"\n\s*\n", raw_srt):
+                    ls = [x.strip() for x in blk.splitlines() if x.strip()]
+                    if len(ls) >= 3 and "-->" in ls[1]:
+                        t0 = ls[1].split("-->")[0].split(",")[0].strip()
+                        txt = re.sub(r"<[^>]+>", "", " ".join(ls[2:])).strip()
+                        if not txt or txt == last_txt:
+                            continue
+                        last_txt = txt
+                        try:
+                            sec = ts_to_sec(t0)
+                        except Exception:
+                            sec = 0
+                        items.append({"t": sec, "tc": t0, "text": txt})
+                self._json({"title": title, "duration": duration, "items": items})
+            except Exception as ex:
+                self._json({"error": f"Transcript fetch failed: {ex}"}, 500)
+            finally:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+            return
+
         if parsed.path == "/api/upload_raw":
             length = self._read_content_length(MAX_UPLOAD_BYTES)
             if length is None:
