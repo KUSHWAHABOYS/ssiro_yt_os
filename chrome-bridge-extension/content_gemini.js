@@ -49,18 +49,21 @@
     if (!editor) return false;
     editor.focus();
     try {
-      const dt = new DataTransfer();
-      dt.setData('text/plain', text);
-      editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
-      if ((editor.innerText || '').trim().length >= Math.min(20, text.length)) {
-        editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
+      const sel = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(editor);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      if (document.execCommand('insertText', false, text) && (editor.innerText || '').trim().length >= Math.min(15, text.length)) {
+        editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
         return true;
       }
     } catch (e) {}
     try {
-      editor.focus();
-      document.execCommand('selectAll', false, null);
-      if (document.execCommand('insertText', false, text) && (editor.innerText || '').trim().length >= Math.min(20, text.length)) {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
+      if ((editor.innerText || '').trim().length >= Math.min(15, text.length)) {
         editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
         return true;
       }
@@ -82,16 +85,24 @@
 
   function attachFilesToGemini(editor, files) {
     if (!files || !files.length) return;
-    const fileInput = document.querySelector('input[type="file"]');
-    if (fileInput) {
+    const tryAttachInput = () => {
+      const fileInput = document.querySelector('input[type="file"]');
+      if (!fileInput) return false;
       try {
         const dt = new DataTransfer();
         files.forEach(f => dt.items.add(f));
         fileInput.files = dt.files;
         fileInput.dispatchEvent(new Event('input', { bubbles: true }));
         fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-        return;
-      } catch (e) {}
+        return true;
+      } catch (e) { return false; }
+    };
+    if (tryAttachInput()) return;
+    // Modern Gemini UI: click the "+" / Upload button so <input type="file"> mounts, then attach; also paste into editor as backup
+    const addBtn = document.querySelector('button[aria-label*="Add files"], button[aria-label*="Upload"], button[data-test-id="add-files-button"], button[aria-label*="फ़ाइल"]');
+    if (addBtn) {
+      try { addBtn.click(); } catch (e) {}
+      setTimeout(() => { if (tryAttachInput()) return; }, 350);
     }
     files.forEach((f, idx) => {
       setTimeout(() => {
@@ -101,8 +112,19 @@
         dt.items.add(f);
         ed.focus();
         ed.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
-      }, 250 + idx * 450);
+      }, 300 + idx * 450);
     });
+  }
+
+  function findGeminiSendBtn() {
+    return (
+      document.querySelector('button[aria-label*="Send"]') ||
+      document.querySelector('button[aria-label*="Submit"]') ||
+      document.querySelector('button[aria-label*="भेजें"]') ||
+      document.querySelector('button[data-test-id="send-button"]') ||
+      document.querySelector('button.send-button') ||
+      Array.from(document.querySelectorAll('button')).find(b => b.querySelector('mat-icon[fonticon="send"], mat-icon[data-mat-icon-name="send"]'))
+    );
   }
 
   function waitAndClickSend(prompt, attemptsLeft, onSent) {
@@ -110,10 +132,7 @@
     if (ed && (ed.innerText || '').trim().length < Math.min(20, prompt.length)) {
       insertTextClean(ed, prompt);
     }
-    const sendBtn =
-      document.querySelector('button[aria-label*="Send"]') ||
-      document.querySelector('button[aria-label*="Submit"]') ||
-      document.querySelector('button.send-button');
+    const sendBtn = findGeminiSendBtn();
     if (sendBtn && !sendBtn.disabled && sendBtn.getAttribute('aria-disabled') !== 'true') {
       sendBtn.click();
       showBridgeBadge('✅ SSIRO: Prompt & Photos Sent!', true);

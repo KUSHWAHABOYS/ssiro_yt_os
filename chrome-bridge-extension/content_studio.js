@@ -24,6 +24,19 @@
   window.addEventListener('message', (event) => {
     if (event.source !== window || !event.data || !isExtensionAlive()) return;
     try {
+      if (event.data.type === 'SSIRO_DISPATCH_AI' && typeof event.data.prompt === 'string') {
+        const tgt = event.data.target === 'gemini' ? 'gemini' : 'chatgpt';
+        const imgs = Array.isArray(event.data.images) ? event.data.images.filter(Boolean).slice(0, 6) : [];
+        if (tgt === 'gemini') {
+          chrome.storage.local.remove(['ssiro_gemini_queue'], () => {
+            chrome.storage.local.set({ ssiro_gemini_prompt: event.data.prompt, ssiro_gemini_images: imgs, ssiro_gemini_ts: Date.now() });
+          });
+        } else {
+          chrome.storage.local.remove(['ssiro_chatgpt_queue'], () => {
+            chrome.storage.local.set({ ssiro_pending_prompt: event.data.prompt, ssiro_pending_images: imgs, ssiro_pending_ts: Date.now() });
+          });
+        }
+      }
       if (event.data.type === 'SSIRO_CHATGPT_SEND' && typeof event.data.prompt === 'string') {
         const imgs = Array.isArray(event.data.images) ? event.data.images.filter(Boolean).slice(0, 6) : [];
         chrome.storage.local.remove(['ssiro_chatgpt_queue'], () => {

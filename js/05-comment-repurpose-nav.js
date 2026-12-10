@@ -1934,7 +1934,7 @@ function renderHeaderAndPoolStatus() {
     if (safeLogo) {
       logoBox.innerHTML = `<img src="${escapeHtml(safeLogo)}" alt="SSIRO Logo" class="w-full h-full object-cover" />`;
     } else {
-      logoBox.innerHTML = `<i data-lucide="play" class="w-4 h-4 text-white fill-white"></i>`;
+      logoBox.innerHTML = `<img src="./icon-192.png" alt="SSIRO YT" class="w-full h-full object-cover" />`;
     }
   }
   const active = getActiveProviders();

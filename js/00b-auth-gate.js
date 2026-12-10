@@ -126,8 +126,8 @@
       <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 sm:p-7 space-y-5 my-auto" style="border:1px solid #E7E5DF;">
         <!-- Brand Header -->
         <div class="text-center space-y-2">
-          <div class="w-14 h-14 rounded-2xl text-white mx-auto flex items-center justify-center shadow-md" style="background:#D92D20;">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+          <div class="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center shadow-md overflow-hidden" style="background:#0B0F19;">
+            <img src="./icon-192.png" alt="SSIRO YT" class="w-full h-full object-cover" />
           </div>
           <div>
             <h1 class="text-xl font-extrabold tracking-tight" style="color:#18181B;">SSIRO YT OS</h1>
