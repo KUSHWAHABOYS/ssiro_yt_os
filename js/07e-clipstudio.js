@@ -134,28 +134,64 @@ Return STRICT JSON only:
     const items = b > 0 ? tr.items.filter(x => x.t >= Math.max(0, a - 15) && x.t <= b + 15) : tr.items;
     let lines = (items.length ? items : tr.items).map(x => `[${x.tc}] ${x.text}`);
     let transcript = lines.join('\n');
-    if (transcript.length > 42000) {
-      const step = Math.ceil(lines.length / Math.floor(42000 / 55));
-      transcript = lines.filter((_, i) => i % Math.max(1, step) === 0).join('\n').slice(0, 42000);
+    if (transcript.length > 36000) {
+      const step = Math.ceil(lines.length / Math.floor(36000 / 55));
+      transcript = lines.filter((_, i) => i % Math.max(1, step) === 0).join('\n').slice(0, 36000);
     }
     const durTotal = total || tr.duration || 0;
-    const res = await runMasterAI({
+    const basePrompt = `${PROMPT(a, b, durTotal)}\n\nVIDEO TITLE: ${tr.title || ''}\nTIMESTAMPED TRANSCRIPT:\n${transcript}`;
+    const longTask = runMasterAI({
       taskType: 'reasoning',
       preferredProvider: pref,
       json: true,
-      maxTokens: 8192,
-      timeoutMs: 120000,
+      maxTokens: 4096,
+      timeoutMs: 90000,
       temperature: 0.3,
-      systemPrompt: 'You are a senior Hindi YouTube video editor. Return STRICT JSON ONLY matching the requested schema.',
-      userPrompt: `${PROMPT(a, b, durTotal)}\n\nVIDEO TITLE: ${tr.title || ''}\nTIMESTAMPED TRANSCRIPT:\n${transcript}`
+      systemPrompt: 'You are a senior Hindi YouTube editor. Focus ONLY on finding complete LONG debates/lectures (4-60 min, kind="long") with unrelated gaps removed. Return STRICT JSON ONLY.',
+      userPrompt: `${basePrompt}\n\nTASK FOCUS: Return ONLY "long" segments (complete debates/topics >= 4 min). Set kind="long".`
     });
-    if (!res || /^(Demo|API Error)/.test(res.providerUsed || '')) {
-      throw Object.assign(new Error(res?.text || 'All AI providers failed'), { status: 429 });
+    const shortTask = runMasterAI({
+      taskType: 'seo',
+      preferredProvider: 'auto',
+      json: true,
+      maxTokens: 4096,
+      timeoutMs: 90000,
+      temperature: 0.35,
+      systemPrompt: 'You are a viral Hindi YouTube Shorts editor. Focus ONLY on finding punchy standalone SHORT clips (20-90 sec, max 3 min, kind="short") with strong hooks. Return STRICT JSON ONLY.',
+      userPrompt: `${basePrompt}\n\nTASK FOCUS: Return ONLY "short" segments (20-90 sec standalone viral moments). Set kind="short".`
+    });
+
+    CS.note = 'Team AI working in parallel (Long Debates + Viral Shorts)…'; render();
+    const [rLong, rShort] = await Promise.allSettled([longTask, shortTask]);
+    const mergedSegs = [], viaList = [], errs = [];
+    let meta = {};
+
+    for (const [label, r] of [['Long', rLong], ['Shorts', rShort]]) {
+      if (r.status === 'fulfilled' && r.value && !/^(Demo|API Error)/.test(r.value.providerUsed || '')) {
+        try {
+          const j = parseJson(r.value.text);
+          if (!meta.video_title && j.video_title) meta = j;
+          if (Array.isArray(j.segments)) mergedSegs.push(...j.segments);
+          viaList.push(`${label}: ${r.value.providerUsed}`);
+        } catch (pe) { errs.push(`${label}: ${pe.message}`); }
+      } else {
+        const msg = r.status === 'rejected' ? (r.reason?.message || 'failed') : (r.value?.text || 'no provider');
+        errs.push(`${label}: ${String(msg).slice(0, 100)}`);
+      }
     }
-    const parsed = parseJson(res.text);
-    if (!parsed.video_title && tr.title) parsed.video_title = tr.title;
-    if (!parsed.duration && tr.duration) parsed.duration = tc(tr.duration);
-    return { raw: parsed, via: res.providerUsed };
+
+    if (!mergedSegs.length) {
+      throw Object.assign(new Error(errs.join(' | ') || 'All AI providers failed'), { status: 429 });
+    }
+    return {
+      raw: {
+        video_title: meta.video_title || tr.title || '',
+        duration: meta.duration || (tr.duration ? tc(tr.duration) : ''),
+        speakers: meta.speakers || [],
+        segments: mergedSegs
+      },
+      via: viaList.join(' · ')
+    };
   }
 
   async function smartCall(url, a, b, total, cache) {
