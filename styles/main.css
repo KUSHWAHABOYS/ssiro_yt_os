@@ -41,9 +41,14 @@
       max-width: 100%;
       overflow-x: hidden;
     }
-    .ssiro-hdr-row2 { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0.375rem; width: 100%; }
-    .hdr-icon-btn { width: 34px; height: 34px; padding: 0 !important; justify-content: center; }
-    @media (max-width: 1023px) { #installPwaBtn { width: 34px; height: 34px; padding: 0; justify-content: center; } #runAuditBtn, .ssiro-hdr-ch-sel { height: 34px; } }
+    .ssiro-hdr-row2 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem; width: 100%; }
+    .hdr-icon-btn { width: 32px; height: 32px; padding: 0 !important; justify-content: center; }
+    @media (max-width: 1023px) {
+      #installPwaBtn { width: 32px; height: 32px; padding: 0; justify-content: center; }
+      #runAuditBtn, .ssiro-hdr-ch-sel, #authHeaderBtnMobile, #logoutHeaderBtnMobile { height: 32px; padding-left: 8px !important; padding-right: 8px !important; font-size: 11px !important; }
+      .ssiro-hdr-ch-sel { flex: 1 1 90px !important; min-width: 0; max-width: 34vw !important; }
+      #mainContent { padding-bottom: 140px !important; }
+    }
     @media (display-mode: standalone) { #installPwaBtn { display: none !important; } }
     .ssiro-hdr-ch-sel { min-width: 0; flex: 1 1 auto; max-width: 100%; }
     @media (min-width: 1024px) {

@@ -75,8 +75,8 @@ function renderDashboardView() {
           const curCh = state.savedChannels.find(x => x.id === state.selectedChannel) || state.savedChannels[0];
           const av = curCh?.avatar;
           return av
-            ? `<img src="${escapeHtml(av)}" alt="Channel Logo" class="w-10 h-10 rounded-full object-cover border-2 border-emeraldpro shrink-0" />`
-            : `<div class="w-10 h-10 rounded-full bg-crimson text-white font-extrabold flex items-center justify-center shrink-0">${escapeHtml((curCh?.title || 'YT')[0])}</div>`;
+            ? `<img src="${escapeHtml(av)}" alt="Channel Logo" style="min-width:40px;min-height:40px;flex-shrink:0;" class="w-10 h-10 rounded-full object-cover border-2 border-emeraldpro shrink-0" />`
+            : `<div style="min-width:40px;min-height:40px;flex-shrink:0;" class="w-10 h-10 rounded-full bg-crimson text-white font-extrabold flex items-center justify-center shrink-0">${escapeHtml((curCh?.title || 'YT')[0])}</div>`;
         })()}
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
@@ -313,7 +313,7 @@ function renderDashboardView() {
             <div class="text-xs font-extrabold text-ink truncate">${!v.ctrEstimated && v.ctr > 0 ? `${v.ctr}%` : '—'}</div>
           </div>
           <div class="p-1.5 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
-            <div class="text-[9px] text-muted truncate">Retention</div>
+            <div class="text-[9px] text-muted truncate">Avg Ret.</div>
             <div class="text-xs font-extrabold text-ink truncate">${(v.retentionReal || String(v.id || '').startsWith('vid_')) && v.avgRetention > 0 ? `${v.avgRetention}%` : '—'}</div>
           </div>
           <div class="p-1.5 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
@@ -433,7 +433,7 @@ function renderDashboardView() {
               ${fixOpen ? `
                 <div class="p-3.5 sm:p-4 pt-2.5 space-y-3">
                   <!-- Category Filter Bar -->
-                  <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  <div class="flex flex-wrap items-center gap-1.5 pb-0.5">
                     <button type="button" data-quick-go="impact" title="Impact &amp; Fixed (${fixedTotalCount})" class="quick-go-btn w-8 h-8 rounded-xl border border-warmborder bg-white flex items-center justify-center text-ink shrink-0 hover:border-ink">
                       <i data-lucide="list-filter" class="w-3.5 h-3.5"></i>
                     </button>

@@ -657,8 +657,8 @@ function renderAppHealthCard() {
   const yt = cleanBytes(state.savedChannels) + cleanBytes(state.videos);
   const work = parts.reduce((n, p) => n + p[1], 0);
   return `
-    <div class="bento-card p-3 sm:p-4 flex flex-nowrap items-center gap-1.5 sm:gap-2">
-      <h2 class="text-sm font-bold text-ink mr-auto whitespace-nowrap truncate min-w-0" title="Drafts ${fmtBytes(work)} · YouTube data ${fmtBytes(yt)}">✨ Health <span class="text-[11px] font-semibold text-muted">${fmtBytes(work)}</span></h2>
+    <div class="bento-card p-3 sm:p-4 flex flex-wrap items-center gap-2">
+      <h2 class="text-sm font-bold text-ink mr-auto whitespace-nowrap" title="Drafts ${fmtBytes(work)} · YouTube data ${fmtBytes(yt)}">✨ Health <span class="text-[11px] font-semibold text-muted">${fmtBytes(work)}</span></h2>
       <label class="shrink-0 flex items-center gap-1 text-[11px] font-bold text-ink cursor-pointer"><input type="checkbox" id="autoCleanCb" ${state.autoClean !== false ? 'checked' : ''} class="rounded"> Auto</label>
       <button type="button" id="runAutoCleanNowBtn" class="shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🧹 Clean</button>
       <button type="button" data-clean-scope="fresh" class="clean-open-btn shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600">✨ Fresh</button>

@@ -569,13 +569,14 @@ function renderThumbStepNav(activeTitle) {
     ['thumbBrandSection', 'Font', getBrandKit().confirmed],
     ['thumbMyFaceSection', 'My Face', Boolean(getThumbHostPick(tl).photo)],
     ['thumbPhotosSection', 'Search', Boolean(tl.selectedWikiUrls?.length)],
+    ['thumbRunAiSection', 'Run AI', Boolean(tl.concepts?.length)],
     ['thumbHooksSection', 'Hook', Boolean(tl.variants?.length)],
     ['thumbArenaSection', 'Test', Boolean((tl.slots || []).some(Boolean))]
   ];
   const next = steps.findIndex(x => !x[2]);
   return `
     <nav class="thumb-step-nav sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-[#FBFAF7]/95 backdrop-blur border-b border-warmborder">
-      <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
+      <div class="flex flex-wrap lg:flex-nowrap items-center gap-1 lg:overflow-x-auto no-scrollbar">
         ${steps.map(([id, label, done], i) => {
           const isCur = i === (next === -1 ? 0 : next);
           const chipCls = isCur
@@ -1046,8 +1047,8 @@ function renderThumbnailView() {
         <span class="flex items-center gap-2 min-w-0">
           <span class="thumb-step-icon-box"><i data-lucide="search" class="w-3.5 h-3.5"></i></span>
           ${thumbStepBadge(5, Boolean(tl.selectedWikiUrls?.length))}
-          <span class="min-w-0 truncate">
-            <span class="text-xs sm:text-sm font-bold text-ink">Search Internet Photos</span>
+          <span class="min-w-0">
+            <span class="text-xs sm:text-sm font-bold text-ink">Internet Photos</span>
             <span class="text-[11px] text-muted ml-2 hidden sm:inline">Find free evidence &amp; background photos</span>
           </span>
         </span>
@@ -1131,10 +1132,10 @@ function renderThumbnailView() {
           </div>
         </div>
         <div class="flex flex-wrap gap-2 w-full sm:w-auto">
-          <button id="runAgentThumbPipelineBtn" class="flex-1 sm:flex-initial justify-center px-5 py-2.5 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 shadow-sm">
+          <button id="runAgentThumbPipelineBtn" class="flex-auto sm:flex-initial justify-center px-4 py-2.5 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 whitespace-nowrap shadow-sm">
             <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Run AI &amp; Build Prompts
           </button>
-          <button id="runThumbAutoPilotBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2.5 rounded-full text-xs font-bold bg-ink hover:bg-zinc-800 text-white transition flex items-center gap-1.5 shrink-0 shadow-sm">
+          <button id="runThumbAutoPilotBtn" class="flex-auto sm:flex-initial justify-center px-4 py-2.5 rounded-full text-xs font-bold bg-ink hover:bg-zinc-800 text-white transition flex items-center gap-1.5 shrink-0 whitespace-nowrap shadow-sm">
             🚀 Auto-Pilot
           </button>
         </div>
@@ -1154,7 +1155,7 @@ function renderThumbnailView() {
         <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
           <span class="flex items-center gap-2 min-w-0">
             <span class="thumb-step-icon-box"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i></span>
-            ${thumbStepBadge(5, Boolean(tl.variants?.length))}
+            ${thumbStepBadge(8, Boolean(tl.variants?.length))}
             <span class="min-w-0 truncate">
               <span class="text-xs sm:text-sm font-bold text-ink">Hook &amp; Concept</span>
               <span class="text-[11px] text-muted ml-2 hidden sm:inline">Set hook, angle and concept</span>
@@ -2633,8 +2634,8 @@ function renderAutopilotView() {
           <div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2 md:col-span-2" title="${escapeHtml(p.skill)}">
             <div class="flex flex-wrap items-center justify-between gap-2 min-w-0">
               <div class="min-w-0">
-                <div class="text-[13px] font-bold text-ink flex items-center gap-1.5">⚡ ${escapeHtml(p.name)} <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800">Auto-Fallback</span></div>
-                <div class="text-[11px] text-muted truncate">Model: ${escapeHtml(p.model)} • Zero API key • Works offline &amp; backs up cloud keys</div>
+                <div class="text-[13px] font-bold text-ink flex flex-wrap items-center gap-1.5">⚡ ${escapeHtml(p.name)} <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 whitespace-nowrap">Auto-Fallback</span></div>
+                <div class="text-[11px] text-muted leading-snug">Model: ${escapeHtml(p.model)} • Zero API key • Offline &amp; cloud backup</div>
               </div>
               <span class="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold ${window.__SSIRO_OLLAMA_LIVE ? 'text-emerald-700' : 'text-amber-700'}">
                 <span class="w-1.5 h-1.5 rounded-full ${window.__SSIRO_OLLAMA_LIVE ? 'bg-emerald-500' : 'bg-amber-400'}"></span>
