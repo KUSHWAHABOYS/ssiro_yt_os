@@ -1071,6 +1071,13 @@ function renderThumbnailView() {
         <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery)}" placeholder="Search free internet photos (e.g. Gautam Buddha sculpture, Ashoka Pillar, Nalanda)..." class="flex-1 px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
         <button id="wikiSearchBtn" class="px-4 py-2 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 shrink-0">Find Free Photos</button>
       </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold bg-white border-2 border-dashed border-crimson text-crimson hover:bg-red-50">
+          ＋ अपनी फ़ोटो जोड़ें (इंटरनेट फ़ोटो के साथ भेजी जाएगी)
+          <input id="tlOwnPhotoInput" type="file" accept="image/*" multiple class="hidden" />
+        </label>
+        <span class="text-[10px] text-muted">कुल 3 फ़ोटो भेजी जाती हैं — आपकी फ़ोटो सबसे पहले रहती है</span>
+      </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1">
@@ -1133,6 +1140,7 @@ function renderThumbnailView() {
     ${tl.concepts?.length ? `
     <div id="thumbConceptStrip" class="bento-card p-3.5 space-y-2">
       <div class="text-[11px] font-extrabold text-ink uppercase tracking-wider">Hook &amp; Concept — एक चुनें, फिर नीचे Run AI &amp; Build</div>
+      ${tl.hookWarn ? `<div class="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">⚠️ ${escapeHtml(tl.hookWarn)}</div>` : ''}
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
         ${tl.concepts.slice(0, 6).map((c, i) => `<button type="button" data-pick-concept="${i}" class="pick-concept-pill text-left px-2.5 py-2 rounded-xl border transition ${i === (tl.selectedConceptIdx || 0) ? 'bg-crimson text-white border-crimson' : 'bg-white border-warmborder text-ink hover:border-crimson'}"><div class="text-[10px] font-bold opacity-80">Concept ${i + 1}</div><div class="text-[11px] font-bold">${escapeHtml(c.hookHindi || '')}</div><div class="text-[10px] opacity-80 line-clamp-2">${escapeHtml(c.title || '')}</div></button>`).join('')}
       </div>

@@ -889,9 +889,10 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const hostPick = getThumbHostPick(tl, intent.id);
   const hasHost = Boolean(hostPick.photo || hostPick.chart);
   const hasOpp = Boolean(tl.opponentPhoto);
+  const wantAiOpp = !hasOpp && tl.debatePhotoMode !== 'symbolic' && (fmtObj.id === 'debate' || intent.id === 'debate' || tl.personSceneContext?.mode === 'reply_two_person');
   const evidenceCount = (tl.selectedWikiUrls || []).slice(0, 3).length;
   const play = THUMB_FORMAT_PLAYBOOK[fmtObj.id] || THUMB_FORMAT_PLAYBOOK.documentary;
-  const assetCase = hasHost && hasOpp ? 'full' : hasHost ? 'host' : 'none';
+  const assetCase = hasHost && (hasOpp || wantAiOpp) ? 'full' : hasHost ? 'host' : 'none';
   const formatRule = (assetCase === 'full' ? play.full : assetCase === 'host' ? play.host : play.none) + (!hasHost && hasOpp ? ' The attached person photo is the second subject; do not invent the creator.' : '');
 
   const imgLines = [];
@@ -902,6 +903,7 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   if (hostPick.chart) imgLines.push(`- ${hostPick.photo ? 'One attached image' : 'The FIRST attached image'} is a PHOTO CHART of the same creator from many angles and expressions. Use it to keep his identity exact${hostPick.photo ? '' : ', and take from it the head angle and expression that best fit the emotion below'}. Never place the chart grid itself in the thumbnail.`);
   if (hostPick.photo) imgLines.push('- The FIRST attached image is the CREATOR (channel host). STRICT FACE & POSE LOCK (NON-NEGOTIABLE): place this exact photo AS-IS. Keep 100% identical eyes, lips, mouth, nose, jawline, skin tone, hair, expression, head angle, and hand/body pose. Do NOT thicken lips, do NOT alter eyes, do NOT change pose or expression, do NOT beautify or redraw him. ONLY apply colour grading, rim light, and clean background blending.');
   if (!overlayText) imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (${typo}). Never place the sheet itself in the thumbnail.${bkP.enabled && bkP.sendFontFile ? ' If the font file (.ttf) is attached, render the headline with that exact font file.' : ''}`);
+  if (wantAiOpp) imgLines.push(`- No second-person photo is attached: GENERATE an original, photorealistic, AI-created face for the OPPOSING debater — a fictional person, NOT a real or identifiable individual and not resembling any public figure. Look: ${String(tl.opponentAiPrompt || tl.personSceneContext?.poseGuidance || 'mature Indian scholar-type, serious sceptical expression').slice(0, 160)}. Place him on the opposite side facing the creator, matched light, scale and colour grade, sharp natural skin, clean edges.`);
   if (hasOpp) imgLines.push('- One attached image is a SECOND PERSON portrait. Keep 100% identical face, eyes, lips, and pose AS-IS; place on the opposite side.');
   if (evidenceCount) imgLines.push(`- The other attached image(s) are REAL EVIDENCE / REFERENCE photos (${evidenceCount} photo(s)). MANDATORY ASSET LOCK: you MUST use every attached evidence/reference photo directly in the thumbnail — NEVER skip, ignore, or replace them with AI-invented objects. Only colour-grade, light-match, and composite them cleanly AS-IS.`);
   if (!hasHost) imgLines.push('- No creator photo is attached: do NOT invent a presenter. Make the evidence or the historical subject the hero.');
@@ -1253,7 +1255,13 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   let bookQuery = '';
   tl.personSceneContext = null;
 
-  if (explicitQuery && explicitQuery.trim() && explicitQuery.trim() !== titleStr) {
+  const pre = (explicitQuery && typeof explicitQuery === 'object') ? explicitQuery : null;
+  if (pre) explicitQuery = '';
+  if (pre && Array.isArray(pre.queries) && pre.queries.filter(Boolean).length) {
+    queries = pre.queries.map(q => String(q || '').trim()).filter(Boolean).slice(0, 3);
+    bookQuery = String(pre.bookQuery || '').trim();
+    tl.personSceneContext = { mode: pre.sceneMode || 'single_host_evidence', secondPersonName: String(pre.secondPerson || '').trim(), secondPersonRole: '', poseGuidance: '' };
+  } else if (explicitQuery && explicitQuery.trim() && explicitQuery.trim() !== titleStr) {
     queries = [explicitQuery.trim()];
   } else if (getActiveProviders().length > 0) {
     try {
@@ -1348,6 +1356,12 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
     })()
   ]);
 
+  // Relevance ranking (0 tokens): prefer candidates whose title shares words with the search queries
+  const qTok = [...new Set(queries.join(' ').toLowerCase().split(/[^a-z0-9\u0900-\u097f]+/).filter(w => w.length > 2))];
+  candidates.forEach(c => { const t = String(c.title || '').toLowerCase(); c.rel = qTok.reduce((n, w) => n + (t.includes(w) ? 1 : 0), 0); });
+  candidates.sort((a, b) => b.rel - a.rel);
+  if (candidates.filter(c => c.rel > 0).length >= 3) { for (let i = candidates.length - 1; i >= 0; i--) if (!candidates[i].rel) candidates.splice(i, 1); }
+
   if (!candidates.length) {
     const fallbackRes = await fetchFreeInternetPhotos(queries[0], { category: tl.photoCategory || 'all', allowAi: false }).catch(() => []);
     tl.wikiImages = fallbackRes;
@@ -1357,24 +1371,26 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   // White-scan filter (0 tokens) + DataURL pre-cache for 1-click Chrome Bridge
   const loaded = [];
   if (!tl.wikiDataUrlCache) tl.wikiDataUrlCache = {};
-  for (const c of candidates.slice(0, 8)) {
-    try {
-      const dataUrl = await urlToCompressedDataUrl(c.url, 900);
-      if (!dataUrl) { loaded.push(c); continue; }
-      const img = await new Promise((res, rej) => {
-        const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = dataUrl;
-      });
-      if (img.width < 200 || img.height < 160) continue;
-      const tc = document.createElement('canvas'); tc.width = 160; tc.height = 120;
-      const tctx = tc.getContext('2d'); tctx.drawImage(img, 0, 0, 160, 120);
-      const px = tctx.getImageData(0, 0, 160, 120).data;
-      let whiteCount = 0;
-      for (let i = 0; i < px.length; i += 4) if (px[i] > 235 && px[i + 1] > 235 && px[i + 2] > 235) whiteCount++;
-      if (whiteCount / (160 * 120) > 0.85) continue;
-      tl.wikiDataUrlCache[c.url] = dataUrl;
-      loaded.push({ ...c, img, dataUrl });
-    } catch (e) { loaded.push(c); }
-  }
+  const dlResults = await Promise.all(candidates.slice(0, 8).map(c => Promise.race([
+    (async () => {
+      try {
+        const dataUrl = await urlToCompressedDataUrl(c.url, 900);
+        if (!dataUrl) return c;
+        const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = dataUrl; });
+        if (img.width < 200 || img.height < 160) return null;
+        const tc = document.createElement('canvas'); tc.width = 160; tc.height = 120;
+        const tctx = tc.getContext('2d'); tctx.drawImage(img, 0, 0, 160, 120);
+        const px = tctx.getImageData(0, 0, 160, 120).data;
+        let whiteCount = 0;
+        for (let i = 0; i < px.length; i += 4) if (px[i] > 235 && px[i + 1] > 235 && px[i + 2] > 235) whiteCount++;
+        if (whiteCount / (160 * 120) > 0.85) return null;
+        tl.wikiDataUrlCache[c.url] = dataUrl;
+        return { ...c, img, dataUrl };
+      } catch (e) { return c; }
+    })(),
+    new Promise(res => setTimeout(() => res(c), 12000))
+  ])));
+  dlResults.filter(Boolean).forEach(r => loaded.push(r));
 
   const finalList = loaded.length ? loaded : candidates.slice(0, 8);
   let pickedIndices = finalList.slice(0, 3).map((_, idx) => idx);
@@ -1474,19 +1490,20 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   "curiosityQuestion": "sharp viewer hook question",
   "bestVisualAnchor": "strongest foreground visual proof + person",
   "hooks": [
-    {"hindi":"2-4 words Line 1 | Line 2","hinglish":"2-4w","english":"2-4w","score":9.3},
-    {"hindi":"2-4 words question","hinglish":"...","english":"...","score":9.0},
-    {"hindi":"2-4 words twist","hinglish":"...","english":"...","score":8.8}
+    {"hindi":"3-6 words Line 1 | Line 2","hinglish":"2-4w","english":"2-4w","score":9.3},
+    {"hindi":"3-6 words question","hinglish":"...","english":"...","score":9.0},
+    {"hindi":"3-6 words twist","hinglish":"...","english":"...","score":8.8}
   ],
   "concepts": [
-    {"num":1,"title":"specific descriptive title","subStyleName":"${activeSub.name}","whatIsShown":"2 crisp English visual sentences","whatIsShownHindi":"2 सरल हिंदी वाक्य","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","hookHindi":"2-4 words","hookHinglish":"2-4 words","hookEnglish":"2-4 words"}
+    {"num":1,"title":"plain-words description of what is visible, 5-9 words","subStyleName":"${activeSub.name}","whatIsShown":"2 crisp English visual sentences","whatIsShownHindi":"2 सरल हिंदी वाक्य","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","hookHindi":"3-6 words","hookHinglish":"3-6 words","hookEnglish":"3-6 words"}
   ]
 }
 STRICT RULES:
 0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number.
 1. USER SELECTION LOCK: Strictly respect the user's chosen Format, Sub-Style, Design Reference, Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected!
 2. "concepts" MUST have EXACTLY 6 distinct items covering diverse ${fmtObj.name} angles (${fmtObj.subStyles.slice(0, 6).map(s => s.name).join(', ')}).
-3. "hooks" MUST be **2–4 words TOTAL** (e.g. "4500 साल | DNA सच!" or "1 सवाल | जवाब गायब!"). NEVER use clichés like "असली सच", "सबसे बड़ा रहस्य", "99% लोग", "पूरा विश्लेषण".`,
+3. HOOKS (this decides the click): write like a real Hindi YouTuber speaking, NOT like an AI. Each hook = 2 short lines "Line 1 | Line 2", 3-6 words TOTAL, every line a COMPLETE phrase (never cut a sentence in the middle, never end on का/की/के/में/क्या-alone). Line 1 = the bold claim or the surprising concrete thing; Line 2 = the twist / the question / the contrast. It MUST contain at least one CONCRETE anchor taken from the Title/Context (a name, place, object, inscription, number that really appears there). All 6 concept hooks MUST use 6 DIFFERENT angles and DIFFERENT opening words: (1) bold claim, (2) sharp question, (3) number or date contrast, (4) clash / "they say vs proof", (5) challenge to the viewer or opponent, (6) reversal / hidden-fact. BANNED filler (never use): सच, असली सच, पूरा सच, पूरी पड़ताल, सबूत क्या, प्रमाण देखिए, स्रोत बोलते, नज़र, रहस्य, खुलासा, 99% लोग, पूरा विश्लेषण, अंतिम निष्कर्ष. Good style examples (pattern only, use the real facts): "इस पत्थर पर लिखा है | जो छुपाया गया", "दावा 2000 साल का | पर लेख 300 साल का", "इतिहासकार चुप क्यों? | यह शिलालेख देखो".
+4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.`,
       userPrompt: `Title: ${topicTitle}
 Size Ratio: ${tl.sizeRatio || '16:9'} | Line Mode: ${tl.lineMode || '2line'}
 Format: ${fmtObj.name} | Sub-Style: ${activeSub.name} (${activeSub.blueprint || ''})
@@ -1506,7 +1523,7 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
     (tl.selectedWikiUrls && tl.selectedWikiUrls.length) ? Promise.resolve(tl.selectedWikiUrls) : smartAutoFetchBestWebPhotos(topicTitle, sourceFacts, tl).catch(() => [])
   ]);
 
-  const bannedCliche = /(क्या है असली सच|असली सच\?|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;
+  const bannedCliche = /(असली सच|पूरा सच|पूरी पड़ताल|सबूत क्या|प्रमाण देखिए|स्रोत बोलते|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;
   try {
     const parsed = extractJsonFromAI(aiRes.text);
     if (parsed.topicBrief && tl.inputMode === 'title' && String(tl.docText || '').trim().length < 40) {
@@ -1529,26 +1546,28 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
       whatIsShownHindi: c.whatIsShownHindi || c.whatIsShown || '',
       whyItWorks: c.whyItWorks || '',
       whyItWorksHindi: c.whyItWorksHindi || c.whyItWorks || '',
-      hookHindi: enforceThumbPunchlineCap(c.hookHindi, 4) || 'असली प्रमाण?',
-      hookHinglish: enforceThumbPunchlineCap(c.hookHinglish, 4) || 'REAL PROOF?',
-      hookEnglish: enforceThumbPunchlineCap(c.hookEnglish, 4) || 'REAL PROOF?'
+      hookHindi: enforceThumbPunchlineCap(c.hookHindi, 6) || 'असली प्रमाण?',
+      hookHinglish: enforceThumbPunchlineCap(c.hookHinglish, 6) || 'REAL PROOF?',
+      hookEnglish: enforceThumbPunchlineCap(c.hookEnglish, 6) || 'REAL PROOF?'
     }));
     const rawHooks = Array.isArray(parsed.hooks) && parsed.hooks.length ? parsed.hooks : tl.concepts.slice(0, 3).map(c => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.0 }));
     tl.hooksPreview = rawHooks.slice(0, 3).map(h => {
-      const hi = enforceThumbPunchlineCap(h.hindi, 4);
+      const hi = enforceThumbPunchlineCap(h.hindi, 6);
       return {
         hindi: (hi && !bannedCliche.test(hi)) ? hi : tl.concepts[0].hookHindi,
-        hinglish: enforceThumbPunchlineCap(h.hinglish, 4) || 'REAL PROOF?',
-        english: enforceThumbPunchlineCap(h.english, 4) || 'REAL PROOF?',
+        hinglish: enforceThumbPunchlineCap(h.hinglish, 6) || 'REAL PROOF?',
+        english: enforceThumbPunchlineCap(h.english, 6) || 'REAL PROOF?',
         score: h.score || 9.0
       };
     });
     tl.researchInsights = { curiosityQuestion: parsed.curiosityQuestion || '', bestVisualAnchor: parsed.bestVisualAnchor || activeSub.blueprint };
     tl.detected = { ...cls, aiGenerated: !String(aiRes.providerUsed || '').includes('Demo'), summary: aiRes.providerUsed };
+    tl.hookWarn = String(aiRes.providerUsed || '').includes('Demo') ? 'AI key सक्रिय नहीं — ये टेम्पलेट हुक हैं। AI Manager में Gemini/OpenAI key जोड़ें।' : '';
   } catch (e) {
     tl.concepts = buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj);
     tl.hooksPreview = tl.concepts.slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.2 - idx * 0.2 }));
     tl.detected = { ...cls, aiGenerated: false };
+    tl.hookWarn = 'AI जवाब पढ़ नहीं पाया — टेम्पलेट हुक दिख रहे हैं। दोबारा चलाएँ।';
   }
 
   tl.selectedConceptIdx = 0;

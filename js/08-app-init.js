@@ -1960,7 +1960,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     try {
       const res = await runMasterAI({
         taskType: 'reasoning',
-        systemPrompt: 'Return STRICT JSON ONLY: {"summary":"2-3 sentence Hindi description of what this video is about (only facts present in the title/material)","format":"<one id from the list>","intent":"exposing|shock|tribute|debate|documentary","expression":"shock|confident|curious|smile|serious","photoQuery":"English 3-6 word query to find reliable free photos of the exact subject (person / statue / book / temple / inscription / place)","refQuery":"short Hindi or English YouTube search keywords to find high-performing thumbnails on this exact topic"}. Formats: ' + fmts.map(f => `${f.id} = ${f.name} (${f.shortDesc || ''})`).join('; '),
+        systemPrompt: 'Return STRICT JSON ONLY: {"summary":"2-3 sentence Hindi description of what this video is about (only facts present in the title/material)","format":"<one id from the list>","intent":"exposing|shock|tribute|debate|documentary","expression":"shock|confident|curious|smile|serious","photoQueries":["2-3 DIFFERENT English Wikimedia-Commons-style search queries using the exact proper nouns of the subject (e.g. \"Ashoka Rock Edict Girnar\", \"Gautama Buddha statue Sarnath\", \"Brahmi inscription Sanchi\"); most specific first"],"bookQuery":"English book title/author if a book is central else empty","secondPerson":"English name of the opposing/other historical or public figure if the video is a reply/debate, else empty","sceneMode":"reply_two_person|support_two_person|mahapurush_tribute|single_host_evidence","refQuery":"short Hindi or English YouTube search keywords to find high-performing thumbnails on this exact topic"}. Formats: ' + fmts.map(f => `${f.id} = ${f.name} (${f.shortDesc || ''})`).join('; '),
         userPrompt: `Title: ${ctx.topicTitle}\nMaterial: ${String(ctx.sourceFacts || '').slice(0, 1500)}`,
         demoFallbackFn: () => '{}'
       });
@@ -1978,16 +1978,23 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     if (['exposing', 'shock', 'tribute', 'debate', 'documentary'].includes(plan.intent)) tl.intent = plan.intent;
     if (plan.expression && THUMB_BANK_TAGS[plan.expression]) { tl.expressionOverride = plan.expression; tl.pinnedKey = ''; tl.repick = 0; }
     saveState();
-    // 3. design reference: real YouTube search, then auto-pick
-    if (tl.refId !== 'none') {
-      tl.refId = 'auto';
-      try { await findTopicViralRefs(plan.refQuery || ctx.topicTitle, { max: 4, silent: true }); } catch (e) {}
-      if (plan.refQuery && plan.refQuery !== ctx.topicTitle) { try { await findTopicViralRefs(ctx.topicTitle, { max: 2, silent: true }); } catch (e) {} }
-    }
-    // 4. internet photos from the AI-understood subject
-    tl.selectedWikiUrls = [];
-    tl.wikiQuery = plan.photoQuery || tl.wikiQuery || '';
-    try { await smartAutoFetchBestWebPhotos(ctx.topicTitle, tl.aiSummary || ctx.sourceFacts, tl, plan.photoQuery || ''); } catch (e) {}
+    // 3 + 4. design reference search and internet photos run IN PARALLEL (faster)
+    tl.selectedWikiUrls = (tl.selectedWikiUrls || []).filter(u => String(u).startsWith('data:image/') && tl.wikiImages?.some(w => w.url === u && w.source === 'My photo'));
+    const queries = (Array.isArray(plan.photoQueries) ? plan.photoQueries : [plan.photoQuery]).map(q => String(q || '').trim()).filter(Boolean);
+    tl.wikiQuery = queries[0] || tl.wikiQuery || '';
+    await Promise.all([
+      (async () => {
+        if (tl.refId === 'none') return;
+        tl.refId = 'auto';
+        try { await findTopicViralRefs(plan.refQuery || ctx.topicTitle, { max: 4, silent: true }); } catch (e) {}
+      })(),
+      (async () => {
+        try {
+          await smartAutoFetchBestWebPhotos(ctx.topicTitle, tl.aiSummary || ctx.sourceFacts, tl, queries.length ? { queries, bookQuery: plan.bookQuery, secondPerson: plan.secondPerson, sceneMode: plan.sceneMode } : '');
+        } catch (e) {}
+      })()
+    ]);
+    if ((tl.selectedWikiUrls || []).length > 3) tl.selectedWikiUrls = tl.selectedWikiUrls.slice(0, 3);
     // 5. hooks + 6 concepts using all of the above
     ctx = getActiveThumbContext();
     await generateThumbConceptsAndVariantsCore({ topicTitle: ctx.topicTitle, sourceFacts: ctx.sourceFacts, cls: ctx.cls, tl });
@@ -2000,6 +2007,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     tl.autoSetupDone = true;
     rebuildThumbVariantsIfReady();
     saveState();
+    if (tl.hookWarn) showToast('⚠️ ' + tl.hookWarn, 'info');
     showToast(`✅ Auto-Setup पूरा: ${tl.concepts?.length || 0} concepts, ${tl.selectedWikiUrls?.length || 0} photos — Concept चुनकर Run AI दबाएँ`);
     renderAll();
   }));
@@ -2107,6 +2115,28 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     state.thumbLab.pexelsKey = (document.getElementById('tlPexelsKeyIn')?.value || '').trim();
     saveState();
     showToast('Pixabay / Pexels API Keys saved securely!');
+  });
+  const ownPhotoIn = document.getElementById('tlOwnPhotoInput');
+  if (ownPhotoIn) ownPhotoIn.addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []).slice(0, 3);
+    if (!files.length) return;
+    const tl = state.thumbLab;
+    if (!Array.isArray(tl.selectedWikiUrls)) tl.selectedWikiUrls = [];
+    if (!Array.isArray(tl.wikiImages)) tl.wikiImages = [];
+    if (!tl.wikiDataUrlCache) tl.wikiDataUrlCache = {};
+    try {
+      for (const f of files) {
+        const d = await compressImageFile(f, 1000, 0.88);
+        tl.wikiDataUrlCache[d] = d;
+        tl.wikiImages.unshift({ url: d, thumb: d, title: 'My photo', source: 'My photo' });
+        tl.selectedWikiUrls.unshift(d);
+      }
+      tl.selectedWikiUrls = tl.selectedWikiUrls.slice(0, 3);
+      try { saveState(); } catch (err) {}
+      rebuildThumbVariantsIfReady();
+      showToast(`✅ ${files.length} अपनी फ़ोटो जुड़ गई (अब कुल ${tl.selectedWikiUrls.length} अटैच)`);
+      renderAll();
+    } catch (err) { showToast('Photo error: ' + err.message, 'error'); }
   });
   const wikiBtn = document.getElementById('wikiSearchBtn');
   if (wikiBtn) wikiBtn.addEventListener('click', () => withButtonLoading(wikiBtn, 'Searching...', async () => {
