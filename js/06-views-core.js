@@ -68,15 +68,15 @@ function renderDashboardView() {
   const countLive = state.videos.filter(x => x.type === 'Live' || x.type === 'Live Stream').length;
 
   return `
-    <!-- VIDIQ-STYLE LIVE CONNECTED CHANNEL BANNER -->
-    <div class="bento-card p-4 flex flex-wrap items-center justify-between gap-3">
+    <!-- 1. CHANNEL INFO BAR (~72px) -->
+    <div class="bento-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
       <div class="flex items-center gap-3 min-w-0">
         ${(() => {
           const curCh = state.savedChannels.find(x => x.id === state.selectedChannel) || state.savedChannels[0];
           const av = curCh?.avatar;
           return av
-            ? `<img src="${escapeHtml(av)}" alt="Channel Logo" class="w-11 h-11 rounded-full object-cover border-2 border-emeraldpro shrink-0" />`
-            : `<div class="w-11 h-11 rounded-full bg-crimson text-white font-extrabold flex items-center justify-center shrink-0">${escapeHtml((curCh?.title || 'YT')[0])}</div>`;
+            ? `<img src="${escapeHtml(av)}" alt="Channel Logo" class="w-10 h-10 rounded-full object-cover border-2 border-emeraldpro shrink-0" />`
+            : `<div class="w-10 h-10 rounded-full bg-crimson text-white font-extrabold flex items-center justify-center shrink-0">${escapeHtml((curCh?.title || 'YT')[0])}</div>`;
         })()}
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
@@ -84,7 +84,7 @@ function renderDashboardView() {
             <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${(state.oauth.connected && state.oauth.accessToken) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${(state.oauth.connected && state.oauth.accessToken) ? '● OAuth Live' : (state.savedChannels.length ? '● Reconnect OAuth (Read-Only)' : '● Synced')}</span>
             ${!(state.oauth.connected && state.oauth.accessToken) ? `<button id="dashQuickReconnectBtn" title="Reconnect OAuth" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-crimson text-white hover:bg-red-600 transition shadow-sm">⚡ Reconnect</button>` : ''}
           </div>
-          <div class="text-[11px] text-muted mt-0.5">
+          <div class="text-[11px] text-muted mt-0.5 truncate">
             ${(() => {
               const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
               const breakdown = `${countVideos} Videos • ${countShorts} Shorts${countLive ? ` • ${countLive} Live` : ''}`;
@@ -103,13 +103,14 @@ function renderDashboardView() {
       </div>
     </div>
 
+    <!-- 2. GOOGLE ECOSYSTEM BAR (~40px) -->
     ${(() => {
       const gs = state.googleServices || {};
       const isLive = Boolean(state.oauth.connected && state.oauth.accessToken);
-      const pill = (name, ok, detail) => `<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-semibold ${ok ? 'bg-emerald-50/80 border-emerald-200 text-emerald-800' : 'bg-[#F7F6F2] border-warmborder text-muted'}"><span>${ok ? '●' : '○'}</span><span>${name}:</span><span class="font-bold">${escapeHtml(detail)}</span></div>`;
-      return `<div class="bento-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-[11px] font-bold text-muted uppercase tracking-wider mr-1">Google Ecosystem:</span>
+      const pill = (name, ok, detail) => `<div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl border text-[11px] font-semibold ${ok ? 'bg-emerald-50/80 border-emerald-200 text-emerald-800' : 'bg-[#F7F6F2] border-warmborder text-muted'}"><span>${ok ? '●' : '○'}</span><span>${name}:</span><span class="font-bold">${escapeHtml(detail)}</span></div>`;
+      return `<div class="bento-card px-3.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] font-bold text-muted uppercase tracking-wider mr-1">Google Ecosystem:</span>
           ${pill('YouTube', isLive && gs.youtubeStatus === 'active', isLive ? `${state.videos.length} videos` : 'Offline')}
           ${pill('Analytics', isLive && gs.analyticsStatus === 'active', isLive ? '28d Live' : 'Pending')}
           ${pill('Drive', isLive && gs.driveStatus === 'active', gs.driveStatus === 'active' ? `${(gs.driveFiles || []).length} files + Sync` : (gs.driveStatus || 'Idle'))}
@@ -119,17 +120,18 @@ function renderDashboardView() {
       </div>`;
     })()}
 
-    <select id="dashVideoPicker" aria-label="Pick a video" class="w-full text-[13px] font-medium bg-white border border-warmborder rounded-xl px-3 py-2.5 truncate focus:outline-none focus:border-ink">
+    <!-- 3. QUERY / VIDEO SELECTOR BAR (~48px) -->
+    <select id="dashVideoPicker" aria-label="Pick a video" class="w-full text-[13px] font-medium bg-white border border-warmborder rounded-xl px-3 py-2 truncate focus:outline-none focus:border-ink">
       ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
     </select>
 
     ${state.savedChannels.length >= 2 ? `
-      <div class="bento-card p-4 space-y-3">
+      <div class="bento-card p-3.5 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-xs sm:text-sm font-bold text-ink">Connected Channels (${state.savedChannels.length}/${MAX_CONNECTED_CHANNELS})</h2>
             <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-muted">Multi-Channel</span>
           </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 ${state.savedChannels.length >= 3 ? 'xl:grid-cols-3' : ''} gap-3">
+        <div class="grid grid-cols-1 md:grid-cols-2 ${state.savedChannels.length >= 3 ? 'xl:grid-cols-3' : ''} gap-2.5">
           ${state.savedChannels.map(ch => {
             const normVids = normalizeCachedVideos(ch.videos || [], ch.typeVerified || 0);
             const chVideos = normVids.filter(x => x.type === 'Video' || x.type === 'Long Video').length;
@@ -139,12 +141,12 @@ function renderDashboardView() {
             const isSel = ch.id === state.selectedChannel;
             const isLiveAuth = Boolean(ch.accessToken);
             return `
-              <div class="p-3 rounded-2xl border ${isSel ? 'border-crimson bg-red-50/30 ring-1 ring-crimson/30' : 'border-warmborder bg-[#F7F6F2]'} flex flex-col justify-between gap-2.5 min-w-0">
+              <div class="p-2.5 rounded-2xl border ${isSel ? 'border-crimson bg-red-50/30 ring-1 ring-crimson/30' : 'border-warmborder bg-[#F7F6F2]'} flex flex-col justify-between gap-2 min-w-0">
                 <div class="flex items-start justify-between gap-2 min-w-0">
-                  <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="flex items-center gap-2 min-w-0">
                     ${ch.avatar
-                      ? `<img src="${escapeHtml(ch.avatar)}" alt="${escapeHtml(ch.title)}" class="w-9 h-9 rounded-full object-cover shrink-0 border border-warmborder" />`
-                      : `<div class="w-9 h-9 rounded-full bg-crimson text-white text-xs font-extrabold flex items-center justify-center shrink-0">${escapeHtml((ch.title || 'Y')[0])}</div>`}
+                      ? `<img src="${escapeHtml(ch.avatar)}" alt="${escapeHtml(ch.title)}" class="w-8 h-8 rounded-full object-cover shrink-0 border border-warmborder" />`
+                      : `<div class="w-8 h-8 rounded-full bg-crimson text-white text-xs font-extrabold flex items-center justify-center shrink-0">${escapeHtml((ch.title || 'Y')[0])}</div>`}
                     <div class="min-w-0">
                       <div class="text-xs font-bold text-ink truncate">${escapeHtml(ch.title)}</div>
                       <div class="text-[10px] text-muted truncate">${ch.subs ? `${escapeHtml(ch.subs)} subs • ` : ''}${ch.email ? escapeHtml(ch.email) : 'Channel Cached'}</div>
@@ -157,8 +159,8 @@ function renderDashboardView() {
                   <span class="font-bold shrink-0 ${avgHp >= 70 ? 'text-emerald-700' : 'text-crimson'}">Health ${avgHp}/100</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-bold transition ${isSel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink hover:border-ink'}">${isSel ? '✓ Active View' : 'Open Dashboard'}</button>
-                  ${!isLiveAuth ? `<button class="ch-connect-oauth-btn py-1.5 px-2.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">⚡ Connect OAuth</button>` : ''}
+                  <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill flex-1 py-1 px-2.5 rounded-xl text-[11px] font-bold transition ${isSel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink hover:border-ink'}">${isSel ? '✓ Active View' : 'Open Dashboard'}</button>
+                  ${!isLiveAuth ? `<button class="ch-connect-oauth-btn py-1 px-2.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">⚡ Connect OAuth</button>` : ''}
                 </div>
               </div>
             `;
@@ -167,32 +169,33 @@ function renderDashboardView() {
       </div>
     ` : ''}
 
+    <!-- 4. METRICS ROW (~88px) -->
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-      <div class="bento-card p-4">
+      <div class="bento-card px-4 py-3">
         <div class="text-[11px] font-medium text-muted">Channel Avg CTR</div>
-        <div class="mt-1 flex items-baseline gap-2">
-          <span class="text-2xl font-extrabold text-ink">${avgCtr}</span>${avgCtr === '—' ? `<span class="text-[10px] text-muted">${escapeHtml(state.imprError ? 'API: ' + state.imprError : 'needs Analytics')}</span>` : ''}
+        <div class="mt-0.5 flex items-baseline gap-2">
+          <span class="text-xl sm:text-2xl font-extrabold text-ink">${avgCtr}</span>${avgCtr === '—' ? `<span class="text-[10px] text-muted truncate">${escapeHtml(state.imprError ? 'API: ' + state.imprError : 'needs Analytics')}</span>` : ''}
         </div>
       </div>
-      <div class="bento-card p-4">
+      <div class="bento-card px-4 py-3">
         <div class="text-[11px] font-medium text-muted">Avg Retention</div>
-        <div class="mt-1 flex items-baseline gap-2">
-          <span class="text-2xl font-extrabold text-ink">${avgRet}</span>${avgRet === '—' ? '<span class="text-[10px] text-muted">needs Analytics</span>' : ''}
+        <div class="mt-0.5 flex items-baseline gap-2">
+          <span class="text-xl sm:text-2xl font-extrabold text-ink">${avgRet}</span>${avgRet === '—' ? '<span class="text-[10px] text-muted">needs Analytics</span>' : ''}
         </div>
       </div>
-      <div class="bento-card p-4">
+      <div class="bento-card px-4 py-3">
         <div class="text-[11px] font-medium text-muted">Videos Tracked</div>
-        <div class="mt-1 flex items-baseline gap-2">
-          <span class="text-2xl font-extrabold text-ink">${state.videos.length}</span>
+        <div class="mt-0.5 flex items-baseline gap-2">
+          <span class="text-xl sm:text-2xl font-extrabold text-ink">${state.videos.length}</span>
         </div>
       </div>
-      <button id="dashAutoFixKpiCard" type="button" class="bento-card p-4 text-left hover:border-crimson transition cursor-pointer group">
+      <button id="dashAutoFixKpiCard" type="button" class="bento-card px-4 py-3 text-left hover:border-crimson transition cursor-pointer group">
         <div class="flex items-center justify-between text-[11px] font-medium text-muted">
           <span>Fixes Ready</span>
           <span class="text-[10px] font-bold text-crimson group-hover:underline">View →</span>
         </div>
-        <div class="mt-1 flex items-baseline gap-2 flex-wrap">
-          <span class="text-2xl font-extrabold ${pendingFixes > 0 ? 'text-crimson' : 'text-emeraldpro'}">${pendingFixes}</span>
+        <div class="mt-0.5 flex items-baseline gap-2 flex-wrap">
+          <span class="text-xl sm:text-2xl font-extrabold ${pendingFixes > 0 ? 'text-crimson' : 'text-emeraldpro'}">${pendingFixes}</span>
           ${pendingFixes === 0 && cooldownSummary.count > 0
             ? `<span class="text-[10px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full">⏳ ${cooldownSummary.count} Waiting (${cooldownSummary.minDaysLeft}d)</span>`
             : fixedTotalCount > 0 ? `<span class="text-[10px] text-muted">${fixedTotalCount} Fixed Tracked</span>` : ''}
@@ -200,143 +203,130 @@ function renderDashboardView() {
       </button>
     </div>
 
-    <div class="dash-analytics-grid">
-      <div class="bento-card p-4 sm:p-5 flex flex-col justify-between gap-3.5 min-w-0">
-        <div class="space-y-3">
-          <div class="flex items-center justify-between gap-1.5">
-            <h2 class="text-[13px] sm:text-sm font-bold text-ink flex items-center gap-1.5 min-w-0">
-              <span class="w-2 h-2 rounded-full bg-crimson shrink-0"></span>
-              <span class="truncate">${state.videos[0]?.id === v.id ? 'Latest Video' : 'Selected Video'}</span>
-            </h2>
-            <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg shrink-0 ${(v.healthScore ?? 0) >= 75 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-red-50 text-crimson border border-red-200/70'}">SEO ${Math.round(v.healthScore ?? videoSeoScore(v) ?? 0)}/100</span>
-          </div>
-          <div id="dashThumbInspectBtn" class="cursor-pointer rounded-2xl overflow-hidden hover:ring-2 hover:ring-crimson transition" title="Open thumbnail & status">
-            ${renderThumbnailArt(v, v.applied, false)}
-          </div>
-          ${(() => {
-            const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
-            const win = evaluateVideoActionWindow(v, avgV);
-            const hasDiff = v.optimizedTitle && v.optimizedTitle !== v.title;
-            const titleLen = (v.title || '').length;
-            const winTheme = win.tone === 'emerald'
-              ? { box: 'bg-gradient-to-br from-emerald-50 via-emerald-50/60 to-teal-50/40 border-emerald-200/90 text-emerald-900', iconBg: 'bg-emerald-100 text-emerald-700', pill: 'bg-emerald-600 text-white', icon: '🟢' }
-              : win.tone === 'amber'
-                ? { box: 'bg-gradient-to-br from-amber-50 via-amber-50/70 to-orange-50/50 border-amber-200/90 text-amber-950', iconBg: 'bg-amber-100 text-amber-700', pill: 'bg-amber-500 text-white', icon: '⏳' }
-                : win.tone === 'muted'
-                  ? { box: 'bg-gradient-to-br from-stone-100 to-stone-50 border-stone-200 text-ink', iconBg: 'bg-amber-100 text-amber-700', pill: 'bg-crimson text-white', icon: '🔒' }
-                  : { box: 'bg-gradient-to-br from-red-50 via-rose-50/70 to-orange-50/40 border-red-200/90 text-red-950', iconBg: 'bg-red-100 text-crimson', pill: 'bg-crimson text-white', icon: '🔥' };
-            const cleanBadge = win.badge.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\s]+/u, '');
-            const statusText = hasDiff
-              ? escapeHtml(v.optimizedTitle)
-              : (win.shouldEdit ? 'Click Re-Scan to generate a fresh higher-CTR title' : 'Title & tags look solid right now');
-            return `
-              <div class="relative overflow-hidden p-3 rounded-2xl border ${winTheme.box} shadow-xs space-y-1.5">
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-2 min-w-0">
-                    <span class="w-6 h-6 rounded-lg ${winTheme.iconBg} flex items-center justify-center text-xs shrink-0">${winTheme.icon}</span>
-                    <span class="text-xs font-extrabold tracking-tight truncate">${win.code === 'testing' ? `Testing (${win.ageHrs}h old)` : escapeHtml(cleanBadge)}</span>
-                  </div>
-                  ${win.code === 'testing'
-                    ? `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${winTheme.pill} shrink-0">Wait ${win.waitH}h</span>`
-                    : `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${winTheme.pill} shrink-0">${escapeHtml(win.code)}</span>`}
-                </div>
-                <p class="text-[11px] leading-relaxed opacity-85">${escapeHtml(win.reason)}</p>
-                ${win.code === 'testing' ? `
-                  <div class="pt-0.5 space-y-1">
-                    <div class="h-1.5 w-full rounded-full bg-amber-200/70 overflow-hidden">
-                      <div class="h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-500 transition-all" style="width:${win.progressPct}%"></div>
-                    </div>
-                    <div class="flex justify-between text-[9px] font-bold uppercase tracking-wider text-amber-800/80">
-                      <span>Initial Sampling</span>
-                      <span>${win.ageHrs}h / 24h</span>
-                    </div>
-                  </div>
-                ` : ''}
-              </div>
-
-              <div class="rounded-2xl bg-[#F7F6F2] border border-warmborder p-3.5 space-y-2.5">
-                <div>
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-[10px] font-extrabold uppercase tracking-wider text-muted flex items-center gap-1">📌 Current Title</span>
-                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white border border-warmborder text-muted shrink-0">${titleLen} chars</span>
-                  </div>
-                  <div class="text-[13px] sm:text-sm font-bold text-ink leading-snug mt-1.5">${escapeHtml(v.title)}</div>
-                </div>
-                <div class="pt-2.5 border-t border-warmborder/80">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-[10px] font-extrabold uppercase tracking-wider ${hasDiff ? 'text-emerald-700' : 'text-muted'}">${hasDiff ? '✨ AI Suggested Upgrade' : 'Status'}</span>
-                    <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${hasDiff ? 'bg-emerald-100 text-emerald-800' : win.shouldEdit ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'}">
-                      <span class="w-1.5 h-1.5 rounded-full ${hasDiff || !win.shouldEdit ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
-                      ${hasDiff ? 'Ready to Apply' : (win.shouldEdit ? 'Needs Scan' : 'Healthy')}
-                    </span>
-                  </div>
-                  <div class="text-xs font-bold text-ink leading-snug mt-1">${statusText}</div>
-                </div>
-              </div>
-            `;
-          })()}
+    <!-- 5. MAIN 3-COLUMN CONTENT ROW (800fr Latest Video | 520fr Retention | 320fr Live Log) -->
+    <div class="dash-main-3col">
+      <!-- LEFT: LATEST VIDEO (16:9 480x270 THUMBNAIL + RESCUE CONTROLS) -->
+      <div class="bento-card p-3.5 sm:p-4 flex flex-col justify-between gap-3 min-w-0">
+        <div class="flex items-center justify-between gap-1.5">
+          <h2 class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-crimson shrink-0"></span>
+            <span class="truncate">${state.videos[0]?.id === v.id ? 'Latest Video' : 'Selected Video'}</span>
+          </h2>
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg shrink-0 ${(v.healthScore ?? 0) >= 75 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-red-50 text-crimson border border-red-200/70'}">SEO ${Math.round(v.healthScore ?? videoSeoScore(v) ?? 0)}/100</span>
         </div>
 
-        <div class="space-y-2 pt-1">
-          <div class="grid grid-cols-2 gap-2">
-            <button id="dashApplyFixBtn" class="dash-action-btn rounded-xl text-xs font-bold ${v.applied ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">${v.applied ? 'Applied ✓' : 'Apply'}</button>
-            <button id="dashRegenSeoBtn" class="dash-action-btn rounded-xl text-xs font-semibold bg-white border border-warmborder hover:border-ink text-ink transition">
-              <i data-lucide="refresh-cw" class="w-3.5 h-3.5 shrink-0"></i>
-              <span>Re-Scan</span>
-            </button>
-          </div>
-          <div class="grid grid-cols-3 gap-2">
-            <button id="dashPasteBtn" class="dash-action-btn rounded-xl text-xs font-semibold bg-white border border-warmborder hover:border-ink text-ink transition">
-              <i data-lucide="clipboard" class="w-3.5 h-3.5 shrink-0"></i>
-              <span>Paste</span>
-            </button>
-            <button type="button" data-select-vid-tab="${escapeHtml(v.id)}|seo" class="dash-quick-vid-btn dash-action-btn rounded-xl text-xs font-semibold bg-white border border-warmborder hover:border-ink text-ink transition">
-              <i data-lucide="bar-chart-2" class="w-3.5 h-3.5 shrink-0"></i>
-              <span>SEO</span>
-            </button>
-            <button type="button" data-select-vid-tab="${escapeHtml(v.id)}|doctor" class="dash-quick-vid-btn dash-action-btn rounded-xl text-xs font-semibold bg-ink text-white hover:bg-zinc-800 transition">
-              <i data-lucide="stethoscope" class="w-3.5 h-3.5 shrink-0"></i>
-              <span>Doctor</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div class="bento-card p-4 sm:p-5 flex flex-col justify-between gap-3 min-w-0">
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <span class="w-8 h-8 rounded-full bg-crimson text-white flex items-center justify-center shrink-0 shadow-xs">
-              <i data-lucide="play" class="w-4 h-4 fill-white"></i>
-            </span>
-            <div class="min-w-0">
-              <h2 class="text-sm font-bold text-ink truncate">${v.type === 'Live' || v.type === 'Live Stream' ? 'Live Cuts' : 'Retention'}</h2>
-              <p class="text-[11px] text-muted truncate">${escapeHtml(v.type || 'Video')} · ${escapeHtml(v.duration || '0:00')}</p>
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-start flex-1">
+          <div class="md:col-span-7 space-y-2 min-w-0">
+            <div id="dashThumbInspectBtn" class="cursor-pointer rounded-xl overflow-hidden hover:ring-2 hover:ring-crimson transition aspect-video w-full max-w-[480px] bg-black" title="Open thumbnail & status">
+              ${renderThumbnailArt(v, v.applied, false)}
+            </div>
+            <div class="grid grid-cols-2 2xl:grid-cols-4 gap-1.5">
+              <button id="dashRegenSeoBtn" class="dash-action-btn rounded-lg text-[11px] font-semibold bg-white border border-warmborder hover:border-ink text-ink transition py-1.5">
+                <i data-lucide="refresh-cw" class="w-3 h-3 shrink-0"></i>
+                <span>Scan</span>
+              </button>
+              <button id="dashPasteBtn" class="dash-action-btn rounded-lg text-[11px] font-semibold bg-white border border-warmborder hover:border-ink text-ink transition py-1.5">
+                <i data-lucide="clipboard" class="w-3 h-3 shrink-0"></i>
+                <span>Paste</span>
+              </button>
+              <button type="button" data-select-vid-tab="${escapeHtml(v.id)}|seo" class="dash-quick-vid-btn dash-action-btn rounded-lg text-[11px] font-semibold bg-white border border-warmborder hover:border-ink text-ink transition py-1.5">
+                <i data-lucide="bar-chart-2" class="w-3 h-3 shrink-0"></i>
+                <span>SEO</span>
+              </button>
+              <button type="button" data-select-vid-tab="${escapeHtml(v.id)}|doctor" class="dash-quick-vid-btn dash-action-btn rounded-lg text-[11px] font-semibold bg-ink text-white hover:bg-zinc-800 transition py-1.5">
+                <i data-lucide="stethoscope" class="w-3 h-3 shrink-0"></i>
+                <span>Doctor</span>
+              </button>
             </div>
           </div>
-          <button id="dashGoClipperBtn" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-ink text-white hover:bg-zinc-800 transition shrink-0">✂️ Clips</button>
-        </div>
 
-        <div class="grid grid-cols-4 gap-2 text-center">
-          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
-            <div class="text-[10px] text-muted truncate">Views</div>
-            <div class="text-xs sm:text-sm font-extrabold text-ink truncate mt-0.5">${Number(v.views || 0).toLocaleString()}</div>
-          </div>
-          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
-            <div class="text-[10px] text-muted truncate">CTR</div>
-            <div class="text-xs sm:text-sm font-extrabold text-ink truncate mt-0.5">${!v.ctrEstimated && v.ctr > 0 ? `${v.ctr}%` : '—'}</div>
-          </div>
-          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
-            <div class="text-[10px] text-muted truncate">Retention</div>
-            <div class="text-xs sm:text-sm font-extrabold text-ink truncate mt-0.5">${(v.retentionReal || String(v.id || '').startsWith('vid_')) && v.avgRetention > 0 ? `${v.avgRetention}%` : '—'}</div>
-          </div>
-          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
-            <div class="text-[10px] text-muted truncate">Score</div>
-            <div class="text-xs sm:text-sm font-extrabold text-emerald-700 truncate mt-0.5">${computeVideoPerformanceScore(v)}/100</div>
+          <div class="md:col-span-5 space-y-2 min-w-0">
+            ${(() => {
+              const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
+              const win = evaluateVideoActionWindow(v, avgV);
+              const hasDiff = v.optimizedTitle && v.optimizedTitle !== v.title;
+              const titleLen = (v.title || '').length;
+              const winTheme = win.tone === 'emerald'
+                ? { box: 'bg-emerald-50/70 border-emerald-200/90 text-emerald-900', pill: 'bg-emerald-600 text-white', icon: '🟢' }
+                : win.tone === 'amber'
+                  ? { box: 'bg-amber-50/70 border-amber-200/90 text-amber-950', pill: 'bg-amber-500 text-white', icon: '⏳' }
+                  : win.tone === 'muted'
+                    ? { box: 'bg-stone-100 border-stone-200 text-ink', pill: 'bg-crimson text-white', icon: '🔒' }
+                    : { box: 'bg-red-50/70 border-red-200/90 text-red-950', pill: 'bg-crimson text-white', icon: '🔥' };
+              const cleanBadge = win.badge.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\s]+/u, '');
+              const statusText = hasDiff
+                ? escapeHtml(v.optimizedTitle)
+                : (win.shouldEdit ? 'Click Scan to generate a higher-CTR title' : 'Title & tags look solid');
+              return `
+                <div class="p-2.5 rounded-xl border ${winTheme.box} space-y-1.5">
+                  <div class="flex items-center justify-between gap-1.5">
+                    <span class="text-[11px] font-extrabold truncate">${winTheme.icon} ${win.code === 'testing' ? `Testing (${win.ageHrs}h)` : escapeHtml(cleanBadge)}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase ${winTheme.pill} shrink-0">${escapeHtml(win.code)}</span>
+                  </div>
+                  <p class="text-[10px] leading-snug opacity-85 line-clamp-2">${escapeHtml(win.reason)}</p>
+                  <button id="dashApplyFixBtn" class="w-full py-1.5 rounded-xl text-xs font-bold ${v.applied ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition shadow-xs">
+                    ${v.applied ? 'Applied ✓' : (win.code === 'rescue' ? 'RESCUE NOW' : 'Apply Fix')}
+                  </button>
+                </div>
+
+                <div class="rounded-xl bg-[#F7F6F2] border border-warmborder p-2.5 space-y-1.5">
+                  <div class="flex items-center justify-between gap-1">
+                    <span class="text-[9px] font-extrabold uppercase tracking-wider text-muted">Current Title</span>
+                    <span class="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-white border border-warmborder text-muted">${titleLen} chars</span>
+                  </div>
+                  <div class="text-xs font-bold text-ink leading-snug line-clamp-2">${escapeHtml(v.title)}</div>
+                  <div class="pt-1.5 border-t border-warmborder/80 flex items-center justify-between gap-1">
+                    <span class="text-[9px] font-bold ${hasDiff ? 'text-emerald-700' : 'text-muted'} truncate">${statusText}</span>
+                    <span class="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded-full ${hasDiff ? 'bg-emerald-100 text-emerald-800' : win.shouldEdit ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'}">
+                      ${hasDiff ? 'Ready' : (win.shouldEdit ? 'Needs Scan' : 'Healthy')}
+                    </span>
+                  </div>
+                </div>
+              `;
+            })()}
           </div>
         </div>
-
-        <div class="relative flex-1 min-h-[200px] sm:min-h-[220px] md:min-h-[240px] lg:min-h-[260px] w-full"><canvas id="dashRetentionCanvas"></canvas></div>
       </div>
+
+      <!-- CENTER: RETENTION X-RAY (520fr) -->
+      <div class="bento-card p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 min-w-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-7 h-7 rounded-full bg-crimson text-white flex items-center justify-center shrink-0 shadow-xs">
+              <i data-lucide="play" class="w-3.5 h-3.5 fill-white"></i>
+            </span>
+            <div class="min-w-0">
+              <h2 class="text-xs sm:text-sm font-bold text-ink truncate">${v.type === 'Live' || v.type === 'Live Stream' ? 'Live Cuts' : 'Retention'}</h2>
+              <p class="text-[10px] text-muted truncate">${escapeHtml(v.type || 'Video')} · ${escapeHtml(v.duration || '0:00')}</p>
+            </div>
+          </div>
+          <button id="dashGoClipperBtn" class="text-[11px] font-semibold px-2.5 py-1 rounded-xl bg-ink text-white hover:bg-zinc-800 transition shrink-0">✂️ Clips</button>
+        </div>
+
+        <div class="grid grid-cols-4 gap-1.5 text-center">
+          <div class="p-1.5 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
+            <div class="text-[9px] text-muted truncate">Views</div>
+            <div class="text-xs font-extrabold text-ink truncate">${Number(v.views || 0).toLocaleString()}</div>
+          </div>
+          <div class="p-1.5 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
+            <div class="text-[9px] text-muted truncate">CTR</div>
+            <div class="text-xs font-extrabold text-ink truncate">${!v.ctrEstimated && v.ctr > 0 ? `${v.ctr}%` : '—'}</div>
+          </div>
+          <div class="p-1.5 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
+            <div class="text-[9px] text-muted truncate">Retention</div>
+            <div class="text-xs font-extrabold text-ink truncate">${(v.retentionReal || String(v.id || '').startsWith('vid_')) && v.avgRetention > 0 ? `${v.avgRetention}%` : '—'}</div>
+          </div>
+          <div class="p-1.5 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
+            <div class="text-[9px] text-muted truncate">Score</div>
+            <div class="text-xs font-extrabold text-emerald-700 truncate">${computeVideoPerformanceScore(v)}/100</div>
+          </div>
+        </div>
+
+        <div class="relative flex-1 min-h-[160px] w-full"><canvas id="dashRetentionCanvas"></canvas></div>
+      </div>
+
+      <!-- RIGHT: 24/7 AGENT LIVE LOG MOUNT (320fr ON XL DESKTOP) -->
+      <div id="dashLiveLogMount" class="min-w-0"></div>
     </div>
 
     ${(() => {
@@ -468,7 +458,7 @@ function renderDashboardView() {
                         return `
                           <div class="fix-video-card rounded-2xl p-3 space-y-2.5 min-w-0">
                             <div class="flex items-start gap-2.5 min-w-0">
-                              <div class="relative w-28 sm:w-32 aspect-video rounded-xl overflow-hidden shrink-0 bg-black">
+                              <div class="relative w-28 sm:w-40 aspect-video rounded-xl overflow-hidden shrink-0 bg-black">
                                 <img src="${escapeHtml(lightThumbUrl(fv) || `https://i.ytimg.com/vi/${fv.id}/mqdefault.jpg`)}" alt="" loading="lazy" class="w-full h-full object-cover" />
                                 ${fv.duration && fv.duration !== '0:00' ? `<span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-white text-[10px] font-bold leading-none">${escapeHtml(fv.duration)}</span>` : ''}
                               </div>

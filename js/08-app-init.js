@@ -60,11 +60,17 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v118';
+const APP_VERSION = 'v119';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
   destroyCharts();
+  // Rescue #liveLogCard before main.innerHTML wipes #dashLiveLogMount
+  try {
+    const lc = document.getElementById('liveLogCard');
+    const ra = document.getElementById('rightLogAside');
+    if (lc && ra && lc.parentNode !== ra) ra.appendChild(lc);
+  } catch (e) {}
   renderSidebarNav();
   renderHeaderAndPoolStatus();
   renderLiveLog();
@@ -90,6 +96,21 @@ function renderAll() {
     autopilot: renderAutopilotView
   };
   main.innerHTML = lightenInlineImages((views[state.activeTab] || renderDashboardView)());
+  // Mount the live log card inside the 3-column Dashboard row on xl+ screens, or back in the right rail on other tabs
+  try {
+    const logCard = document.getElementById('liveLogCard');
+    const logAside = document.getElementById('rightLogAside');
+    const dashMount = document.getElementById('dashLiveLogMount');
+    if (logCard && logAside) {
+      if (state.activeTab === 'dashboard' && dashMount) {
+        dashMount.appendChild(logCard);
+        logAside.classList.add('xl:hidden');
+      } else {
+        logAside.appendChild(logCard);
+        logAside.classList.remove('xl:hidden');
+      }
+    }
+  } catch (e) {}
   document.querySelectorAll('input, textarea').forEach(el => el.setAttribute('autocomplete', 'off'));
   if (window.lucide) lucide.createIcons();
   bindViewEvents();
@@ -3869,7 +3890,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup().then(() => renderDesktopStatusBar()); } catch (e) {} try { renderAll(); renderDesktopStatusBar(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { renderAll(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
+initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); if (new URLSearchParams(location.search).get('preview') === '1' && typeof DEFAULT_VIDEOS !== 'undefined' && !state.videos.length) { state.videos = DEFAULT_VIDEOS.map(x => ({ ...x })); if (typeof applyVideoStatsAndHealth === 'function') applyVideoStatsAndHealth(state.videos); state.selectedVideoId = state.videos[0].id; state.theme = 'dark'; } try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup().then(() => renderDesktopStatusBar()); } catch (e) {} try { renderAll(); renderDesktopStatusBar(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { renderAll(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
   .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });

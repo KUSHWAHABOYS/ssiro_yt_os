@@ -14,13 +14,13 @@
   <link rel="stylesheet" href="./vendor/tailwind.min.css" />
   <script defer src="./vendor/chart.umd.min.js"></script>
   <script defer src="./vendor/lucide.min.js"></script>
-  <link rel="stylesheet" href="./styles/main.css?v=118" />
+  <link rel="stylesheet" href="./styles/main.css?v=119" />
 </head>
 <body class="min-h-screen flex flex-col">
 
   <!-- TOP COMMAND BAR -->
-  <header class="sticky top-0 z-30 bg-[#F7F6F2]/92 backdrop-blur-md border-b border-warmborder">
-    <div class="max-w-[1440px] lg:max-w-none mx-auto px-3 sm:px-5 py-2 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+  <header class="ssiro-top-bar sticky top-0 z-30 bg-[#F7F6F2]/92 backdrop-blur-md border-b border-warmborder">
+    <div class="ssiro-hdr-inner max-w-[1440px] mx-auto px-3 sm:px-4 py-1.5 lg:py-1 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
       <!-- Row 1: Brand + Essential Status & Theme Toggle (Zero Overlap on Any Mobile Width) -->
       <div class="flex items-center justify-between gap-2 min-w-0">
         <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
@@ -31,9 +31,9 @@
             <div id="brandLogoBox" class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-zinc-950 flex items-center justify-center shadow-sm overflow-hidden shrink-0">
               <img src="./icon-192.png" alt="SSIRO YT" class="w-full h-full object-cover" />
             </div>
-            <div class="leading-tight min-w-0">
-              <div class="font-bold text-xs sm:text-base tracking-tight text-ink truncate">SSIRO YT OS</div>
-              <div class="text-[10px] font-medium text-muted hidden sm:block whitespace-nowrap">SSIRO YT Solution • 24/7 AI</div>
+            <div class="leading-tight min-w-0 shrink-0">
+              <div class="font-bold text-xs sm:text-sm tracking-tight text-ink whitespace-nowrap">SSIRO YT OS</div>
+              <div class="text-[10px] font-medium text-muted hidden 2xl:block whitespace-nowrap">SSIRO YT Solution • 24/7 AI</div>
             </div>
           </div>
           <div class="hidden xl:flex items-center gap-2 ml-3 pl-3 border-l border-warmborder shrink-0">
@@ -122,7 +122,7 @@
   <div class="ssiro-workspace-shell max-w-[1440px] w-full mx-auto flex-1 flex px-3 sm:px-5 py-4 gap-4 pb-20 lg:pb-6">
 
     <!-- LEFT AGENT SQUAD SIDEBAR (DESKTOP) -->
-    <aside class="hidden lg:flex flex-col w-60 shrink-0 gap-3">
+    <aside id="leftSidebarAside" class="hidden lg:flex flex-col w-60 shrink-0 gap-2.5">
       <div class="bento-card p-3 flex flex-col gap-1">
         <div class="px-2.5 pt-1 pb-2 flex items-center justify-between">
           <span class="text-[11px] font-bold uppercase tracking-wider text-muted">Agent Squad</span>
@@ -150,8 +150,8 @@
         </div>
 
         <div class="grid grid-cols-2 gap-1.5 pt-1">
-          <button id="quickBridgeGemini" class="text-[11px] font-semibold py-1.5 px-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink transition">My Gemini</button>
-          <button id="quickBridgeChatGPT" class="text-[11px] font-semibold py-1.5 px-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink transition">My ChatGPT</button>
+          <button id="quickBridgeGemini" class="text-[11px] font-semibold py-1.5 px-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink transition truncate">My Gemini</button>
+          <button id="quickBridgeChatGPT" class="text-[11px] font-semibold py-1.5 px-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink transition truncate">My ChatGPT</button>
         </div>
       </div>
     </aside>
@@ -159,9 +159,9 @@
     <!-- CENTER DYNAMIC CONTENT AREA -->
     <main id="mainContent" class="flex-1 min-w-0 space-y-4 fade-in"></main>
 
-    <!-- RIGHT 24/7 AGENT LIVE LOG RAIL (XL SCREENS) -->
-    <aside class="hidden xl:flex flex-col w-72 shrink-0 gap-3">
-      <div class="bento-card p-4 flex flex-col max-h-[calc(100vh-110px)] sticky top-[72px]">
+    <!-- RIGHT 24/7 AGENT LIVE LOG RAIL (XL SCREENS ON NON-DASHBOARD TABS) -->
+    <aside id="rightLogAside" class="hidden xl:flex flex-col w-72 shrink-0 gap-3">
+      <div id="liveLogCard" class="bento-card p-3.5 flex flex-col max-h-[calc(100vh-110px)] sticky top-[72px]">
         <div class="flex items-center justify-between pb-3 border-b border-warmborder">
           <div>
             <h2 class="text-sm font-bold text-ink">24/7 Agent Live Log</h2>
@@ -171,8 +171,8 @@
         </div>
         <div id="liveLogFeed" class="mt-3 space-y-3 overflow-y-auto scrollbar-thin pr-1 flex-1"></div>
         <div class="pt-3 mt-3 border-t border-warmborder flex gap-2">
-          <button id="simulateOvernightBtn" class="flex-1 text-xs font-semibold py-2 px-3 rounded-xl bg-stone-100 hover:bg-stone-200 text-ink transition">
-            Simulate 24/7 Run
+          <button id="simulateOvernightBtn" title="Simulate 24/7 Run" class="flex-1 text-[11px] font-semibold py-1.5 px-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-ink transition truncate">
+            Simulate
           </button>
           <button id="export24x7QuickBtn" class="text-xs font-semibold py-2 px-3 rounded-xl bg-ink text-white hover:bg-zinc-800 transition" title="Export GitHub Actions">
             <i data-lucide="download" class="w-3.5 h-3.5"></i>
@@ -273,19 +273,19 @@
     </div>
   </footer>
 
-  <script defer src="./js/00-lock.js?v=118"></script>
-  <script defer src="./js/00b-auth-gate.js?v=118"></script>
-  <script defer src="./js/01-state-sync.js?v=118"></script>
-  <script defer src="./js/02-utils-analytics.js?v=118"></script>
-  <script defer src="./js/03-ai-youtube-bridge.js?v=118"></script>
-  <script defer src="./js/04-thumbnail-engine.js?v=118"></script>
-  <script defer src="./js/05-comment-repurpose-nav.js?v=118"></script>
-  <script defer src="./js/06-views-core.js?v=118"></script>
-  <script defer src="./js/07-views-studio.js?v=118"></script>
-  <script defer src="./js/07b-planner.js?v=118"></script>
-  <script defer src="./js/07c-poster.js?v=118"></script>
-  <script defer src="./js/07d-research.js?v=118"></script>
-  <script defer src="./js/07e-clipstudio.js?v=118"></script>
-  <script defer src="./js/08-app-init.js?v=118"></script>
+  <script defer src="./js/00-lock.js?v=119"></script>
+  <script defer src="./js/00b-auth-gate.js?v=119"></script>
+  <script defer src="./js/01-state-sync.js?v=119"></script>
+  <script defer src="./js/02-utils-analytics.js?v=119"></script>
+  <script defer src="./js/03-ai-youtube-bridge.js?v=119"></script>
+  <script defer src="./js/04-thumbnail-engine.js?v=119"></script>
+  <script defer src="./js/05-comment-repurpose-nav.js?v=119"></script>
+  <script defer src="./js/06-views-core.js?v=119"></script>
+  <script defer src="./js/07-views-studio.js?v=119"></script>
+  <script defer src="./js/07b-planner.js?v=119"></script>
+  <script defer src="./js/07c-poster.js?v=119"></script>
+  <script defer src="./js/07d-research.js?v=119"></script>
+  <script defer src="./js/07e-clipstudio.js?v=119"></script>
+  <script defer src="./js/08-app-init.js?v=119"></script>
 </body>
 </html>
