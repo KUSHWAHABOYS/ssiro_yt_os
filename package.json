@@ -1,0 +1,51 @@
+{
+  "name": "ssiro-yt-os",
+  "version": "4.6.0",
+  "description": "SSIRO YT OS — AI YouTube Studio, Thumbnail Lab, Live Clipper & Unified Google Ecosystem",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "seal:config": "node scripts/seal-config.js",
+    "build:www": "node scripts/prepare-www.js && node scripts/seal-config.js",
+    "build:exe": "npm run build:www && electron-builder --win",
+    "build:apk:sync": "npm run build:www && npx cap sync android",
+    "build:apk": "npm run build:apk:sync && cd android && gradlew assembleDebug"
+  },
+  "keywords": ["youtube", "studio", "ai", "ssiro", "electron", "capacitor"],
+  "author": "SSIRO",
+  "license": "MIT",
+  "devDependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/cli": "^6.2.0",
+    "@capacitor/core": "^6.2.0",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.ssiro.ytos",
+    "productName": "SSIRO YT OS",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "www/**/*",
+      "icon-192.png",
+      "icon-512.png",
+      "pc-engine/**/*"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "icon-512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

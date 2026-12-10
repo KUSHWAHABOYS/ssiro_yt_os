@@ -872,17 +872,10 @@ function renderThumbnailView() {
     <div id="thumbStep1" class="bento-card p-4 sm:p-5 space-y-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
-          ${thumbStepBadge(1, Boolean(tl.concepts?.length))}
-          <h2 class="text-sm font-bold text-ink">Topic &amp; Source</h2>
+          ${thumbStepBadge(1, Boolean(tl.manualTitle || tl.docText || tl.inputMode === 'video'))}
+          <h2 class="text-sm font-bold text-ink">1. Topic &amp; Source</h2>
         </div>
-        <div class="flex flex-wrap gap-1.5 w-full sm:w-auto">
-          <button id="runAgentThumbPipelineBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
-            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Build 6 Concepts
-          </button>
-          <button id="runThumbAutoPilotBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-full text-xs font-bold bg-ink hover:bg-zinc-800 text-white transition flex items-center gap-1.5 shrink-0 shadow-xs">
-            🚀 Auto-Pilot
-          </button>
-        </div>
+        <span class="text-[10px] font-semibold text-muted">Choose all settings below first, then Run AI at the end ↓</span>
       </div>
 
       <div class="flex flex-wrap gap-1.5">
@@ -1127,7 +1120,35 @@ function renderThumbnailView() {
       </div>
     </details>
 
-    <!-- STEP 5: 2-4 WORD PUNCHLINE HOOKS + 6 CONCEPTS SWITCHER (COLLAPSIBLE ACCORDION) -->
+    <!-- STEP 6: RUN AI (FINAL STEP AFTER ALL SELECTIONS ARE LOCKED) -->
+    <div id="thumbRunAiSection" class="bento-card p-4 sm:p-5 border-2 border-crimson/30 bg-gradient-to-br from-white to-red-50/30 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          ${thumbStepBadge(6, Boolean(tl.concepts?.length))}
+          <div>
+            <h2 class="text-sm font-bold text-ink">Run AI — Generate Detailed Prompt &amp; Concepts</h2>
+            <p class="text-[11px] text-muted">AI reads your Title, Style, Reference, Font, Face Stock &amp; Internet Photos together.</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+          <button id="runAgentThumbPipelineBtn" class="flex-1 sm:flex-initial justify-center px-5 py-2.5 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 shadow-sm">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Run AI &amp; Build Prompts
+          </button>
+          <button id="runThumbAutoPilotBtn" class="flex-1 sm:flex-initial justify-center px-4 py-2.5 rounded-full text-xs font-bold bg-ink hover:bg-zinc-800 text-white transition flex items-center gap-1.5 shrink-0 shadow-sm">
+            🚀 Auto-Pilot
+          </button>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-1.5 text-[10px]">
+        <span class="px-2 py-0.5 rounded-lg bg-white border border-warmborder font-semibold text-ink">📝 ${escapeHtml(activeTitle.slice(0, 32))}</span>
+        <span class="px-2 py-0.5 rounded-lg bg-white border border-warmborder font-semibold text-ink">🎨 ${escapeHtml(fmtObj.name.split('/')[0].trim())} • ${escapeHtml(activeSub?.name || '')}</span>
+        <span class="px-2 py-0.5 rounded-lg bg-white border border-warmborder font-semibold text-ink">🔤 ${escapeHtml(getThumbFontName(tl).split('/')[0].trim())} • ${escapeHtml(tl.sizeRatio)}</span>
+        <span class="px-2 py-0.5 rounded-lg bg-white border border-warmborder font-semibold text-ink">👤 Face: ${getThumbHostPick(tl).photo ? 'Ready' : 'None'}</span>
+        <span class="px-2 py-0.5 rounded-lg bg-white border border-warmborder font-semibold text-ink">🖼️ Web Photos: ${tl.selectedWikiUrls?.length || 0}</span>
+      </div>
+    </div>
+
+    <!-- STEP 7: 2-4 WORD PUNCHLINE HOOKS + 6 CONCEPTS SWITCHER (COLLAPSIBLE ACCORDION) -->
     ${(tl.concepts && tl.concepts.length) ? `
       <details id="thumbHooksSection" data-acc-key="hooksAccOpen" class="bento-card thumb-acc overflow-hidden" ${tl.hooksAccOpen ? 'open' : ''}>
         <summary class="px-4 py-3 flex items-center justify-between gap-2 hover:bg-stone-50/60 transition">
@@ -1308,7 +1329,7 @@ function renderThumbnailView() {
           ${thumbStepBadge(5, false)}
           <span class="text-xs sm:text-sm font-bold text-ink whitespace-nowrap">Hook &amp; Concept</span>
         </span>
-        <span class="text-[11px] text-muted sm:text-right pl-9 sm:pl-0">Click <strong>Build 6 Concepts</strong> above to generate</span>
+        <span class="text-[11px] text-muted sm:text-right pl-9 sm:pl-0">Select your choices above and click <strong>Run AI &amp; Build Prompts</strong></span>
       </div>
     `}
 
@@ -2608,7 +2629,26 @@ function renderAutopilotView() {
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-        ${state.providers.map(p => `
+        ${state.providers.map(p => p.id === 'ollama' ? `
+          <div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2 md:col-span-2" title="${escapeHtml(p.skill)}">
+            <div class="flex flex-wrap items-center justify-between gap-2 min-w-0">
+              <div class="min-w-0">
+                <div class="text-[13px] font-bold text-ink flex items-center gap-1.5">⚡ ${escapeHtml(p.name)} <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800">Auto-Fallback</span></div>
+                <div class="text-[11px] text-muted truncate">Model: ${escapeHtml(p.model)} • Zero API key • Works offline &amp; backs up cloud keys</div>
+              </div>
+              <span class="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold ${window.__SSIRO_OLLAMA_LIVE ? 'text-emerald-700' : 'text-amber-700'}">
+                <span class="w-1.5 h-1.5 rounded-full ${window.__SSIRO_OLLAMA_LIVE ? 'bg-emerald-500' : 'bg-amber-400'}"></span>
+                ${window.__SSIRO_OLLAMA_LIVE ? 'Running Locally' : 'Not Detected'}
+              </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="installOllamaBtn" class="px-3.5 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition">
+                ${window.__SSIRO_OLLAMA_LIVE ? '↻ Refresh / Pull Fast Model' : '⚡ 1-Click Install & Start Ollama'}
+              </button>
+              <span id="ollamaInstallStatus" class="text-[11px] text-muted"></span>
+            </div>
+          </div>
+        ` : `
           <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2" title="${escapeHtml(p.skill)} · ${escapeHtml(p.freeNote)}">
             <div class="flex items-center justify-between gap-2 min-w-0">
               <div class="min-w-0">
@@ -2656,20 +2696,15 @@ function renderAutopilotView() {
         <div class="space-y-2">
           <input id="oauthClientIdInput" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           <input id="oauthSecretInput" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (stay signed in)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-          ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 Stay signed in</div>' : ''}
+          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] space-y-1">
+            <div class="font-bold text-ink">${state.oauth.connected ? `✅ Unified Google Connected (${escapeHtml(state.oauth.userEmail || state.oauth.channelTitle || 'Active')})` : '⚠️ Google not connected'}</div>
+            <div class="text-muted">YouTube, Analytics, Google Drive &amp; Search Console sync automatically on login. Use the top header to Sync or Logout.</div>
+          </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button id="googleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Google Auth</button>
-            <button id="saveOauthBtn" class="py-2.5 px-3 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Save ID</button>
+            <button id="googleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">${state.oauth.connected ? 'Switch / Reconnect Google' : 'Sign in with Google'}</button>
+            <button id="saveOauthBtn" class="py-2.5 px-3 rounded-full text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save OAuth ID</button>
           </div>
-          ${hasSyncAccount() ? `<div class="flex items-center gap-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
-            <span class="flex-1 min-w-0 text-[11px] font-semibold text-ink truncate">☁ Sync: <span class="tracking-widest">••••••••••</span></span>
-            ${SYNC.authBad ? '<button id="syncConnectBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-100 text-amber-800">Reconnect</button>' : ''}
-            <button id="syncNowBtn" class="px-3 py-1 rounded-full text-[10px] font-bold bg-slate-500 text-white">Sync now</button>
-            <button id="syncOffBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-muted">✕</button>
-          </div>
-` : `<button id="syncConnectBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">☁ Connect Sync Account</button>`}
-          <button id="appLockBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🔒 App Lock: ${window.SSIRO_LOCK?.enabled() ? 'On' : 'Off'}</button>
-          <button id="googleLoginBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🔑 Google Sign-in: ${window.SSIRO_LOGIN?.on() ? 'On' : 'Off'}</button>
+          <button id="appLockBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🔒 Idle Screen Lock: ${window.SSIRO_LOCK?.enabled() ? 'On' : 'Off'}</button>
         </div>
 
         <details class="text-[11px] text-muted pt-1">

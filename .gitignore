@@ -9,3 +9,9 @@ pc-engine/__render_*/
 ssiro_audit_report.json
 ssiro_daily_state.json
 .DS_Store
+node_modules/
+dist/
+www/
+android/
+.env.local
+pc-engine/launcher.log

@@ -97,11 +97,27 @@ function renderDashboardView() {
         ${state.savedChannels.map(ch => `
           <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill px-2.5 py-1 rounded-xl text-[11px] font-bold transition ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">${escapeHtml(ch.title)}</button>
         `).join('')}
-        <button id="dashQuickSyncBtn" title="Refresh videos & stats" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-stone-100 text-ink hover:bg-stone-200 transition">↻ Sync</button>
+        <button id="dashQuickSyncBtn" title="Refresh YouTube, Analytics, Drive & Search Console" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-stone-100 text-ink hover:bg-stone-200 transition">↻ Sync All</button>
         <button data-quick-go="full_audit" class="quick-go-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition">📊 Full Audit</button>
         <button id="dashOpenConnectModalBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">+ Connect / Manage YT</button>
       </div>
     </div>
+
+    ${(() => {
+      const gs = state.googleServices || {};
+      const isLive = Boolean(state.oauth.connected && state.oauth.accessToken);
+      const pill = (name, ok, detail) => `<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-semibold ${ok ? 'bg-emerald-50/80 border-emerald-200 text-emerald-800' : 'bg-[#F7F6F2] border-warmborder text-muted'}"><span>${ok ? '●' : '○'}</span><span>${name}:</span><span class="font-bold">${escapeHtml(detail)}</span></div>`;
+      return `<div class="bento-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[11px] font-bold text-muted uppercase tracking-wider mr-1">Google Ecosystem:</span>
+          ${pill('YouTube', isLive && gs.youtubeStatus === 'active', isLive ? `${state.videos.length} videos` : 'Offline')}
+          ${pill('Analytics', isLive && gs.analyticsStatus === 'active', isLive ? '28d Live' : 'Pending')}
+          ${pill('Drive', isLive && gs.driveStatus === 'active', gs.driveStatus === 'active' ? `${(gs.driveFiles || []).length} files + Sync` : (gs.driveStatus || 'Idle'))}
+          ${pill('Search Console', isLive && gs.searchConsoleStatus === 'active', gs.searchConsoleStatus === 'active' ? `${(gs.searchConsoleSites || []).length} site • ${(gs.searchQueries || []).length} queries` : (gs.searchConsoleStatus || 'Idle'))}
+        </div>
+        ${gs.lastSyncAt ? `<span class="text-[10px] text-muted">Synced ${new Date(gs.lastSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>` : ''}
+      </div>`;
+    })()}
 
     <select id="dashVideoPicker" aria-label="Pick a video" class="w-full text-[13px] font-medium bg-white border border-warmborder rounded-xl px-3 py-2.5 truncate focus:outline-none focus:border-ink">
       ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}

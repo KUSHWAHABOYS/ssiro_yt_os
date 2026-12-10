@@ -1,0 +1,14 @@
+{
+  "appId": "com.ssiro.ytos",
+  "appName": "SSIRO YT OS",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "hostname": "localhost",
+    "allowNavigation": [
+      "accounts.google.com",
+      "*.googleapis.com",
+      "*.youtube.com"
+    ]
+  }
+}

@@ -1,6 +1,9 @@
 // ============================================================================
 // CHANNEL OS — STATE, DEMO DATASET & PERSISTENCE
 // ============================================================================
+// Paste your public Google OAuth Client ID here once before building EXE/APK/Web so no device ever asks for it again.
+const DEFAULT_OAUTH_CLIENT_ID = '';
+
 const STORAGE_KEY = 'ssiro_yt_os_v1_state';
 const CORE_STORAGE_KEY = 'ssiro_yt_os_v1_core';
 const MEDIA_STORAGE_KEY = 'ssiro_yt_os_v1_media';
@@ -180,7 +183,8 @@ const AI_PROVIDERS_CATALOG = [
   { id: 'nvidia', name: 'NVIDIA NIM', skill: 'Deep Reasoning & X-Ray', endpoint: 'https://integrate.api.nvidia.com/v1/chat/completions', model: 'meta/llama-3.3-70b-instruct', freeNote: 'Free Developer Credits', badge: 'Deep Analysis' },
   { id: 'github', name: 'GitHub Models', skill: 'GPT-4o Free Access', endpoint: 'https://models.inference.ai.azure.com/chat/completions', model: 'gpt-4o-mini', freeNote: 'Free with GitHub Token', badge: 'GPT-4o Free' },
   { id: 'openrouter', name: 'OpenRouter (:free)', skill: 'Backup Multi-Model Pool', endpoint: 'https://openrouter.ai/api/v1/chat/completions', model: 'meta-llama/llama-3.3-70b-instruct:free', freeNote: 'Multiple :free Models', badge: 'Auto Backup' },
-  { id: 'openai', name: 'OpenAI ChatGPT API', skill: 'Creative & Scripting', endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', freeNote: 'Requires OpenAI Credits', badge: 'Optional Paid' }
+  { id: 'openai', name: 'OpenAI ChatGPT API', skill: 'Creative & Scripting', endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', freeNote: 'Requires OpenAI Credits', badge: 'Optional Paid' },
+  { id: 'ollama', name: 'Local PC AI (Ollama)', skill: 'Offline Fallback • Zero API Key', endpoint: 'http://127.0.0.1:11434/v1/chat/completions', model: 'qwen2.5:3b', freeNote: '100% Free Local PC', badge: 'Local Offline', local: true }
 ];
 
 let state = {
@@ -197,7 +201,8 @@ let state = {
   logs: [],
   providers: AI_PROVIDERS_CATALOG.map(p => ({ ...p, apiKey: '', enabled: true, status: 'idle' })),
   customLogo: null,
-  oauth: { clientId: '', clientSecret: '', refreshToken: '', accessToken: '', tokenExpiresAt: 0, loggedIn: false, connected: false, channelTitle: '', ytApiKey: '', quickHandle: '' },
+  oauth: { clientId: DEFAULT_OAUTH_CLIENT_ID, clientSecret: '', refreshToken: '', accessToken: '', tokenExpiresAt: 0, loggedIn: false, connected: false, channelTitle: '', userEmail: '', userName: '', userAvatar: '', authMethod: '', ytApiKey: '', quickHandle: '' },
+  googleServices: { lastSyncAt: 0, youtubeStatus: 'idle', analyticsStatus: 'idle', driveStatus: 'idle', searchConsoleStatus: 'idle', driveFiles: [], searchConsoleSites: [], searchQueries: [] },
   chatMessages: [
     { role: 'assistant', provider: 'SSIRO', text: 'Hi! Ask anything about your channel, or type "weak videos" / "open seo <name>".' }
   ],
@@ -972,7 +977,14 @@ function cloudSyncMarkDirty() {
 const SYNC_AUTH_KEY = 'ssiro_sync_auth';
 const SYNC_TOK = { at: '', exp: 0 };
 const syncAuth = () => { try { return JSON.parse(localStorage.getItem(SYNC_AUTH_KEY)) || {}; } catch (e) { return {}; } };
-const hasSyncAccount = () => { const a = syncAuth(); if (a.email && VAULT_READY) syncEmail(); return Boolean(a.rt); };
+const hasSyncAccount = () => {
+  const a = syncAuth();
+  if (a.email && VAULT_READY) syncEmail();
+  if (a.rt) return true;
+  // Unified Google Login: if main OAuth is connected, Drive sync is automatically active
+  try { if (state?.oauth?.connected && state?.oauth?.accessToken) return true; } catch (e) {}
+  return false;
+};
 // The Gmail of the Sync account is stored encrypted (vault) and never shown on screen
 function syncEmail() {
   const a = syncAuth();
@@ -982,20 +994,54 @@ function syncEmail() {
 const SYNC_PW_KEY = 'ssiro_sync_pw';
 // No user password: the cloud copy is AES-encrypted with a key derived from your Google OAuth Client ID + Secret (already needed on every device).
 const legacyPass = () => { try { return vdec(localStorage.getItem(SYNC_PW_KEY) || '', 'sync_pw'); } catch (e) { return ''; } };
-const syncPass = () => { const o = state.oauth || {}; const cid = String(o.clientId || '').trim(); const csec = String(o.clientSecret || '').trim(); return hasSyncAccount() && cid && csec ? `ssiro-sync|${cid}|${csec}` : ''; };
+const syncPass = () => {
+  const o = state.oauth || {};
+  const cid = String(o.clientId || DEFAULT_OAUTH_CLIENT_ID || '').trim();
+  const csec = String(o.clientSecret || '').trim();
+  const em = String(o.userEmail || '').trim().toLowerCase();
+  if (em && cid) return `ssiro-sync|${cid}|${em}`;
+  if (hasSyncAccount() && cid && csec) return `ssiro-sync|${cid}|${csec}`;
+  return '';
+};
 const hasSyncPass = () => syncPass().length > 0;
-async function syncDecrypt(enc) { // new key first; falls back to an old password this device still has (then the copy is re-encrypted)
-  try { return { text: await aesDecryptPayload(enc, syncPass()), legacy: false }; }
-  catch (e) { const lp = legacyPass(); if (!lp) throw e; return { text: await aesDecryptPayload(enc, lp), legacy: true }; }
+async function syncDecrypt(enc) {
+  const o = state.oauth || {};
+  const cid = String(o.clientId || DEFAULT_OAUTH_CLIENT_ID || '').trim();
+  const csec = String(o.clientSecret || '').trim();
+  const em = String(o.userEmail || '').trim().toLowerCase();
+  const candidates = [
+    syncPass(),
+    em && cid ? `ssiro-sync|${cid}|${em}` : '',
+    csec && cid ? `ssiro-sync|${cid}|${csec}` : ''
+  ].filter((v, i, a) => v && a.indexOf(v) === i);
+  for (let i = 0; i < candidates.length; i++) {
+    try {
+      const text = await aesDecryptPayload(enc, candidates[i]);
+      return { text, legacy: candidates[i] !== syncPass() };
+    } catch (e) {}
+  }
+  const lp = legacyPass();
+  if (lp) return { text: await aesDecryptPayload(enc, lp), legacy: true };
+  throw new Error('sync-decrypt-failed');
 }
 function syncDecryptFailed() { SYNC.blocked = true; if (!SYNC.decWarned) { SYNC.decWarned = true; showToast('Sync: open the app once on the device that set it up (PC) to upgrade', 'error'); } }
 async function syncAccessToken() {
   if (SYNC_TOK.at && Date.now() < SYNC_TOK.exp - 120000) return SYNC_TOK.at;
-  const a = syncAuth(), rt = vdec(a.rt || '', 'sync_rt');
-  if (!rt) throw new Error('no-sync-account');
+  // Fallback to unified OAuth token if already signed in with Google
+  if (state?.oauth?.connected && state?.oauth?.accessToken && Date.now() < (state.oauth.tokenExpiresAt || 0) - 60000) {
+    return state.oauth.accessToken;
+  }
+  const a = syncAuth(), rt = vdec(a.rt || '', 'sync_rt') || state?.oauth?.refreshToken || '';
+  if (!rt) {
+    if (state?.oauth?.connected && state?.oauth?.accessToken) return state.oauth.accessToken;
+    throw new Error('no-sync-account');
+  }
   const cid = String(state.oauth?.clientId || '').trim();
   const csec = String(state.oauth?.clientSecret || '').trim();
-  if (!cid || !csec) throw new Error('Add OAuth Client ID + Secret first');
+  if (!cid || !csec) {
+    if (state?.oauth?.connected && state?.oauth?.accessToken) return state.oauth.accessToken;
+    throw new Error('Add OAuth Client ID + Secret first');
+  }
   const r = await __origFetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: cid, client_secret: csec, refresh_token: rt, grant_type: 'refresh_token' }) });
   const j = await r.json().catch(() => ({}));

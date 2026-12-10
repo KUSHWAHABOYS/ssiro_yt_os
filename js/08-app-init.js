@@ -60,7 +60,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v114';
+const APP_VERSION = 'v115';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -184,7 +184,7 @@ function bindViewEvents() {
   const dashQuickSync = document.getElementById('dashQuickSyncBtn');
   if (dashQuickSync) dashQuickSync.addEventListener('click', () => withButtonLoading(dashQuickSync, 'Syncing...', async () => {
     if (state.oauth.connected && state.oauth.accessToken) {
-      await syncChannelWithToken(state.oauth.accessToken);
+      await runUnifiedPostLoginSync(state.oauth.accessToken);
     } else if (state.oauth.quickHandle && state.oauth.ytApiKey) {
       await syncChannelByHandle(state.oauth.quickHandle, state.oauth.ytApiKey);
     } else if (state.oauth.clientId) {
@@ -2146,14 +2146,19 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if (!vr) return;
       const gemKey = state.providers.find(p => p.id === 'gemini' && p.apiKey)?.apiKey || '';
       const orKey = state.providers.find(p => p.id === 'openrouter' && p.apiKey)?.apiKey || '';
-      if (!gemKey && !orKey) {
-        showToast('Add a Gemini/OpenRouter key, or use ↗ Gemini / ChatGPT', 'info');
-        return;
-      }
       const cleanPrompt = stripPromptGatesForDirectApi(buildStrictPrompt(vr));
       const allImgs = await collectAttachedThumbImages(vr);
       let outSrc = '';
       let lastErr = '';
+      if (!gemKey && !orKey) {
+        if (typeof generateWithLocalGpu === 'function') {
+          outSrc = await generateWithLocalGpu(cleanPrompt, state.thumbLab.sizeRatio);
+        }
+        if (!outSrc) {
+          showToast('Add Gemini/OpenRouter key, start Local GPU (A1111 :7860), or use ↗ Gemini / ChatGPT', 'info');
+          return;
+        }
+      }
 
       if (gemKey) {
         const parts = [{ text: cleanPrompt }];
@@ -3304,6 +3309,36 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   });
 
   document.getElementById('testAllProvBtn')?.addEventListener('click', e => withButtonLoading(e.currentTarget, 'Testing…', testAllProviders));
+  document.getElementById('installOllamaBtn')?.addEventListener('click', async () => {
+    const stEl = document.getElementById('ollamaInstallStatus');
+    const liveNow = await detectOllamaOnStartup();
+    if (liveNow) { showToast('✅ Local PC AI (Ollama) is live!'); renderAll(); return; }
+    const pcUrl = String(state.pcEngine?.url || 'http://127.0.0.1:5050').trim().replace(/\/+$/, '');
+    const pcPin = String(state.pcEngine?.pin || '').trim();
+    if (!state.pcEngine?.connected || !pcPin) {
+      if (stEl) stEl.textContent = 'Start PC Engine (or download OllamaSetup.exe from ollama.com)';
+      window.open('https://ollama.com/download/windows', '_blank', 'noopener');
+      showToast('Start PC Engine for 1-click auto-install, or install Ollama from opened tab', 'info');
+      return;
+    }
+    try {
+      if (stEl) stEl.textContent = 'Starting 1-click Ollama setup & downloading fast model…';
+      await fetch(`${pcUrl}/api/ollama/install`, { method: 'POST', headers: { 'X-SSIRO-PIN': pcPin } });
+      for (let i = 0; i < 60; i++) {
+        await new Promise(r => setTimeout(r, 3000));
+        const r = await fetch(`${pcUrl}/api/ollama/status`, { headers: { 'X-SSIRO-PIN': pcPin } });
+        const j = await r.json().catch(() => ({}));
+        if (stEl) stEl.textContent = j.step || (j.running ? 'Running' : 'Working…');
+        if (!j.installing && j.running && (j.models || []).length) {
+          await detectOllamaOnStartup();
+          showToast(`✅ Local AI ready (${j.models[0]})!`);
+          renderAll();
+          return;
+        }
+        if (!j.installing && j.error) { showToast(`Ollama error: ${j.error}`, 'error'); return; }
+      }
+    } catch (e) { showToast(`Ollama setup error: ${e.message}`, 'error'); }
+  });
   document.querySelectorAll('[data-prov-status]').forEach(el => el.addEventListener('click', () => { const p = state.providers.find(x => x.id === el.getAttribute('data-prov-status')); if (p?.status === 'warn') showProviderFix(p, p.err || {}); }));
   document.getElementById('syncConnectBtn')?.addEventListener('click', connectSyncAccount);
   document.getElementById('syncOffBtn')?.addEventListener('click', () => { if (confirm('Remove Sync account from this device?')) disconnectSyncAccount(); });
@@ -3456,28 +3491,39 @@ document.getElementById('runAuditBtn').addEventListener('click', () => {
 document.getElementById('openAiPoolBtn').addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
 const handleHeaderAuthClick = () => {
   if (state.oauth.connected && state.oauth.accessToken) {
-    openModal('YouTube Account Session', `
+    const gs = state.googleServices || {};
+    openModal('Google Account & Ecosystem', `
       <div class="space-y-3 text-xs">
         <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
-          <div class="font-bold">● Signed in: ${escapeHtml(state.oauth.channelTitle || 'YouTube Channel')}</div>
-          <div class="text-[11px] opacity-80 mt-0.5">Stays signed in</div>
+          <div class="font-bold">● Signed in: ${escapeHtml(state.oauth.userEmail || state.oauth.channelTitle || 'Google Account')}</div>
+          <div class="text-[11px] opacity-80 mt-0.5">${escapeHtml(state.oauth.channelTitle || 'Channel')} • YouTube + Analytics + Drive + Search Console</div>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-[11px]">
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><b>YouTube:</b> ${gs.youtubeStatus === 'active' ? `✅ ${state.videos.length} videos` : '⏳ Ready'}</div>
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><b>Analytics:</b> ${gs.analyticsStatus === 'active' ? '✅ 28d Live' : '⏳ Ready'}</div>
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><b>Google Drive:</b> ${gs.driveStatus === 'active' ? `✅ ${(gs.driveFiles || []).length} files` : escapeHtml(gs.driveStatus || 'Ready')}</div>
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><b>Search Console:</b> ${gs.searchConsoleStatus === 'active' ? `✅ ${(gs.searchConsoleSites || []).length} site(s)` : escapeHtml(gs.searchConsoleStatus || 'Ready')}</div>
         </div>
         <div class="flex flex-wrap justify-end gap-2">
-          <button type="button" id="hdrManageChBtn" class="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 font-bold text-ink">Manage Channels</button>
+          <button type="button" id="hdrSyncAllBtn" class="px-3 py-2 rounded-xl bg-emeraldpro text-white font-bold hover:opacity-90">↻ Sync All Data</button>
+          <button type="button" id="hdrManageChBtn" class="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 font-bold text-ink">Switch Account</button>
           <button type="button" id="hdrConfirmLogoutBtn" class="px-4 py-2 rounded-xl bg-crimson text-white font-bold hover:bg-red-600">Logout Now</button>
         </div>
       </div>
     `);
+    document.getElementById('hdrSyncAllBtn')?.addEventListener('click', () => { closeModal(); runUnifiedPostLoginSync(state.oauth.accessToken, { keepCurrentTab: true }); });
     document.getElementById('hdrManageChBtn')?.addEventListener('click', () => { closeModal(); openChannelConnectModal(); });
     document.getElementById('hdrConfirmLogoutBtn')?.addEventListener('click', () => { closeModal(); logoutYouTubeAccount(); });
-  } else if (state.oauth.clientId && state.savedChannels.length) {
-    triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: false, keepCurrentTab: true });
+  } else if (state.oauth.clientId) {
+    triggerGoogleOAuthConnect({ fastReconnect: Boolean(state.savedChannels.length), autoSync: true, keepCurrentTab: true });
   } else {
     openChannelConnectModal();
   }
 };
 document.getElementById('authHeaderBtn')?.addEventListener('click', handleHeaderAuthClick);
 document.getElementById('authHeaderBtnMobile')?.addEventListener('click', handleHeaderAuthClick);
+document.getElementById('logoutHeaderBtn')?.addEventListener('click', () => logoutYouTubeAccount());
+document.getElementById('logoutHeaderBtnMobile')?.addEventListener('click', () => logoutYouTubeAccount());
 document.getElementById('openAiPoolBtnMobile')?.addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
 document.getElementById('fullscreenBtn')?.addEventListener('click', () => {
   if (!document.fullscreenElement) {
@@ -3744,7 +3790,7 @@ try {
 } catch (e) { /* ignore invalid hash */ }
 renderAll();
 try { if (document.fonts?.load) ['Khand', 'Anton', 'Bebas Neue', 'Montserrat', 'Noto Sans Devanagari', 'Poppins'].forEach(f => document.fonts.load(`700 48px "${f}"`, 'अआक AB').catch(() => {})); } catch (e) {}
-initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); try { renderAll(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { renderAll(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
+initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup(); } catch (e) {} try { renderAll(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { renderAll(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
   .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });

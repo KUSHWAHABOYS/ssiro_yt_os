@@ -195,7 +195,11 @@ function closeModal() {
 }
 
 function getActiveProviders() {
-  return state.providers.filter(p => p.enabled && p.apiKey && p.apiKey.trim().length > 6);
+  return state.providers.filter(p => {
+    if (!p.enabled) return false;
+    if (p.id === 'ollama') return Boolean(window.__SSIRO_OLLAMA_LIVE);
+    return Boolean(p.apiKey && p.apiKey.trim().length > 6);
+  });
 }
 
 const FIX_COOLDOWN_DAYS = 14;

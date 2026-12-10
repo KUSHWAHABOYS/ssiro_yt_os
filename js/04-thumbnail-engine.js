@@ -1424,14 +1424,43 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   return tl.wikiImages;
 }
 
+async function generateWithLocalGpu(prompt, sizeRatio = '16:9') {
+  const dims = sizeRatio === '9:16' ? [768, 1344] : sizeRatio === '1:1' ? [1024, 1024] : sizeRatio === '4:5' ? [896, 1120] : [1344, 768];
+  try {
+    const res = await fetchWithTimeout('http://127.0.0.1:7860/sdapi/v1/txt2img', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: String(prompt || '').slice(0, 1400),
+        negative_prompt: 'blurry, low quality, watermark, deformed, extra fingers, bad anatomy',
+        width: dims[0],
+        height: dims[1],
+        steps: 20,
+        cfg_scale: 6.5
+      })
+    }, 90000);
+    if (!res.ok) return '';
+    const data = await res.json().catch(() => ({}));
+    const b64 = data?.images?.[0];
+    return b64 ? `data:image/png;base64,${b64}` : '';
+  } catch (e) {
+    return '';
+  }
+}
+
 async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl, counterHint = '' }) {
   const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
   const activeSub = fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0];
   const intentObj = getEffectiveThumbIntent(topicTitle, sourceFacts, tl);
+  const hostPick = typeof getThumbHostPick === 'function' ? getThumbHostPick(tl) : { photo: tl.hostPhoto, tag: 'auto' };
+  const hasHost = Boolean(hostPick?.photo || tl.hostPhoto);
+  const selectedFontName = typeof getThumbFontName === 'function' ? getThumbFontName(tl) : (tl.selectedFont || 'auto');
+  const selectedRefObj = (typeof REF_THUMB_LIBRARY !== 'undefined' && tl.refId) ? REF_THUMB_LIBRARY.find(r => r.id === tl.refId) : null;
+  const wikiTitles = (tl.selectedWikiUrls || []).map(u => (tl.wikiImages || []).find(w => w.url === u)?.title || u.split('/').pop()).filter(Boolean);
   const rawPhotoInput = `${topicTitle} ${sourceFacts.slice(0, 400)}`.trim();
   const fallbackQuery = extractWikiSearchKeywords(rawPhotoInput, tl.photoCategory || 'all');
 
-  // Run 6-Concept/Hook AI + Smart Non-Copyright Photo Fetcher in parallel
+  // Run 6-Concept/Hook AI + Smart Non-Copyright Photo Fetcher (only if user hasn't already selected web photos)
   const [aiRes] = await Promise.all([
     runMasterAI({
       taskType: 'reasoning',
@@ -1455,9 +1484,18 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
 }
 STRICT RULES:
 0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number.
-1. "concepts" MUST have EXACTLY 6 distinct items covering diverse ${fmtObj.name} angles (${fmtObj.subStyles.slice(0, 6).map(s => s.name).join(', ')}).
-2. "hooks" MUST be **2–4 words TOTAL** (e.g. "4500 साल | DNA सच!" or "1 सवाल | जवाब गायब!"). NEVER use clichés like "असली सच", "सबसे बड़ा रहस्य", "99% लोग", "पूरा विश्लेषण".`,
-      userPrompt: `Title: ${topicTitle}\nFormat: ${fmtObj.name} (${activeSub.name})\nIntent: ${intentObj.label} (${intentObj.rule})\nNiche: ${cls.niche}\nAvailable photos: creator=${tl.hostPhoto ? 'yes' : 'NO'}, second person=${tl.opponentPhoto ? 'yes' : 'NO'}, evidence photos=${(tl.selectedWikiUrls || []).length}. Concepts must be possible with these photos — never require a face that is not available.\n${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sourceFacts.slice(0, 2800)}`,
+1. USER SELECTION LOCK: Strictly respect the user's chosen Format, Sub-Style, Design Reference, Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected!
+2. "concepts" MUST have EXACTLY 6 distinct items covering diverse ${fmtObj.name} angles (${fmtObj.subStyles.slice(0, 6).map(s => s.name).join(', ')}).
+3. "hooks" MUST be **2–4 words TOTAL** (e.g. "4500 साल | DNA सच!" or "1 सवाल | जवाब गायब!"). NEVER use clichés like "असली सच", "सबसे बड़ा रहस्य", "99% लोग", "पूरा विश्लेषण".`,
+      userPrompt: `Title: ${topicTitle}
+Size Ratio: ${tl.sizeRatio || '16:9'} | Line Mode: ${tl.lineMode || '2line'}
+Format: ${fmtObj.name} | Sub-Style: ${activeSub.name} (${activeSub.blueprint || ''})
+Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${tl.mood || 'auto'} | Pattern: ${tl.patternOverride || 'auto'}
+Brand Font: ${selectedFontName}
+Design Reference: ${selectedRefObj ? `${selectedRefObj.name} (${selectedRefObj.style || selectedRefObj.note || ''})` : 'Auto Best'}
+Niche: ${cls.niche}
+Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (tl.debatePhotoMode === 'my_plus_ai' && tl.opponentAiPrompt ? `AI (${tl.opponentAiPrompt})` : 'NO')}, attached_internet_photos=${(tl.selectedWikiUrls || []).length}${wikiTitles.length ? ` [${wikiTitles.slice(0, 5).join(', ')}]` : ''}.
+${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sourceFacts.slice(0, 2800)}`,
       demoFallbackFn: () => JSON.stringify({
         curiosityQuestion: `${topicTitle} का असली प्रमाण क्या है?`,
         bestVisualAnchor: activeSub.blueprint,
@@ -1465,7 +1503,7 @@ STRICT RULES:
         concepts: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj)
       })
     }),
-    smartAutoFetchBestWebPhotos(topicTitle, sourceFacts, tl).catch(() => [])
+    (tl.selectedWikiUrls && tl.selectedWikiUrls.length) ? Promise.resolve(tl.selectedWikiUrls) : smartAutoFetchBestWebPhotos(topicTitle, sourceFacts, tl).catch(() => [])
   ]);
 
   const bannedCliche = /(क्या है असली सच|असली सच\?|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;

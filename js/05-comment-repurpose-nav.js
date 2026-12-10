@@ -1196,8 +1196,142 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
   }
 }
 
-// ============ STAY LOGGED IN (refresh token, like vidIQ) ============
-const YT_OAUTH_SCOPES = 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email';
+// ============ STAY LOGGED IN & UNIFIED GOOGLE ECOSYSTEM SYNC ============
+const GOOGLE_UNIFIED_SCOPES = [
+  'https://www.googleapis.com/auth/youtube.force-ssl',
+  'https://www.googleapis.com/auth/yt-analytics.readonly',
+  'https://www.googleapis.com/auth/drive.appdata',
+  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/webmasters.readonly',
+  'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/userinfo.profile'
+].join(' ');
+const YT_OAUTH_SCOPES = GOOGLE_UNIFIED_SCOPES;
+
+async function fetchGoogleUserProfile(token) {
+  try {
+    const r = await __origFetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!r.ok) return null;
+    const u = await r.json();
+    if (u.email) state.oauth.userEmail = u.email;
+    if (u.name) state.oauth.userName = u.name;
+    if (u.picture) state.oauth.userAvatar = u.picture;
+    if (state.oauth.refreshToken && u.email && typeof SYNC_AUTH_KEY === 'string') {
+      try {
+        localStorage.setItem(SYNC_AUTH_KEY, JSON.stringify({
+          em: venc(u.email, 'sync_em'),
+          rt: venc(state.oauth.refreshToken, 'sync_rt')
+        }));
+      } catch (e) {}
+    }
+    return u;
+  } catch (e) { return null; }
+}
+
+async function syncGoogleDriveData(token) {
+  if (!state.googleServices) state.googleServices = {};
+  try {
+    if (typeof SYNC_TOK === 'object') {
+      SYNC_TOK.at = token;
+      SYNC_TOK.exp = state.oauth.tokenExpiresAt || (Date.now() + 3500 * 1000);
+    }
+    if (typeof cloudSyncPull === 'function') {
+      await cloudSyncPull({ silent: true }).catch(() => {});
+    }
+    const r = await __origFetch('https://www.googleapis.com/drive/v3/files?pageSize=12&orderBy=modifiedTime%20desc&fields=files(id,name,mimeType,modifiedTime,webViewLink)', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (r.ok) {
+      const j = await r.json();
+      state.googleServices.driveFiles = (j.files || []).slice(0, 12);
+      state.googleServices.driveStatus = 'active';
+      addLog('Google Drive', `Drive active — ${state.googleServices.driveFiles.length} recent files indexed + AppData Sync live.`, 'emerald');
+    } else {
+      const txt = await r.text().catch(() => '');
+      state.googleServices.driveStatus = /accessNotConfigured|disabled/i.test(txt) ? 'needs_api' : 'limited';
+    }
+  } catch (e) {
+    state.googleServices.driveStatus = 'error';
+  }
+}
+
+async function syncSearchConsoleData(token) {
+  if (!state.googleServices) state.googleServices = {};
+  try {
+    const sRes = await __origFetch('https://www.googleapis.com/webmasters/v3/sites', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!sRes.ok) {
+      const txt = await sRes.text().catch(() => '');
+      state.googleServices.searchConsoleStatus = /accessNotConfigured|disabled/i.test(txt) ? 'needs_api' : 'limited';
+      return;
+    }
+    const sJson = await sRes.json();
+    const sites = (sJson.siteEntry || []).map(s => ({ siteUrl: s.siteUrl, permissionLevel: s.permissionLevel }));
+    state.googleServices.searchConsoleSites = sites;
+    if (!sites.length) {
+      state.googleServices.searchConsoleStatus = 'no_sites';
+      state.googleServices.searchQueries = [];
+      return;
+    }
+    const primary = sites[0].siteUrl;
+    const endDate = new Date().toISOString().slice(0, 10);
+    const startDate = new Date(Date.now() - 28 * 86400000).toISOString().slice(0, 10);
+    const qRes = await __origFetch(`https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(primary)}/searchAnalytics/query`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ startDate, endDate, dimensions: ['query'], rowLimit: 20 })
+    });
+    if (qRes.ok) {
+      const qJson = await qRes.json();
+      state.googleServices.searchQueries = (qJson.rows || []).map(row => ({
+        query: row.keys?.[0] || '',
+        clicks: row.clicks || 0,
+        impressions: row.impressions || 0,
+        ctr: Number(((row.ctr || 0) * 100).toFixed(1)),
+        position: Number((row.position || 0).toFixed(1))
+      }));
+    }
+    state.googleServices.searchConsoleStatus = 'active';
+    addLog('Search Console', `Connected ${sites.length} site(s), pulled ${(state.googleServices.searchQueries || []).length} top search queries.`, 'emerald');
+  } catch (e) {
+    state.googleServices.searchConsoleStatus = 'error';
+  }
+}
+
+let __unifiedSyncRunning = false;
+async function runUnifiedPostLoginSync(token, { keepCurrentTab = false, silent = false } = {}) {
+  const tok = (token || state.oauth.accessToken || '').trim();
+  if (!tok || __unifiedSyncRunning) return false;
+  __unifiedSyncRunning = true;
+  if (!state.googleServices) state.googleServices = {};
+  try {
+    if (!silent) showToast('🔄 Syncing YouTube, Analytics, Drive & Search Console…');
+    await fetchGoogleUserProfile(tok);
+    const results = await Promise.allSettled([
+      syncChannelWithToken(tok, { keepCurrentTab }),
+      syncGoogleDriveData(tok),
+      syncSearchConsoleData(tok)
+    ]);
+    const ytOk = results[0]?.status === 'fulfilled' && results[0]?.value !== false;
+    state.googleServices.youtubeStatus = ytOk ? 'active' : 'limited';
+    state.googleServices.analyticsStatus = ytOk ? 'active' : 'limited';
+    state.googleServices.lastSyncAt = Date.now();
+    saveState();
+    try { window.SSIRO_AUTH?.onAuthenticated?.('google'); } catch (e) {}
+    try { closeModal(); renderAll(); } catch (e) {}
+    if (!silent) {
+      showToast(ytOk
+        ? '✅ All Google data synced (YouTube, Analytics, Drive & Console)!'
+        : '✅ Google signed in & Drive/Console synced');
+    }
+    return true;
+  } finally {
+    __unifiedSyncRunning = false;
+  }
+}
 function applyFreshAccessToken(accessToken, expiresIn) {
   const expMs = Date.now() + (Math.max(300, Number(expiresIn) || 3500) * 1000);
   state.oauth.accessToken = accessToken;
@@ -1273,11 +1407,11 @@ function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false } = {}) {
         const j = await r.json();
         if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
         if (j.refresh_token) state.oauth.refreshToken = j.refresh_token;
+        state.oauth.authMethod = 'google';
         applyFreshAccessToken(j.access_token, j.expires_in);
-        if (!state.oauth.refreshToken) showToast('Login expired — sign in again', 'info');
+        if (!state.oauth.refreshToken) showToast('Signed in (session active)');
         else showToast('✅ Signed in permanently');
-        if (autoSync || state.videos.length === 0) await syncChannelWithToken(j.access_token, { keepCurrentTab });
-        else { closeModal(); renderAll(); }
+        await runUnifiedPostLoginSync(j.access_token, { keepCurrentTab });
       } catch (e) {
         showToast(`❌ Login: ${e.message || e} — check Client Secret`, 'error');
       }
@@ -1303,7 +1437,7 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
   const needsAccurateResync = !curCh?.typeVerified || curCh.typeVerified < 3;
   const clientConfig = {
     client_id: cid,
-    scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email',
+    scope: GOOGLE_UNIFIED_SCOPES,
     prompt: fastReconnect ? '' : 'select_account consent',
     callback: async (resp) => {
       if (resp && resp.access_token) {
@@ -1312,6 +1446,7 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
         state.oauth.tokenExpiresAt = expMs;
         state.oauth.loggedIn = true;
         state.oauth.connected = true;
+        state.oauth.authMethod = 'google';
         const activeCh = state.savedChannels.find(x => x.id === state.selectedChannel);
         if (activeCh) { activeCh.accessToken = resp.access_token; activeCh.tokenExpiresAt = expMs; }
         const tokIn = document.getElementById('oauthTokenInput');
@@ -1319,13 +1454,14 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
         const mTokIn = document.getElementById('modalOauthTokenIn');
         if (mTokIn) mTokIn.value = resp.access_token;
         saveState();
-        if (autoSync || state.videos.length === 0 || needsAccurateResync) {
-          showToast('Signed in — syncing channel…');
-          await syncChannelWithToken(resp.access_token, { keepCurrentTab });
+        if (autoSync || state.videos.length === 0 || needsAccurateResync || !state.googleServices?.lastSyncAt) {
+          await runUnifiedPostLoginSync(resp.access_token, { keepCurrentTab });
         } else {
+          await fetchGoogleUserProfile(resp.access_token);
+          try { window.SSIRO_AUTH?.onAuthenticated?.('google'); } catch (e) {}
           closeModal();
           renderAll();
-          addLog('YouTube OAuth', `1-Click Reconnected (${activeCh?.title || state.oauth.channelTitle || 'Channel'}) — Quota Saved`, 'emerald');
+          addLog('Google OAuth', `1-Click Reconnected (${activeCh?.title || state.oauth.channelTitle || state.oauth.userEmail || 'Account'})`, 'emerald');
           showToast('✅ Signed in');
         }
       } else {
@@ -1353,10 +1489,14 @@ function logoutYouTubeAccount() {
   state.oauth.tokenExpiresAt = 0;
   state.oauth.connected = false;
   state.oauth.loggedIn = false;
+  state.oauth.authMethod = '';
   (state.savedChannels || []).forEach(ch => { ch.accessToken = ''; ch.tokenExpiresAt = 0; });
+  try { if (typeof SYNC_AUTH_KEY === 'string') localStorage.removeItem(SYNC_AUTH_KEY); } catch (e) {}
+  try { if (typeof SYNC_TOK === 'object') { SYNC_TOK.at = ''; SYNC_TOK.exp = 0; } } catch (e) {}
   saveState();
-  addLog('Security', 'Logged out from YouTube OAuth session (API keys & data kept safe).', 'amber');
-  showToast('Signed out of YouTube only — turn on Google Sign-in (Settings) to lock the app', 'info');
+  addLog('Security', 'Logged out from SSIRO YT OS (all tokens revoked, app locked).', 'amber');
+  try { window.SSIRO_AUTH?.logout?.(); } catch (e) {}
+  showToast('👋 Signed out — Software hidden');
   renderAll();
 }
 
@@ -1369,9 +1509,9 @@ function attemptSilentOAuthRefresh() {
     const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
     const client = google.accounts.oauth2.initTokenClient({
       client_id: cid,
-      scope: 'https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/userinfo.email',
+      scope: GOOGLE_UNIFIED_SCOPES,
       prompt: 'none',
-      hint: curCh?.email || undefined,
+      hint: curCh?.email || state.oauth.userEmail || undefined,
       callback: (resp) => {
         if (resp?.access_token) {
           const expMs = Date.now() + (Math.max(300, Number(resp.expires_in) || 3500) * 1000);
@@ -1818,14 +1958,16 @@ function renderHeaderAndPoolStatus() {
   const isAuthLive = Boolean(state.oauth.connected && state.oauth.accessToken);
   const authDeskBtn = document.getElementById('authHeaderBtn');
   const authMobBtn = document.getElementById('authHeaderBtnMobile');
-  const authIcon = isAuthLive
-    ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>'
-    : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>';
-  const authCls = `inline-flex items-center hdr-icon-btn rounded-xl border transition shrink-0 ${isAuthLive ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-red-50 hover:text-crimson hover:border-red-200' : 'bg-crimson text-white border-crimson hover:bg-red-600'}`;
+  const displayLabel = isAuthLive
+    ? escapeHtml((state.oauth.userEmail || state.oauth.channelTitle || 'Google Live').slice(0, 22))
+    : 'Connect Google';
+  const authCls = `inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border transition whitespace-nowrap shrink-0 ${isAuthLive ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-crimson text-white border-crimson hover:bg-red-600'}`;
   [[authDeskBtn, 'hidden lg:'], [authMobBtn, 'lg:hidden ']].forEach(([btn, vis]) => {
     if (!btn) return;
-    btn.innerHTML = authIcon;
-    btn.title = isAuthLive ? 'Logged in — tap to log out' : 'Log in with YouTube';
+    btn.innerHTML = isAuthLive
+      ? `<span class="w-2 h-2 rounded-full bg-emeraldpro shrink-0"></span><span class="truncate max-w-[130px]">${displayLabel}</span>`
+      : `<span>🔑 ${vis.includes('lg:hidden') ? 'Google' : 'Connect Google'}</span>`;
+    btn.title = isAuthLive ? `Signed in: ${state.oauth.userEmail || state.oauth.channelTitle || 'Google'} (click to manage/sync)` : 'Sign in with Google';
     btn.setAttribute('aria-label', btn.title);
     btn.className = `${vis === 'hidden lg:' ? 'hidden lg:inline-flex' : 'lg:hidden inline-flex'} ${authCls.replace('inline-flex ', '')}`;
   });

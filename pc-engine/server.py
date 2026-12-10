@@ -29,6 +29,78 @@ JOBS_LOCK = threading.Lock()
 PIN_ATTEMPTS = {}  # ip -> {"fails": int, "locked_until": float}
 PIN_LOCK = threading.Lock()
 CACHED_GEMS = []
+OLLAMA_STATE = {"installing": False, "step": "", "error": ""}
+
+
+def find_ollama_bin():
+    b = shutil.which("ollama")
+    if b:
+        return b
+    cand = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
+    return str(cand) if cand.exists() else None
+
+
+def get_ollama_status():
+    exe = find_ollama_bin()
+    models = []
+    running = False
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=1.5) as resp:
+            if resp.status == 200:
+                running = True
+                data = json.loads(resp.read().decode("utf-8"))
+                models = [m.get("name") for m in (data.get("models") or []) if m.get("name")]
+    except Exception:
+        pass
+    return {
+        "installed": bool(exe or running),
+        "running": running,
+        "models": models,
+        "installing": OLLAMA_STATE["installing"],
+        "step": OLLAMA_STATE["step"],
+        "error": OLLAMA_STATE["error"],
+    }
+
+
+def _ollama_install_worker(model_name="qwen2.5:3b"):
+    OLLAMA_STATE.update({"installing": True, "step": "Checking Ollama...", "error": ""})
+    try:
+        exe = find_ollama_bin()
+        if not exe:
+            OLLAMA_STATE["step"] = "Installing Ollama on PC (via winget / official setup)..."
+            ok = False
+            if shutil.which("winget"):
+                r = subprocess.run(
+                    ["winget", "install", "-e", "--id", "Ollama.Ollama", "--accept-package-agreements", "--accept-source-agreements"],
+                    capture_output=True, text=True, timeout=600, creationflags=NO_WIN
+                )
+                ok = (r.returncode == 0)
+            if not ok:
+                setup_path = Path(os.environ.get("TEMP", str(ENGINE_DIR))) / "OllamaSetup.exe"
+                urllib.request.urlretrieve("https://ollama.com/download/OllamaSetup.exe", str(setup_path))
+                subprocess.run([str(setup_path), "/VERYSILENT", "/NORESTART"], check=True, timeout=600, creationflags=NO_WIN)
+            exe = find_ollama_bin() or "ollama"
+
+        st = get_ollama_status()
+        if not st["running"]:
+            OLLAMA_STATE["step"] = "Starting Ollama background server..."
+            subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WIN)
+            for _ in range(15):
+                time.sleep(1)
+                if get_ollama_status()["running"]:
+                    break
+
+        st2 = get_ollama_status()
+        if model_name not in (st2["models"] or []) and not st2["models"]:
+            OLLAMA_STATE["step"] = f"Downloading fast local AI model ({model_name})..."
+            subprocess.run([exe, "pull", model_name], check=True, timeout=1800, creationflags=NO_WIN)
+
+        OLLAMA_STATE["step"] = "Ready"
+    except Exception as e:
+        OLLAMA_STATE["error"] = str(e)
+        OLLAMA_STATE["step"] = "Failed"
+    finally:
+        OLLAMA_STATE["installing"] = False
 
 
 def detect_drive_sync_root():
@@ -843,6 +915,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "version": "4.5",
                 "ota_mode": "Full Auto-Update (UI + Engine)",
             })
+        elif parsed.path == "/api/ollama/status":
+            self._json(get_ollama_status())
         elif parsed.path == "/api/skills":
             self._json({"skills": load_skills()})
         elif parsed.path == "/api/load_drive_plan":
@@ -948,6 +1022,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if not ok:
             self._json({"error": "Unauthorized (send valid X-SSIRO-PIN header)"}, 401)
+            return
+
+        if parsed.path == "/api/ollama/install":
+            if not OLLAMA_STATE["installing"]:
+                threading.Thread(target=_ollama_install_worker, args=("qwen2.5:3b",), daemon=True).start()
+            self._json({"ok": True, **get_ollama_status()})
             return
 
         if parsed.path == "/api/nvidia-proxy":

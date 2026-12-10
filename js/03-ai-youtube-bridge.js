@@ -9,17 +9,50 @@ function pickProviderChain(taskType = 'general', preferredId = 'auto') {
     if (chosen) return [chosen, ...active.filter(p => p.id !== preferredId)];
   }
   const priorityMap = {
-    vision: ['gemini', 'github', 'openai', 'nvidia', 'openrouter', 'groq'],
-    transcript: ['gemini', 'openrouter', 'nvidia', 'github', 'groq', 'openai'],
-    seo: ['groq', 'gemini', 'github', 'nvidia', 'openrouter', 'openai'],
-    reasoning: ['nvidia', 'gemini', 'github', 'openrouter', 'groq', 'openai'],
-    general: ['gemini', 'groq', 'nvidia', 'github', 'openrouter', 'openai']
+    vision: ['gemini', 'github', 'openai', 'nvidia', 'openrouter', 'groq', 'ollama'],
+    transcript: ['gemini', 'openrouter', 'nvidia', 'github', 'groq', 'openai', 'ollama'],
+    seo: ['groq', 'gemini', 'github', 'nvidia', 'openrouter', 'openai', 'ollama'],
+    reasoning: ['nvidia', 'gemini', 'github', 'openrouter', 'groq', 'openai', 'ollama'],
+    general: ['gemini', 'groq', 'nvidia', 'github', 'openrouter', 'openai', 'ollama']
   };
   const order = priorityMap[taskType] || priorityMap.general;
-  return [...active].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  return [...active].sort((a, b) => {
+    const ia = order.indexOf(a.id);
+    const ib = order.indexOf(b.id);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+}
+
+async function detectOllamaOnStartup() {
+  try {
+    const res = await fetchWithTimeout('http://127.0.0.1:11434/api/tags', { method: 'GET' }, 1800);
+    if (!res.ok) { window.__SSIRO_OLLAMA_LIVE = false; return false; }
+    const data = await res.json().catch(() => ({}));
+    const models = (data.models || []).map(m => m.name).filter(Boolean);
+    window.__SSIRO_OLLAMA_LIVE = models.length > 0;
+    const prov = (state.providers || []).find(p => p.id === 'ollama');
+    if (prov) {
+      if (models.length) {
+        const fastPref = ['qwen2.5:3b', 'llama3.2:3b', 'gemma3:4b', 'qwen2.5:7b', 'llama3.1:8b', 'phi3:mini'];
+        prov.model = fastPref.find(x => models.includes(x)) || models[0];
+        prov.status = 'ok';
+      } else {
+        prov.status = 'idle';
+      }
+      try { renderHeaderAndPoolStatus?.(); } catch (e) {}
+    }
+    return window.__SSIRO_OLLAMA_LIVE;
+  } catch (e) {
+    window.__SSIRO_OLLAMA_LIVE = false;
+    return false;
+  }
 }
 
 async function autoDiscoverBestFreeModel(prov) {
+  if (prov.id === 'ollama') {
+    await detectOllamaOnStartup();
+    return prov.model;
+  }
   const key = (prov.apiKey || '').trim();
   if (!key) return prov.model;
   try {
@@ -132,7 +165,7 @@ async function fetchWithTimeout(url, opts = {}, ms = 30000, outerSignal = null) 
 function providerHttpError(msg, status) { const e = new Error(msg); e.status = status; return e; }
 
 async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], images = [], opts = {}) {
-  const key = prov.apiKey.trim();
+  const key = prov.id === 'ollama' ? 'ollama' : (prov.apiKey || '').trim();
   const tMs = opts.timeoutMs || 30000, sig = opts.signal || null;
   const validImgs = (Array.isArray(images) ? images : []).filter(im => im && (im.dataUrl || im.url));
   if (prov.id === 'gemini') {
