@@ -68,6 +68,7 @@ function renderAll() {
   renderSidebarNav();
   renderHeaderAndPoolStatus();
   renderLiveLog();
+  try { renderDesktopStatusBar(); } catch (e) {}
 
   const main = document.getElementById('mainContent');
   const views = {
@@ -3790,7 +3791,85 @@ try {
 } catch (e) { /* ignore invalid hash */ }
 renderAll();
 try { if (document.fonts?.load) ['Khand', 'Anton', 'Bebas Neue', 'Montserrat', 'Noto Sans Devanagari', 'Poppins'].forEach(f => document.fonts.load(`700 48px "${f}"`, 'अआक AB').catch(() => {})); } catch (e) {}
-initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup(); } catch (e) {} try { renderAll(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { renderAll(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
+function renderDesktopStatusBar() {
+  const sbVer = document.getElementById('sbAppVersion');
+  if (sbVer) sbVer.textContent = typeof APP_VERSION === 'string' ? APP_VERSION : 'v115';
+  const sbPc = document.getElementById('sbPcEngine');
+  if (sbPc) {
+    const ok = Boolean(state.pcEngine?.connected);
+    sbPc.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-stone-300'}"></span>PC Engine: ${ok ? 'Connected' : 'Offline'}`;
+  }
+  const sbOl = document.getElementById('sbOllama');
+  if (sbOl) {
+    const ok = Boolean(window.__SSIRO_OLLAMA_LIVE);
+    const m = (state.providers || []).find(p => p.id === 'ollama')?.model || 'Ready';
+    sbOl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-amber-400'}"></span>Ollama: ${ok ? escapeHtml(m) : 'Standby'}`;
+  }
+  const sbDr = document.getElementById('sbDriveSync');
+  if (sbDr) {
+    const ok = Boolean(state.googleServices?.driveStatus === 'active' || (typeof hasSyncAccount === 'function' && hasSyncAccount()));
+    sbDr.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-stone-300'}"></span>Drive Sync: ${ok ? 'Live' : 'Idle'}`;
+  }
+}
+
+function openQuickJumpModal() {
+  openModal('Quick Jump (Ctrl+K)', `
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+      ${AGENT_MODULES.map(m => `
+        <button type="button" data-qjump="${m.id}" class="qjump-btn p-2.5 rounded-xl border border-warmborder bg-[#F7F6F2] hover:border-crimson text-left transition">
+          <div class="text-xs font-bold text-ink truncate">${escapeHtml(m.label)}</div>
+          <div class="text-[10px] text-muted truncate">${escapeHtml(m.sub)}</div>
+        </button>
+      `).join('')}
+    </div>
+  `);
+  document.querySelectorAll('.qjump-btn').forEach(b => {
+    b.addEventListener('click', () => {
+      state.activeTab = b.getAttribute('data-qjump');
+      closeModal();
+      renderAll();
+    });
+  });
+}
+
+document.getElementById('desktopUpdateBtn')?.addEventListener('click', async () => {
+  const btn = document.getElementById('desktopUpdateBtn');
+  if (btn) btn.textContent = 'Updating…';
+  try {
+    const infoRes = await fetch('/__ssiro_desktop/info').catch(() => null);
+    if (infoRes && infoRes.ok) {
+      const upRes = await fetch('/__ssiro_desktop/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const data = await upRes.json().catch(() => ({}));
+      if (data.ok) {
+        showToast(`✅ Updated locally (${data.version}) — reloading…`);
+        return;
+      }
+      throw new Error(data.error || 'Local update failed');
+    }
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.update().catch(() => {})));
+      if (window.caches) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      }
+    }
+    showToast('✅ Refreshing latest version…');
+    setTimeout(() => location.reload(), 400);
+  } catch (e) {
+    if (btn) btn.textContent = '↻ Update Software';
+    showToast(`Update error: ${e.message}`, 'error');
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (!document.documentElement.classList.contains('ssiro-auth-locked')) openQuickJumpModal();
+  }
+});
+
+initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup().then(() => renderDesktopStatusBar()); } catch (e) {} try { renderAll(); renderDesktopStatusBar(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { renderAll(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
   .then(() => { setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });

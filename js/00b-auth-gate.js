@@ -12,6 +12,8 @@
   styleEl.id = 'ssiroAuthGateCss';
   styleEl.textContent = `
     html.ssiro-auth-locked body > header,
+    html.ssiro-auth-locked .ssiro-workspace-shell,
+    html.ssiro-auth-locked #ssiroDesktopStatusBar,
     html.ssiro-auth-locked body > div.max-w-\\[1440px\\],
     html.ssiro-auth-locked #mobileBottomNav,
     html.ssiro-auth-locked #floatingChatFab,

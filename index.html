@@ -20,7 +20,7 @@
 
   <!-- TOP COMMAND BAR -->
   <header class="sticky top-0 z-30 bg-[#F7F6F2]/92 backdrop-blur-md border-b border-warmborder">
-    <div class="max-w-[1440px] mx-auto px-3 sm:px-5 py-2 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+    <div class="max-w-[1440px] lg:max-w-none mx-auto px-3 sm:px-5 py-2 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
       <!-- Row 1: Brand + Essential Status & Theme Toggle (Zero Overlap on Any Mobile Width) -->
       <div class="flex items-center justify-between gap-2 min-w-0">
         <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
@@ -119,7 +119,7 @@
   </aside>
 
   <!-- MAIN WORKSPACE SHELL -->
-  <div class="max-w-[1440px] w-full mx-auto flex-1 flex px-3 sm:px-5 py-4 gap-4 pb-20 lg:pb-6">
+  <div class="ssiro-workspace-shell max-w-[1440px] w-full mx-auto flex-1 flex px-3 sm:px-5 py-4 gap-4 pb-20 lg:pb-6">
 
     <!-- LEFT AGENT SQUAD SIDEBAR (DESKTOP) -->
     <aside class="hidden lg:flex flex-col w-60 shrink-0 gap-3">
@@ -257,7 +257,21 @@
   </div>
 
   <!-- TOAST NOTIFICATION -->
-  <div id="toastContainer" class="ssiro-toast-wrap fixed bottom-16 lg:bottom-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+  <div id="toastContainer" class="ssiro-toast-wrap fixed bottom-16 lg:bottom-10 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- PC DESKTOP STATUS & UPDATE BAR (HIDDEN ON MOBILE) -->
+  <footer id="ssiroDesktopStatusBar" class="hidden lg:flex items-center justify-between px-4 py-1.5 bg-white/95 border-t border-warmborder text-[11px] text-muted select-none">
+    <div class="flex items-center gap-4">
+      <span class="font-bold text-ink">SSIRO YT OS <span id="sbAppVersion" class="text-crimson">v115</span></span>
+      <span id="sbPcEngine" class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-stone-300"></span>PC Engine: Checking…</span>
+      <span id="sbOllama" class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-stone-300"></span>Ollama: Checking…</span>
+      <span id="sbDriveSync" class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-stone-300"></span>Drive Sync: Idle</span>
+    </div>
+    <div class="flex items-center gap-3">
+      <span class="text-[10px] opacity-75">Ctrl+K: Quick Jump</span>
+      <button id="desktopUpdateBtn" type="button" class="px-2.5 py-0.5 rounded-lg bg-ink text-white font-bold text-[10px] hover:bg-zinc-800 transition cursor-pointer">↻ Update Software</button>
+    </div>
+  </footer>
 
   <script defer src="./js/00-lock.js?v=115"></script>
   <script defer src="./js/00b-auth-gate.js?v=115"></script>

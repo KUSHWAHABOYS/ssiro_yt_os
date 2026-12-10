@@ -453,3 +453,40 @@ button, summary, label, select, input[type=checkbox], input[type=radio], [role=b
   #mainContent .photo-cat-pill, #mainContent .expr-pill, #mainContent .pick-concept-pill, #mainContent .debate-mode-btn { padding-top: 8px; padding-bottom: 8px; }
   #mainContent input[type=checkbox], #mainContent input[type=radio] { width: 20px; height: 20px; }
 }
+
+/* ===== PC DESKTOP SOFTWARE SHELL (>= 1024px ONLY — Mobile APK/PWA stays 100% untouched) ===== */
+@media (min-width: 1024px) {
+  body {
+    height: 100vh;
+    overflow: hidden;
+  }
+  .ssiro-workspace-shell {
+    max-width: none !important;
+    width: 100%;
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow: hidden;
+    padding-top: 12px !important;
+    padding-bottom: 12px !important;
+    gap: 14px !important;
+  }
+  .ssiro-workspace-shell > aside {
+    height: 100%;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  #mainContent {
+    height: 100%;
+    overflow-y: auto;
+    padding-right: 6px;
+    padding-bottom: 24px;
+  }
+  #ssiroDesktopStatusBar {
+    flex-shrink: 0;
+  }
+  body.dark-mode #ssiroDesktopStatusBar {
+    background: #121521;
+    border-color: #24293D;
+    color: #94A3B8;
+  }
+}

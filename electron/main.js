@@ -2,11 +2,90 @@ const { app, BrowserWindow, shell } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { execSync } = require('child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const WWW_DIR = path.join(ROOT_DIR, 'www');
-const SERVE_DIR = fs.existsSync(path.join(WWW_DIR, 'index.html')) ? WWW_DIR : ROOT_DIR;
+const DEFAULT_SERVE_DIR = fs.existsSync(path.join(WWW_DIR, 'index.html')) ? WWW_DIR : ROOT_DIR;
 const PREFERRED_PORT = 5050;
+const UPDATE_ITEMS = ['index.html', 'manifest.json', 'sw.js', 'icon-192.png', 'icon-512.png', 'styles', 'js', 'vendor', 'fonts'];
+
+function getLiveDir() {
+  return path.join(app.getPath('userData'), 'app_live');
+}
+
+function getActiveServeDir() {
+  const live = getLiveDir();
+  return fs.existsSync(path.join(live, 'index.html')) ? live : DEFAULT_SERVE_DIR;
+}
+
+function copyDirRecursive(src, dest) {
+  const stat = fs.statSync(src);
+  if (stat.isDirectory()) {
+    fs.mkdirSync(dest, { recursive: true });
+    for (const entry of fs.readdirSync(src)) {
+      copyDirRecursive(path.join(src, entry), path.join(dest, entry));
+    }
+  } else {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(src, dest);
+  }
+}
+
+function applyLocalCodeUpdate(sourceDirOverride = '') {
+  const cfgPath = path.join(app.getPath('userData'), 'update_config.json');
+  let savedDir = '';
+  try { savedDir = JSON.parse(fs.readFileSync(cfgPath, 'utf8')).sourceDir || ''; } catch (e) {}
+  const candidates = [
+    sourceDirOverride,
+    savedDir,
+    'C:\\Users\\rnran\\Desktop\\New folder\\ssiro- os',
+    ROOT_DIR
+  ].filter(Boolean);
+  const srcRoot = candidates.find(d => fs.existsSync(path.join(d, 'index.html')) && fs.existsSync(path.join(d, 'js')));
+  if (!srcRoot) throw new Error('Local source folder not found');
+  try { fs.writeFileSync(cfgPath, JSON.stringify({ sourceDir: srcRoot }, null, 2)); } catch (e) {}
+
+  // Pull latest if it's a git repo and git is installed (non-fatal if offline)
+  try {
+    if (fs.existsSync(path.join(srcRoot, '.git'))) {
+      execSync('git pull --ff-only', { cwd: srcRoot, timeout: 12000, stdio: 'ignore' });
+    }
+  } catch (e) {}
+
+  const liveDir = getLiveDir();
+  // Preserve sealed DEFAULT_OAUTH_CLIENT_ID if already configured
+  let sealedCid = '';
+  try {
+    const curSync = fs.readFileSync(path.join(getActiveServeDir(), 'js', '01-state-sync.js'), 'utf8');
+    const m = curSync.match(/const DEFAULT_OAUTH_CLIENT_ID = '([^']*)';/);
+    if (m && m[1]) sealedCid = m[1];
+  } catch (e) {}
+  if (!sealedCid && fs.existsSync(path.join(srcRoot, '.env.local'))) {
+    const m = fs.readFileSync(path.join(srcRoot, '.env.local'), 'utf8').match(/^SSIRO_OAUTH_CLIENT_ID=(.+)$/m);
+    if (m && m[1].trim()) sealedCid = m[1].trim();
+  }
+
+  fs.mkdirSync(liveDir, { recursive: true });
+  for (const item of UPDATE_ITEMS) {
+    const s = path.join(srcRoot, item);
+    if (fs.existsSync(s)) copyDirRecursive(s, path.join(liveDir, item));
+  }
+  if (sealedCid) {
+    const targetSync = path.join(liveDir, 'js', '01-state-sync.js');
+    if (fs.existsSync(targetSync)) {
+      const txt = fs.readFileSync(targetSync, 'utf8').replace(/const DEFAULT_OAUTH_CLIENT_ID = '[^']*';/, `const DEFAULT_OAUTH_CLIENT_ID = '${sealedCid.replace(/'/g, '')}';`);
+      fs.writeFileSync(targetSync, txt, 'utf8');
+    }
+  }
+  let newVer = app.getVersion();
+  try {
+    const appJs = fs.readFileSync(path.join(liveDir, 'js', '08-app-init.js'), 'utf8');
+    const vm = appJs.match(/const APP_VERSION = '([^']+)';/);
+    if (vm) newVer = vm[1];
+  } catch (e) {}
+  return { ok: true, sourceDir: srcRoot, version: newVer };
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -23,6 +102,7 @@ const MIME_TYPES = {
 };
 
 let serverInstance = null;
+let mainWindow = null;
 
 function isPortListening(port) {
   return new Promise((resolve) => {
@@ -44,18 +124,41 @@ function startStaticServer() {
 
     const server = http.createServer((req, res) => {
       const urlPath = (req.url || '/').split('?')[0];
+      if (urlPath === '/__ssiro_desktop/info') {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ isElectron: true, exeVersion: app.getVersion(), liveOverlay: fs.existsSync(path.join(getLiveDir(), 'index.html')) }));
+      }
+      if (urlPath === '/__ssiro_desktop/update' && req.method === 'POST') {
+        let body = '';
+        req.on('data', c => { body += c; });
+        req.on('end', () => {
+          try {
+            const parsed = body ? JSON.parse(body) : {};
+            const result = applyLocalCodeUpdate(parsed.sourceDir || '');
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(result));
+            setTimeout(() => { try { mainWindow?.webContents.reloadIgnoringCache(); } catch (e) {} }, 400);
+          } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: err.message }));
+          }
+        });
+        return;
+      }
+
+      const activeDir = getActiveServeDir();
       let relPath = decodeURIComponent(urlPath === '/' ? '/index.html' : urlPath);
       const safePath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
-      let filePath = path.join(SERVE_DIR, safePath);
+      let filePath = path.join(activeDir, safePath);
 
-      if (!filePath.startsWith(SERVE_DIR)) {
+      if (!filePath.startsWith(activeDir)) {
         res.writeHead(403);
         return res.end('Forbidden');
       }
 
       fs.stat(filePath, (err, stats) => {
         if (err || !stats.isFile()) {
-          filePath = path.join(SERVE_DIR, 'index.html');
+          filePath = path.join(activeDir, 'index.html');
         }
         const ext = path.extname(filePath).toLowerCase();
         res.writeHead(200, {
@@ -126,6 +229,7 @@ async function createMainWindow() {
     return { action: 'deny' };
   });
 
+  mainWindow = win;
   win.loadURL(appUrl);
 }
 
