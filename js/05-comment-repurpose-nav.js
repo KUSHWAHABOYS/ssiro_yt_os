@@ -1753,73 +1753,77 @@ function openVideoStatusModal(video) {
   };
 
   openModal(`Video Status`, `
-    <div class="space-y-4">
-      <div id="modalThumbPreviewWrap" title="Click thumbnail to run Live AI Vision X-Ray Scan" class="rounded-2xl overflow-hidden bg-zinc-950 border border-warmborder aspect-video w-full flex items-center justify-center relative cursor-pointer group select-none">
-        ${safeThumb
-          ? `<img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-contain transition duration-300 group-hover:scale-[1.01]" />`
-          : `<div class="p-6 text-center text-white font-bold text-sm">${escapeHtml(video.title || '')}</div>`}
-        <div id="modalThumbXrayOverlay" class="${video.thumbAudit ? 'hidden' : ''}">${renderXrayScanOverlayHtml('🔬 X-RAY SCANNING TEXT, FACE & CTR...')}</div>
-        <span class="absolute top-2.5 left-2.5 z-10 text-[11px] font-bold px-2.5 py-1 rounded-lg ${video.type === 'Short' ? 'bg-crimson text-white' : video.type === 'Live' ? 'bg-amberpro text-white' : 'bg-black/80 text-white'}">${escapeHtml(video.type || 'Video')}</span>
-        <span id="modalThumbScanHintPill" class="absolute bottom-2.5 left-2.5 z-10 text-[10px] font-bold px-2.5 py-1 rounded-lg bg-black/80 text-cyan-300 border border-cyan-400/40 backdrop-blur-xs">${video.thumbAudit ? `${video.thumbAudit.score >= 78 ? '✅' : '⚠️'} ${video.thumbAudit.score}/100 • Tap for X-Ray Scan` : '🔬 Tap to X-Ray Scan'}</span>
-        <span class="absolute bottom-2.5 right-2.5 z-10 text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-black/85 text-white">${escapeHtml(video.duration || '0:00')}</span>
-      </div>
-
-      <!-- AI VISION THUMBNAIL INSPECTOR CARD -->
-      <div id="modalThumbAuditBox" class="p-3 rounded-xl border ${video.thumbAudit ? (video.thumbAudit.score >= 78 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200') : 'bg-[#F7F6F2] border-warmborder'}">
-        ${renderModalThumbAuditInner(video.thumbAudit)}
-      </div>
-
-      <div>
-        <div class="text-sm font-extrabold text-ink leading-snug">${escapeHtml(video.title || 'Untitled')}</div>
-        <div class="text-[11px] text-muted mt-1">Published: ${escapeHtml(pubStr)} • Health Score: <strong class="${video.healthScore >= 75 ? 'text-emerald-700' : 'text-crimson'}">${video.healthScore}/100</strong></div>
-      </div>
-
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-          <div class="text-[10px] text-muted">Views</div>
-          <div class="text-sm font-extrabold text-ink">${(video.views || 0).toLocaleString()}</div>
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <div class="lg:col-span-5 space-y-3">
+        <div id="modalThumbPreviewWrap" title="Click thumbnail to run Live AI Vision X-Ray Scan" class="rounded-2xl overflow-hidden bg-zinc-950 border border-warmborder aspect-video w-full flex items-center justify-center relative cursor-pointer group select-none">
+          ${safeThumb
+            ? `<img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(video.title || '')}" class="w-full h-full object-contain transition duration-300 group-hover:scale-[1.01]" />`
+            : `<div class="p-6 text-center text-white font-bold text-sm">${escapeHtml(video.title || '')}</div>`}
+          <div id="modalThumbXrayOverlay" class="${video.thumbAudit ? 'hidden' : ''}">${renderXrayScanOverlayHtml('🔬 X-RAY SCANNING TEXT, FACE & CTR...')}</div>
+          <span class="absolute top-2.5 left-2.5 z-10 text-[11px] font-bold px-2.5 py-1 rounded-lg ${video.type === 'Short' ? 'bg-crimson text-white' : video.type === 'Live' ? 'bg-amberpro text-white' : 'bg-black/80 text-white'}">${escapeHtml(video.type || 'Video')}</span>
+          <span id="modalThumbScanHintPill" class="absolute bottom-2.5 left-2.5 z-10 text-[10px] font-bold px-2.5 py-1 rounded-lg bg-black/80 text-cyan-300 border border-cyan-400/40 backdrop-blur-xs">${video.thumbAudit ? `${video.thumbAudit.score >= 78 ? '✅' : '⚠️'} ${video.thumbAudit.score}/100 • Tap for X-Ray Scan` : '🔬 Tap to X-Ray Scan'}</span>
+          <span class="absolute bottom-2.5 right-2.5 z-10 text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-black/85 text-white">${escapeHtml(video.duration || '0:00')}</span>
         </div>
-        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-          <div class="text-[10px] text-muted">Likes / Comments</div>
-          <div class="text-sm font-extrabold text-ink">${(video.likes || 0).toLocaleString()} / ${(video.commentCount || 0).toLocaleString()}</div>
+
+        <div>
+          <div class="text-sm font-extrabold text-ink leading-snug">${escapeHtml(video.title || 'Untitled')}</div>
+          <div class="text-[11px] text-muted mt-1">Published: ${escapeHtml(pubStr)} • Health Score: <strong class="${video.healthScore >= 75 ? 'text-emerald-700' : 'text-crimson'}">${video.healthScore}/100</strong></div>
         </div>
-        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-          <div class="text-[10px] text-muted">Avg Retention</div>
-          <div class="text-sm font-extrabold text-ink">${video.avgRetention || 0}%</div>
-        </div>
-        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-          <div class="text-[10px] text-muted">CTR</div>
-          <div class="text-sm font-extrabold text-ink">${video.ctrEstimated ? 'Import CSV' : `${video.ctr}%`}</div>
+
+        <div class="grid grid-cols-2 gap-2 text-center">
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <div class="text-[10px] text-muted">Views</div>
+            <div class="text-sm font-extrabold text-ink">${(video.views || 0).toLocaleString()}</div>
+          </div>
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <div class="text-[10px] text-muted">Likes / Comments</div>
+            <div class="text-sm font-extrabold text-ink">${(video.likes || 0).toLocaleString()} / ${(video.commentCount || 0).toLocaleString()}</div>
+          </div>
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <div class="text-[10px] text-muted">Avg Retention</div>
+            <div class="text-sm font-extrabold text-ink">${video.avgRetention || 0}%</div>
+          </div>
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <div class="text-[10px] text-muted">CTR</div>
+            <div class="text-sm font-extrabold text-ink">${video.ctrEstimated ? 'Import CSV' : `${video.ctr}%`}</div>
+          </div>
         </div>
       </div>
 
-      <div class="p-3 rounded-xl border ${win.tone === 'emerald' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : win.tone === 'amber' ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-red-50 border-red-200 text-crimson'} text-xs space-y-1">
-        <div class="font-bold">${escapeHtml(win.badge)}</div>
-        <div>${escapeHtml(win.reason)}</div>
-      </div>
+      <div class="lg:col-span-7 space-y-3">
+        <!-- AI VISION THUMBNAIL INSPECTOR CARD -->
+        <div id="modalThumbAuditBox" class="p-3 rounded-xl border ${video.thumbAudit ? (video.thumbAudit.score >= 78 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200') : 'bg-[#F7F6F2] border-warmborder'}">
+          ${renderModalThumbAuditInner(video.thumbAudit)}
+        </div>
 
-      <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-ink">VidIQ SEO Checklist Score</span>
-          <span class="text-xs font-extrabold ${seo.total >= 75 ? 'text-emerald-700' : 'text-crimson'}">${seo.total}/100</span>
+        <div class="p-3 rounded-xl border ${win.tone === 'emerald' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : win.tone === 'amber' ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-red-50 border-red-200 text-crimson'} text-xs space-y-1">
+          <div class="font-bold">${escapeHtml(win.badge)}</div>
+          <div>${escapeHtml(win.reason)}</div>
         </div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-          <div class="p-2 rounded-lg bg-white border border-warmborder">Title: <strong>${seo.titlePts}/25</strong></div>
-          <div class="p-2 rounded-lg bg-white border border-warmborder">Desc/Chap: <strong>${seo.descPts}/25</strong></div>
-          <div class="p-2 rounded-lg bg-white border border-warmborder">Tags (${(video.tags || []).length}): <strong>${seo.tagsPts}/25</strong></div>
-          <div class="p-2 rounded-lg bg-white border border-warmborder">Hashtags: <strong>${seo.hashPts}/25</strong></div>
-        </div>
-        <div class="flex flex-wrap gap-1.5 pt-1">
-          ${(video.issues || []).map(iss => `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-warmborder text-ink">${escapeHtml(iss)}</span>`).join('')}
-        </div>
-      </div>
 
-      <div class="flex flex-wrap gap-2 pt-1">
-        <button id="modalGoXrayBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">📊 Deep Retention X-Ray</button>
-        <button id="modalGoSeoBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">🪄 Fix in SEO Surgeon</button>
-        <button id="modalGoThumbBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">🖼️ Send to Thumbnail Lab</button>
-        <button id="modalGoClipBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">✂️ Live Clipper</button>
-        ${ytLink ? `<a href="${escapeHtml(ytLink)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">▶ Watch on YouTube</a>` : ''}
+        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-ink">VidIQ SEO Checklist Score</span>
+            <span class="text-xs font-extrabold ${seo.total >= 75 ? 'text-emerald-700' : 'text-crimson'}">${seo.total}/100</span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+            <div class="p-2 rounded-lg bg-white border border-warmborder">Title: <strong>${seo.titlePts}/25</strong></div>
+            <div class="p-2 rounded-lg bg-white border border-warmborder">Desc/Chap: <strong>${seo.descPts}/25</strong></div>
+            <div class="p-2 rounded-lg bg-white border border-warmborder">Tags (${(video.tags || []).length}): <strong>${seo.tagsPts}/25</strong></div>
+            <div class="p-2 rounded-lg bg-white border border-warmborder">Hashtags: <strong>${seo.hashPts}/25</strong></div>
+          </div>
+          <div class="flex flex-wrap gap-1.5 pt-1">
+            ${(video.issues || []).map(iss => `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-warmborder text-ink">${escapeHtml(iss)}</span>`).join('')}
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2 pt-1">
+          <button id="modalGoXrayBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">📊 Deep Retention X-Ray</button>
+          <button id="modalGoSeoBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">🪄 Fix in SEO Surgeon</button>
+          <button id="modalGoThumbBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">🖼️ Send to Thumbnail Lab</button>
+          <button id="modalGoClipBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">✂️ Live Clipper</button>
+          ${ytLink ? `<a href="${escapeHtml(ytLink)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">▶ Watch on YouTube</a>` : ''}
+        </div>
       </div>
     </div>
   `);

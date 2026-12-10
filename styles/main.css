@@ -521,6 +521,15 @@ button, summary, label, select, input[type=checkbox], input[type=radio], [role=b
     gap: 14px;
     align-items: stretch;
   }
+  /* Desktop Modals: wide & comfortable on PC while keeping Mobile (<1024px) compact */
+  #modalBox {
+    width: min(92vw, 1120px) !important;
+    max-width: min(92vw, 1120px) !important;
+    max-height: 88vh !important;
+  }
+  #modalBody {
+    padding: 20px 24px !important;
+  }
   body.dark-mode {
     background:
       radial-gradient(900px 420px at 18% 0%, rgba(230, 57, 70, 0.14), transparent 65%),
