@@ -113,7 +113,8 @@
     if (!gate) {
       gate = document.createElement('div');
       gate.id = 'ssiroAuthGate';
-      gate.className = 'fixed inset-0 z-[2147482000] bg-[#F7F6F2] flex items-center justify-center p-4 overflow-y-auto';
+      gate.className = 'fixed inset-0 flex items-center justify-center p-4 overflow-y-auto';
+      gate.style.cssText = 'position:fixed;inset:0;z-index:2147482000;background:#F7F6F2;display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto;';
       document.body.appendChild(gate);
     }
 
@@ -122,24 +123,24 @@
     const hasClientId = Boolean(oauthCfg.clientId);
 
     gate.innerHTML = `
-      <div class="w-full max-w-md bg-white border border-[#E7E5DF] rounded-3xl shadow-2xl p-6 sm:p-7 space-y-5 my-auto">
+      <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 sm:p-7 space-y-5 my-auto" style="border:1px solid #E7E5DF;">
         <!-- Brand Header -->
         <div class="text-center space-y-2">
-          <div class="w-14 h-14 rounded-2xl bg-[#D92D20] text-white mx-auto flex items-center justify-center shadow-md">
+          <div class="w-14 h-14 rounded-2xl text-white mx-auto flex items-center justify-center shadow-md" style="background:#D92D20;">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>
           </div>
           <div>
-            <h1 class="text-xl font-extrabold text-[#18181B] tracking-tight">SSIRO YT OS</h1>
-            <p class="text-xs text-[#71717A] mt-0.5">Sign in to unlock YouTube Studio, Analytics, Drive &amp; Search Console</p>
+            <h1 class="text-xl font-extrabold tracking-tight" style="color:#18181B;">SSIRO YT OS</h1>
+            <p class="text-xs mt-0.5" style="color:#71717A;">Sign in to unlock YouTube Studio, Analytics, Drive &amp; Search Console</p>
           </div>
-          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F7F6F2] border border-[#E7E5DF] text-[10px] font-bold text-[#52525B]">
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold" style="background:#F7F6F2;border:1px solid #E7E5DF;color:#52525B;">
             <span>PC Software</span> • <span>Mobile App</span> • <span>Web</span>
           </div>
         </div>
 
         <!-- 1-Click Google Sign-In -->
         <div class="space-y-2.5">
-          <button id="gateGoogleSignInBtn" type="button" class="w-full py-3 px-4 rounded-2xl bg-[#18181B] hover:bg-black text-white font-bold text-sm flex items-center justify-center gap-2.5 shadow-sm transition cursor-pointer">
+          <button id="gateGoogleSignInBtn" type="button" class="w-full py-3 px-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2.5 shadow-sm transition cursor-pointer" style="background:#18181B;color:#FFFFFF;">
             <svg width="18" height="18" viewBox="0 0 48 48">
               <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.6 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z"/>
               <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
@@ -148,18 +149,18 @@
             </svg>
             <span>Continue with Google</span>
           </button>
-          <p class="text-[11px] text-center text-[#71717A] leading-relaxed">
+          <p class="text-[11px] text-center leading-relaxed" style="color:#71717A;">
             Auto-syncs YouTube, Analytics, Google Drive &amp; Search Console immediately on login.
           </p>
 
-          <details ${hasClientId ? '' : 'open'} class="rounded-2xl bg-[#F7F6F2] border border-[#E7E5DF] px-3 py-2 text-xs">
-            <summary class="cursor-pointer font-semibold text-[#18181B] text-[11px] select-none">
+          <details ${hasClientId ? '' : 'open'} class="rounded-2xl px-3 py-2 text-xs" style="background:#F7F6F2;border:1px solid #E7E5DF;">
+            <summary class="cursor-pointer font-semibold text-[11px] select-none" style="color:#18181B;">
               ${hasClientId ? '⚙️ Google OAuth Client ID (Configured)' : '⚙️ Setup Google OAuth Client ID (First Time)'}
             </summary>
             <div class="mt-2.5 space-y-2">
-              <input id="gateOauthClientId" type="text" value="${(oauthCfg.clientId || '').replace(/"/g, '&quot;')}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-[#E7E5DF] bg-white text-xs focus:outline-none focus:border-[#18181B]" />
-              <input id="gateOauthClientSecret" type="password" value="${(oauthCfg.clientSecret || '').replace(/"/g, '&quot;')}" placeholder="Client Secret (optional — for permanent login)" class="w-full px-3 py-2 rounded-xl border border-[#E7E5DF] bg-white text-xs focus:outline-none focus:border-[#18181B]" />
-              <button id="gateSaveOauthBtn" type="button" class="w-full py-1.5 rounded-xl bg-white border border-[#E7E5DF] hover:border-[#18181B] text-[11px] font-bold text-[#18181B] transition">
+              <input id="gateOauthClientId" type="text" value="${(oauthCfg.clientId || '').replace(/"/g, '&quot;')}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl bg-white text-xs focus:outline-none" style="border:1px solid #E7E5DF;color:#18181B;" />
+              <input id="gateOauthClientSecret" type="password" value="${(oauthCfg.clientSecret || '').replace(/"/g, '&quot;')}" placeholder="Client Secret (optional — for permanent login)" class="w-full px-3 py-2 rounded-xl bg-white text-xs focus:outline-none" style="border:1px solid #E7E5DF;color:#18181B;" />
+              <button id="gateSaveOauthBtn" type="button" class="w-full py-1.5 rounded-xl bg-white text-[11px] font-bold transition cursor-pointer" style="border:1px solid #E7E5DF;color:#18181B;">
                 Save OAuth Config
               </button>
             </div>
@@ -167,32 +168,32 @@
         </div>
 
         <div class="flex items-center gap-3">
-          <div class="h-px bg-[#E7E5DF] flex-1"></div>
-          <span class="text-[10px] font-bold uppercase tracking-wider text-[#71717A]">OR ID &amp; Password</span>
-          <div class="h-px bg-[#E7E5DF] flex-1"></div>
+          <div class="h-px flex-1" style="background:#E7E5DF;"></div>
+          <span class="text-[10px] font-bold uppercase tracking-wider" style="color:#71717A;">OR ID &amp; Password</span>
+          <div class="h-px flex-1" style="background:#E7E5DF;"></div>
         </div>
 
         <!-- ID & Password Login / Setup -->
         <div class="space-y-2.5">
           <div class="flex items-center justify-between">
-            <span id="gateCredTitle" class="text-xs font-bold text-[#18181B]">
+            <span id="gateCredTitle" class="text-xs font-bold" style="color:#18181B;">
               ${creds ? 'Sign in with ID & Password' : 'Create Software ID & Password'}
             </span>
-            ${creds ? `<button id="gateToggleSetupBtn" type="button" class="text-[11px] font-semibold text-[#D92D20] hover:underline">Change / New ID</button>` : ''}
+            ${creds ? `<button id="gateToggleSetupBtn" type="button" class="text-[11px] font-semibold hover:underline" style="color:#D92D20;">Change / New ID</button>` : ''}
           </div>
-          <input id="gateUserIdIn" type="text" autocomplete="username" value="${creds ? (creds.displayId || creds.id || '').replace(/"/g, '&quot;') : ''}" placeholder="User ID or Email (e.g. admin@ssiro.in)" class="w-full px-3 py-2.5 rounded-xl border border-[#E7E5DF] bg-white text-xs focus:outline-none focus:border-[#18181B]" />
+          <input id="gateUserIdIn" type="text" autocomplete="username" value="${creds ? (creds.displayId || creds.id || '').replace(/"/g, '&quot;') : ''}" placeholder="User ID or Email (e.g. admin@ssiro.in)" class="w-full px-3 py-2.5 rounded-xl bg-white text-xs focus:outline-none" style="border:1px solid #E7E5DF;color:#18181B;" />
           <div class="relative">
-            <input id="gateUserPwIn" type="password" autocomplete="current-password" placeholder="Password (min 4 chars)" class="w-full px-3 py-2.5 pr-9 rounded-xl border border-[#E7E5DF] bg-white text-xs focus:outline-none focus:border-[#18181B]" />
+            <input id="gateUserPwIn" type="password" autocomplete="current-password" placeholder="Password (min 4 chars)" class="w-full px-3 py-2.5 pr-9 rounded-xl bg-white text-xs focus:outline-none" style="border:1px solid #E7E5DF;color:#18181B;" />
             <button id="gatePwEyeBtn" type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs opacity-60 hover:opacity-100" title="Show/Hide Password">👁</button>
           </div>
-          <div id="gateErrBox" class="text-[11px] font-semibold text-[#D92D20] min-h-[16px]"></div>
-          <button id="gateCredSubmitBtn" type="button" class="w-full py-2.5 rounded-2xl bg-[#D92D20] hover:bg-red-700 text-white font-bold text-xs shadow-sm transition cursor-pointer">
+          <div id="gateErrBox" class="text-[11px] font-semibold min-h-[16px]" style="color:#D92D20;"></div>
+          <button id="gateCredSubmitBtn" type="button" class="w-full py-2.5 rounded-2xl font-bold text-xs shadow-sm transition cursor-pointer" style="background:#D92D20;color:#FFFFFF;">
             ${creds ? 'Unlock Software' : 'Save ID & Unlock Software'}
           </button>
         </div>
 
         <div class="pt-1 text-center">
-          <button id="gateResetDeviceBtn" type="button" class="text-[11px] text-[#71717A] hover:text-[#D92D20] transition">
+          <button id="gateResetDeviceBtn" type="button" class="text-[11px] transition" style="color:#71717A;">
             Forgot Password? Reset Local Device
           </button>
         </div>
