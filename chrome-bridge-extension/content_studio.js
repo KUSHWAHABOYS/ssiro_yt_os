@@ -13,7 +13,7 @@
     try {
       chrome.storage.local.get(['ssiro_returned_thumbs'], (res) => {
         if (!isExtensionAlive() || chrome.runtime.lastError) return;
-        const thumbs = Array.isArray(res?.ssiro_returned_thumbs) ? res.ssiro_returned_thumbs : [];
+        const thumbs = (Array.isArray(res?.ssiro_returned_thumbs) ? res.ssiro_returned_thumbs : []).slice(-3);
         if (!thumbs.length) return;
         window.postMessage({ type: 'SSIRO_RETURN_THUMBNAILS', images: thumbs, ts: Date.now() }, '*');
         chrome.storage.local.remove(['ssiro_returned_thumbs']);

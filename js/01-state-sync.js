@@ -514,9 +514,10 @@ async function aesDecryptPayload(packed, passphrase) {
 }
 
 function sanitizeImageUrl(url) {
+  if (url && typeof url === 'object') return sanitizeImageUrl(url.dataUrl || url.url || url.src || '');
   const u = String(url || '').trim();
   if (!u) return '';
-  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(u)) return u;
+  if (/^data:image\/(png|jpe?g|webp|gif|avif|bmp);base64,/i.test(u)) return u;
   if (/^https?:\/\/[^\s"'<>]+$/i.test(u) || /^blob:[^\s"'<>]+$/i.test(u)) return u;
   return '';
 }

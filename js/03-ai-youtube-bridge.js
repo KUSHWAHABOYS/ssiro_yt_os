@@ -393,10 +393,18 @@ window.addEventListener('message', (event) => {
   if (event.source !== window || !event.data) return;
   if (event.data.type === 'SSIRO_RETURN_THUMBNAILS' && Array.isArray(event.data.images)) {
     let accepted = 0;
-    event.data.images.slice(0, 3).forEach((img, idx) => {
+    if (!Array.isArray(state.thumbLab.slots)) state.thumbLab.slots = [];
+    event.data.images.slice(0, 3).forEach((img) => {
       const safeUrl = sanitizeImageUrl(img);
-      if (safeUrl) { state.thumbLab.slots[idx] = safeUrl; accepted++; }
+      if (!safeUrl) return;
+      // first empty slot (A, then B, then C); if all full, replace the last
+      let idx = [0, 1, 2].find(i => !sanitizeImageUrl(state.thumbLab.slots[i]));
+      if (idx === undefined) idx = 2;
+      state.thumbLab.slots[idx] = safeUrl;
+      state.thumbLab.winnerSlot = idx;
+      accepted++;
     });
+    try { saveState(); } catch (e) {}
     if (accepted > 0) {
       showToast(`${accepted} thumbnail(s) received`);
       if (state.activeTab === 'thumbnail') renderAll();

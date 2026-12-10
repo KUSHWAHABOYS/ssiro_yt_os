@@ -83,37 +83,60 @@
     } catch (e) { return false; }
   }
 
-  function attachFilesToGemini(editor, files) {
-    if (!files || !files.length) return;
-    const tryAttachInput = () => {
-      const fileInput = document.querySelector('input[type="file"]');
-      if (!fileInput) return false;
-      try {
-        const dt = new DataTransfer();
-        files.forEach(f => dt.items.add(f));
-        fileInput.files = dt.files;
-        fileInput.dispatchEvent(new Event('input', { bubbles: true }));
-        fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-        return true;
-      } catch (e) { return false; }
-    };
-    if (tryAttachInput()) return;
-    // Modern Gemini UI: click the "+" / Upload button so <input type="file"> mounts, then attach; also paste into editor as backup
-    const addBtn = document.querySelector('button[aria-label*="Add files"], button[aria-label*="Upload"], button[data-test-id="add-files-button"], button[aria-label*="फ़ाइल"]');
-    if (addBtn) {
-      try { addBtn.click(); } catch (e) {}
-      setTimeout(() => { if (tryAttachInput()) return; }, 350);
-    }
-    files.forEach((f, idx) => {
-      setTimeout(() => {
-        const ed = findGeminiEditor() || editor;
-        if (!ed) return;
-        const dt = new DataTransfer();
-        dt.items.add(f);
-        ed.focus();
-        ed.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
-      }, 300 + idx * 450);
+  
+  // ---- SSIRO v3.4 robust attach helpers ----
+  function ssiroPickFileInput() {
+    const all = Array.from(document.querySelectorAll('input[type="file"]')).filter(i => !i.disabled && !i.webkitdirectory && !i.hasAttribute('webkitdirectory'));
+    return all.find(i => /image/i.test(i.accept || '')) || all.find(i => !i.accept) || all[0] || null;
+  }
+  function ssiroAttachCount() {
+    let n = document.querySelectorAll('img[src^="blob:"], [alt*="ssiro_ref_"], [aria-label*="ssiro_ref_"], [title*="ssiro_ref_"]').length;
+    n += (document.body.innerText.match(/ssiro_ref_|brand_font_/g) || []).length;
+    return n;
+  }
+  function ssiroSetInput(input, files) {
+    const dt = new DataTransfer();
+    files.forEach(f => dt.items.add(f));
+    input.files = dt.files;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function ssiroDrop(target, files) {
+    const dt = new DataTransfer();
+    files.forEach(f => dt.items.add(f));
+    ['dragenter', 'dragover', 'drop'].forEach(type => {
+      target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
     });
+  }
+  function ssiroPaste(target, files) {
+    files.forEach((f, idx) => setTimeout(() => {
+      const dt = new DataTransfer();
+      dt.items.add(f);
+      target.focus();
+      target.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
+    }, idx * 400));
+  }
+  function ssiroAttachRobust(findEditor, editor, files) {
+    if (!files || !files.length) return 0;
+    const base = ssiroAttachCount();
+    const input = ssiroPickFileInput();
+    if (input) { try { ssiroSetInput(input, files); } catch (e) {} }
+    setTimeout(() => {
+      if (ssiroAttachCount() > base) return;
+      const ed = findEditor() || editor;
+      if (!ed) return;
+      const zone = ed.closest('form') || ed.parentElement || ed;
+      try { ssiroDrop(zone, files); } catch (e) {}
+      setTimeout(() => {
+        if (ssiroAttachCount() > base) return;
+        try { ssiroPaste(ed, files); } catch (e) {}
+      }, 1500);
+    }, 1800);
+    return files.length;
+  }
+
+  function attachFilesToGemini(editor, files) {
+    return ssiroAttachRobust(findGeminiEditor, editor, files);
   }
 
   function findGeminiSendBtn() {
@@ -153,24 +176,39 @@
   }
 
   async function captureImgToDataUrl(imgEl) {
+    const reencode = (d) => new Promise((res) => {
+      if (!/^data:image\//.test(d || '')) return res('');
+      const im = new Image();
+      im.onload = () => {
+        try {
+          const sc = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight));
+          const c = document.createElement('canvas');
+          c.width = Math.round(im.naturalWidth * sc); c.height = Math.round(im.naturalHeight * sc);
+          c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+          res(c.toDataURL('image/jpeg', 0.9));
+        } catch (e) { res(d); }
+      };
+      im.onerror = () => res(d);
+      im.src = d;
+    });
+    const url = imgEl.currentSrc || imgEl.src;
     try {
       const c = document.createElement('canvas');
-      const scale = Math.min(1, 1280 / Math.max(imgEl.naturalWidth || 1280, imgEl.naturalHeight || 720));
-      c.width = Math.round((imgEl.naturalWidth || 1280) * scale);
-      c.height = Math.round((imgEl.naturalHeight || 720) * scale);
-      c.getContext('2d').drawImage(imgEl, 0, 0, c.width, c.height);
-      return c.toDataURL('image/jpeg', 0.88);
-    } catch (e) {
-      try {
-        const resp = await fetch(imgEl.src);
-        const blob = await resp.blob();
-        return await new Promise((res) => {
-          const r = new FileReader();
-          r.onload = () => res(String(r.result || ''));
-          r.readAsDataURL(blob);
-        });
-      } catch (err) { return ''; }
-    }
+      c.width = imgEl.naturalWidth || 1280; c.height = imgEl.naturalHeight || 720;
+      c.getContext('2d').drawImage(imgEl, 0, 0);
+      const d = c.toDataURL('image/jpeg', 0.9);
+      if (d.length > 2000) return await reencode(d);
+    } catch (e) {}
+    try {
+      const blob = await (await fetch(url, { credentials: 'include' })).blob();
+      const d = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result || '')); r.readAsDataURL(blob); });
+      const out = await reencode(d); if (out) return out;
+    } catch (e) {}
+    try {
+      const resp = await new Promise((res) => chrome.runtime.sendMessage({ type: 'SSIRO_FETCH_IMG', url }, res));
+      if (resp?.ok) { const out = await reencode(resp.dataUrl); if (out) return out; }
+    } catch (e) {}
+    return '';
   }
 
   function pushThumbToStudio(label, dataUrl) {
@@ -226,7 +264,7 @@
     showBridgeBadge(`⚡ SSIRO Batch ${q.index + 1}/${q.prompts.length} (${files.length} photos)...`, false);
     insertTextClean(editor, item.text);
     attachFilesToGemini(editor, files);
-    const sendDelay = files.length ? (files.length * 450 + 1100) : 600;
+    const sendDelay = files.length ? (files.length * 800 + 4500) : 600;
     setTimeout(() => {
       waitAndClickSend(item.text, 40, () => {
         let polls = 0;
@@ -269,7 +307,7 @@
     showBridgeBadge(`⚡ SSIRO: Inserting prompt & ${validFiles.length} photos...`, false);
     insertTextClean(editor, prompt);
     attachFilesToGemini(editor, validFiles);
-    const sendDelay = validFiles.length ? (validFiles.length * 450 + 1100) : 550;
+    const sendDelay = validFiles.length ? (validFiles.length * 800 + 4500) : 550;
     setTimeout(() => waitAndClickSend(prompt, 40), sendDelay);
   }
 

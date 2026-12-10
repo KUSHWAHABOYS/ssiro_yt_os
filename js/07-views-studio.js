@@ -906,6 +906,15 @@ function renderThumbnailView() {
       `}
     </div>
 
+    <!-- AI AUTO-SETUP -->
+    <div id="thumbAutoSetupCard" class="bento-card p-3.5 space-y-2 border border-crimson/30">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs font-bold text-ink">🤖 AI Auto-Setup <span class="font-normal text-muted text-[10px]">Summary → Format → Design Ref (search) → Face pose → Internet photos → Hooks &amp; Concepts</span></span>
+        <button type="button" id="thumbAutoSetupBtn" class="px-4 py-2 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white shadow-sm">🤖 AI Auto-Setup</button>
+      </div>
+      ${tl.aiSummary ? `<div class="text-[11px] text-ink bg-[#F7F6F2] border border-warmborder rounded-xl p-2.5 leading-relaxed">📝 ${escapeHtml(tl.aiSummary)}</div>` : ''}
+    </div>
+
     <!-- STEP 2: FORMAT, SUB-STYLE & INTENT (ALWAYS OPEN BELOW TOPIC) -->
     <div id="thumbFormatSection" class="bento-card p-4 sm:p-5 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1120,6 +1129,14 @@ function renderThumbnailView() {
       ` : ''}
       </div>
     </details>
+
+    ${tl.concepts?.length ? `
+    <div id="thumbConceptStrip" class="bento-card p-3.5 space-y-2">
+      <div class="text-[11px] font-extrabold text-ink uppercase tracking-wider">Hook &amp; Concept — एक चुनें, फिर नीचे Run AI &amp; Build</div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+        ${tl.concepts.slice(0, 6).map((c, i) => `<button type="button" data-pick-concept="${i}" class="pick-concept-pill text-left px-2.5 py-2 rounded-xl border transition ${i === (tl.selectedConceptIdx || 0) ? 'bg-crimson text-white border-crimson' : 'bg-white border-warmborder text-ink hover:border-crimson'}"><div class="text-[10px] font-bold opacity-80">Concept ${i + 1}</div><div class="text-[11px] font-bold">${escapeHtml(c.hookHindi || '')}</div><div class="text-[10px] opacity-80 line-clamp-2">${escapeHtml(c.title || '')}</div></button>`).join('')}
+      </div>
+    </div>` : ''}
 
     <!-- STEP 6: RUN AI (FINAL STEP AFTER ALL SELECTIONS ARE LOCKED) -->
     <div id="thumbRunAiSection" class="bento-card p-4 sm:p-5 border-2 border-crimson/30 bg-gradient-to-br from-white to-red-50/30 space-y-3">

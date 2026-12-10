@@ -1696,7 +1696,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   const tlSize = document.getElementById('thumbSizeSel');
   if (tlSize) tlSize.addEventListener('change', e => { state.thumbLab.sizeRatio = e.target.value; rebuildThumbVariantsIfReady(); renderAll(); });
   const tlTitleIn = document.getElementById('tlManualTitleInput');
-  if (tlTitleIn) tlTitleIn.addEventListener('input', e => { state.thumbLab.manualTitle = e.target.value; });
+  if (tlTitleIn) tlTitleIn.addEventListener('input', e => { state.thumbLab.manualTitle = e.target.value; state.thumbLab.autoSetupDone = false; });
   const tlBriefIn = document.getElementById('tlTopicBriefIn');
   if (tlBriefIn) tlBriefIn.addEventListener('input', e => { state.thumbLab.docText = e.target.value; });
   const tlDocPrev = document.getElementById('tlDocTextPreview');
@@ -1949,12 +1949,77 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     });
   });
 
+  // ===== AI Auto-Setup: summary -> format -> design ref search -> face pose -> internet photos -> concepts/hooks =====
+  const autoSetupBtn = document.getElementById('thumbAutoSetupBtn');
+  if (autoSetupBtn) autoSetupBtn.addEventListener('click', () => withButtonLoading(autoSetupBtn, 'AI सेटअप चल रहा है...', async () => {
+    let ctx = getActiveThumbContext();
+    const tl = ctx.tl;
+    if (!ctx.topicTitle && !ctx.sourceFacts) { showToast('पहले Title / PDF / Video चुनें', 'error'); return; }
+    const fmts = Object.values(YT_THUMB_FORMATS_DB);
+    let plan = {};
+    try {
+      const res = await runMasterAI({
+        taskType: 'reasoning',
+        systemPrompt: 'Return STRICT JSON ONLY: {"summary":"2-3 sentence Hindi description of what this video is about (only facts present in the title/material)","format":"<one id from the list>","intent":"exposing|shock|tribute|debate|documentary","expression":"shock|confident|curious|smile|serious","photoQuery":"English 3-6 word query to find reliable free photos of the exact subject (person / statue / book / temple / inscription / place)","refQuery":"short Hindi or English YouTube search keywords to find high-performing thumbnails on this exact topic"}. Formats: ' + fmts.map(f => `${f.id} = ${f.name} (${f.shortDesc || ''})`).join('; '),
+        userPrompt: `Title: ${ctx.topicTitle}\nMaterial: ${String(ctx.sourceFacts || '').slice(0, 1500)}`,
+        demoFallbackFn: () => '{}'
+      });
+      const p = extractJsonFromAI(res.text);
+      if (p && typeof p === 'object') plan = p;
+    } catch (e) {}
+    // 1. summary / description
+    if (plan.summary) {
+      tl.aiSummary = String(plan.summary).trim();
+      if (tl.inputMode !== 'doc' || !tl.docText) tl.docText = tl.aiSummary;
+    }
+    // 2. format + intent + face expression
+    const fm = fmts.find(f => f.id === plan.format);
+    if (fm) { tl.formatId = fm.id; tl.subStyleId = fm.subStyles?.[0]?.id || tl.subStyleId; }
+    if (['exposing', 'shock', 'tribute', 'debate', 'documentary'].includes(plan.intent)) tl.intent = plan.intent;
+    if (plan.expression && THUMB_BANK_TAGS[plan.expression]) { tl.expressionOverride = plan.expression; tl.pinnedKey = ''; tl.repick = 0; }
+    saveState();
+    // 3. design reference: real YouTube search, then auto-pick
+    if (tl.refId !== 'none') {
+      tl.refId = 'auto';
+      try { await findTopicViralRefs(plan.refQuery || ctx.topicTitle, { max: 4, silent: true }); } catch (e) {}
+      if (plan.refQuery && plan.refQuery !== ctx.topicTitle) { try { await findTopicViralRefs(ctx.topicTitle, { max: 2, silent: true }); } catch (e) {} }
+    }
+    // 4. internet photos from the AI-understood subject
+    tl.selectedWikiUrls = [];
+    tl.wikiQuery = plan.photoQuery || tl.wikiQuery || '';
+    try { await smartAutoFetchBestWebPhotos(ctx.topicTitle, tl.aiSummary || ctx.sourceFacts, tl, plan.photoQuery || ''); } catch (e) {}
+    // 5. hooks + 6 concepts using all of the above
+    ctx = getActiveThumbContext();
+    await generateThumbConceptsAndVariantsCore({ topicTitle: ctx.topicTitle, sourceFacts: ctx.sourceFacts, cls: ctx.cls, tl });
+    if (Array.isArray(tl.hooksPreview) && tl.hooksPreview.length) {
+      let bi = 0, bs = -1;
+      tl.hooksPreview.forEach((h, i) => { const s = Number(h?.score || 0); if (s > bs) { bs = s; bi = i; } });
+      tl.lockedHookIdx = bi; tl.customLockedHook = '';
+    }
+    tl.selectedConceptIdx = 0;
+    tl.autoSetupDone = true;
+    rebuildThumbVariantsIfReady();
+    saveState();
+    showToast(`✅ Auto-Setup पूरा: ${tl.concepts?.length || 0} concepts, ${tl.selectedWikiUrls?.length || 0} photos — Concept चुनकर Run AI दबाएँ`);
+    renderAll();
+  }));
+
   // Main Agentic 6-Concept + Cliché-Free Hook + Wikimedia Pipeline
   const runTlBtn = document.getElementById('runAgentThumbPipelineBtn');
   if (runTlBtn) runTlBtn.addEventListener('click', () => withButtonLoading(runTlBtn, 'Building 6 Concepts...', async () => {
     const { tl, topicTitle, sourceFacts, cls } = getActiveThumbContext();
     if (!topicTitle && !sourceFacts) {
       showToast('Enter a title or add a document', 'error');
+      return;
+    }
+    if (tl.autoSetupDone && tl.concepts?.length) {
+      // Concept already chosen above: write the prompt exactly from the current selections (no re-roll)
+      tl.generatedImages = {};
+      rebuildThumbVariantsIfReady();
+      saveState();
+      showToast(`✅ Prompt तैयार — Concept ${(tl.selectedConceptIdx || 0) + 1} के हिसाब से। अब ChatGPT/Gemini बटन से भेजें`);
+      renderAll();
+      setTimeout(() => document.querySelector('[data-bridge-var^="chatgpt:"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
       return;
     }
     const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
@@ -2421,9 +2486,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const idx = Number(inp.getAttribute('data-slot-upload'));
       const f = e.target.files?.[0];
       if (!f) return;
-      const r = new FileReader();
-      r.onload = ev => { state.thumbLab.slots[idx] = ev.target.result; state.thumbLab.winnerSlot = idx; state.thumbLab.arenaReview = null; showToast(`Slot ${['A','B','C'][idx]} thumbnail loaded!`); renderAll(); };
-      r.readAsDataURL(f);
+      compressImageFile(f, 1600, 0.9).then(d => { state.thumbLab.slots[idx] = d; state.thumbLab.winnerSlot = idx; state.thumbLab.arenaReview = null; try { saveState(); } catch (e) {} showToast(`Slot ${['A','B','C'][idx]} thumbnail loaded!`); renderAll(); }).catch(err => showToast('Image load failed: ' + err.message, 'error'));
+      inp.value = '';
     });
   });
   document.getElementById('thumbTextModeSel')?.addEventListener('change', (e) => {
