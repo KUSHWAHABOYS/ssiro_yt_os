@@ -1372,9 +1372,40 @@ function refreshAccessTokenNow() {
   })();
   return __rtPromise;
 }
+let __silentBusy = null, __silentFailAt = 0;
+// Silent Google re-auth (no popup, no account chooser) for logins without a refresh token
+function silentGoogleReauth() {
+  if (__silentBusy) return __silentBusy;
+  const o = state.oauth;
+  if (!window.google?.accounts?.oauth2 || !o.clientId) return Promise.resolve(false);
+  __silentBusy = new Promise((resolve) => {
+    let done = false;
+    const fin = (ok) => { if (done) return; done = true; if (!ok) __silentFailAt = Date.now(); resolve(ok); };
+    try {
+      const curCh = (state.savedChannels || []).find(x => x.id === state.selectedChannel);
+      const hint = curCh?.email || o.userEmail || '';
+      const client = google.accounts.oauth2.initTokenClient({
+        client_id: o.clientId, scope: GOOGLE_UNIFIED_SCOPES, prompt: 'none', ...(hint ? { hint } : {}),
+        callback: (r) => {
+          if (r && r.access_token) { applyFreshAccessToken(r.access_token, r.expires_in); try { renderHeaderAndPoolStatus(); } catch (e) {} fin(true); }
+          else fin(false);
+        },
+        error_callback: () => fin(false)
+      });
+      client.requestAccessToken({ prompt: 'none' });
+    } catch (e) { fin(false); }
+    setTimeout(() => fin(false), 15000);
+  }).finally(() => { setTimeout(() => { __silentBusy = null; }, 0); });
+  return __silentBusy;
+}
 async function ensureFreshToken(force = false) {
   const o = state.oauth;
-  if (!o.refreshToken) return Boolean(o.accessToken);
+  if (!o.refreshToken) {
+    if (!o.clientId || !(o.accessToken || o.tokenExpiresAt)) return Boolean(o.accessToken);
+    if (!force && o.accessToken && Date.now() < (o.tokenExpiresAt || 0) - 2 * 60000) return true;
+    if (!force && Date.now() - __silentFailAt < 600000) return Boolean(o.accessToken);
+    return silentGoogleReauth();
+  }
   if (!force && o.accessToken && Date.now() < (o.tokenExpiresAt || 0) - 5 * 60000) return true;
   return refreshAccessTokenNow();
 }
@@ -1382,7 +1413,7 @@ async function ensureFreshToken(force = false) {
 const __origFetch = window.fetch.bind(window);
 window.fetch = async function (input, init) {
   const url = typeof input === 'string' ? input : (input && input.url) || '';
-  if (!state?.oauth?.refreshToken || !/googleapis\.com\//.test(url) || url.includes('oauth2.googleapis.com/token') || !init?.headers) return __origFetch(input, init);
+  if ((!state?.oauth?.refreshToken && !(state?.oauth?.clientId && state?.oauth?.loggedIn && (state?.oauth?.accessToken || state?.oauth?.tokenExpiresAt))) || !/googleapis\.com\//.test(url) || url.includes('oauth2.googleapis.com/token') || !init?.headers) return __origFetch(input, init);
   const getAuth = (h) => (h instanceof Headers ? h.get('Authorization') : (h.Authorization || h.authorization)) || '';
   const setAuth = (h, v) => { if (h instanceof Headers) { const n = new Headers(h); n.set('Authorization', v); return n; } const n = { ...h }; delete n.authorization; n.Authorization = v; return n; };
   if (!/^Bearer ya29\./.test(getAuth(init.headers))) return __origFetch(input, init);
@@ -2046,3 +2077,92 @@ function moduleHeader(modId, extraRightHtml = '') {
   `;
 }
 
+
+
+// =====================================================================
+// LIVE CHANNEL SYNC: channel changes (thumbnail, title, new upload, views) appear within ~45s
+// + proactive silent token renewal so the user is not asked to sign in again and again
+// =====================================================================
+let __livePollBusy = false, __liveLastPoll = 0, __liveThumbTs = 0, __thumbBust = Date.now();
+function bustYtThumbs(ids) {
+  const idset = ids ? new Set(ids) : null;
+  document.querySelectorAll('img[src*="i.ytimg.com/vi/"]').forEach((im) => {
+    const m = im.src.match(/i\.ytimg\.com\/vi\/([\w-]{11})\//);
+    if (!m || (idset && !idset.has(m[1]))) return;
+    im.src = im.src.split('?')[0] + '?cb=' + __thumbBust;
+  });
+}
+function liveUserIsTyping() {
+  const a = document.activeElement;
+  return Boolean(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable));
+}
+async function liveChannelPoll(force = false) {
+  const o = state.oauth;
+  if (__livePollBusy || !navigator.onLine) return;
+  if (!force && (document.hidden || Date.now() - __liveLastPoll < 20000)) return;
+  if (!(o.accessToken || o.ytApiKey) || typeof ytApiGet !== 'function') return;
+  const vids = (state.videos || []).filter(v => /^[\w-]{11}$/.test(String(v.id || '')));
+  if (!vids.length) return;
+  __livePollBusy = true; __liveLastPoll = Date.now();
+  try {
+    if (o.accessToken) await ensureFreshToken();
+    const first = vids.slice(0, 50);
+    let changed = false;
+    // new uploads on the channel
+    let newIds = [];
+    const chId = vids[0]?.channelId || '';
+    if (/^UC[\w-]{22}$/.test(chId)) {
+      try {
+        const pl = await ytApiGet('playlistItems', { part: 'contentDetails', playlistId: 'UU' + chId.slice(2), maxResults: 10 });
+        const known = new Set(vids.map(v => v.id));
+        newIds = (pl.items || []).map(x => x.contentDetails?.videoId).filter(id => id && !known.has(id));
+      } catch (e) {}
+    }
+    const d = await ytApiGet('videos', { part: 'snippet,statistics', id: first.map(v => v.id).join(',') });
+    const byId = {};
+    (d.items || []).forEach(it => { byId[it.id] = it; });
+    first.forEach((v) => {
+      const it = byId[v.id]; if (!it) return;
+      const t = it.snippet?.title || '';
+      if (t && t !== v.title) { if (!v.optimizedTitle || v.optimizedTitle === v.title) v.optimizedTitle = t; v.title = t; changed = true; }
+      const ds = it.snippet?.description;
+      if (typeof ds === 'string' && ds !== v.description) { if (!v.optimizedDescription || v.optimizedDescription === v.description) v.optimizedDescription = ds; v.description = ds; changed = true; }
+      const vw = parseInt(it.statistics?.viewCount || '0', 10);
+      if (vw && vw !== v.views) { v.views = vw; changed = true; }
+      const lk = parseInt(it.statistics?.likeCount || '0', 10);
+      if (lk && lk !== v.likes) { v.likes = lk; changed = true; }
+      const cm = parseInt(it.statistics?.commentCount || '0', 10);
+      if (cm && cm !== v.commentCount) { v.commentCount = cm; changed = true; }
+    });
+    // thumbnails keep the same URL when changed, so re-fetch them with a fresh cache key every ~2 minutes
+    if (force || Date.now() - __liveThumbTs > 120000) {
+      __liveThumbTs = Date.now(); __thumbBust = Date.now();
+      first.forEach((v) => { if (/i\.ytimg\.com\/vi\//.test(v.thumbUrl || '')) v.thumbUrl = v.thumbUrl.split('?')[0] + '?cb=' + __thumbBust; });
+      bustYtThumbs(first.map(v => v.id));
+      changed = true;
+    }
+    if (newIds.length && o.accessToken && typeof runUnifiedPostLoginSync === 'function') {
+      await runUnifiedPostLoginSync(o.accessToken, { keepCurrentTab: true, silent: true });
+      try { showToast(`🆕 चैनल पर ${newIds.length} नया वीडियो मिला`, 'info'); } catch (e) {}
+    } else if (changed) {
+      saveState();
+      if (!liveUserIsTyping()) { try { renderAll(); } catch (e) {} }
+    }
+  } catch (e) { /* offline / quota: try again next tick */ }
+  finally { __livePollBusy = false; }
+}
+setInterval(() => liveChannelPoll(false), 45000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) liveChannelPoll(false); });
+window.addEventListener('focus', () => liveChannelPoll(false));
+setTimeout(() => liveChannelPoll(true), 6000);
+// renew the Google token silently before it expires (no popup)
+function keepGoogleSessionAlive() {
+  try {
+    const o = state.oauth;
+    if (!o.clientId || o.refreshToken || !o.loggedIn || !(o.accessToken || o.tokenExpiresAt) || !navigator.onLine) return;
+    if ((o.tokenExpiresAt || 0) - Date.now() < 6 * 60000 && Date.now() - __silentFailAt > 600000) silentGoogleReauth();
+  } catch (e) {}
+}
+setInterval(keepGoogleSessionAlive, 60000);
+setTimeout(keepGoogleSessionAlive, 4000);
+setTimeout(keepGoogleSessionAlive, 12000);
