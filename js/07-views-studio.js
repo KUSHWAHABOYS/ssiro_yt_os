@@ -2669,6 +2669,7 @@ function renderAutopilotView() {
           </div>
 ` : `<button id="syncConnectBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">☁ Connect Sync Account</button>`}
           <button id="appLockBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🔒 App Lock: ${window.SSIRO_LOCK?.enabled() ? 'On' : 'Off'}</button>
+          <button id="googleLoginBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🔑 Google Sign-in: ${window.SSIRO_LOGIN?.on() ? 'On' : 'Off'}</button>
         </div>
 
         <details class="text-[11px] text-muted pt-1">
