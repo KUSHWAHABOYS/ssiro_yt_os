@@ -1080,13 +1080,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if parsed.path == "/api/yt_transcript":
             body = self._read_json() or {}
             yt_url = str(body.get("url", "")).strip()
+            groq_key = str(body.get("groq_key", "")).strip()
+            start_sec = max(0, int(body.get("start_sec") or 0))
+            end_sec = max(0, int(body.get("end_sec") or 0))
             if not is_valid_youtube_url(yt_url):
                 self._json({"error": "Invalid YouTube URL"}, 400)
                 return
             tmp_dir = Path(tempfile.mkdtemp(prefix="ssiro_tr_"))
             try:
                 rc, out = run_cmd([
-                    "yt-dlp", "--skip-download", "--write-auto-sub", "--write-sub",
+                    "yt-dlp", "--js-runtimes", "node", "--skip-download",
+                    "--write-auto-sub", "--write-sub",
                     "--sub-lang", "hi,en", "--convert-subs", "srt",
                     "--print", "%(title)s\t%(duration)s", "--no-simulate",
                     "-o", str(tmp_dir / "sub.%(ext)s"), "--", yt_url,
@@ -1102,26 +1106,95 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             duration = 0
                         break
                 srts = sorted(tmp_dir.glob("*.srt"), key=lambda p: (0 if ".hi." in p.name else 1, p.name))
-                if not srts:
-                    self._json({"error": "No Hindi/English subtitles available on this video for transcript fallback."}, 404)
-                    return
-                raw_srt = srts[0].read_text(encoding="utf-8", errors="replace")
                 items = []
-                last_txt = ""
-                for blk in re.split(r"\n\s*\n", raw_srt):
-                    ls = [x.strip() for x in blk.splitlines() if x.strip()]
-                    if len(ls) >= 3 and "-->" in ls[1]:
-                        t0 = ls[1].split("-->")[0].split(",")[0].strip()
-                        txt = re.sub(r"<[^>]+>", "", " ".join(ls[2:])).strip()
-                        if not txt or txt == last_txt:
-                            continue
-                        last_txt = txt
-                        try:
-                            sec = ts_to_sec(t0)
-                        except Exception:
-                            sec = 0
-                        items.append({"t": sec, "tc": t0, "text": txt})
-                self._json({"title": title, "duration": duration, "items": items})
+                if srts:
+                    raw_srt = srts[0].read_text(encoding="utf-8", errors="replace")
+                    last_txt = ""
+                    for blk in re.split(r"\n\s*\n", raw_srt):
+                        ls = [x.strip() for x in blk.splitlines() if x.strip()]
+                        if len(ls) >= 3 and "-->" in ls[1]:
+                            t0 = ls[1].split("-->")[0].split(",")[0].strip()
+                            txt = re.sub(r"<[^>]+>", "", " ".join(ls[2:])).strip()
+                            if not txt or txt == last_txt:
+                                continue
+                            last_txt = txt
+                            try:
+                                sec = ts_to_sec(t0)
+                            except Exception:
+                                sec = 0
+                            items.append({"t": sec, "tc": t0, "text": txt})
+                    self._json({"title": title, "duration": duration, "items": items, "source": "subtitles"})
+                    return
+
+                if not groq_key:
+                    self._json({"error": "YouTube blocked subtitles (429) and no Groq key was provided for audio transcription."}, 404)
+                    return
+
+                # Fallback: download audio & transcribe via Groq Whisper (works even when YouTube blocks subtitles)
+                aud_cmd = [
+                    "yt-dlp", "--js-runtimes", "node", "--no-playlist",
+                    "-f", "ba", "-x", "--audio-format", "mp3", "--audio-quality", "9",
+                ]
+                if end_sec > start_sec:
+                    aud_cmd += ["--download-sections", f"*{start_sec}-{end_sec}"]
+                aud_cmd += ["-o", str(tmp_dir / "aud.%(ext)s"), "--", yt_url]
+                rc_a, out_a = run_cmd(aud_cmd)
+                aud_file = next(tmp_dir.glob("aud.*"), None)
+                if not aud_file or not aud_file.exists():
+                    self._json({"error": f"Audio download failed: {out_a[-200:]}"}, 500)
+                    return
+
+                # Split into 20-min 32kbps mono MP3 chunks (~4.8MB each, well under Groq's 25MB limit)
+                chunk_pat = str(tmp_dir / "chunk_%03d.mp3")
+                run_cmd([
+                    "ffmpeg", "-y", "-i", str(aud_file),
+                    "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k",
+                    "-f", "segment", "-segment_time", "1200", chunk_pat,
+                ])
+                chunks = sorted(tmp_dir.glob("chunk_*.mp3"))
+                if not chunks:
+                    chunks = [aud_file]
+
+                def _fmt_tc(s):
+                    s = max(0, int(s))
+                    h, rem = divmod(s, 3600)
+                    m, x = divmod(rem, 60)
+                    return f"{h}:{m:02d}:{x:02d}" if h else f"{m}:{x:02d}"
+
+                base_offset = start_sec
+                for idx, ch in enumerate(chunks):
+                    boundary = f"----SSIRO{uuid.uuid4().hex}"
+                    ch_bytes = ch.read_bytes()
+                    parts_b = [
+                        f"--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-large-v3-turbo\r\n".encode(),
+                        f"--{boundary}\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\nverbose_json\r\n".encode(),
+                        f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{ch.name}\"\r\nContent-Type: audio/mpeg\r\n\r\n".encode(),
+                        ch_bytes,
+                        f"\r\n--{boundary}--\r\n".encode(),
+                    ]
+                    req = urllib.request.Request(
+                        "https://api.groq.com/openai/v1/audio/transcriptions",
+                        data=b"".join(parts_b),
+                        headers={
+                            "Authorization": f"Bearer {groq_key}",
+                            "Content-Type": f"multipart/form-data; boundary={boundary}",
+                        },
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=120) as resp:
+                        wdata = json.loads(resp.read().decode("utf-8"))
+                    segs = wdata.get("segments") or []
+                    if segs:
+                        for sg in segs:
+                            t_abs = int(base_offset + idx * 1200 + float(sg.get("start") or 0))
+                            txt = str(sg.get("text") or "").strip()
+                            if txt:
+                                items.append({"t": t_abs, "tc": _fmt_tc(t_abs), "text": txt})
+                    elif wdata.get("text"):
+                        t_abs = int(base_offset + idx * 1200)
+                        items.append({"t": t_abs, "tc": _fmt_tc(t_abs), "text": str(wdata["text"]).strip()})
+
+                self._json({"title": title, "duration": duration, "items": items, "source": "groq-whisper"})
             except Exception as ex:
                 self._json({"error": f"Transcript fetch failed: {ex}"}, 500)
             finally:

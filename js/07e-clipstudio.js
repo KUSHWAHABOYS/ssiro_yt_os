@@ -113,18 +113,22 @@ Return STRICT JSON only:
     throw last || new Error('Gemini failed');
   }
 
-  async function fetchTranscriptForAI(url, cache) {
-    if (cache[url]) return cache[url];
+  async function fetchTranscriptForAI(url, a, b, cache) {
+    const cKey = url + ':' + (b > 0 ? `${a}-${b}` : 'full');
+    if (cache[cKey]) return cache[cKey];
+    if (cache[url + ':full']) return cache[url + ':full'];
     if (!(await ensureEngine())) throw Object.assign(new Error('PC Engine is off — start PC Engine to use NVIDIA/Backup AI on YouTube videos.'), { status: 0 });
-    const d = await pc('/api/yt_transcript', { url }, 120000);
-    if (!d?.items?.length) throw new Error('No subtitles found on this video.');
-    cache[url] = d;
+    const groqKey = (state.providers.find(p => p.id === 'groq')?.apiKey || '').trim();
+    const d = await pc('/api/yt_transcript', { url, groq_key: groqKey, start_sec: a || 0, end_sec: b || 0 }, 300000);
+    if (!d?.items?.length) throw new Error('No subtitles/transcript found on this video.');
+    cache[cKey] = d;
+    if (d.source === 'subtitles') cache[url + ':full'] = d;
     return d;
   }
 
   async function multiAiCall(url, a, b, total, cache, pref = 'auto') {
     if (typeof runMasterAI !== 'function') throw new Error('AI manager not loaded');
-    const tr = await fetchTranscriptForAI(url, cache);
+    const tr = await fetchTranscriptForAI(url, a, b, cache);
     const items = b > 0 ? tr.items.filter(x => x.t >= Math.max(0, a - 15) && x.t <= b + 15) : tr.items;
     let lines = (items.length ? items : tr.items).map(x => `[${x.tc}] ${x.text}`);
     let transcript = lines.join('\n');
