@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="./vendor/tailwind.min.css" />
   <script defer src="./vendor/chart.umd.min.js"></script>
   <script defer src="./vendor/lucide.min.js"></script>
-  <link rel="stylesheet" href="./styles/main.css?v=119" />
+  <link rel="stylesheet" href="./styles/main.css?v=120" />
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -143,6 +143,28 @@
         <div id="sidebarActivePills" class="flex flex-wrap gap-1"></div>
       </div>
 
+      <!-- 24/7 AGENT LIVE LOG (COLLAPSIBLE TOGGLE BELOW MASTER MANAGER) -->
+      <details id="sidebarLiveLogAcc" class="bento-card overflow-hidden">
+        <summary class="p-3 cursor-pointer flex items-center justify-between gap-2 select-none list-none">
+          <span class="text-xs font-bold text-ink flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emeraldpro pulse-dot shrink-0"></span>
+            <span>24/7 Agent Live Log</span>
+          </span>
+          <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-muted shrink-0"></i>
+        </summary>
+        <div class="px-3 pb-3 pt-1 border-t border-warmborder space-y-2">
+          <div id="liveLogFeed" class="space-y-2 overflow-y-auto scrollbar-thin pr-1 max-h-56"></div>
+          <div class="pt-2 border-t border-warmborder flex gap-1.5">
+            <button id="simulateOvernightBtn" title="Simulate 24/7 Run" class="flex-1 text-[11px] font-semibold py-1.5 px-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-ink transition truncate">
+              Simulate
+            </button>
+            <button id="export24x7QuickBtn" class="text-xs font-semibold py-1.5 px-2.5 rounded-xl bg-ink text-white hover:bg-zinc-800 transition" title="Export GitHub Actions">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+      </details>
+
       <!-- QUICK PAID BRIDGE CARD -->
       <div class="bento-card p-3.5 bg-gradient-to-br from-white to-stone-50 space-y-2">
         <div class="text-xs font-bold text-ink flex items-center gap-1.5">
@@ -158,28 +180,6 @@
 
     <!-- CENTER DYNAMIC CONTENT AREA -->
     <main id="mainContent" class="flex-1 min-w-0 space-y-4 fade-in"></main>
-
-    <!-- RIGHT 24/7 AGENT LIVE LOG RAIL (XL SCREENS ON NON-DASHBOARD TABS) -->
-    <aside id="rightLogAside" class="hidden xl:flex flex-col w-72 shrink-0 gap-3">
-      <div id="liveLogCard" class="bento-card p-3.5 flex flex-col max-h-[calc(100vh-110px)] sticky top-[72px]">
-        <div class="flex items-center justify-between pb-3 border-b border-warmborder">
-          <div>
-            <h2 class="text-sm font-bold text-ink">24/7 Agent Live Log</h2>
-            <p class="text-[11px] text-muted">Autonomous &amp; Manual Actions</p>
-          </div>
-          <span class="w-2.5 h-2.5 rounded-full bg-emeraldpro pulse-dot"></span>
-        </div>
-        <div id="liveLogFeed" class="mt-3 space-y-3 overflow-y-auto scrollbar-thin pr-1 flex-1"></div>
-        <div class="pt-3 mt-3 border-t border-warmborder flex gap-2">
-          <button id="simulateOvernightBtn" title="Simulate 24/7 Run" class="flex-1 text-[11px] font-semibold py-1.5 px-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-ink transition truncate">
-            Simulate
-          </button>
-          <button id="export24x7QuickBtn" class="text-xs font-semibold py-2 px-3 rounded-xl bg-ink text-white hover:bg-zinc-800 transition" title="Export GitHub Actions">
-            <i data-lucide="download" class="w-3.5 h-3.5"></i>
-          </button>
-        </div>
-      </div>
-    </aside>
   </div>
 
   <!-- MOBILE BOTTOM NAV BAR -->
@@ -273,19 +273,19 @@
     </div>
   </footer>
 
-  <script defer src="./js/00-lock.js?v=119"></script>
-  <script defer src="./js/00b-auth-gate.js?v=119"></script>
-  <script defer src="./js/01-state-sync.js?v=119"></script>
-  <script defer src="./js/02-utils-analytics.js?v=119"></script>
-  <script defer src="./js/03-ai-youtube-bridge.js?v=119"></script>
-  <script defer src="./js/04-thumbnail-engine.js?v=119"></script>
-  <script defer src="./js/05-comment-repurpose-nav.js?v=119"></script>
-  <script defer src="./js/06-views-core.js?v=119"></script>
-  <script defer src="./js/07-views-studio.js?v=119"></script>
-  <script defer src="./js/07b-planner.js?v=119"></script>
-  <script defer src="./js/07c-poster.js?v=119"></script>
-  <script defer src="./js/07d-research.js?v=119"></script>
-  <script defer src="./js/07e-clipstudio.js?v=119"></script>
-  <script defer src="./js/08-app-init.js?v=119"></script>
+  <script defer src="./js/00-lock.js?v=120"></script>
+  <script defer src="./js/00b-auth-gate.js?v=120"></script>
+  <script defer src="./js/01-state-sync.js?v=120"></script>
+  <script defer src="./js/02-utils-analytics.js?v=120"></script>
+  <script defer src="./js/03-ai-youtube-bridge.js?v=120"></script>
+  <script defer src="./js/04-thumbnail-engine.js?v=120"></script>
+  <script defer src="./js/05-comment-repurpose-nav.js?v=120"></script>
+  <script defer src="./js/06-views-core.js?v=120"></script>
+  <script defer src="./js/07-views-studio.js?v=120"></script>
+  <script defer src="./js/07b-planner.js?v=120"></script>
+  <script defer src="./js/07c-poster.js?v=120"></script>
+  <script defer src="./js/07d-research.js?v=120"></script>
+  <script defer src="./js/07e-clipstudio.js?v=120"></script>
+  <script defer src="./js/08-app-init.js?v=120"></script>
 </body>
 </html>

@@ -203,8 +203,8 @@ function renderDashboardView() {
       </button>
     </div>
 
-    <!-- 5. MAIN 3-COLUMN CONTENT ROW (800fr Latest Video | 520fr Retention | 320fr Live Log) -->
-    <div class="dash-main-3col">
+    <!-- 5. MAIN 2-COLUMN CONTENT ROW (LATEST VIDEO + RETENTION WITH FULL WIDTH) -->
+    <div class="dash-main-2col">
       <!-- LEFT: LATEST VIDEO (16:9 480x270 THUMBNAIL + RESCUE CONTROLS) -->
       <div class="bento-card p-3.5 sm:p-4 flex flex-col justify-between gap-3 min-w-0">
         <div class="flex items-center justify-between gap-1.5">
@@ -322,11 +322,8 @@ function renderDashboardView() {
           </div>
         </div>
 
-        <div class="relative flex-1 min-h-[160px] w-full"><canvas id="dashRetentionCanvas"></canvas></div>
+        <div class="relative flex-1 min-h-[180px] w-full"><canvas id="dashRetentionCanvas"></canvas></div>
       </div>
-
-      <!-- RIGHT: 24/7 AGENT LIVE LOG MOUNT (320fr ON XL DESKTOP) -->
-      <div id="dashLiveLogMount" class="min-w-0"></div>
     </div>
 
     ${(() => {

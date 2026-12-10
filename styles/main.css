@@ -468,14 +468,12 @@ button, summary, label, select, input[type=checkbox], input[type=radio], [role=b
     width: 100%;
   }
   #leftSidebarAside .nav-item {
-    padding-top: 3px;
-    padding-bottom: 3px;
-  }
-  #leftSidebarAside .nav-item .text-\[10px\] {
-    display: none;
+    padding-top: 7px;
+    padding-bottom: 7px;
+    margin-bottom: 2px;
   }
   #leftSidebarAside .bento-card {
-    padding: 8px 10px;
+    padding: 10px 12px;
   }
   body.dark-mode .theme-toggle-btn {
     color: #E2E8F0 !important;
@@ -501,15 +499,11 @@ button, summary, label, select, input[type=checkbox], input[type=radio], [role=b
     gap: 12px !important;
   }
   #leftSidebarAside {
-    width: clamp(220px, 12.5vw, 300px);
+    width: clamp(235px, 13.5vw, 310px);
     height: 100%;
     overflow-y: auto;
-    padding-right: 2px;
-    gap: 8px !important;
-  }
-  #rightLogAside {
-    height: 100%;
-    overflow-y: auto;
+    padding-right: 4px;
+    gap: 10px !important;
   }
   #mainContent {
     height: 100%;
@@ -521,32 +515,11 @@ button, summary, label, select, input[type=checkbox], input[type=radio], [role=b
     height: 40px;
     flex-shrink: 0;
   }
-  .dash-main-3col {
+  .dash-main-2col {
     display: grid;
-    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-    gap: 12px;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 14px;
     align-items: stretch;
-  }
-  #dashLiveLogMount {
-    grid-column: 1 / -1;
-  }
-  @media (min-width: 1280px) {
-    .dash-main-3col {
-      grid-template-columns: minmax(0, 800fr) minmax(0, 520fr) minmax(0, 320fr);
-      gap: 12px;
-    }
-    #dashLiveLogMount {
-      grid-column: auto;
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-    }
-    #dashLiveLogMount > #liveLogCard {
-      flex: 1 1 0%;
-      max-height: none !important;
-      position: static !important;
-      min-height: 0;
-    }
   }
   body.dark-mode {
     background:

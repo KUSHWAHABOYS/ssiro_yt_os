@@ -1,8 +1,8 @@
-const CACHE_NAME = 'ssiro-yt-os-v119';
+const CACHE_NAME = 'ssiro-yt-os-v120';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
-  './styles/main.css?v=119',
-  './js/00-lock.js?v=119', './js/00b-auth-gate.js?v=119', './js/01-state-sync.js?v=119', './js/02-utils-analytics.js?v=119', './js/03-ai-youtube-bridge.js?v=119', './js/04-thumbnail-engine.js?v=119',
-  './js/05-comment-repurpose-nav.js?v=119', './js/06-views-core.js?v=119', './js/07-views-studio.js?v=119', './js/07b-planner.js?v=119', './js/07c-poster.js?v=119', './js/07d-research.js?v=119', './js/07e-clipstudio.js?v=119', './js/08-app-init.js?v=119',
+  './styles/main.css?v=120',
+  './js/00-lock.js?v=120', './js/00b-auth-gate.js?v=120', './js/01-state-sync.js?v=120', './js/02-utils-analytics.js?v=120', './js/03-ai-youtube-bridge.js?v=120', './js/04-thumbnail-engine.js?v=120',
+  './js/05-comment-repurpose-nav.js?v=120', './js/06-views-core.js?v=120', './js/07-views-studio.js?v=120', './js/07b-planner.js?v=120', './js/07c-poster.js?v=120', './js/07d-research.js?v=120', './js/07e-clipstudio.js?v=120', './js/08-app-init.js?v=120',
   './vendor/tailwind.min.css', './vendor/chart.umd.min.js', './vendor/lucide.min.js', './fonts/Khand-Bold.ttf', './fonts/Teko-Bold.ttf', './fonts/poppins-devanagari-400-normal.woff2', './fonts/poppins-devanagari-500-normal.woff2', './fonts/poppins-devanagari-600-normal.woff2', './fonts/poppins-latin-400-normal.woff2', './fonts/poppins-latin-500-normal.woff2', './fonts/poppins-latin-600-normal.woff2'];
 
 self.addEventListener('install', (e) => {
