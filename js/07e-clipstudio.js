@@ -159,10 +159,13 @@ Return STRICT JSON only:
   }
 
   async function smartCall(url, a, b, total, cache) {
-    const others = (state.providers || []).some(p => p.id !== 'gemini' && p.enabled && (p.apiKey || p.id === 'ollama'));
-    if (CS.model === 'nvidia') {
-      CS.note = 'Fetching transcript & analyzing with NVIDIA / Multi-AI…'; render();
-      const { raw, via } = await multiAiCall(url, a, b, total, cache, 'nvidia');
+    const gem = (state.providers || []).find(p => p.id === 'gemini');
+    const others = (state.providers || []).some(p => p.id !== 'gemini' && p.enabled && (p.apiKey || (p.id === 'ollama' && window.__SSIRO_OLLAMA_LIVE)));
+    const gemHealthy = gem && gem.enabled && gem.apiKey && gem.status !== 'warn' && !(typeof providerIsCooling === 'function' && providerIsCooling(gem));
+    if (CS.model === 'nvidia' || (!gemHealthy && others)) {
+      CS.note = CS.model === 'nvidia' ? 'Fetching transcript & analyzing with NVIDIA / Multi-AI…' : 'Gemini unavailable — using working Backup AI (NVIDIA / Groq / OpenRouter / Ollama)…';
+      render();
+      const { raw, via } = await multiAiCall(url, a, b, total, cache, CS.model === 'nvidia' ? 'nvidia' : 'auto');
       CS.via = via;
       return raw;
     }
@@ -171,6 +174,7 @@ Return STRICT JSON only:
       CS.via = 'Gemini';
       return raw;
     } catch (gemErr) {
+      if (gem && typeof markProviderResult === 'function') markProviderResult(gem, false, 0, gemErr.status || 429);
       if (!others) throw gemErr;
       CS.note = 'Gemini failed — switching to NVIDIA / Groq / OpenRouter / Ollama…'; render();
       showToast('Gemini failed — switching to backup AI');
@@ -201,13 +205,22 @@ Return STRICT JSON only:
   async function analyze() {
     const url = (CS.url || '').trim();
     if (!/^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(url)) { showToast('Paste a YouTube video link', 'error'); return; }
-    CS.status = 'analyzing'; CS.err = ''; CS.via = ''; CS.note = CS.model === 'nvidia' ? 'Fetching transcript & analyzing with NVIDIA / Multi-AI…' : 'AI is watching and listening… this takes 1-6 minutes. You can keep this tab open.'; render();
+    CS.status = 'analyzing'; CS.err = ''; CS.via = ''; CS.note = CS.model === 'nvidia' ? 'Checking video & fetching transcript…' : 'Checking video length & preparing AI…'; render();
     const trCache = {};
     try {
-      const total = (parseFloat(CS.length) || 0) * 60;
+      let total = (parseFloat(CS.length) || 0) * 60;
+      if (!total && state.pcEngine?.connected) {
+        try {
+          const info = await pc('/api/yt_info', { url }, 25000);
+          if (info?.duration > 0) {
+            total = info.duration;
+            if (!CS.length) { CS.length = String(Math.round(total / 60)); save(); }
+          }
+        } catch (e) {}
+      }
       let segs = [], meta = {};
-      if (total > 3300) {
-        const step = 3000, ov = 120;
+      if (total > 2700) {
+        const step = 2400, ov = 90;
         for (let a = 0, n = 1; a < total; a += step, n++) {
           const b = Math.min(total, a + step + ov);
           CS.note = `AI is analyzing part ${n} of ${Math.ceil(total / step)}…`; render();

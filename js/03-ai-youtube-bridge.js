@@ -294,8 +294,9 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
       providerUsed: needsVision ? 'Demo Mode (No vision-capable key: add Gemini)' : 'Demo Mode (Add API Key in 24/7 Kit)'
     };
   }
-  // Healthy providers first (priority order kept), cooling-down ones (rate-limited / failing) last
-  chain = [...chain.filter(p => !providerIsCooling(p)), ...chain.filter(p => providerIsCooling(p))];
+  // Healthy ('ok') providers first, untested ('ready') next, cooling/warn last
+  const rank = (p) => (providerIsCooling(p) || p.status === 'warn') ? 2 : (p.status === 'ok' ? 0 : 1);
+  chain = [...chain].sort((a, b) => rank(a) - rank(b));
   const perCallMs = timeoutMs || (needsVision ? 45000 : 30000);
   const hedgeMs = needsVision ? 25000 : 18000; // only a really stuck provider starts a parallel backup (saves free quota)
   const outer = new AbortController();

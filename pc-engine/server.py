@@ -1106,6 +1106,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json({"error": f"Ollama proxy error: {str(ex)}"}, 502)
             return
 
+        if parsed.path == "/api/yt_info":
+            body = self._read_json() or {}
+            yt_url = str(body.get("url", "")).strip()
+            if not is_valid_youtube_url(yt_url):
+                self._json({"error": "Invalid YouTube URL"}, 400)
+                return
+            try:
+                rc, out = run_cmd([
+                    "yt-dlp", "--js-runtimes", "node", "--no-playlist",
+                    "--print", "%(title)s\t%(duration)s", "--no-simulate", "--", yt_url,
+                ])
+                title, duration = "", 0
+                for ln in reversed(out.splitlines()):
+                    if "\t" in ln and not ln.startswith("["):
+                        parts = ln.split("\t", 1)
+                        title = parts[0].strip()
+                        try:
+                            duration = int(float(parts[1].strip()))
+                        except Exception:
+                            duration = 0
+                        break
+                self._json({"title": title, "duration": duration})
+            except Exception as ex:
+                self._json({"error": str(ex)}, 500)
+            return
+
         if parsed.path == "/api/yt_transcript":
             body = self._read_json() or {}
             yt_url = str(body.get("url", "")).strip()
@@ -1210,8 +1236,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         },
                         method="POST",
                     )
-                    with urllib.request.urlopen(req, timeout=120) as resp:
-                        wdata = json.loads(resp.read().decode("utf-8"))
+                    try:
+                        with urllib.request.urlopen(req, timeout=120) as resp:
+                            wdata = json.loads(resp.read().decode("utf-8"))
+                    except urllib.error.HTTPError as whe:
+                        if items:
+                            break
+                        err_b = whe.read().decode("utf-8", errors="replace")[:180]
+                        self._json({"error": f"Groq Whisper HTTP {whe.code}: {err_b}"}, whe.code)
+                        return
                     segs = wdata.get("segments") or []
                     if segs:
                         for sg in segs:
