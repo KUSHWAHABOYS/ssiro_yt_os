@@ -1194,30 +1194,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._json({"error": "YouTube blocked subtitles (429) and no Groq key was provided for audio transcription."}, 404)
                     return
 
-                # Fallback: download audio & transcribe via Groq Whisper (works even when YouTube blocks subtitles)
-                aud_cmd = [
-                    "yt-dlp", "--js-runtimes", "node", "--no-playlist",
-                    "-f", "ba", "-x", "--audio-format", "mp3", "--audio-quality", "9",
-                ]
-                if end_sec > start_sec:
-                    aud_cmd += ["--download-sections", f"*{start_sec}-{end_sec}"]
-                aud_cmd += ["-o", str(tmp_dir / "aud.%(ext)s"), "--", yt_url]
-                rc_a, out_a = run_cmd(aud_cmd)
-                aud_file = next(tmp_dir.glob("aud.*"), None)
+                # Fallback: download low-bitrate audio once (cached by video ID) & transcribe slice via Groq Whisper
+                m_vid = re.search(r"(?:v=|youtu\.be/|shorts/|live/)([\w-]{11})", yt_url)
+                vid_id = m_vid.group(1) if m_vid else uuid.uuid4().hex[:11]
+                aud_cache_dir = Path(tempfile.gettempdir()) / "ssiro_aud_cache"
+                aud_cache_dir.mkdir(exist_ok=True)
+                aud_file = next((p for p in aud_cache_dir.glob(f"{vid_id}.*") if not p.name.endswith(".part") and p.stat().st_size > 10000), None)
+                if not aud_file:
+                    rc_a, out_a = run_cmd([
+                        "yt-dlp", "--js-runtimes", "node", "--no-playlist",
+                        "-f", "ba[abr<=70]/ba",
+                        "-o", str(aud_cache_dir / f"{vid_id}.%(ext)s"), "--", yt_url,
+                    ])
+                    aud_file = next((p for p in aud_cache_dir.glob(f"{vid_id}.*") if not p.name.endswith(".part") and p.stat().st_size > 10000), None)
                 if not aud_file or not aud_file.exists():
-                    self._json({"error": f"Audio download failed: {out_a[-200:]}"}, 500)
+                    self._json({"error": f"Audio download failed: {out_a[-200:] if 'out_a' in locals() else 'not found'}"}, 500)
                     return
 
-                # Split into 20-min 32kbps mono MP3 chunks (~4.8MB each, well under Groq's 25MB limit)
+                # Fast-seek slice & split into 20-min 32kbps mono MP3 chunks (~4.8MB each, well under Groq's 25MB limit)
                 chunk_pat = str(tmp_dir / "chunk_%03d.mp3")
-                run_cmd([
-                    "ffmpeg", "-y", "-i", str(aud_file),
+                ff_cmd = ["ffmpeg", "-y"]
+                if start_sec > 0:
+                    ff_cmd += ["-ss", str(start_sec)]
+                if end_sec > start_sec:
+                    ff_cmd += ["-t", str(end_sec - start_sec)]
+                ff_cmd += [
+                    "-i", str(aud_file),
                     "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k",
                     "-f", "segment", "-segment_time", "1200", chunk_pat,
-                ])
+                ]
+                run_cmd(ff_cmd)
                 chunks = sorted(tmp_dir.glob("chunk_*.mp3"))
                 if not chunks:
-                    chunks = [aud_file]
+                    self._json({"error": "FFmpeg audio slicing produced no chunks."}, 500)
+                    return
 
                 def _fmt_tc(s):
                     s = max(0, int(s))

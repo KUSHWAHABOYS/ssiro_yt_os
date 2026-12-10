@@ -17,7 +17,7 @@
   const eng = () => ({ base: String(state.pcEngine.url || 'http://127.0.0.1:5050').replace(/\/+$/, ''), pin: (state.pcEngine.pin || '').trim() });
   async function pc(path, body, ms = 0) {
     const { base, pin } = eng();
-    const ac = new AbortController(); const t = ms ? setTimeout(() => ac.abort(), ms) : null;
+    const ac = new AbortController(); const t = ms ? setTimeout(() => ac.abort(new Error('PC Engine timed out after ' + Math.round(ms / 1000) + 's')), ms) : null;
     try {
       const r = await fetch(base + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-SSIRO-PIN': pin }, body: body ? JSON.stringify(body) : undefined, signal: ac.signal });
       const d = await r.json().catch(() => ({}));
@@ -121,7 +121,7 @@ Return STRICT JSON only:
     if (cache[url + ':full']) return cache[url + ':full'];
     if (!(await ensureEngine())) throw Object.assign(new Error('PC Engine is off — start PC Engine to use NVIDIA/Backup AI on YouTube videos.'), { status: 0 });
     const groqKey = (state.providers.find(p => p.id === 'groq')?.apiKey || '').trim();
-    const d = await pc('/api/yt_transcript', { url, groq_key: groqKey, start_sec: a || 0, end_sec: b || 0 }, 300000);
+    const d = await pc('/api/yt_transcript', { url, groq_key: groqKey, start_sec: a || 0, end_sec: b || 0 }, 600000);
     if (!d?.items?.length) throw new Error('No subtitles/transcript found on this video.');
     cache[cKey] = d;
     if (d.source === 'subtitles') cache[url + ':full'] = d;
