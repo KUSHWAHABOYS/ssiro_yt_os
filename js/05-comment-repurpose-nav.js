@@ -1340,6 +1340,7 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
 }
 
 function logoutYouTubeAccount() {
+  if (window.SSIRO_LOGIN?.on()) { if (confirm('Sign out? Data is saved to Drive and erased from this device.')) window.SSIRO_LOGIN.signOut(); return; }
   const tok = state.oauth.accessToken;
   try {
     if (tok && window.google?.accounts?.oauth2?.revoke) {
@@ -1355,7 +1356,7 @@ function logoutYouTubeAccount() {
   (state.savedChannels || []).forEach(ch => { ch.accessToken = ''; ch.tokenExpiresAt = 0; });
   saveState();
   addLog('Security', 'Logged out from YouTube OAuth session (API keys & data kept safe).', 'amber');
-  showToast('👋 Signed out (data & keys kept)');
+  showToast('Signed out of YouTube only — turn on Google Sign-in (Settings) to lock the app', 'info');
   renderAll();
 }
 
