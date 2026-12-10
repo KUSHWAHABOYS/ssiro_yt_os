@@ -955,13 +955,13 @@ function mergeChannelKitIntoDescription(aiDesc, origDesc = '') {
   });
 
   const appendBlocks = [];
-  if (missingChannels.length) {
-    appendBlocks.push(`📺 Our Other Channels:\n${missingChannels.join('\n')}`);
+  if (!/📺\s*Subscribe to Our Official Channels:/i.test(out) && missingChannels.length) {
+    appendBlocks.push(`📺 Subscribe to Our Official Channels:\n${missingChannels.join('\n')}`);
   }
-  if (missingSocials.length) {
-    appendBlocks.push(`🔗 Connect With Us:\n${missingSocials.join('\n')}`);
+  if (!/🌐\s*Official Website & Social Media:/i.test(out) && missingSocials.length) {
+    appendBlocks.push(`🌐 Official Website & Social Media:\n${missingSocials.join('\n')}`);
   }
-  if (missingOrigUrls.length) {
+  if (missingOrigUrls.length && !/🎥\s*Watch More Videos:/i.test(out)) {
     appendBlocks.push(`📌 Referenced Links:\n${missingOrigUrls.slice(0, 4).join('\n')}`);
   }
   if (kit.disclaimer && !/(disclaimer|fair use|section 107|अस्वीकरण)/i.test(out)) {
@@ -971,6 +971,34 @@ function mergeChannelKitIntoDescription(aiDesc, origDesc = '') {
     out = `${out}\n\n${appendBlocks.join('\n\n')}`;
   }
   return out.trim();
+}
+
+function getRelevantChannelVideos(v, maxCount = 4) {
+  const stop = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'in', 'of', 'to', 'ka', 'ki', 'ke', 'hai', 'aur', 'mein', 'kya', 'kyon', 'kaise', 'video', 'full', 'part']);
+  const tok = (s) => String(s || '').toLowerCase().replace(/[^\w\u0900-\u097f\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !stop.has(w));
+  const targetTokens = new Set([...tok(v?.title), ...tok((v?.tags || []).join(' ')), ...tok(String(v?.description || '').slice(0, 300))]);
+  const pool = [];
+  const seenIds = new Set([v?.id]);
+  const pushFrom = (arr) => {
+    (arr || []).forEach(x => {
+      if (!x || !x.id || seenIds.has(x.id) || !x.title) return;
+      seenIds.add(x.id);
+      pool.push(x);
+    });
+  };
+  pushFrom(state.videos);
+  (state.savedChannels || []).forEach(ch => pushFrom(ch.videos));
+  const scored = pool.map(x => {
+    const xt = tok(`${x.title} ${(x.tags || []).join(' ')}`);
+    let hits = 0;
+    xt.forEach(w => { if (targetTokens.has(w)) hits++; });
+    const views = Number(x.views || 0);
+    return { video: x, score: hits * 1000 + Math.log10(views + 1) * 10 };
+  }).sort((a, b) => b.score - a.score);
+  return scored.slice(0, Math.max(3, Math.min(4, maxCount))).map(s => ({
+    title: String(s.video.title || '').replace(/\s+/g, ' ').trim(),
+    url: `https://www.youtube.com/watch?v=${s.video.id}`
+  }));
 }
 
 function realTranscript(v) {
@@ -1006,13 +1034,14 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false)
   const timedTr = /\b\d{1,2}:\d{2}\b/.test(tr.slice(0, 600));
   const oldChapters = existingChapterLines(curDesc || v.description);
   const chapterRule = oldChapters.length >= 3
-    ? 'Chapters: keep the existing chapter timestamps exactly as given below (you may only polish their wording).'
+    ? 'Keep the existing chapter timestamps starting with 00:00 cleanly.'
     : timedTr
-      ? 'Chapters: build 5-10 chapters ONLY from the timestamps present in the transcript, first one 00:00, at least 10 s apart.'
-      : 'Chapters: NONE (no real timestamps available). Do not write any timestamp.';
-  const descRule = surgicalOnly
-    ? `Keep every valid part of the current description and add only what is missing (${curAud.descMissing.join(', ')}).`
-    : 'Write a complete description of 250-450 words.';
+      ? 'Build clean chapters ONLY from the real timestamps present in the transcript, always starting with 00:00.'
+      : 'Always start with 00:00 [Intro / Main Topic] and include logical chapters if timestamps are provided.';
+  const relatedVids = getRelevantChannelVideos(v, 4);
+  const relatedVideosContext = relatedVids.length
+    ? relatedVids.map(rv => `• ${rv.title}: ${rv.url}`).join('\n')
+    : '• (No other channel videos synced yet — omit empty links)';
 
   const jsonKeys = [];
   if (needTitle) jsonKeys.push('"title": string');
@@ -1032,18 +1061,42 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false)
 - Match the voice of the channel's best titles listed by the user.`);
   }
   if (needDesc) {
-    sections.push(`DESCRIPTION (plain text, blank line between sections, no markdown)
-1. First 2 lines (about 150 characters): the main keyword + what the viewer will learn. This is what shows in search.
-2. 1-2 short paragraphs: the question the video answers, the evidence it examines, why it matters.
-3. ${chapterRule}
-4. स्रोत / Sources: list only books, inscriptions, texts or scholars actually named in the transcript or current description. If none are named, omit this section. Never invent titles, authors, page numbers or URLs.
-5. Channel links and Other Channels from the Channel Kit, unchanged with their icons (no duplicates).
-6. One natural viewer question.
-7. The hashtags (same as "hashtags" key) on one line.
-8. Disclaimer from the Channel Kit at the very end.
-${descRule}
-HASHTAGS: exactly 3, specific to this topic (CamelCase or Hindi), first one the main keyword.
-COMMENT: one warm Hindi question inviting viewers to share evidence or opinion (max 200 characters).`);
+    sections.push(`DESCRIPTION (STRICT 9-BLOCK YOUTUBE POLICY-COMPLIANT TEMPLATE — DO NOT DEVIATE, DO NOT CHANGE ICONS OR HEADERS, NO CONVERSATIONAL FILLER):
+1. Above-the-Fold SEO Hook (Block 1): Strictly under 200 characters (2-line hook), containing primary keywords without ANY emojis or links.
+2. Detailed Context (Block 2): 1 detailed paragraph (60-80 words, 3-4 sentences) in scholarly Hindi explaining historical/research context, primary sources/texts referenced, and secondary SEO keywords naturally.
+3. Timestamps / Chapters (Block 3): ${chapterRule} Header MUST be exactly:
+⏱️ Chapters:
+00:00 [Chapter 1 Title]
+[MM:SS] [Chapter 2 Title]
+4. Viewer Engagement Question (Block 4): Header MUST be exactly:
+💬 चर्चा में भाग लें:
+[Write 1 thought-provoking Hindi question directly related to the video's core debate/topic]
+5. Dynamic Related Videos Matching (Block 5): Select 3 to 4 most relevant videos from the Related Channel Videos list provided in user prompt. Header MUST be exactly:
+🎥 Watch More Videos:
+• [Exact Video Title]: [Video URL]
+(Never label a video link as "Channel".)
+6. Official Channels (Block 6): Header & exact links MUST be:
+📺 Subscribe to Our Official Channels:
+• Decoding Indology: https://www.youtube.com/@DecodingIndology
+• Sanatan Samiksha: https://www.youtube.com/@sanatansamiksha
+7. Official Website & Social Media (Block 7): Header & exact links MUST be:
+🌐 Official Website & Social Media:
+• Website: https://www.sanatansamiksha.com
+• Instagram: https://www.instagram.com/sanatansamiksha
+• Facebook: https://www.facebook.com/sanatansamikshaofficial
+• X (Twitter): https://x.com/sanatansamiksha
+8. Support (Block 8): Header & exact link MUST be:
+🤝 Support Our Independent Research:
+• PayPal: https://PayPal.me/SanatanSamiksha
+9. Disclaimer & Bottom Hashtags (Block 9): MUST end with this exact Disclaimer and 4 to 5 relevant Hindi/English hashtags ONLY at the very bottom (never inside body paragraphs):
+⚖️ Disclaimer:
+यह वीडियो केवल शैक्षिक, ऐतिहासिक और शोधपरक उद्देश्य से बनाया गया है। इसमें प्रस्तुत तथ्य उपलब्ध प्राचीन ग्रंथों, अभिलेखों और ऐतिहासिक संदर्भों पर आधारित हैं।
+Copyright Disclaimer under Section 107 of the Copyright Act 1976: Allowance is made for "fair use" for purposes such as criticism, comment, news reporting, scholarship, and research. Fair use is a use permitted by copyright statute that might otherwise be infringing.
+
+#[Tag1] #[Tag2] #[Tag3] #[Tag4] #[Tag5]
+
+HASHTAGS JSON key: 4 to 5 specific Hindi/English hashtags matching Block 9.
+COMMENT JSON key: the same thought-provoking Hindi question from Block 4 (max 200 characters).`);
   }
   if (needTags) {
     sections.push(`TAGS
@@ -1053,21 +1106,20 @@ COMMENT: one warm Hindi question inviting viewers to share evidence or opinion (
 - No single generic words like "history", "india", "video", no channel-unrelated trending terms, no duplicates.`);
   }
 
-  const systemPrompt = `You are a senior YouTube SEO editor for a Hindi channel on ancient Indian history, archaeology and inscriptions (evidence-first, respectful, no hype).
+  const systemPrompt = `You are an expert YouTube SEO and Policy-Compliant Description Writer for the channels Decoding Indology and Sanatan Samiksha.
 ONLY generate the weak fields requested below. Return STRICT JSON only: {${jsonKeys.join(', ')}}
 
 ${sections.join('\n\n')}
 FACT LOCK: use only facts present in the title, description or transcript. Do not add dates, numbers or claims of your own.`;
 
-  const userPrompt = `Channel: ${state.channel?.title || state.oauth?.channelTitle || 'YouTube Channel'}
+  const userPrompt = `Channel: ${state.channel?.title || state.oauth?.channelTitle || 'Decoding Indology / Sanatan Samiksha'}
 ${needTitle ? `Channel's best-performing titles (style reference):\n${topChannelTitles(v.id) || '-'}\n` : ''}
 Video title: ${v.title}
 Current edited title: ${curTitle} (score ${curAud.titleScore}/100${needTitle ? ' — WEAK' : ' — STRONG, skip'})
 Duration: ${v.duration || '-'}
-${needDesc ? `Current description:\n${String(curDesc || '').slice(0, 3500)}\n${oldChapters.length >= 3 ? `\nExisting chapters:\n${oldChapters.join('\n')}\n` : ''}` : `Description summary: ${String(curDesc || '').slice(0, 400)} (STRONG — skip)`}
+${needDesc ? `Current description:\n${String(curDesc || '').slice(0, 3500)}\n${oldChapters.length >= 3 ? `\nExisting chapters:\n${oldChapters.join('\n')}\n` : ''}\nRelated Channel Videos (select 3-4 most relevant for "🎥 Watch More Videos:"):\n${relatedVideosContext}\n` : `Description summary: ${String(curDesc || '').slice(0, 400)} (STRONG — skip)`}
 ${needTags ? `Current tags: ${curTags.join(', ') || '-'}` : ''}
-${(needDesc || needTitle) && tr ? `Transcript:\n${tr.slice(0, needDesc ? 6000 : 1500)}` : ''}
-${kitSummary ? `\nChannel Kit (always include unchanged, once each):\n${kitSummary}` : ''}`.trim();
+${(needDesc || needTitle) && tr ? `Transcript:\n${tr.slice(0, needDesc ? 6000 : 1500)}` : ''}`.trim();
 
   return { curAud, needTitle, needDesc, needTags, allGood: false, systemPrompt, userPrompt };
 }
