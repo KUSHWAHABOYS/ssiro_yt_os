@@ -728,7 +728,7 @@ function applySavedStateObj(saved) {
       const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash'];
       const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model;
       const decKey = vdec(match?.apiKey || '', `prov_${cat.id}`);
-      return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? 'ready' : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
+      return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? (match.status === 'ok' || match.status === 'warn' ? match.status : 'ready') : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
     });
   }
   if (typeof saved.autopilot === 'boolean') state.autopilot = saved.autopilot;
@@ -1264,7 +1264,7 @@ function saveState() {
     autopilot: state.autopilot,
     dailySafeCap: state.dailySafeCap,
     scheduleHours: state.scheduleHours,
-    providers: state.providers.map(p => ({ id: p.id, apiKey: venc(p.apiKey, `prov_${p.id}`), model: p.model, enabled: p.enabled })),
+    providers: state.providers.map(p => ({ id: p.id, apiKey: venc(p.apiKey, `prov_${p.id}`), model: p.model, enabled: p.enabled, status: p.status })),
     theme: state.theme,
     selectedChannel: state.selectedChannel,
     repurposeMode: state.repurposeMode,

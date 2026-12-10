@@ -84,7 +84,9 @@ Return STRICT JSON only:
         ? ['gemini-4-carbon', 'gemini-4-argon', 'gemini-3.1-pro-preview', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest']
         : [validSaved, 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash'].filter(Boolean)
     ));
-    const part = { fileData: { fileUri: url } };
+    const id = vid(url);
+    const canonUrl = id ? `https://www.youtube.com/watch?v=${id}` : url;
+    const part = { fileData: { fileUri: canonUrl } };
     if (b) part.videoMetadata = { startOffset: Math.floor(a) + 's', endOffset: Math.floor(b) + 's' };
     const body = { contents: [{ role: 'user', parts: [part, { text: PROMPT(a, b, total) }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3, maxOutputTokens: 32768, mediaResolution: 'MEDIA_RESOLUTION_LOW' } };
     let last;
@@ -170,9 +172,9 @@ Return STRICT JSON only:
       return raw;
     } catch (gemErr) {
       if (!others) throw gemErr;
-      CS.note = 'Gemini limit/error — switching to NVIDIA / Backup AI…'; render();
-      showToast('Gemini limit hit — switching to NVIDIA / Backup AI');
-      const { raw, via } = await multiAiCall(url, a, b, total, cache, 'nvidia');
+      CS.note = 'Gemini failed — switching to NVIDIA / Groq / OpenRouter / Ollama…'; render();
+      showToast('Gemini failed — switching to backup AI');
+      const { raw, via } = await multiAiCall(url, a, b, total, cache, 'auto');
       CS.via = via;
       return raw;
     }
@@ -231,7 +233,7 @@ Return STRICT JSON only:
     } catch (e) {
       CS.status = CS.analysis ? 'ready' : 'idle'; CS.note = '';
       CS.err = e.message || String(e);
-      if (e.status && typeof showProviderFix === 'function') { try { showProviderFix(state.providers.find(p => p.id === 'gemini'), e); } catch (x) {} }
+      if (e.status && /Gemini HTTP/i.test(e.message || '') && typeof showProviderFix === 'function') { try { showProviderFix(state.providers.find(p => p.id === 'gemini'), e); } catch (x) {} }
       render();
     }
   }

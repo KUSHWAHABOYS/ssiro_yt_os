@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ssiro-yt-os-v125';
+const CACHE_NAME = 'ssiro-yt-os-v126';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   './styles/main.css?v=123',
   './js/00-lock.js?v=123', './js/00b-auth-gate.js?v=123', './js/01-state-sync.js?v=123', './js/02-utils-analytics.js?v=123', './js/03-ai-youtube-bridge.js?v=123', './js/04-thumbnail-engine.js?v=123',
@@ -30,16 +30,23 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== self.location.origin) return;
-  // Instant start: serve from cache, refresh it in the background (a new version reloads the page once via controllerchange)
+  // App shell (.html, .js, .css): Network-First so a single refresh always gets the latest code; static assets: Cache-First
   const isAppShell = e.request.mode === 'navigate' || /\.(html|css|js)$/i.test(url.pathname);
   e.respondWith(caches.open(CACHE_NAME).then(async (c) => {
-    const hit = await c.match(e.request);
     const net = fetch(isAppShell ? new Request(e.request, { cache: 'no-cache' }) : e.request)
       .then((res) => { if (res && res.ok) c.put(e.request, res.clone()).catch(() => {}); return res; })
       .catch(() => null);
+    if (isAppShell) {
+      const netRes = await net;
+      if (netRes) return netRes;
+      const hit = await c.match(e.request);
+      if (hit) return hit;
+      return e.request.mode === 'navigate' ? ((await c.match('./index.html')) || Response.error()) : Response.error();
+    }
+    const hit = await c.match(e.request);
     if (hit) { e.waitUntil(net); return hit; }
     const netRes = await net;
     if (netRes) return netRes;
-    return e.request.mode === 'navigate' ? ((await c.match('./index.html')) || Response.error()) : Response.error();
+    return Response.error();
   }));
 });

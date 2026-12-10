@@ -24,28 +24,40 @@ function pickProviderChain(taskType = 'general', preferredId = 'auto') {
 }
 
 async function detectOllamaOnStartup() {
+  let models = [];
   try {
     const res = await fetchWithTimeout('http://127.0.0.1:11434/api/tags', { method: 'GET' }, 1800);
-    if (!res.ok) { window.__SSIRO_OLLAMA_LIVE = false; return false; }
-    const data = await res.json().catch(() => ({}));
-    const models = (data.models || []).map(m => m.name).filter(Boolean);
-    window.__SSIRO_OLLAMA_LIVE = models.length > 0;
-    const prov = (state.providers || []).find(p => p.id === 'ollama');
-    if (prov) {
-      if (models.length) {
-        const fastPref = ['qwen2.5:3b', 'llama3.2:3b', 'gemma3:4b', 'qwen2.5:7b', 'llama3.1:8b', 'phi3:mini'];
-        prov.model = fastPref.find(x => models.includes(x)) || models[0];
-        prov.status = 'ok';
-      } else {
-        prov.status = 'idle';
-      }
-      try { renderHeaderAndPoolStatus?.(); } catch (e) {}
+    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      models = (data.models || []).map(m => m.name).filter(Boolean);
     }
-    return window.__SSIRO_OLLAMA_LIVE;
-  } catch (e) {
-    window.__SSIRO_OLLAMA_LIVE = false;
-    return false;
+  } catch (e) {}
+  if (!models.length) {
+    try {
+      const pcUrl = String(state.pcEngine?.url || 'http://127.0.0.1:5050').trim().replace(/\/+$/, '');
+      const pcPin = String(state.pcEngine?.pin || '').trim();
+      if (pcUrl && pcPin) {
+        const r2 = await fetchWithTimeout(`${pcUrl}/api/ollama/status`, { method: 'GET', headers: { 'X-SSIRO-PIN': pcPin } }, 2500);
+        if (r2.ok) {
+          const d2 = await r2.json().catch(() => ({}));
+          if (d2.running && Array.isArray(d2.models)) models = d2.models.filter(Boolean);
+        }
+      }
+    } catch (e) {}
   }
+  window.__SSIRO_OLLAMA_LIVE = models.length > 0;
+  const prov = (state.providers || []).find(p => p.id === 'ollama');
+  if (prov) {
+    if (models.length) {
+      const fastPref = ['qwen2.5:7b', 'qwen2.5:3b', 'llama3.2:3b', 'gemma3:4b', 'llama3.1:8b', 'phi3:mini'];
+      prov.model = fastPref.find(x => models.includes(x)) || models[0];
+      prov.status = 'ok';
+    } else {
+      prov.status = 'idle';
+    }
+    try { renderHeaderAndPoolStatus?.(); } catch (e) {}
+  }
+  return window.__SSIRO_OLLAMA_LIVE;
 }
 
 async function autoDiscoverBestFreeModel(prov) {
@@ -235,13 +247,32 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
     messages.push({ role: 'user', content: userPrompt });
   }
   const reqBody = { model: prov.model, messages, temperature: opts.temperature ?? 0.7, max_tokens: opts.maxTokens || 1800 };
-  const res = prov.id === 'nvidia'
-    ? await nvidiaFetch('chat/completions', { method: 'POST', apiKey: key, payload: reqBody, timeoutMs: tMs, signal: sig })
-    : await fetchWithTimeout(prov.endpoint, {
+  let res;
+  if (prov.id === 'nvidia') {
+    res = await nvidiaFetch('chat/completions', { method: 'POST', apiKey: key, payload: reqBody, timeoutMs: tMs, signal: sig });
+  } else if (prov.id === 'ollama') {
+    const pcUrl = String(state.pcEngine?.url || 'http://127.0.0.1:5050').trim().replace(/\/+$/, '');
+    const pcPin = String(state.pcEngine?.pin || '').trim();
+    try {
+      res = await fetchWithTimeout(prov.endpoint, { method: 'POST', headers, body: JSON.stringify(reqBody) }, tMs, sig);
+    } catch (directErr) {
+      if ((state.pcEngine?.connected || pcPin) && pcUrl && pcPin) {
+        res = await fetchWithTimeout(`${pcUrl}/api/ollama-proxy`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-SSIRO-PIN': pcPin },
+          body: JSON.stringify(reqBody)
+        }, tMs, sig);
+      } else {
+        throw directErr;
+      }
+    }
+  } else {
+    res = await fetchWithTimeout(prov.endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify(reqBody)
     }, tMs, sig);
+  }
   if (!res.ok) {
     const errBody = await res.text().catch(() => '');
     throw providerHttpError(`${prov.name} HTTP ${res.status} ${errBody.slice(0, 120)}`, res.status);
@@ -1735,42 +1766,49 @@ function showProviderFix(p, err) {
     <div class="text-[10px] text-muted break-words">${escapeHtml(String(err?.message || err?.msg || '').replace(/(sk-|AIza|gsk_|nvapi-|ghp_)[\w-]+/g, '•••').slice(0, 140))}</div>
     <div class="flex gap-2 pt-1">${link ? `<a href="${link}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-ink text-white text-[11px] font-bold">Get new key</a>` : ''}<button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div></div>`);
 }
-async function testAllProviders() {
-  const list = state.providers.filter(p => p.apiKey);
-  const res = await Promise.all(list.map(async p => {
-    try {
-      await autoDiscoverBestFreeModel(p);
+async function testAllProviders(opts = {}) {
+  const silent = Boolean(opts && opts.silent);
+  if (testAllProviders._busy) return testAllProviders._busy;
+  testAllProviders._busy = (async () => {
+    try { await detectOllamaOnStartup(); } catch (e) {}
+    const list = state.providers.filter(p => p.apiKey);
+    const res = await Promise.all(list.map(async p => {
       try {
-        await callSingleProvider(p, 'Reply with OK.', 'Say OK');
-      } catch (e1) {
-        if (p.id === 'nvidia' && (e1?.status === 404 || e1?.status === 410 || e1?.status === 400 || e1?.status === 422 || /Empty AI response/i.test(String(e1?.message || '')))) {
-          const fallbacks = [
-            'nvidia/nemotron-3-ultra-550b-a55b',
-            'mistralai/mistral-large-4-1t-a52b',
-            'nvidia/nemotron-3.5-super-vl-120b-a12b',
-            'moonshotai/kimi-k3.1-pro',
-            'nvidia/nemotron-3.5-lightning-30b-a3b',
-            'google/gemma-3-12b-it',
-            'google/gemma-3-4b-it',
-            'minimaxai/minimax-m3.1-flash',
-            'z-ai/glm-5.3-flash'
-          ].filter(m => m !== p.model);
-          let ok = false;
-          for (const m of fallbacks) {
-            p.model = m;
-            try { await callSingleProvider(p, 'Reply with OK.', 'Say OK'); ok = true; break; } catch (e2) { if (e2?.status === 401 || e2?.status === 403 || e2?.status === 429) throw e2; }
+        await autoDiscoverBestFreeModel(p);
+        try {
+          await callSingleProvider(p, 'Reply with OK.', 'Say OK');
+        } catch (e1) {
+          if (p.id === 'nvidia' && (e1?.status === 404 || e1?.status === 410 || e1?.status === 400 || e1?.status === 422 || /Empty AI response/i.test(String(e1?.message || '')))) {
+            const fallbacks = [
+              'nvidia/nemotron-3-ultra-550b-a55b',
+              'mistralai/mistral-large-4-1t-a52b',
+              'nvidia/nemotron-3.5-super-vl-120b-a12b',
+              'moonshotai/kimi-k3.1-pro',
+              'nvidia/nemotron-3.5-lightning-30b-a3b',
+              'google/gemma-3-12b-it',
+              'google/gemma-3-4b-it',
+              'minimaxai/minimax-m3.1-flash',
+              'z-ai/glm-5.3-flash'
+            ].filter(m => m !== p.model);
+            let ok = false;
+            for (const m of fallbacks) {
+              p.model = m;
+              try { await callSingleProvider(p, 'Reply with OK.', 'Say OK'); ok = true; break; } catch (e2) { if (e2?.status === 401 || e2?.status === 403 || e2?.status === 429) throw e2; }
+            }
+            if (!ok) throw e1;
+          } else {
+            throw e1;
           }
-          if (!ok) throw e1;
-        } else {
-          throw e1;
         }
+        p.status = 'ok'; p.err = null; return null;
       }
-      p.status = 'ok'; p.err = null; return null;
-    }
-    catch (e) { p.status = 'warn'; p.err = { status: e.status || 0, msg: String(e.message || '').slice(0, 160) }; return [p, e]; }
-  }));
-  saveState(); renderAll();
-  const bad = res.filter(Boolean);
-  if (!bad.length) { showToast('✓ All ' + list.length + ' keys working'); return; }
-  openModal(bad.length + ' key problem' + (bad.length > 1 ? 's' : ''), bad.map(([p, e]) => { const [t, st] = providerFix(p, e); return `<div class="mb-3 text-xs"><div class="font-bold text-crimson">${escapeHtml(p.name)}: ${escapeHtml(t)}</div><ol class="list-decimal pl-4">${st.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol></div>`; }).join('') + '<button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button>');
+      catch (e) { p.status = 'warn'; p.err = { status: e.status || 0, msg: String(e.message || '').slice(0, 160) }; return [p, e]; }
+    }));
+    saveState(); renderAll();
+    if (silent) return;
+    const bad = res.filter(Boolean);
+    if (!bad.length) { showToast('✓ All ' + list.length + ' keys working'); return; }
+    openModal(bad.length + ' key problem' + (bad.length > 1 ? 's' : ''), bad.map(([p, e]) => { const [t, st] = providerFix(p, e); return `<div class="mb-3 text-xs"><div class="font-bold text-crimson">${escapeHtml(p.name)}: ${escapeHtml(t)}</div><ol class="list-decimal pl-4">${st.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol></div>`; }).join('') + '<button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button>');
+  })();
+  try { return await testAllProviders._busy; } finally { testAllProviders._busy = null; }
 }

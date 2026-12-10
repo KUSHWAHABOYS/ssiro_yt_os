@@ -1077,6 +1077,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json({"error": f"NVIDIA proxy error: {str(ex)}"}, 502)
             return
 
+        if parsed.path == "/api/ollama-proxy":
+            body = self._read_json() or {}
+            try:
+                req = urllib.request.Request(
+                    "http://127.0.0.1:11434/v1/chat/completions",
+                    data=json.dumps(body).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=120) as resp:
+                    raw = resp.read()
+                    self.send_response(resp.status)
+                    self._cors()
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+            except urllib.error.HTTPError as he:
+                raw = he.read() if he.fp else b'{"error":"Ollama HTTP error"}'
+                self.send_response(he.code)
+                self._cors()
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+            except Exception as ex:
+                self._json({"error": f"Ollama proxy error: {str(ex)}"}, 502)
+            return
+
         if parsed.path == "/api/yt_transcript":
             body = self._read_json() or {}
             yt_url = str(body.get("url", "")).strip()
