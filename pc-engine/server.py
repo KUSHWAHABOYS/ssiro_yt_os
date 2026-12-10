@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """SSIRO Studio OS v4.5 — Hardened Local PC Engine (UI + FFmpeg/yt-dlp Server)."""
-import http.server, ipaddress, json, mimetypes, os, re, secrets, shutil, socket, socketserver, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, zipfile
+import http.server, ipaddress, json, mimetypes, os, re, secrets, shutil, socket, socketserver, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request, uuid, zipfile
 from pathlib import Path
 
 ENGINE_DIR = Path(__file__).resolve().parent
@@ -849,6 +849,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None
         return n
 
+    def _read_json(self, max_allowed=MAX_JSON_BODY):
+        n = self._read_content_length(max_allowed)
+        if not n:
+            return None
+        try:
+            return json.loads(self.rfile.read(n).decode("utf-8"))
+        except Exception:
+            return None
+
     def do_OPTIONS(self):
         self.send_response(204)
         self._cors()
@@ -1114,8 +1123,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             try:
                 rc, out = run_cmd([
-                    "yt-dlp", "--js-runtimes", "node", "--no-playlist",
-                    "--print", "%(title)s\t%(duration)s", "--no-simulate", "--", yt_url,
+                    "yt-dlp", "--js-runtimes", "node", "--no-playlist", "--skip-download",
+                    "--print", "%(title)s\t%(duration)s", "--", yt_url,
                 ])
                 title, duration = "", 0
                 for ln in reversed(out.splitlines()):
