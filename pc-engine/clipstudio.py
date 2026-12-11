@@ -191,6 +191,14 @@ def worker_preview(jid, url, ranges_raw, mode):
         dst = PREVIEW_DIR / f"{token}.mp4"
         _concat(jid, files, dst)
         shutil.rmtree(tmp, ignore_errors=True)
+        try:  # move the index to the file start so the browser player knows the full length at once and never stops early
+            fs = PREVIEW_DIR / f"{token}_fs.mp4"
+            rc, _o = G["run_cmd"](["ffmpeg", "-y", "-loglevel", "error", "-i", str(dst), "-c", "copy", "-movflags", "+faststart", str(fs)])
+            if rc == 0 and fs.exists() and fs.stat().st_size > 1000:
+                dst.unlink(missing_ok=True)
+                fs.replace(dst)
+        except Exception:
+            pass
         PREVIEWS[token] = dst
         G["set_job"](jid, status="done", token=token, files=[])
     except Exception as e:
