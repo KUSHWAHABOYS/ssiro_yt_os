@@ -1251,6 +1251,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         data=b"".join(parts_b),
                         headers={
                             "Authorization": f"Bearer {groq_key}",
+                            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+                            "Accept": "application/json",
                             "Content-Type": f"multipart/form-data; boundary={boundary}",
                         },
                         method="POST",
