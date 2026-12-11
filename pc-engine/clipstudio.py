@@ -85,21 +85,75 @@ def pick_folder():
         return ""
 
 
+def _need_tools():
+    miss = [t for t in ("yt-dlp", "ffmpeg") if not shutil.which(t)]
+    if miss:
+        raise RuntimeError("Not found on this PC: " + ", ".join(miss) + ". Install them and add to PATH (yt-dlp + ffmpeg), then retry.")
+
+
+_YTDLP_UPDATED = [False]
+
+
+def _update_ytdlp(jid):
+    """YouTube changes often; an old yt-dlp is the #1 reason downloads fail. Try one silent self-update."""
+    if _YTDLP_UPDATED[0]:
+        return False
+    _YTDLP_UPDATED[0] = True
+    G["log_job"](jid, "Updating yt-dlp (YouTube changed) ...")
+    for cmd in (["yt-dlp", "-U"], [sys.executable.replace("pythonw.exe", "python.exe"), "-m", "pip", "install", "-U", "yt-dlp"]):
+        try:
+            rc, _ = G["run_cmd"](cmd)
+            if rc == 0:
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def _dl_range(jid, url, a, b, dst_tpl, height):
-    fmt = f"bv*[height<={height}]+ba/b[height<={height}]/b"
-    cmd = ["yt-dlp", "--no-playlist", "--download-sections", f"*{_fmt(a)}-{_fmt(b)}", "-f", fmt, "--merge-output-format", "mp4",
-           "--force-keyframes-at-cuts", "-o", dst_tpl, "--", url]
-    return G["run_cmd"](cmd, jid)
+    """Download one time range. Tries several yt-dlp strategies so one YouTube quirk does not kill the clip."""
+    has_node = bool(shutil.which("node"))
+    sect = f"*{_fmt(a)}-{_fmt(b)}"
+    base = ["yt-dlp", "--no-playlist", "--retries", "10", "--fragment-retries", "10", "--socket-timeout", "30"]
+    strategies = []
+    if has_node:
+        strategies.append(base + ["--js-runtimes", "node", "--download-sections", sect, "-f", f"bv*[height<={height}]+ba/b[height<={height}]/b",
+                                  "--merge-output-format", "mp4", "--force-keyframes-at-cuts"])
+        strategies.append(base + ["--js-runtimes", "node", "--download-sections", sect, "-f", "b/bv*+ba", "--merge-output-format", "mp4"])
+    strategies.append(base + ["--download-sections", sect, "-f", f"bv*[height<={height}]+ba/b[height<={height}]/b", "--merge-output-format", "mp4",
+                              "--force-keyframes-at-cuts"])
+    strategies.append(base + ["--download-sections", sect, "-f", "b/bv*+ba", "--merge-output-format", "mp4"])
+    last = (1, "")
+    updated = False
+    i = 0
+    while i < len(strategies):
+        cmd = strategies[i] + ["-o", dst_tpl, "--", url]
+        rc, out = G["run_cmd"](cmd, jid)
+        stem = Path(dst_tpl).name.split(".%(ext)s")[0]
+        found = [f for f in Path(dst_tpl).parent.glob(stem + ".*") if f.suffix not in (".part", ".ytdl") and f.stat().st_size > 1000]
+        if rc == 0 and found:
+            return 0, out
+        last = (rc or 1, out)
+        for f in Path(dst_tpl).parent.glob(stem + ".*"):
+            try:
+                f.unlink()
+            except Exception:
+                pass
+        i += 1
+        if i >= len(strategies) and not updated and _update_ytdlp(jid):
+            updated, i = True, 0  # retry everything once with the fresh yt-dlp
+    return last
 
 
 def _fetch_ranges(jid, url, ranges, tmp_dir, tag, height):
+    _need_tools()
     files = []
     for i, (a, b) in enumerate(ranges, 1):
         tpl = str(tmp_dir / f"{tag}_{i}.%(ext)s")
         rc, out = _dl_range(jid, url, a, b, tpl, height)
-        found = sorted(tmp_dir.glob(f"{tag}_{i}.*"))
+        found = sorted(f for f in tmp_dir.glob(f"{tag}_{i}.*") if f.suffix not in (".part", ".ytdl"))
         if rc != 0 or not found:
-            raise RuntimeError(f"Download failed for {_fmt(a)}-{_fmt(b)}: {out[-160:]}")
+            raise RuntimeError(f"Download failed for {_fmt(a)}-{_fmt(b)}: {out[-220:]}")
         files.append(found[0])
     return files
 
@@ -260,7 +314,7 @@ def worker_export(jid, p):
             sd = tmp / "subs"
             sd.mkdir(exist_ok=True)
             G["log_job"](jid, "Fetching subtitles...")
-            G["run_cmd"](["yt-dlp", "--skip-download", "--write-auto-sub", "--write-sub", "--sub-lang", "hi,en", "--convert-subs", "srt", "-o", str(sd / "cap.%(ext)s"), "--", url], jid)
+            G["run_cmd"](["yt-dlp"] + (["--js-runtimes", "node"] if shutil.which("node") else []) + ["--skip-download", "--write-auto-sub", "--write-sub", "--sub-lang", "hi,en", "--convert-subs", "srt", "-o", str(sd / "cap.%(ext)s"), "--", url], jid)
             s = list(sd.glob("*.srt"))
             sub_src = s[0] if s else None
         made = []

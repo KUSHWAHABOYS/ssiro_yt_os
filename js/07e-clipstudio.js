@@ -74,45 +74,86 @@ Return STRICT JSON only:
     throw new Error('AI reply was not valid JSON. Press Analyze again.');
   }
 
-  async function geminiCall(url, a, b, total) {
+  // ---- Gemini core: tries every model, handles quota / bad-request / retired-model errors without giving up ----
+  function gemModels() {
+    const prov = state.providers.find(p => p.id === 'gemini');
+    const saved = (prov?.model || '').trim();
+    const validSaved = saved && !/gemini-(1\.5|2\.0|2\.5-pro)/i.test(saved) ? saved : '';
+    return Array.from(new Set(
+      CS.model === 'deep'
+        ? ['gemini-4-carbon', 'gemini-4-argon', 'gemini-3.1-pro-preview', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest', 'gemini-2.5-flash']
+        : [validSaved, 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest'].filter(Boolean)
+    ));
+  }
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  function retryDelayMs(txt) {
+    const m = String(txt || '').match(/"retryDelay"\s*:\s*"([\d.]+)s"/) || String(txt || '').match(/retry in ([\d.]+)s/i);
+    return m ? Math.ceil(parseFloat(m[1]) * 1000) : 0;
+  }
+  async function geminiGenerate(parts, { video = false, label = '' } = {}) {
     const prov = state.providers.find(p => p.id === 'gemini');
     if (!prov?.apiKey) throw Object.assign(new Error('Add your Gemini API key first (AI Keys in Settings).'), { status: 401 });
-    const saved = (prov.model || '').trim();
-    const validSaved = saved && !/gemini-(1\.5|2\.0|2\.5-pro)/i.test(saved) ? saved : '';
-    const modelsToTry = Array.from(new Set(
-      CS.model === 'deep'
-        ? ['gemini-4-carbon', 'gemini-4-argon', 'gemini-3.1-pro-preview', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest']
-        : [validSaved, 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash'].filter(Boolean)
-    ));
-    const id = vid(url);
-    const canonUrl = id ? `https://www.youtube.com/watch?v=${id}` : url;
-    const part = { fileData: { fileUri: canonUrl } };
-    if (b) part.videoMetadata = { startOffset: Math.floor(a) + 's', endOffset: Math.floor(b) + 's' };
-    const body = { contents: [{ role: 'user', parts: [part, { text: PROMPT(a, b, total) }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3, maxOutputTokens: 32768, mediaResolution: 'MEDIA_RESOLUTION_LOW' } };
-    let last;
-    for (const model of modelsToTry) {
-      let tryNextModel = false;
-      for (let k = 0; k < 3; k++) {
-        const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 12 * 60000);
+    const models = gemModels();
+    const errs = [];
+    let first = null;
+    for (const model of models) {
+      let maxOut = 16384, quota429 = 0;
+      for (let k = 0; k < 4; k++) {
+        const body = { contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3, maxOutputTokens: maxOut } };
+        if (video) body.generationConfig.mediaResolution = 'MEDIA_RESOLUTION_LOW';
+        const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 10 * 60000);
+        let status = 0, eb = '';
         try {
           const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(prov.apiKey)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
           if (r.ok) {
             const d = await r.json();
             const txt = (d?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
-            if (!txt) throw Object.assign(new Error('Gemini returned nothing (' + (d?.candidates?.[0]?.finishReason || d?.promptFeedback?.blockReason || 'empty') + ')'), { status: 0 });
-            return parseJson(txt);
+            if (!txt) { errs.push(`${model}: empty (${d?.candidates?.[0]?.finishReason || d?.promptFeedback?.blockReason || 'no text'})`); break; }
+            try { const j = parseJson(txt); CS.usedModel = model; return j; } catch (pe) { errs.push(`${model}: ${pe.message}`); break; }
           }
-          const eb = await r.text().catch(() => '');
-          last = Object.assign(new Error('Gemini HTTP ' + r.status + ' ' + eb.slice(0, 220)), { status: r.status });
-          if (r.status === 404 || r.status === 410) { tryNextModel = true; break; }
-          if (![429, 500, 503].includes(r.status)) throw last;
-          await new Promise(x => setTimeout(x, 6000 * (k + 1)));
-        } catch (e) { if (e.name === 'AbortError') throw new Error('Gemini took too long (12 min). Try Fast mode or enter the video length to analyze in parts.'); if (e.status && ![429, 500, 503].includes(e.status)) throw e; last = e; }
-        finally { clearTimeout(t); }
+          status = r.status; eb = await r.text().catch(() => '');
+        } catch (e) {
+          if (e.name === 'AbortError') { errs.push(`${model}: timeout`); break; }
+          errs.push(`${model}: ${e.message}`); await sleep(3000); continue; // network blip -> retry same model
+        } finally { clearTimeout(t); }
+        const msg = `${model}: HTTP ${status} ${eb.replace(/\s+/g, ' ').slice(0, 200)}`;
+        if (!first) first = Object.assign(new Error('Gemini HTTP ' + status + ' ' + eb.slice(0, 220)), { status });
+        if (status === 400 && /API key not valid|API_KEY_INVALID/i.test(eb)) throw Object.assign(new Error('Gemini API key is invalid — fix it in AI Keys.'), { status: 401 });
+        if (status === 400 && /maxOutputTokens|max_output_tokens|output token/i.test(eb) && maxOut > 8192) { maxOut = 8192; continue; }
+        if (video && /youtube|fileUri|file_uri|video|private|unavailable|age|duration|too long/i.test(eb) && [400, 403, 404].includes(status) && !/model/i.test(eb.slice(0, 120))) {
+          throw Object.assign(new Error('Gemini cannot open this video directly: ' + eb.replace(/\s+/g, ' ').slice(0, 160)), { status, videoBlocked: true });
+        }
+        if (status === 429) {
+          const d = retryDelayMs(eb);
+          errs.push(msg);
+          if (/PerDay|per day|daily/i.test(eb) || ++quota429 >= 2 || d > 60000) break; // quota gone for this model -> next model
+          await sleep(Math.max(d, 8000)); continue;
+        }
+        if ([500, 502, 503, 504].includes(status)) { errs.push(msg); await sleep(5000 * (k + 1)); continue; }
+        errs.push(msg); break; // 400/403/404/410: try the next model
       }
-      if (!tryNextModel && last && ![404, 410].includes(last.status)) break;
     }
-    throw last || new Error('Gemini failed');
+    throw Object.assign(new Error(`Gemini failed on all models. ${errs.slice(0, 3).join(' | ')}`), { status: first?.status || 0, details: errs });
+  }
+
+  async function geminiCall(url, a, b, total) {
+    const id = vid(url);
+    const canonUrl = id ? `https://www.youtube.com/watch?v=${id}` : url;
+    const part = { fileData: { fileUri: canonUrl } };
+    if (b) part.videoMetadata = { startOffset: Math.floor(a) + 's', endOffset: Math.floor(b) + 's' };
+    return geminiGenerate([part, { text: PROMPT(a, b, total) }], { video: true });
+  }
+
+  // Gemini reading the transcript (text only): tiny token use, works on any video that has subtitles/audio via PC Engine
+  async function geminiTranscriptCall(url, a, b, total, cache) {
+    const tr = await fetchTranscriptForAI(url, a, b, cache);
+    const items = b > 0 ? tr.items.filter(x => x.t >= Math.max(0, a - 15) && x.t <= b + 15) : tr.items;
+    const lines = (items.length ? items : tr.items).map(x => `[${x.tc}] ${x.text}`);
+    let transcript = lines.join('\n');
+    if (transcript.length > 150000) { const step = Math.ceil(transcript.length / 150000); transcript = lines.filter((_, i) => i % step === 0).join('\n').slice(0, 150000); }
+    const durTotal = total || tr.duration || 0;
+    const note = '\n\nIMPORTANT: you cannot watch the video here; you are given its timestamped transcript instead. Use the [timestamps] exactly as given (absolute video time). Infer speakers from context (host asks/moderates; guests argue). opening_words/closing_words must be copied from the transcript.';
+    return geminiGenerate([{ text: `${PROMPT(a, b, durTotal)}${note}\n\nVIDEO TITLE: ${tr.title || ''}\nTIMESTAMPED TRANSCRIPT:\n${transcript}` }], { video: false });
   }
 
   async function fetchTranscriptForAI(url, a, b, cache) {
@@ -196,28 +237,39 @@ Return STRICT JSON only:
 
   async function smartCall(url, a, b, total, cache) {
     const gem = (state.providers || []).find(p => p.id === 'gemini');
+    const hasGem = !!(gem && gem.apiKey && gem.enabled !== false);
     const others = (state.providers || []).some(p => p.id !== 'gemini' && p.enabled && (p.apiKey || (p.id === 'ollama' && window.__SSIRO_OLLAMA_LIVE)));
-    const gemHealthy = gem && gem.enabled && gem.apiKey && gem.status !== 'warn' && !(typeof providerIsCooling === 'function' && providerIsCooling(gem));
-    if (CS.model === 'nvidia' || (!gemHealthy && others)) {
-      CS.note = CS.model === 'nvidia' ? 'Fetching transcript & analyzing with NVIDIA / Multi-AI…' : 'Gemini unavailable — using working Backup AI (NVIDIA / Groq / OpenRouter / Ollama)…';
-      render();
-      const { raw, via } = await multiAiCall(url, a, b, total, cache, CS.model === 'nvidia' ? 'nvidia' : 'auto');
-      CS.via = via;
-      return raw;
+    const errs = [];
+    const viaMulti = async (pref) => {
+      CS.note = 'Backup AI (NVIDIA / Groq / OpenRouter / Ollama) is analyzing the transcript…'; render();
+      const { raw, via } = await multiAiCall(url, a, b, total, cache, pref);
+      CS.via = via; return raw;
+    };
+    if (CS.model === 'nvidia' && others) {
+      try { return await viaMulti('nvidia'); } catch (e) { errs.push('NVIDIA/Multi-AI: ' + e.message); }
     }
-    try {
-      const raw = await geminiCall(url, a, b, total);
-      CS.via = 'Gemini';
-      return raw;
-    } catch (gemErr) {
-      if (gem && typeof markProviderResult === 'function') markProviderResult(gem, false, 0, gemErr.status || 429);
-      if (!others) throw gemErr;
-      CS.note = 'Gemini failed — switching to NVIDIA / Groq / OpenRouter / Ollama…'; render();
-      showToast('Gemini failed — switching to backup AI');
-      const { raw, via } = await multiAiCall(url, a, b, total, cache, 'auto');
-      CS.via = via;
-      return raw;
+    if (hasGem) {
+      // 1) Gemini watches + listens to the video
+      try {
+        CS.note = 'Gemini is watching & listening to the video…'; render();
+        const raw = await geminiCall(url, a, b, total); CS.via = 'Gemini (video)'; return raw;
+      } catch (e1) {
+        errs.push('Gemini video: ' + e1.message);
+        if (e1.status === 401 && !others) throw e1;
+        // 2) Gemini reads the transcript instead (small, reliable)
+        try {
+          CS.note = 'Gemini video mode failed — Gemini is now reading the transcript…'; render();
+          showToast('Gemini video failed — using transcript mode');
+          const raw = await geminiTranscriptCall(url, a, b, total, cache); CS.via = 'Gemini (transcript)'; return raw;
+        } catch (e2) { errs.push('Gemini transcript: ' + e2.message); }
+      }
     }
+    // 3) other providers
+    if (others && CS.model !== 'nvidia') {
+      try { showToast('Switching to backup AI'); return await viaMulti('auto'); } catch (e3) { errs.push('Backup AI: ' + e3.message); }
+    }
+    if (!hasGem && !others) throw Object.assign(new Error('Add a Gemini API key (AI Keys in Settings) or any backup AI key (NVIDIA / Groq / OpenRouter).'), { status: 401 });
+    throw Object.assign(new Error(errs.join('  ||  ').slice(0, 700)), { status: 0 });
   }
 
   function normalize(raw, offset, a, b) {
@@ -254,16 +306,24 @@ Return STRICT JSON only:
           }
         } catch (e) {}
       }
-      let segs = [], meta = {};
-      if (total > 2700) {
-        const step = 2400, ov = 90;
+      let segs = [], meta = {}; const failedParts = [];
+      if (total > 1800) {
+        const step = 1500, ov = 60;
         for (let a = 0, n = 1; a < total; a += step, n++) {
           const b = Math.min(total, a + step + ov);
           CS.note = `AI is analyzing part ${n} of ${Math.ceil(total / step)}…`; render();
-          const raw = await smartCall(url, a, b, total, trCache);
-          if (!meta.video_title) meta = raw;
-          segs = segs.concat(normalize(raw, 0, a, b));
+          try {
+            const raw = await smartCall(url, a, b, total, trCache);
+            if (!meta.video_title) meta = raw;
+            segs = segs.concat(normalize(raw, 0, a, b));
+          } catch (ce) {
+            failedParts.push(`part ${n}: ${String(ce.message).slice(0, 160)}`);
+            if (n === 1 && a + step >= total) throw ce;
+          }
+          if (a + step < total) await new Promise(r => setTimeout(r, 2500));
         }
+        if (failedParts.length && !segs.length) throw new Error(failedParts.join(' | '));
+        if (failedParts.length) showToast(`${failedParts.length} part(s) failed — showing clips from the rest. Press Analyze again to retry.`, 'error');
         // drop duplicates created by the overlap
         segs.sort((x, y) => y.score - x.score);
         const keep = [];
