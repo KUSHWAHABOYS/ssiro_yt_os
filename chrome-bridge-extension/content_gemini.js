@@ -245,7 +245,7 @@
         }
       }
       busy = false;
-      if (sent >= want || polls >= 72 || (sent > 0 && idle >= 8)) {
+      if (sent >= want || polls >= 130 || (sent > 0 && idle >= 8)) {
         clearInterval(iv);
         if (!sent) showBridgeBadge('⚠️ SSIRO: no image found — use 📥 on the picture', true);
         if (onDone) onDone(sent);
@@ -318,7 +318,7 @@
     if (!prompt || !ts || ts <= lastHandledTs) return;
     if (Date.now() - ts > 120000) return;
     const editor = findGeminiEditor();
-    if (!editor) { setTimeout(() => tryInsertAndSend(prompt, images, ts), 600); return; }
+    if (!editor) { setTimeout(() => tryInsertAndSend(prompt, images, ts, ret), 600); return; }
     lastHandledTs = ts;
     chrome.storage.local.remove(['ssiro_gemini_prompt', 'ssiro_gemini_images', 'ssiro_gemini_ts', 'ssiro_gemini_return']);
     const validFiles = Array.isArray(images) ? images.map((d, i) => dataUrlToFile(d, i)).filter(Boolean) : [];

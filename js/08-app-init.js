@@ -1990,15 +1990,19 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
 
   // ===== ONE button: first press for a topic = full setup (summary -> format -> refs -> face -> photos -> concepts -> best hook -> prompts);
   // later presses = rebuild prompts from the current choices; "Fresh ideas" = full setup again =====
-  const runThumbFullSetup = async () => {
+  const runThumbFullSetup = async ({ fresh = false } = {}) => {
     let ctx = await getActiveThumbContextAsync();
     const tl = ctx.tl;
     if (!ctx.topicTitle && !ctx.sourceFacts) { showToast('पहले Title / PDF / Video चुनें', 'error'); return; }
+    // Step progress on the button that was pressed, so a long run never looks frozen
+    const stepLbl = (txt) => ['runAgentThumbPipelineBtn', 'thumbFreshIdeasBtn'].forEach(id => { const b = document.getElementById(id); if (b && b.disabled) b.textContent = txt; });
     const fmts = Object.values(YT_THUMB_FORMATS_DB);
     let plan = {};
+    tl.__freshRun = fresh;
+    stepLbl('1/3 विषय समझ रहा…');
     try {
       const res = await runMasterAI({
-        taskType: 'reasoning',
+        taskType: 'seo', json: true, maxTokens: 1200, deadlineMs: 45000, fresh,
         systemPrompt: 'Return STRICT JSON ONLY: {"summary":"2-3 sentence Hindi description of what this video is about (only facts present in the title/material)","format":"<one id from the list>","intent":"exposing|shock|tribute|debate|documentary","expression":"shock|confident|curious|smile|serious","photoQueries":["2-3 DIFFERENT English Wikimedia-Commons-style search queries using the exact proper nouns of the subject (e.g. \"Ashoka Rock Edict Girnar\", \"Gautama Buddha statue Sarnath\", \"Brahmi inscription Sanchi\"); most specific first"],"photoSubjects":[{"name":"exact English Wikipedia article title of a real thing this video is about (the book, historical person / mahapurush, inscription, site, artifact)","kind":"person|book|inscription|site|artifact|deity"}],"bookQuery":"English book title/author if a book is central else empty","secondPerson":"English name of the opposing/other historical or public figure if the video is a reply/debate, else empty","sceneMode":"reply_two_person|support_two_person|mahapurush_tribute|single_host_evidence","refQuery":"short Hindi or English YouTube search keywords to find high-performing thumbnails on this exact topic"}. Formats: ' + fmts.map(f => `${f.id} = ${f.name} (${f.shortDesc || ''})`).join('; '),
         userPrompt: `Title: ${ctx.topicTitle}\nMaterial: ${sampleThumbSource(ctx.sourceFacts, 3500)}`,
         demoFallbackFn: () => '{}'
@@ -2022,6 +2026,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     tl.selectedWikiUrls = (tl.selectedWikiUrls || []).filter(u => String(u).startsWith('data:image/') && tl.wikiImages?.some(w => w.url === u && w.source === 'My photo'));
     const queries = (Array.isArray(plan.photoQueries) ? plan.photoQueries : [plan.photoQuery]).map(q => String(q || '').trim()).filter(Boolean);
     tl.wikiQuery = queries[0] || tl.wikiQuery || '';
+    stepLbl('2/3 फ़ोटो + रेफ़रेंस…');
     await Promise.all([
       (async () => {
         if (tl.refId === 'none') return;
@@ -2039,7 +2044,10 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     ctx = getActiveThumbContext();
     const curVid = tl.inputMode === 'video' ? getSelectedVideo() : null;
     const counterHint = curVid?.thumbAudit?.weaknesses?.length ? `Old thumbnail flaws to COUNTER: ${curVid.thumbAudit.weaknesses.join('; ')}` : '';
-    const provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle: ctx.topicTitle, sourceFacts: ctx.sourceFacts, cls: ctx.cls, tl, counterHint });
+    stepLbl('3/3 हुक + 6 कॉन्सेप्ट…');
+    let provUsed = '';
+    try { provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle: ctx.topicTitle, sourceFacts: ctx.sourceFacts, cls: ctx.cls, tl, counterHint }); }
+    finally { delete tl.__freshRun; }
     tl.handoffBanner = '';
     addLog('Thumbnail Lab', `Built ${tl.concepts?.length || 0} concepts + A/B/C (${provUsed || 'AI'})`, 'emerald');
     if (Array.isArray(tl.hooksPreview) && tl.hooksPreview.length) {
@@ -2074,7 +2082,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     await runThumbFullSetup();
   }));
   const freshBtn = document.getElementById('thumbFreshIdeasBtn');
-  if (freshBtn) freshBtn.addEventListener('click', () => withButtonLoading(freshBtn, 'Working…', async () => { state.thumbLab.autoSetupDone = false; await runThumbFullSetup(); }));
+  if (freshBtn) freshBtn.addEventListener('click', () => withButtonLoading(freshBtn, 'Working…', async () => { state.thumbLab.autoSetupDone = false; await runThumbFullSetup({ fresh: true }); }));
 
   // Live Editable Line 1 / Line 2 -> live-update 2D Canvas & Prompt
   document.querySelectorAll('.edit-hook-in').forEach(inp => {
@@ -2244,7 +2252,19 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const allImgs = await collectAttachedThumbImages(vr);
       let outSrc = '';
       let lastErr = '';
-      if (!gemKey && !orKey) {
+      let noFreeQuota = false; // free API keys can't make images (quota "limit: 0", 402 credits) -> say so clearly
+      const noQuotaRe = /limit:\s*0\b|billing|insufficient|credits|not available in your|requires a paid/i;
+      const tryLocalGpu = async () => (typeof generateWithLocalGpu === 'function' ? await generateWithLocalGpu(cleanPrompt, state.thumbLab.sizeRatio) : '');
+      const pointToChatGpt = () => {
+        const b = document.querySelector(`[data-bridge-var="chatgpt:${vid}"]`);
+        if (b) { b.scrollIntoView({ behavior: 'smooth', block: 'center' }); b.classList.add('ring-4', 'ring-emerald-400'); setTimeout(() => b.classList.remove('ring-4', 'ring-emerald-400'), 6000); }
+      };
+      if (window.__ssiroImgApiNoQuota && !outSrc) {
+        // Already known this session: the free keys can't make images. Don't wait again.
+        outSrc = await tryLocalGpu();
+        if (!outSrc) { showToast('फ़्री API key से इमेज नहीं बनती — हरे ChatGPT बटन से भेजें (फ़्री), बनी थंबनेल अपने-आप स्लॉट में आएगी', 'info'); pointToChatGpt(); return; }
+      }
+      if (!gemKey && !orKey && !outSrc) {
         if (typeof generateWithLocalGpu === 'function') {
           outSrc = await generateWithLocalGpu(cleanPrompt, state.thumbLab.sizeRatio);
         }
@@ -2266,25 +2286,29 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
           }
         });
         for (const mName of ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']) {
+          if (outSrc) break;
           try {
-            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${mName}:generateContent?key=${encodeURIComponent(gemKey)}`, {
+            const resp = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${mName}:generateContent?key=${encodeURIComponent(gemKey)}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } })
-            });
+            }, 75000);
             const data = await resp.json().catch(() => ({}));
             const imgPart = (data?.candidates?.[0]?.content?.parts || []).find(pt => pt.inlineData?.data);
             if (imgPart) { outSrc = `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`; break; }
-            if (data?.error?.message) lastErr = `${mName}: ${data.error.message.slice(0, 90)}`;
+            if (data?.error?.message) {
+              lastErr = `${mName}: ${data.error.message.slice(0, 90)}`;
+              if ((resp.status === 429 || resp.status === 403 || resp.status === 400) && noQuotaRe.test(data.error.message)) noFreeQuota = true;
+            }
           } catch (e) { lastErr = e.message; }
         }
-        if (!outSrc) {
+        if (!outSrc && !noFreeQuota) {
           try {
-            const ir = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+            const ir = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/interactions', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey },
               body: JSON.stringify({ model: 'gemini-nano-banana-2.1', input: interInput })
-            });
+            }, 75000);
             const idata = await ir.json().catch(() => ({}));
             const outImg = idata?.output_image || idata?.interaction?.output_image;
             if (outImg?.data) outSrc = `data:${outImg.mime_type || 'image/png'};base64,${outImg.data}`;
@@ -2293,15 +2317,19 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       }
       if (!outSrc && orKey) {
         try {
-          const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          const r = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${orKey}`, 'HTTP-Referer': location.origin },
             body: JSON.stringify({ model: 'google/gemini-2.5-flash-image-preview', modalities: ['image', 'text'], messages: [{ role: 'user', content: cleanPrompt }] })
-          });
+          }, 75000);
           const d = await r.json().catch(() => ({}));
           outSrc = d?.choices?.[0]?.message?.images?.[0]?.image_url?.url || '';
+          if (!outSrc && (r.status === 402 || noQuotaRe.test(d?.error?.message || ''))) noFreeQuota = true;
+          else if (!outSrc && d?.error?.message) lastErr = `OpenRouter: ${String(d.error.message).slice(0, 90)}`;
         } catch (e) { lastErr = e.message; }
       }
+      if (!outSrc && (gemKey || orKey)) outSrc = await tryLocalGpu(); // PC GPU (A1111) as the last free option
+      if (!outSrc && noFreeQuota) window.__ssiroImgApiNoQuota = true;
 
       if (outSrc) {
         state.thumbLab.generatedImages = { ...(state.thumbLab.generatedImages || {}), [vid]: outSrc };
@@ -2309,7 +2337,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         showToast(`✅ Thumbnail ${vid} ready`);
         renderAll();
       } else {
-        showToast(lastErr ? `Image API: ${lastErr}` : 'Image generation unavailable — use ↗ Gemini / ChatGPT', 'info');
+        if (noFreeQuota) showToast('फ़्री API key से इमेज नहीं बनती (Google/OpenRouter इसके पैसे लेते हैं) — हरे ChatGPT बटन से भेजें, बनी थंबनेल अपने-आप स्लॉट में आएगी', 'info');
+        else showToast(lastErr ? `Image API: ${lastErr} — ChatGPT बटन से भेजें` : 'Image generation unavailable — use ↗ Gemini / ChatGPT', 'info');
+        pointToChatGpt();
       }
     }));
   });
@@ -2444,14 +2474,22 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const hpNow = getThumbHostPick(tl, null, vr);
       const imgs = [hpNow.photo, hpNow.chart, (tl.textMode || 'ai') === 'overlay' ? null : fontPngNow, tl.opponentPhoto, activeRefImage(tl), ...wikiCached].filter(s => s && String(s).startsWith('data:image/'));
       const fontFilesNow = target === 'chatgpt' && (tl.textMode || 'ai') !== 'overlay' ? brandFontDataUrlsSync() : [];
+      const missingPhotos = (tl.selectedWikiUrls || []).slice(0, 3).length - wikiCached.length;
+      if (missingPhotos > 0) showToast(`⚠️ ${missingPhotos} चुनी फ़ोटो अभी डाउनलोड नहीं हुई — बाकी के साथ भेज रहा हूँ`, 'info');
 
+      // Check the extension really answers; a disconnected one used to swallow the prompt silently
+      const alive = await bridgeAlive();
+      const hasBridge = alive !== false;
+      if (alive === false && document.documentElement.dataset.ssiroBridge === '1') {
+        showToast('⚠️ Bridge extension का कनेक्शन टूटा — यह पेज एक बार Reload करें। अभी prompt कॉपी करके भेज रहा हूँ।', 'error');
+      }
       // With the bridge, the extension types the prompt + photos; ?q= would trigger a second, photo-less generation.
       const targetUrl = target === 'gemini'
         ? 'https://gemini.google.com/app'
-        : (document.documentElement.dataset.ssiroBridge === '1' ? 'https://chatgpt.com/' : `https://chatgpt.com/?q=${encodeURIComponent(fullP.slice(0, 3200))}`);
+        : (hasBridge ? 'https://chatgpt.com/' : `https://chatgpt.com/?q=${encodeURIComponent(fullP.slice(0, 3200))}`);
 
       const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.matchMedia?.('(pointer: coarse)').matches && window.innerWidth < 900);
-      if (isMobile && document.documentElement.dataset.ssiroBridge !== '1') {
+      if (isMobile && !hasBridge) {
         const pack = collectThumbSendPack(vr, buildStrictPrompt);
         let files = [];
         try { files = pack.items.map(([d, n]) => dataUrlToFile(d, n)); } catch (e) {}
@@ -2469,9 +2507,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       }
 
       // Send prompt + DataURL images (+ brand font files if room) to Chrome Bridge BEFORE opening tab; finished images come back on their own.
-      sendToChromeBridgeExtension(target, fullP, [...imgs, ...fontFilesNow].slice(0, 6), { returnImages: true, code: vr.id });
+      if (hasBridge) sendToChromeBridgeExtension(target, fullP, [...imgs, ...fontFilesNow].slice(0, 6), { returnImages: true, code: vr.id });
 
-      const hasExt = document.documentElement.dataset.ssiroBridge === '1';
+      const hasExt = hasBridge;
       if (!hasExt && target === 'chatgpt' && imgs.length && navigator.clipboard?.write) {
         // Focus is STILL on SSIRO tab -> copy Combined Photos PNG into clipboard BEFORE window.open!
         try {
@@ -2497,9 +2535,10 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         } catch (e) {}
       }
 
-      if (target === 'gemini') copyText(fullP, 'Prompt copied for Gemini!');
+      if (target === 'gemini' || !hasExt) copyText(fullP, 'Prompt copied — chat box में Paste करें');
+      else { try { navigator.clipboard?.writeText(fullP).catch(() => {}); } catch (e) {} } // backup if the page loads slowly
       window.open(targetUrl, '_blank', 'noopener,noreferrer');
-      showToast(hasExt ? `✅ Sent prompt + ${imgs.length} photos` : `✅ ${target} opened`);
+      showToast(hasExt ? `✅ Sent prompt + ${imgs.length} photos — बनी थंबनेल अपने-आप स्लॉट में आएगी` : `✅ ${target} opened`);
     });
   });
 

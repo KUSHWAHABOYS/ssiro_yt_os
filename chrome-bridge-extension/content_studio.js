@@ -1,4 +1,5 @@
 ﻿document.documentElement.dataset.ssiroBridge = '1';
+document.documentElement.dataset.ssiroBridgeVersion = '3.7';
 (function () {
   function isExtensionAlive() {
     try {
@@ -21,8 +22,11 @@
     } catch (e) {}
   }
 
+  // The app asks "are you there?" before sending; only a live extension answers (an old tab after an extension reload stays silent)
+  const ack = (ok, kind) => { try { window.postMessage({ type: 'SSIRO_BRIDGE_ACK', ok, kind, version: '3.7', ts: Date.now() }, '*'); } catch (e) {} };
   window.addEventListener('message', (event) => {
     if (event.source !== window || !event.data || !isExtensionAlive()) return;
+    if (event.data.type === 'SSIRO_BRIDGE_PING') { try { window.postMessage({ type: 'SSIRO_BRIDGE_PONG', version: '3.7', nonce: event.data.nonce || '' }, '*'); } catch (e) {} return; }
     try {
       if (event.data.type === 'SSIRO_DISPATCH_AI' && typeof event.data.prompt === 'string') {
         const tgt = event.data.target === 'gemini' ? 'gemini' : 'chatgpt';
@@ -46,6 +50,7 @@
             ssiro_pending_return: event.data.returnImages ? { code: String(event.data.code || '').slice(0, 12) } : null,
             ssiro_pending_ts: Date.now()
           }, () => {
+            ack(!chrome.runtime.lastError, 'chatgpt');
             if (chrome.runtime.lastError) {
               chrome.storage.local.set({
                 ssiro_pending_prompt: event.data.prompt,
@@ -66,6 +71,7 @@
             ssiro_gemini_return: event.data.returnImages ? { code: String(event.data.code || '').slice(0, 12) } : null,
             ssiro_gemini_ts: Date.now()
           }, () => {
+            ack(!chrome.runtime.lastError, 'gemini');
             if (chrome.runtime.lastError) {
               chrome.storage.local.set({
                 ssiro_gemini_prompt: event.data.prompt,
