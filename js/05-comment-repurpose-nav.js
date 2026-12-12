@@ -1472,9 +1472,9 @@ function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false, retried =
   client.requestCode();
 }
 function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, clientIdOverride = '', keepCurrentTab = false, addChannel = false } = {}) {
-  const cid = (clientIdOverride || state.oauth.clientId || '').trim();
+  const cid = (clientIdOverride || state.oauth.clientId || DEFAULT_OAUTH_CLIENT_ID || (window.ssiroPubCid ? window.ssiroPubCid() : '') || '').trim();
   if (!cid) {
-    showToast('Add Google OAuth Client ID first', 'info');
+    showToast('पहले Google Client ID डालें (एडवांस में, बस एक बार)', 'info');
     openChannelConnectModal();
     return false;
   }
@@ -1542,7 +1542,6 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
 }
 
 function logoutYouTubeAccount() {
-  if (window.SSIRO_LOGIN?.on()) { if (confirm('Sign out? Data is saved to Drive and erased from this device.')) window.SSIRO_LOGIN.signOut(); return; }
   const tok = state.oauth.accessToken;
   try {
     if (tok && window.google?.accounts?.oauth2?.revoke) {
@@ -1644,103 +1643,108 @@ function removeSavedChannel(cid) {
 }
 
 function openChannelConnectModal() {
-  const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
-  const isLive = Boolean(state.oauth.connected && state.oauth.accessToken);
-  openModal('Connect YouTube', `
+  const en = (typeof SSIRO_Progress !== 'undefined' && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
+  const T = (hi, eng) => (en ? eng : hi);
+  const o = state.oauth;
+  const cidKnown = Boolean((o.clientId || DEFAULT_OAUTH_CLIENT_ID || (window.ssiroPubCid ? window.ssiroPubCid() : '')).trim());
+  const isLive = Boolean(o.connected && o.accessToken) || Boolean(o.refreshToken);
+  const chans = state.savedChannels || [];
+  const canAdd = cidKnown && chans.length < MAX_CONNECTED_CHANNELS;
+  const av = (src, name, cls = 'w-9 h-9') => src
+    ? `<img src="${escapeHtml(src)}" alt="" class="${cls} rounded-full object-cover shrink-0" />`
+    : `<div class="${cls} rounded-full bg-crimson text-white text-sm font-bold flex items-center justify-center shrink-0">${escapeHtml(String(name || 'Y')[0])}</div>`;
+  const gSvg = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.6 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.2 5.6l6.2 5.2C40.9 35.4 44 30.1 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>';
+  openModal(T('चैनल', 'Channels'), `
     <div class="space-y-3">
-      <div class="px-3.5 py-2.5 rounded-2xl border ${isLive ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'} flex flex-wrap items-center justify-between gap-2">
-        <div class="text-xs min-w-0">
-          <div class="font-bold ${isLive ? 'text-emerald-800' : 'text-amber-900'}">
-            ${isLive ? '● OAuth Live (Read/Write Active)' : (state.savedChannels.length ? '● Read-Only Cache (Reconnect Needed)' : '● Not Connected')}
+      <div class="ak-line">
+        <div class="flex items-center gap-2.5 min-w-0">
+          ${av(o.userAvatar, o.userName || o.userEmail || 'G')}
+          <div class="min-w-0">
+            <div class="ak-key-name truncate">${escapeHtml(o.userName || o.userEmail || T('Google खाता', 'Google account'))}</div>
+            ${o.userEmail && o.userName ? `<div class="ak-key-sub truncate">${escapeHtml(o.userEmail)}</div>` : ''}
           </div>
-          <div class="text-[11px] opacity-80 truncate">${curCh ? `${escapeHtml(curCh.title)}${curCh.email ? ` • ${escapeHtml(curCh.email)}` : ''}` : 'Connect your YouTube channel'}</div>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          ${isLive ? `<button id="modalLogoutBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-red-600 text-white hover:bg-red-700 transition">Logout</button>` : (state.oauth.clientId && state.savedChannels.length ? `<button id="modalFastReconnectBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600 transition">🔑 Login / Reconnect</button>` : '')}
-          <button id="modalOauthGuideBtn" class="shrink-0 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white/90 border border-warmborder text-crimson hover:border-crimson transition">Setup Guide</button>
-        </div>
+        <span class="ak-pill is-${isLive ? 'ok' : (chans.length ? 'warn' : 'bad')} shrink-0"><span></span>${isLive ? T('जुड़ा है', 'Signed in') : (chans.length ? T('दोबारा जोड़ें', 'Sign in again') : T('नहीं जुड़ा', 'Not connected'))}</span>
       </div>
 
-      ${state.savedChannels.length ? `
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between px-0.5">
-            <span class="text-[10px] font-bold uppercase tracking-wider text-muted">Connected Channels (${state.savedChannels.length}/${MAX_CONNECTED_CHANNELS})</span>
-          </div>
-          <div class="space-y-1.5 max-h-40 overflow-y-auto scrollbar-thin pr-0.5">
-            ${state.savedChannels.map(ch => `
-              <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-[#F7F6F2] border border-warmborder">
-                <div class="flex items-center gap-2.5 min-w-0">
-                  ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" class="w-8 h-8 rounded-full object-cover shrink-0 border border-warmborder" />` : `<div class="w-8 h-8 rounded-full bg-crimson text-white text-xs font-bold flex items-center justify-center shrink-0">${escapeHtml(ch.title[0] || 'Y')}</div>`}
-                  <div class="min-w-0">
-                    <div class="text-xs font-bold text-ink truncate">${escapeHtml(ch.title)}</div>
-                    <div class="text-[10px] text-emerald-700 font-semibold truncate">${(ch.accessToken || ch.refreshToken) ? '● OAuth Live' : '● Cached'}${ch.subs ? ` • ${ch.subs} subs` : ''}</div>
-                  </div>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <button data-modal-switch-ch="${escapeHtml(ch.id)}" class="modal-switch-ch-btn px-3 py-1 rounded-xl text-[11px] font-bold ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink hover:border-ink'}">${ch.id === state.selectedChannel ? 'Active' : 'Open'}</button>
-                  <button data-modal-remove-ch="${escapeHtml(ch.id)}" title="Remove Channel" class="modal-remove-ch-btn px-2 py-1 rounded-xl text-[11px] font-bold bg-white border border-warmborder text-muted hover:text-crimson hover:border-crimson transition">✕</button>
-                </div>
-              </div>
-            `).join('')}
-          </div>
-          ${state.oauth.clientId && state.savedChannels.length < MAX_CONNECTED_CHANNELS ? `<button id="modalAddChannelBtn" class="w-full py-2 rounded-xl text-[11px] font-bold bg-white border border-dashed border-ink text-ink hover:bg-ink hover:text-white transition">＋ Add another channel (same or other Google ID)</button>
-          <div class="text-[10px] text-muted px-0.5">Google's screen lists your own channel and every Brand channel you manage — pick the one to add. Each channel keeps its own login.</div>` : ''}
-        </div>
-      ` : ''}
+      ${chans.length ? `<div class="space-y-1.5">
+        ${chans.map(ch => {
+          const on = ch.id === state.selectedChannel;
+          return `<div class="ak-line ak-chrow ${on ? 'is-on' : ''}">
+            <button type="button" data-modal-switch-ch="${escapeHtml(ch.id)}" class="modal-switch-ch-btn flex items-center gap-2.5 min-w-0 flex-1 text-left">
+              ${av(ch.avatar, ch.title)}
+              <span class="min-w-0"><span class="ak-key-name truncate block">${escapeHtml(ch.title)}</span>
+              <span class="ak-key-sub block truncate">${ch.subs ? `${escapeHtml(String(ch.subs))} subs · ` : ''}${(ch.accessToken || ch.refreshToken) ? T('लॉगिन है', 'signed in') : T('टैप करके खोलें', 'tap to open')}</span></span>
+            </button>
+            ${on ? `<span class="ak-pill is-ok shrink-0"><span></span>${T('चालू', 'Active')}</span>` : ''}
+            <button type="button" data-modal-remove-ch="${escapeHtml(ch.id)}" title="${T('हटाएँ', 'Remove')}" aria-label="${T('हटाएँ', 'Remove')}" class="modal-remove-ch-btn ak-x shrink-0">✕</button>
+          </div>`;
+        }).join('')}
+      </div>` : ''}
 
-      <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <label class="text-[11px] font-bold text-ink">Google OAuth Client ID</label>
-        </div>
-        <input id="modalOauthSecretIn" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (stay signed in)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
-        ${state.oauth.refreshToken ? '<div class="text-[10px] font-bold text-emerald-700">🔒 Stay signed in</div>' : ''}
-        <input id="modalOauthClientIdIn" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white focus:outline-none focus:border-ink" />
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <button id="modalGoogleSignInBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Sign in with Google</button>
-          <button id="modalSaveOauthBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save ID</button>
-        </div>
-      </div>
+      ${!chans.length || !isLive ? `<button id="modalGoogleSignInBtn" type="button" class="ak-google-btn">${gSvg}<span>${chans.length ? T('Google से दोबारा जोड़ें', 'Sign in with Google again') : 'Continue with Google'}</span></button>` : ''}
+      ${canAdd && chans.length ? `<button id="modalAddChannelBtn" type="button" class="ak-add">＋ ${T('दूसरा चैनल जोड़ें', 'Add another channel')}</button>` : ''}
+      ${isLive ? `<div class="ak-btn-row">
+        <button id="modalSyncAllBtn" type="button" class="ak-btn">↻ ${T('सिंक', 'Sync')}</button>
+        <button id="modalLogoutBtn" type="button" class="ak-btn ak-btn-danger">${T('लॉगआउट', 'Log out')}</button>
+      </div>` : ''}
 
-      <details class="text-[11px] text-muted bg-[#F7F6F2] rounded-2xl border border-warmborder px-3 py-2">
-        <summary class="cursor-pointer font-bold text-ink">Advanced</summary>
-        <div class="mt-2.5 space-y-2.5">
-          <div class="p-2.5 rounded-xl bg-white border border-warmborder space-y-2">
-            <div class="text-[11px] font-bold text-ink">@Handle + YouTube API Key (Read-Only)</div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              <input id="modalQuickHandleIn" type="text" value="${escapeHtml(state.oauth.quickHandle || '')}" placeholder="@YourChannel" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-[#F7F6F2]" />
-              <input id="modalQuickApiKeyIn" type="password" value="${escapeHtml(state.oauth.ytApiKey || '')}" placeholder="YouTube API Key" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-[#F7F6F2]" />
-            </div>
-            <button id="modalQuickSyncHandleBtn" class="w-full py-1.5 rounded-lg text-[11px] font-bold bg-emeraldpro text-white">Sync Channel Videos</button>
+      ${helpToggle('ch_switch', T(
+        '<b>चैनल बदलना:</b> ऊपर किसी चैनल पर टैप करें।<br><b>नया चैनल:</b> “दूसरा चैनल जोड़ें” दबाएँ। Google आपकी ID के सारे चैनल (Brand चैनल भी) दिखाएगा, या दूसरी Google ID चुन लें।<br><b>हर चैनल</b> का लॉगिन अलग याद रहता है। ज़्यादा से ज़्यादा ' + MAX_CONNECTED_CHANNELS + ' चैनल।',
+        '<b>Switch:</b> tap a channel above.<br><b>New channel:</b> tap “Add another channel”. Google lists every channel on your account (Brand channels too), or pick another Google account.<br><b>Each channel</b> keeps its own login. Up to ' + MAX_CONNECTED_CHANNELS + ' channels.'
+      ), T('कैसे काम करता है?', 'How it works'))}
+
+      <details class="ak-fold"><summary>⚙️ ${T('एडवांस', 'Advanced')}</summary>
+        <div class="mt-2.5 space-y-2">
+          <input id="modalOauthClientIdIn" type="password" value="${escapeHtml(o.clientId || '')}" placeholder="Google OAuth Client ID" class="ak-input" />
+          <input id="modalOauthSecretIn" type="password" value="${escapeHtml(o.clientSecret || '')}" placeholder="Client Secret (${T('वैकल्पिक', 'optional')})" class="ak-input" />
+          <div class="ak-btn-row is-3">
+            <button id="modalSaveOauthBtn" type="button" class="ak-btn ak-btn-dark">${T('सेव', 'Save')}</button>
+            <button type="button" data-copy-cid class="ak-btn">${T('ID कॉपी', 'Copy ID')}</button>
+            <button id="modalOauthGuideBtn" type="button" class="ak-btn">${T('गाइड', 'Guide')}</button>
           </div>
+          <div class="ak-row">
+            <input id="modalQuickHandleIn" type="text" value="${escapeHtml(o.quickHandle || '')}" placeholder="@YourChannel" class="ak-input" />
+            <input id="modalQuickApiKeyIn" type="password" value="${escapeHtml(o.ytApiKey || '')}" placeholder="YouTube API Key" class="ak-input" />
+          </div>
+          <button id="modalQuickSyncHandleBtn" type="button" class="ak-btn ak-btn-green w-full">${T('@हैंडल से वीडियो लाएँ (सिर्फ़ पढ़ना)', 'Fetch videos by @handle (read-only)')}</button>
           <div class="flex gap-2">
-            <input id="modalOauthTokenIn" type="password" value="${escapeHtml(state.oauth.accessToken)}" placeholder="Manual OAuth Access Token..." class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
-            <button id="modalSyncLiveYtBtn" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-stone-200 text-ink shrink-0">Sync</button>
+            <input id="modalOauthTokenIn" type="password" value="" placeholder="${T('मैनुअल Access Token', 'Manual access token')}" class="ak-input flex-1 min-w-0" />
+            <button id="modalSyncLiveYtBtn" type="button" class="ak-btn shrink-0">${T('सिंक', 'Sync')}</button>
           </div>
+          <button id="modalGoAutopilotBtn" type="button" class="ak-link-red">AI Pool &amp; 24/7 Kit →</button>
         </div>
       </details>
-
-      <div class="flex items-center justify-end gap-2 pt-0.5 text-[11px]">
-        <button id="modalGoAutopilotBtn" class="font-bold text-ink hover:text-crimson underline">AI Pool &amp; 24/7 Kit →</button>
-      </div>
     </div>
   `);
 
+  const startLogin = (opts) => {
+    const cid = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
+    triggerGoogleOAuthConnect({ autoSync: true, ...opts, clientIdOverride: cid });
+  };
   document.getElementById('modalOauthGuideBtn')?.addEventListener('click', showOAuthSetupGuideModal);
-  document.getElementById('modalLogoutBtn')?.addEventListener('click', () => { closeModal(); logoutYouTubeAccount(); });
-  document.getElementById('modalFastReconnectBtn')?.addEventListener('click', () => triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: false }));
+  document.getElementById('modalLogoutBtn')?.addEventListener('click', () => {
+    if (!confirm(T('लॉगआउट करें? अगली बार बस Continue with Google दबाना होगा।', 'Log out? Next time just tap Continue with Google.'))) return;
+    closeModal(); logoutYouTubeAccount();
+  });
+  document.getElementById('modalSyncAllBtn')?.addEventListener('click', () => {
+    closeModal();
+    const go = (tok) => runUnifiedPostLoginSync(tok, { keepCurrentTab: true });
+    if (state.oauth.accessToken && Date.now() < (state.oauth.tokenExpiresAt || 0) - 60000) go(state.oauth.accessToken);
+    else if (typeof ensureFreshToken === 'function') ensureFreshToken(true).then(ok => { if (ok && state.oauth.accessToken) go(state.oauth.accessToken); else triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: true, keepCurrentTab: true }); });
+    else triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: true, keepCurrentTab: true });
+  });
   document.getElementById('modalAddChannelBtn')?.addEventListener('click', () => triggerGoogleOAuthConnect({ addChannel: true, keepCurrentTab: true }));
   document.getElementById('modalGoogleSignInBtn')?.addEventListener('click', () => {
-    const cid = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
     state.oauth.clientSecret = (document.getElementById('modalOauthSecretIn')?.value || '').trim();
-    triggerGoogleOAuthConnect({ fastReconnect: false, autoSync: true, clientIdOverride: cid });
+    startLogin({ fastReconnect: Boolean(chans.length), keepCurrentTab: Boolean(chans.length) });
   });
   document.getElementById('modalSaveOauthBtn')?.addEventListener('click', () => {
-    state.oauth.clientId = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
+    const cid = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
+    if (cid) state.oauth.clientId = cid;
     state.oauth.clientSecret = (document.getElementById('modalOauthSecretIn')?.value || '').trim();
-    const mTok = (document.getElementById('modalOauthTokenIn')?.value || '').trim();
-    if (mTok) { state.oauth.accessToken = mTok; state.oauth.connected = true; }
     saveState();
-    showToast('Client ID saved');
+    showToast(T('✅ सेव हो गया', '✅ Saved'));
     renderAll();
     openChannelConnectModal();
   });
@@ -1757,14 +1761,17 @@ function openChannelConnectModal() {
   }));
   document.querySelectorAll('.modal-switch-ch-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      const cid = btn.getAttribute('data-modal-switch-ch');
-      if (switchToSavedChannel(cid, { closeDialog: true, showSwitchToast: true })) renderAll();
+      const id = btn.getAttribute('data-modal-switch-ch');
+      if (id === state.selectedChannel) { closeModal(); return; }
+      if (switchToSavedChannel(id, { closeDialog: true, showSwitchToast: true })) renderAll();
     });
   });
   document.querySelectorAll('.modal-remove-ch-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      const cid = btn.getAttribute('data-modal-remove-ch');
-      if (removeSavedChannel(cid)) {
+      const id = btn.getAttribute('data-modal-remove-ch');
+      const ch = chans.find(c => c.id === id);
+      if (!confirm(T(`"${ch?.title || ''}" इस ऐप से हटाएँ? YouTube पर कुछ नहीं बदलेगा।`, `Remove "${ch?.title || ''}" from this app? Nothing changes on YouTube.`))) return;
+      if (removeSavedChannel(id)) {
         renderAll();
         openChannelConnectModal();
       }
@@ -1774,6 +1781,21 @@ function openChannelConnectModal() {
     closeModal();
     state.activeTab = 'autopilot';
     renderAll();
+  });
+}
+
+// One copy button for the public Client ID, wherever it shows (channel sheet, AI Pool).
+if (!window.__ssiroCopyCidBound) {
+  window.__ssiroCopyCidBound = true;
+  document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('[data-open-ch-sheet]')) { openChannelConnectModal(); return; }
+    const b = e.target.closest && e.target.closest('[data-copy-cid]');
+    if (!b) return;
+    const cid = String(state?.oauth?.clientId || DEFAULT_OAUTH_CLIENT_ID || (window.ssiroPubCid ? window.ssiroPubCid() : '')).trim();
+    if (!cid) { showToast('Client ID अभी सेव नहीं है', 'info'); return; }
+    const done = () => showToast('✅ Client ID कॉपी हो गई');
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(cid).then(done).catch(() => { prompt('Client ID', cid); });
+    else prompt('Client ID', cid);
   });
 }
 
@@ -2018,9 +2040,9 @@ function renderHeaderAndPoolStatus() {
     if (state.savedChannels.length > 0) {
       chSel.innerHTML = state.savedChannels.map(ch =>
         `<option value="${escapeHtml(ch.id)}" ${state.selectedChannel === ch.id ? 'selected' : ''}>${escapeHtml(ch.title)} (${ch.videos.length})</option>`
-      ).join('') + `<option value="oauth">+ Connect Another Channel (OAuth)</option>`;
+      ).join('') + `<option value="oauth">＋ ${(typeof SSIRO_Progress !== 'undefined' && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? 'Add / switch channel' : 'चैनल जोड़ें / बदलें'}</option>`;
     } else {
-      chSel.innerHTML = `<option value="live" selected>My Channel (Fresh)</option><option value="oauth">+ Connect YouTube OAuth</option>`;
+      chSel.innerHTML = `<option value="live" selected>${(typeof SSIRO_Progress !== 'undefined' && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? 'My channel' : 'मेरा चैनल'}</option><option value="oauth">＋ ${(typeof SSIRO_Progress !== 'undefined' && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? 'Connect YouTube' : 'YouTube जोड़ें'}</option>`;
     }
   }
   const logoBox = document.getElementById('brandLogoBox');
@@ -2053,21 +2075,23 @@ function renderHeaderAndPoolStatus() {
   const isAuthLive = Boolean(state.oauth.connected && state.oauth.accessToken);
   const authDeskBtn = document.getElementById('authHeaderBtn');
   const authMobBtn = document.getElementById('authHeaderBtnMobile');
-  const rawAuthLabel = state.oauth.userEmail || state.oauth.channelTitle || 'Google Live';
+  const hdrCh = (state.savedChannels || []).find(c => c.id === state.selectedChannel);
+  const rawAuthLabel = hdrCh?.title || state.oauth.channelTitle || state.oauth.userEmail || 'Google';
+  const hdrAv = sanitizeImageUrl(hdrCh?.avatar || state.oauth.userAvatar || '');
   const displayLabel = isAuthLive
     ? escapeHtml(rawAuthLabel.slice(0, 22))
     : 'Connect Google';
   const mobLabel = isAuthLive
-    ? escapeHtml(rawAuthLabel.split('@')[0].slice(0, 12))
+    ? escapeHtml(rawAuthLabel.split('@')[0].slice(0, 14))
     : 'Google';
   const authCls = `inline-flex items-center gap-1.5 text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-xl border transition whitespace-nowrap shrink-0 ${isAuthLive ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-crimson text-white border-crimson hover:bg-red-600'}`;
   [[authDeskBtn, 'hidden lg:'], [authMobBtn, 'lg:hidden ']].forEach(([btn, vis]) => {
     if (!btn) return;
     const isMob = vis.includes('lg:hidden');
     btn.innerHTML = isAuthLive
-      ? `<span class="w-2 h-2 rounded-full bg-emeraldpro shrink-0"></span><span class="truncate ${isMob ? 'max-w-[82px] text-[11px]' : 'max-w-[130px]'}">${isMob ? mobLabel : displayLabel}</span>`
+      ? `${hdrAv ? `<img src="${escapeHtml(hdrAv)}" alt="" class="w-4 h-4 rounded-full object-cover shrink-0" />` : '<span class="w-2 h-2 rounded-full bg-emeraldpro shrink-0"></span>'}<span class="truncate ${isMob ? 'max-w-[82px] text-[11px]' : 'max-w-[130px]'}">${isMob ? mobLabel : displayLabel}</span>`
       : `<span>🔑 ${isMob ? 'Google' : 'Connect Google'}</span>`;
-    btn.title = isAuthLive ? `Signed in: ${state.oauth.userEmail || state.oauth.channelTitle || 'Google'} (click to manage/sync)` : 'Sign in with Google';
+    btn.title = isAuthLive ? `${rawAuthLabel} · ${state.oauth.userEmail || ''} (चैनल बदलें / जोड़ें)` : 'Continue with Google';
     btn.setAttribute('aria-label', btn.title);
     btn.className = `${vis === 'hidden lg:' ? 'hidden lg:inline-flex' : 'lg:hidden inline-flex'} ${authCls.replace('inline-flex ', '')}`;
   });

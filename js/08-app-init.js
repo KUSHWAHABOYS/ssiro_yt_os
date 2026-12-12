@@ -1274,7 +1274,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     } catch (e) {}
     idbClearSnapshot();
     state.providers.forEach(p => { p.apiKey = ''; p.status = 'idle'; });
-    state.oauth = { clientId: '', accessToken: '', connected: false, channelTitle: '', ytApiKey: '', quickHandle: '' };
+    state.oauth = { clientId: (window.ssiroPubCid ? window.ssiroPubCid() : ''), accessToken: '', connected: false, channelTitle: '', ytApiKey: '', quickHandle: '' };
     state.customLogo = null;
     state.thumbLab.hostPhoto = null;
     state.savedChannels = [];
@@ -3481,35 +3481,11 @@ document.getElementById('runAuditBtn').addEventListener('click', () => {
 
 document.getElementById('openAiPoolBtn').addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
 const handleHeaderAuthClick = () => {
-  if (state.oauth.connected && state.oauth.accessToken) {
-    const gs = state.googleServices || {};
-    openModal('Google Account & Ecosystem', `
-      <div class="space-y-3 text-xs">
-        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
-          <div class="font-bold">● Signed in: ${escapeHtml(state.oauth.userEmail || state.oauth.channelTitle || 'Google Account')}</div>
-          <div class="text-[11px] opacity-80 mt-0.5">${escapeHtml(state.oauth.channelTitle || 'Channel')} • YouTube + Analytics + Drive + Search Console</div>
-        </div>
-        <div class="grid grid-cols-2 gap-2 text-[11px]">
-          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><b>YouTube:</b> ${gs.youtubeStatus === 'active' ? `✅ ${state.videos.length} videos` : '⏳ Ready'}</div>
-          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><b>Analytics:</b> ${gs.analyticsStatus === 'active' ? '✅ 28d Live' : '⏳ Ready'}</div>
-          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><b>Google Drive:</b> ${gs.driveStatus === 'active' ? `✅ ${(gs.driveFiles || []).length} files` : escapeHtml(gs.driveStatus || 'Ready')}</div>
-          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><b>Search Console:</b> ${gs.searchConsoleStatus === 'active' ? `✅ ${(gs.searchConsoleSites || []).length} site(s)` : escapeHtml(gs.searchConsoleStatus || 'Ready')}</div>
-        </div>
-        <div class="flex flex-wrap justify-end gap-2">
-          <button type="button" id="hdrSyncAllBtn" class="px-3 py-2 rounded-xl bg-emeraldpro text-white font-bold hover:opacity-90">↻ Sync All Data</button>
-          <button type="button" id="hdrManageChBtn" class="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 font-bold text-ink">Switch Account</button>
-          <button type="button" id="hdrConfirmLogoutBtn" class="px-4 py-2 rounded-xl bg-crimson text-white font-bold hover:bg-red-600">Logout Now</button>
-        </div>
-      </div>
-    `);
-    document.getElementById('hdrSyncAllBtn')?.addEventListener('click', () => { closeModal(); runUnifiedPostLoginSync(state.oauth.accessToken, { keepCurrentTab: true }); });
-    document.getElementById('hdrManageChBtn')?.addEventListener('click', () => { closeModal(); openChannelConnectModal(); });
-    document.getElementById('hdrConfirmLogoutBtn')?.addEventListener('click', () => { closeModal(); logoutYouTubeAccount(); });
-  } else if (state.oauth.clientId) {
-    triggerGoogleOAuthConnect({ fastReconnect: Boolean(state.savedChannels.length), autoSync: true, keepCurrentTab: true });
-  } else {
-    openChannelConnectModal();
-  }
+  // vidIQ-style: signed in → the channel sheet (switch, add, sync, log out); signed out → straight to Google.
+  if ((state.oauth.connected && state.oauth.accessToken) || state.oauth.refreshToken) { openChannelConnectModal(); return; }
+  const cid = (state.oauth.clientId || DEFAULT_OAUTH_CLIENT_ID || (window.ssiroPubCid ? window.ssiroPubCid() : '')).trim();
+  if (cid) triggerGoogleOAuthConnect({ fastReconnect: Boolean(state.savedChannels.length), autoSync: true, keepCurrentTab: true, clientIdOverride: cid });
+  else openChannelConnectModal();
 };
 document.getElementById('authHeaderBtn')?.addEventListener('click', handleHeaderAuthClick);
 document.getElementById('authHeaderBtnMobile')?.addEventListener('click', handleHeaderAuthClick);

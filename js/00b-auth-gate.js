@@ -1,10 +1,19 @@
 // ============================================================================
-// SSIRO YT OS — FULL-SCREEN AUTHENTICATION GATE (GOOGLE + ID/PASSWORD)
+// SSIRO YT OS — FULL-SCREEN AUTHENTICATION GATE (ONE-TAP GOOGLE)
 // Hides the entire software UI until signed in; re-locks immediately on logout.
 // ============================================================================
 (function () {
   const SESSION_KEY = 'ssiro_auth_session';
   const CRED_KEY = 'ssiro_auth_creds';
+  const PUB_CID_KEY = 'ssiro_oauth_cid_pub';
+  // The Google OAuth Client ID is public (it ships inside every web app that uses Google sign-in), so it lives in plain storage:
+  // logout, a lost vault key or a slow-loading state never make the app ask for it again.
+  window.ssiroPubCid = () => { try { return (localStorage.getItem(PUB_CID_KEY) || '').trim(); } catch (e) { return ''; } };
+  window.ssiroRememberCid = (cid) => {
+    const v = String(cid || '').trim();
+    if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) return;
+    try { if (localStorage.getItem(PUB_CID_KEY) !== v) localStorage.setItem(PUB_CID_KEY, v); } catch (e) {}
+  };
   const enc = new TextEncoder();
 
   // Inject CSS rule immediately so the app shell never flashes before login check
@@ -64,6 +73,10 @@
     .sg-link { background: none; border: 0; padding: 0; font-size: 11.5px; font-weight: 600; color: #FCA5A5; cursor: pointer; }
     .sg-link-muted { color: #71717A; font-weight: 500; }
     .sg-hr { height: 1px; background: rgba(255,255,255,.08); }
+    .sg-once { width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 16px; border: 1px solid rgba(252,165,165,.25); background: rgba(230,57,70,.07); }
+    .sg-once[hidden] { display: none; }
+    .sg-once-h { font-size: 12px; font-weight: 700; color: #FECACA; }
+    .sg-note { margin: 0; font-size: 12px; line-height: 1.55; color: #A1A1AA; text-align: center; }
     @keyframes sgIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
     @media (prefers-reduced-motion: reduce) { .sg-logo, .sg-name, .sg-google { animation: none; } }
   `;
@@ -134,11 +147,11 @@
       const defCid = (typeof DEFAULT_OAUTH_CLIENT_ID === 'string' ? DEFAULT_OAUTH_CLIENT_ID : '').trim();
       if (typeof state !== 'undefined' && state?.oauth) {
         return {
-          clientId: (state.oauth.clientId || defCid || '').trim(),
+          clientId: (state.oauth.clientId || defCid || window.ssiroPubCid() || '').trim(),
           clientSecret: (state.oauth.clientSecret || '').trim()
         };
       }
-      return { clientId: defCid, clientSecret: '' };
+      return { clientId: defCid || window.ssiroPubCid(), clientSecret: '' };
     } catch (e) {}
     return { clientId: '', clientSecret: '' };
   }
@@ -160,6 +173,7 @@
     const oauthCfg = getSavedOauthConfig();
     const creds = getCreds();
     const hasClientId = Boolean(oauthCfg.clientId);
+    const showCreds = Boolean(creds) && !hasClientId; // ID-password only as a fallback while Google can't sign in on this device
 
     let lang = 'hi'; try { lang = localStorage.getItem('ssiro_ui_lang') === 'en' ? 'en' : 'hi'; } catch (e) {}
     const T = (hi, en) => (lang === 'en' ? en : hi);
@@ -180,122 +194,93 @@
         </button>
         <div id="gateErrBox" class="sg-err"></div>
 
+        <div id="gateOnce" class="sg-once" ${hasClientId ? 'hidden' : ''}>
+          <div class="sg-once-h">${T('इस डिवाइस पर बस एक बार', 'Just once on this device')}</div>
+          <input id="gateOauthClientId" type="text" inputmode="url" autocomplete="off" spellcheck="false" value="" placeholder="Google Client ID (…apps.googleusercontent.com)" class="sg-in" />
+          <button id="gateSaveOauthBtn" type="button" class="sg-btn">${T('सेव करके Google से खोलें', 'Save & continue with Google')}</button>
+        </div>
+
         <details id="gateMore" class="sg-more">
-          <summary>${T('और विकल्प', 'More options')}</summary>
+          <summary>${T('मदद', 'Help')}</summary>
           <div class="sg-body">
+            <p class="sg-note">${hasClientId
+              ? T('Google चुनें, फिर अपना चैनल चुनें। ऐप याद रखता है, हर बार कुछ डालना नहीं पड़ेगा। दूसरा चैनल अंदर “चैनल” में जोड़ें।', 'Pick your Google account, then your channel. The app remembers it — nothing to type next time. Add more channels inside under “Channels”.')
+              : T('Client ID आपके Google Cloud में मिलती है। एक बार डालने पर ऐप इसे हमेशा याद रखता है, लॉगआउट के बाद भी।', 'The Client ID is in your Google Cloud console. Enter it once and the app keeps it for good, even after logout.')}</p>
+            ${showCreds ? `
             <div class="sg-sec">
-              <div class="sg-sec-h"><span>${T('ID और पासवर्ड', 'ID & password')}</span>
-                ${creds ? `<button id="gateToggleSetupBtn" type="button" class="sg-link">${T('नई ID', 'New ID')}</button>` : ''}</div>
+              <div class="sg-sec-h"><span>${T('पुरानी ID-पासवर्ड से खोलें', 'Open with old ID & password')}</span></div>
               <span id="gateCredTitle" hidden></span>
-              <input id="gateUserIdIn" type="text" autocomplete="username" value="${creds ? q(creds.displayId || creds.id) : ''}" placeholder="${T('यूज़र ID या ईमेल', 'User ID or email')}" class="sg-in" />
+              <input id="gateUserIdIn" type="text" autocomplete="username" value="${q(creds.displayId || creds.id)}" placeholder="${T('यूज़र ID', 'User ID')}" class="sg-in" />
               <div class="sg-pw">
                 <input id="gateUserPwIn" type="password" autocomplete="current-password" placeholder="${T('पासवर्ड', 'Password')}" class="sg-in" />
                 <button id="gatePwEyeBtn" type="button" class="sg-eye" title="${T('दिखाएँ / छुपाएँ', 'Show / hide')}">👁</button>
               </div>
-              <button id="gateCredSubmitBtn" type="button" class="sg-btn sg-btn-red">${creds ? T('खोलें', 'Unlock') : T('ID सेव करके खोलें', 'Save ID & unlock')}</button>
-            </div>
-            <div class="sg-hr"></div>
-            <div class="sg-sec" id="gateOauthSec">
-              <div class="sg-sec-h"><span>Google Client ID ${hasClientId ? '✓' : ''}</span></div>
-              <input id="gateOauthClientId" type="text" value="${q(oauthCfg.clientId)}" placeholder="Google OAuth Client ID" class="sg-in" />
-              <input id="gateOauthClientSecret" type="password" value="${q(oauthCfg.clientSecret)}" placeholder="${T('Client Secret (वैकल्पिक)', 'Client Secret (optional)')}" class="sg-in" />
-              <button id="gateSaveOauthBtn" type="button" class="sg-btn">${T('सेव करें', 'Save')}</button>
-            </div>
-            <div class="sg-hr"></div>
-            <button id="gateResetDeviceBtn" type="button" class="sg-link sg-link-muted">${T('पासवर्ड भूल गए? इस डिवाइस को रीसेट करें', 'Forgot password? Reset this device')}</button>
+              <button id="gateCredSubmitBtn" type="button" class="sg-btn">${T('खोलें', 'Unlock')}</button>
+            </div>` : ''}
+            <button id="gateResetDeviceBtn" type="button" class="sg-link sg-link-muted">${T('इस डिवाइस का डेटा मिटाकर नए सिरे से शुरू करें', 'Wipe this device and start fresh')}</button>
           </div>
         </details>
       </div>
     `;
 
-    let setupMode = !creds;
     const errBox = gate.querySelector('#gateErrBox');
     const pwIn = gate.querySelector('#gateUserPwIn');
     const idIn = gate.querySelector('#gateUserIdIn');
     const submitBtn = gate.querySelector('#gateCredSubmitBtn');
-    const credTitle = gate.querySelector('#gateCredTitle');
-    const toggleSetupBtn = gate.querySelector('#gateToggleSetupBtn');
+    const cidIn = gate.querySelector('#gateOauthClientId');
+    const isCid = (v) => /^[\w-]+\.apps\.googleusercontent\.com$/.test(String(v || '').trim());
 
     gate.querySelector('#gatePwEyeBtn')?.addEventListener('click', () => {
       pwIn.type = pwIn.type === 'password' ? 'text' : 'password';
     });
 
-    if (toggleSetupBtn) {
-      toggleSetupBtn.addEventListener('click', () => {
-        setupMode = !setupMode;
-        submitBtn.textContent = setupMode ? T('ID सेव करके खोलें', 'Save ID & unlock') : T('खोलें', 'Unlock');
-        toggleSetupBtn.textContent = setupMode ? T('वापस', 'Back') : T('नई ID', 'New ID');
-        errBox.textContent = '';
-      });
-    }
-
-    const saveOauthInputs = () => {
-      const cid = (gate.querySelector('#gateOauthClientId')?.value || '').trim();
-      const csec = (gate.querySelector('#gateOauthClientSecret')?.value || '').trim();
-      if (typeof state !== 'undefined' && state?.oauth) {
-        if (cid) state.oauth.clientId = cid;
-        state.oauth.clientSecret = csec;
-        try { saveState(); } catch (e) {}
-      }
-      return { cid, csec };
+    // The Client ID is read fresh at tap time: the app's saved state may finish loading after this screen was drawn.
+    const currentCid = () => {
+      const typed = (cidIn?.value || '').trim();
+      if (isCid(typed)) return typed;
+      return (getSavedOauthConfig().clientId || '').trim();
     };
-
-    gate.querySelector('#gateSaveOauthBtn')?.addEventListener('click', () => {
-      const { cid } = saveOauthInputs();
-      if (!cid) { errBox.textContent = T('Google Client ID पेस्ट करें।', 'Paste a Google Client ID.'); return; }
+    const rememberCid = (cid) => {
+      if (!isCid(cid)) return;
+      try { window.ssiroRememberCid?.(cid); } catch (e) {}
+      if (typeof state !== 'undefined' && state?.oauth) { state.oauth.clientId = cid; try { saveState(); } catch (e) {} }
+    };
+    const startGoogle = () => {
       errBox.textContent = '';
-      if (typeof showToast === 'function') showToast(T('✅ Client ID सेव हो गई', '✅ Client ID saved'));
-    });
-
-    gate.querySelector('#gateGoogleSignInBtn')?.addEventListener('click', () => {
-      errBox.textContent = '';
-      const { cid } = saveOauthInputs();
+      const cid = currentCid();
       if (!cid) {
-        errBox.textContent = T('पहले Google Client ID डालें (और विकल्प में)।', 'Add the Google Client ID first (in More options).');
-        const det = gate.querySelector('#gateMore');
-        if (det) det.open = true;
-        setTimeout(() => { const f = gate.querySelector('#gateOauthClientId'); if (f) { f.scrollIntoView({ block: 'center', behavior: 'smooth' }); f.focus(); } }, 50);
+        const once = gate.querySelector('#gateOnce');
+        if (once) once.hidden = false;
+        errBox.textContent = (cidIn?.value || '').trim() ? T('यह Client ID सही नहीं लगती। वह …apps.googleusercontent.com पर खत्म होती है।', 'That doesn’t look like a Client ID. It ends in …apps.googleusercontent.com.') : T('पहले Google Client ID डालें, बस एक बार।', 'Add the Google Client ID first, just once.');
+        setTimeout(() => cidIn?.focus(), 50);
         return;
       }
+      rememberCid(cid);
       if (typeof triggerGoogleOAuthConnect === 'function') {
         const ok = triggerGoogleOAuthConnect({ fastReconnect: false, autoSync: true, clientIdOverride: cid });
-        if (!ok) errBox.textContent = T('Google लोड हो रहा है — 1 सेकंड बाद फिर दबाएँ।', 'Google is still loading — tap again in a second.');
+        if (!ok) errBox.textContent = T('Google लोड हो रहा है, 1 सेकंड बाद फिर दबाएँ।', 'Google is still loading, tap again in a second.');
       } else {
-        errBox.textContent = T('ऐप शुरू हो रहा है — 1 सेकंड बाद फिर दबाएँ।', 'App is starting — tap again in a second.');
+        errBox.textContent = T('ऐप शुरू हो रहा है, 1 सेकंड बाद फिर दबाएँ।', 'App is starting, tap again in a second.');
       }
-    });
+    };
+
+    gate.querySelector('#gateGoogleSignInBtn')?.addEventListener('click', startGoogle);
+    gate.querySelector('#gateSaveOauthBtn')?.addEventListener('click', startGoogle);
+    cidIn?.addEventListener('keydown', (e) => { if (e.key === 'Enter') startGoogle(); });
 
     const handleCredSubmit = async () => {
       errBox.textContent = '';
-      const uid = (idIn.value || '').trim();
-      const pw = (pwIn.value || '').trim();
-      if (uid.length < 3) { errBox.textContent = T('सही यूज़र ID डालें (कम से कम 3 अक्षर)।', 'Enter a valid user ID (min 3 chars).'); return; }
-      if (pw.length < 4) { errBox.textContent = T('पासवर्ड कम से कम 4 अक्षर का हो।', 'Password must be at least 4 characters.'); return; }
-
-      if (setupMode && getCreds()) { // changing the ID needs the current password, else anyone could reset it
-        const cur = prompt(T('मौजूदा पासवर्ड', 'Current password'));
-        const old = getCreds();
-        if (!cur || !(await verifyCreds(old.id || old.displayId || '', cur))) { errBox.textContent = T('मौजूदा पासवर्ड गलत है।', 'Current password is wrong.'); return; }
+      const uid = (idIn?.value || '').trim();
+      const pw = (pwIn?.value || '').trim();
+      if (uid.length < 3 || pw.length < 4) { errBox.textContent = T('ID और पासवर्ड डालें।', 'Enter your ID and password.'); return; }
+      const valid = await verifyCreds(uid, pw);
+      if (!valid) {
+        pwIn.value = '';
+        errBox.textContent = T('यूज़र ID या पासवर्ड गलत है।', 'Incorrect user ID or password.');
+        return;
       }
-      if (setupMode || !getCreds()) {
-        await saveCreds(uid, pw);
-        if (typeof state !== 'undefined' && state?.oauth) {
-          state.oauth.userEmail = state.oauth.userEmail || uid;
-          state.oauth.authMethod = 'credentials';
-          try { saveState(); } catch (e) {}
-        }
-        window.SSIRO_AUTH.onAuthenticated('credentials', uid);
-        if (typeof showToast === 'function') showToast('✅ ID & Password saved — Welcome!');
-      } else {
-        const valid = await verifyCreds(uid, pw);
-        if (!valid) {
-          pwIn.value = '';
-          errBox.textContent = T('यूज़र ID या पासवर्ड गलत है।', 'Incorrect user ID or password.');
-          return;
-        }
-        window.SSIRO_AUTH.onAuthenticated('credentials', uid);
-        if (typeof showToast === 'function') showToast('✅ Signed in');
-      }
+      window.SSIRO_AUTH.onAuthenticated('credentials', uid);
+      if (typeof showToast === 'function') showToast(T('✅ खुल गया', '✅ Signed in'));
     };
 
     submitBtn?.addEventListener('click', handleCredSubmit);
@@ -303,10 +288,12 @@
     idIn?.addEventListener('keydown', (e) => { if (e.key === 'Enter') pwIn?.focus(); });
 
     gate.querySelector('#gateResetDeviceBtn')?.addEventListener('click', () => {
-      if (confirm(T('इस डिवाइस का ऐप डेटा और पासवर्ड मिट जाएगा (Google Drive बैकअप सुरक्षित रहेगा)। आगे बढ़ें?', 'This clears app data & password on THIS device (your Google Drive backup stays safe). Continue?'))) {
+      if (confirm(T('इस डिवाइस का ऐप डेटा मिट जाएगा (Google Drive बैकअप सुरक्षित रहेगा)। आगे बढ़ें?', 'This clears app data on THIS device (your Google Drive backup stays safe). Continue?'))) {
+        const keepCid = (window.ssiroPubCid ? window.ssiroPubCid() : '');
         clearSession();
         localStorage.removeItem(CRED_KEY);
         Object.keys(localStorage).filter(k => k.startsWith('ssiro')).forEach(k => localStorage.removeItem(k));
+        if (keepCid) { try { window.ssiroRememberCid?.(keepCid); } catch (e) {} } // the public Client ID is a setting, not data
         try { indexedDB.deleteDatabase('ssiro_yt_os_db'); indexedDB.deleteDatabase('ssiro_vault_keys'); } catch (e) {}
         location.reload();
       }
@@ -326,7 +313,7 @@
             try { if (state.oauth.accessToken && window.google?.accounts?.oauth2?.revoke) google.accounts.oauth2.revoke(state.oauth.accessToken, () => {}); } catch (e) {}
             Object.assign(state.oauth, { accessToken: '', refreshToken: '', tokenExpiresAt: 0, connected: false });
             try { saveState(); } catch (e) {}
-            const eb = document.getElementById('gateErrBox'); if (eb) eb.textContent = 'This Google account is not allowed.';
+            const eb = document.getElementById('gateErrBox'); if (eb) eb.textContent = (localStorage.getItem('ssiro_ui_lang') === 'en') ? 'This Google account is new on this device. Open with your usual account, then add it inside under Channels.' : 'यह Google ID इस डिवाइस पर नई है। पहले अपनी पुरानी ID से खोलें, फिर अंदर “चैनल” में इसे जोड़ें।';
             return;
           }
           allow.push(em); localStorage.setItem('ssiro_auth_allow', JSON.stringify(allow.slice(-4)));

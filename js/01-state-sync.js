@@ -1,7 +1,7 @@
 // ============================================================================
 // CHANNEL OS — STATE, DEMO DATASET & PERSISTENCE
 // ============================================================================
-// Paste your public Google OAuth Client ID here once before building EXE/APK/Web so no device ever asks for it again.
+// Public Google OAuth Client ID (not a secret). Set here once and no device ever asks for it; otherwise the one typed on a device is remembered for good.
 const DEFAULT_OAUTH_CLIENT_ID = '';
 
 const STORAGE_KEY = 'ssiro_yt_os_v1_state';
@@ -203,7 +203,7 @@ let state = {
   logs: [],
   providers: AI_PROVIDERS_CATALOG.map(p => ({ ...p, apiKey: '', enabled: true, status: 'idle' })),
   customLogo: null,
-  oauth: { clientId: DEFAULT_OAUTH_CLIENT_ID, clientSecret: '', refreshToken: '', accessToken: '', tokenExpiresAt: 0, loggedIn: false, connected: false, channelTitle: '', userEmail: '', userName: '', userAvatar: '', authMethod: '', ytApiKey: '', quickHandle: '' },
+  oauth: { clientId: DEFAULT_OAUTH_CLIENT_ID || (typeof window !== 'undefined' && window.ssiroPubCid ? window.ssiroPubCid() : ''), clientSecret: '', refreshToken: '', accessToken: '', tokenExpiresAt: 0, loggedIn: false, connected: false, channelTitle: '', userEmail: '', userName: '', userAvatar: '', authMethod: '', ytApiKey: '', quickHandle: '' },
   googleServices: { lastSyncAt: 0, youtubeStatus: 'idle', analyticsStatus: 'idle', driveStatus: 'idle', searchConsoleStatus: 'idle', driveFiles: [], searchConsoleSites: [], searchQueries: [] },
   chatMessages: [
     { role: 'assistant', provider: 'SSIRO', text: 'Hi! Ask anything about your channel, or type "weak videos" / "open seo <name>".' }
@@ -788,7 +788,7 @@ function applySavedStateObj(saved) {
     state.oauth = {
       ...state.oauth,
       ...saved.oauth,
-      clientId: vdec(saved.oauth.clientId || '', 'oa_cid'),
+      clientId: vdec(saved.oauth.clientId || '', 'oa_cid') || DEFAULT_OAUTH_CLIENT_ID || (window.ssiroPubCid ? window.ssiroPubCid() : ''),
       ytApiKey: vdec(saved.oauth.ytApiKey || '', 'oa_ytk'),
       clientSecret: vdec(saved.oauth.clientSecret || '', 'oa_sec'),
       refreshToken: vdec(saved.oauth.refreshToken || '', 'oa_rt'),
@@ -923,7 +923,7 @@ async function restoreFromIndexedDbIfNeeded() {
     const idbKeys = (idbData.providers || []).filter(p => vaultDecryptStr(p.apiKey || '').trim().length > 6).length;
     const needChannels = (!state.savedChannels || state.savedChannels.length === 0) && (idbData.savedChannels || []).length > 0;
     const needKeys = curKeys === 0 && idbKeys > 0;
-    const needOauth = !state.oauth.clientId && Boolean(idbData.oauth?.clientId);
+    const needOauth = Boolean(idbData.oauth?.clientId) && (!state.oauth.clientId || (!state.oauth.refreshToken && Boolean(idbData.oauth?.refreshToken)));
     const needMedia = (!state.thumbLab.hostPhoto && Boolean(idbData.hostPhoto)) || (!state.customLogo && Boolean(idbData.customLogo));
     const needHist = Object.keys(state.fixHistory || {}).length === 0 && Object.keys(idbData.fixHistory || {}).length > 0;
     const idbHasFullerDesc = (idbData.savedChannels || []).some(ic => {
@@ -1363,6 +1363,7 @@ async function cloudMediaPull() {
   if (push) await cloudMediaPush();
 }
 function saveState() {
+  try { if (window.ssiroRememberCid) window.ssiroRememberCid(state.oauth && state.oauth.clientId); } catch (e) {} // public Client ID: kept in plain storage so a logout or lost vault never asks for it again
   if (!VAULT_READY) return;
   if (state.activeTab === 'thumbnail' && (state.thumbLab.manualTitle || state.thumbLab.concepts?.length)) state.thumbLab.lastWorkAt = Date.now();
   const corePayload = {
