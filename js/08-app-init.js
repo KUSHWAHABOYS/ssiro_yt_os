@@ -3970,6 +3970,8 @@ initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); if (new
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
   .then(() => { setTimeout(() => { try { if (typeof testAllProviders === 'function') testAllProviders({ silent: true }); } catch (e) {} }, 2500); setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
 setInterval(() => { if (state.oauth.refreshToken) ensureFreshToken(); }, 10 * 60000);
+// Published drafts (applied SEO, thumbnail 30 min after push) are cleaned while the app stays open, not only at start-up.
+setInterval(() => { try { if (typeof autoSenseClean === 'function') autoSenseClean({ silent: true }); } catch (e) {} }, 15 * 60000);
 setInterval(() => {
   if (document.visibilityState === 'visible' && navigator.onLine && typeof hasSyncAccount === 'function' && hasSyncAccount() && !SYNC.busy && !SYNC.authBad) {
     cloudSyncPull({ silent: true });
