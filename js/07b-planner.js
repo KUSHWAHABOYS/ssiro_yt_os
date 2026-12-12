@@ -40,6 +40,7 @@ function renderPlannerView() {
             <div class="flex-1 min-w-0"><div class="text-xs font-bold text-ink leading-snug">${escapeHtml(it.title)}</div>
               <div class="flex items-center gap-1.5 mt-0.5"><input type="date" data-pl-date="${it.id}" value="${escapeHtml(it.date || '')}" class="px-1.5 py-0.5 rounded-md border ${late ? 'border-crimson text-crimson font-bold' : 'border-warmborder text-muted'} text-[10px] bg-white" />${late ? '<span class="text-[10px] font-bold text-crimson">Overdue</span>' : ''}${it.angle ? `<span class="text-[10px] text-muted truncate">${escapeHtml(it.angle.slice(0, 60))}</span>` : ''}</div></div>
             <button data-pl-act="script" data-id="${it.id}" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-ink shrink-0">📝 Script</button>
+            <button data-pl-act="thumb" data-id="${it.id}" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-ink shrink-0">🎨 Thumb</button>
             <button data-pl-act="del" data-id="${it.id}" class="text-muted hover:text-crimson text-xs shrink-0">✕</button>
           </div>
           <div class="grid grid-cols-6 gap-1">${PL_STAGES.map((s, i) => `<button data-pl-act="stage" data-id="${it.id}" data-stage="${i}" class="py-1 rounded-lg text-[10px] font-bold ${i <= it.stage ? (i === 5 ? 'bg-emerald-600 text-white' : 'bg-crimson text-white') : 'bg-stone-100 text-muted'}">${s}</button>`).join('')}</div>
@@ -121,6 +122,16 @@ if (!window.__plannerBound) {
       state.scriptBp = { ...(state.scriptBp || {}), topic: it.title, angle: it.angle || '', refVideoId: null, refTitle: '', refChannel: '', guide: null };
       if (it.stage < 1) it.stage = 1;
       state.activeTab = 'script'; done('Sent to Script Blueprint');
+    }
+    else if (act === 'thumb') {
+      // Planner -> Thumbnail Lab with this topic (the "Thumb" stage had no way to get there)
+      const it = plList().find(x => x.id === id); if (!it) return;
+      const tl = state.thumbLab;
+      tl.inputMode = 'title'; tl.manualTitle = it.title; tl.linkSource = null;
+      tl.docText = it.angle || ''; tl.docAutoKey = ''; // never carry the previous topic's material into this one
+      tl.autoSetupDone = false;
+      if (it.stage < 3) it.stage = 3;
+      state.activeTab = 'thumbnail'; done('Thumbnail Lab में खुला — Create दबाएँ');
     }
     else if (act === 'del') { state.planner = plList().filter(x => x.id !== id); done(); }
     else if (act === 'ib-add') {

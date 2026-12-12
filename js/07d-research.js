@@ -144,18 +144,20 @@ function renderResearchView() {
 
 async function rsDebate() {
   const topic = RS.topic.trim(); if (!topic) { showToast('Add a topic', 'error'); return; }
+  if (RS.busy) return; // a second click used to start a second, parallel AI call
   RS.busy = true; renderAll();
   const ev = rsMatch(topic, 8);
   try {
     const res = await runMasterAI({ taskType: 'reasoning', json: true, maxTokens: 2500, demoFallbackFn: () => '{}',
       systemPrompt: 'You prepare a Hindi history researcher for a live debate. Use ONLY the evidence list given; never invent sources. Return STRICT JSON: {"questions":[{"q":"likely hard question from opponent (Hindi)","answer":"short evidence-based reply (Hindi) citing the given evidence","gap":"evidence still needed, or empty"}],"weak":["weak points in my position"]}. 5 to 6 questions.',
       userPrompt: `Topic/claim: ${topic}\nMy evidence:\n${ev.map((e, i) => `${i + 1}. ${rsCite(e)} ${e.note || ''}`).join('\n') || '(none)'}` });
-    RS.debate = extractJsonFromAI(res.text) || { questions: [], weak: ['AI unavailable'] };
+    RS.debate = aiOk(res) ? (extractJsonFromAI(res.text) || { questions: [], weak: [] }) : { questions: [], weak: ['AI अभी जवाब नहीं दे पाया — 1 मिनट बाद फिर दबाएँ'] };
   } catch (e) { RS.debate = { questions: [], weak: [e.message] }; }
   RS.busy = false; renderAll();
 }
 async function rsFact() {
   const script = RS.script.trim(); if (!script) { showToast('Paste script', 'error'); return; }
+  if (RS.busy) return;
   RS.busy = true; renderAll();
   let claims = [];
   try {

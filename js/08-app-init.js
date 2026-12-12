@@ -1731,11 +1731,16 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   const tlSize = document.getElementById('thumbSizeSel');
   if (tlSize) tlSize.addEventListener('change', e => { state.thumbLab.sizeRatio = e.target.value; rebuildThumbVariantsIfReady(); renderAll(); });
   const tlTitleIn = document.getElementById('tlManualTitleInput');
-  if (tlTitleIn) tlTitleIn.addEventListener('input', e => { state.thumbLab.manualTitle = e.target.value; state.thumbLab.autoSetupDone = false; });
+  if (tlTitleIn) tlTitleIn.addEventListener('input', e => {
+    const tl = state.thumbLab;
+    tl.manualTitle = e.target.value; tl.autoSetupDone = false;
+    // The brief the AI wrote for the OLD title must not be used as facts for the new one
+    if (tl.docAutoKey && tl.docAutoKey !== tl.manualTitle) { tl.docText = ''; tl.docAutoKey = ''; }
+  });
   const tlBriefIn = document.getElementById('tlTopicBriefIn');
-  if (tlBriefIn) tlBriefIn.addEventListener('input', e => { state.thumbLab.docText = e.target.value; });
+  if (tlBriefIn) tlBriefIn.addEventListener('input', e => { state.thumbLab.docText = e.target.value; state.thumbLab.docAutoKey = ''; });
   const tlDocPrev = document.getElementById('tlDocTextPreview');
-  if (tlDocPrev) tlDocPrev.addEventListener('input', e => { state.thumbLab.docText = e.target.value; });
+  if (tlDocPrev) tlDocPrev.addEventListener('input', e => { state.thumbLab.docText = e.target.value; state.thumbLab.docAutoKey = ''; });
 
   // Client-side PDF (with real embedded XObject photo extraction) / PPTX / Word / Text extraction + Auto Title pick
   const tlDocUp = document.getElementById('tlDocUploadInput');
@@ -1830,7 +1835,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
           }
         });
       }
-      state.thumbLab.docText = extracted.trim().slice(0, 6000);
+      state.thumbLab.docText = extracted.trim().slice(0, 6000); state.thumbLab.docAutoKey = '';
       // AI reads uploaded PDF/DOCX and auto-picks the best Video Title if available
       if (state.thumbLab.docText.length > 40 && getActiveProviders().length) {
         try {
@@ -1994,6 +1999,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     let ctx = await getActiveThumbContextAsync();
     const tl = ctx.tl;
     if (!ctx.topicTitle && !ctx.sourceFacts) { showToast('पहले Title / PDF / Video चुनें', 'error'); return; }
+    const staleAuto = (tl.docAutoKey && tl.docAutoKey !== tl.manualTitle) || (!tl.docAutoKey && tl.docText && tl.docText === tl.aiSummary && tl.autoSetupKey && tl.autoSetupKey !== tl.manualTitle);
+    if (tl.inputMode === 'title' && !tl.linkSource && staleAuto) { tl.docText = ''; tl.docAutoKey = ''; ctx = getActiveThumbContext(); }
     // Step progress on the button that was pressed, so a long run never looks frozen
     const stepLbl = (txt) => ['runAgentThumbPipelineBtn', 'thumbFreshIdeasBtn'].forEach(id => { const b = document.getElementById(id); if (b && b.disabled) b.textContent = txt; });
     const fmts = Object.values(YT_THUMB_FORMATS_DB);
@@ -2013,7 +2020,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     // 1. summary / description
     if (plan.summary) {
       tl.aiSummary = String(plan.summary).trim();
-      if ((tl.inputMode !== 'doc' || !tl.docText) && !ctx.tl.linkSource) tl.docText = tl.aiSummary;
+      if ((tl.inputMode !== 'doc' || !tl.docText) && !ctx.tl.linkSource) { tl.docText = tl.aiSummary; tl.docAutoKey = ctx.topicTitle; }
     }
     // 2. format + intent + face expression
     const fm = fmts.find(f => f.id === plan.format);

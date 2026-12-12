@@ -1653,7 +1653,7 @@ ${(() => { try { const l = refInsightLine(tl, topicTitle, sourceFacts); return l
   try {
     const parsed = extractJsonFromAI(aiRes.text);
     if (parsed.topicBrief && tl.inputMode === 'title' && String(tl.docText || '').trim().length < 40) {
-      tl.docText = String(parsed.topicBrief).trim();
+      tl.docText = String(parsed.topicBrief).trim(); tl.docAutoKey = topicTitle;
     }
     if (parsed.recommendedIntent && (!tl.intent || tl.intent === 'auto')) {
       tl.intent = String(parsed.recommendedIntent).toLowerCase();

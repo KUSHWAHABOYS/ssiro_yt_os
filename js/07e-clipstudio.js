@@ -71,6 +71,7 @@ Return STRICT JSON only:
     if (i >= 0 && j > i) { try { return JSON.parse(t.slice(i, j + 1)); } catch (e) {} }
     // truncated output: cut at the last complete segment
     const k = t.lastIndexOf('},{"kind"'); if (k > 0) { try { return JSON.parse(t.slice(0, k + 1) + ']}'); } catch (e) {} }
+    try { const r = typeof repairJsonText === 'function' ? repairJsonText(t) : null; if (r && typeof r === 'object') return r; } catch (e) {}
     throw new Error('AI reply was not valid JSON. Press Analyze again.');
   }
 
