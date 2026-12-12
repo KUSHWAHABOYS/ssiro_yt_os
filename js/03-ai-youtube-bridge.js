@@ -318,7 +318,7 @@ let __aiBusyCount = 0;
 // Plain-Hindi names for the live progress panel (js/02b-ai-progress.js) when a caller opened no job of its own
 const AI_TASK_LABEL = { seo: 'AI लिख रहा है', vision: 'AI फ़ोटो देख रहा है', transcript: 'AI वीडियो/टेक्स्ट पढ़ रहा है', reasoning: 'AI सोच-समझ रहा है', general: 'AI काम कर रहा है' };
 const AI_TASK_STEP = { seo: 'टाइटल/टेक्स्ट तैयार कर रहा है', vision: 'तस्वीर जाँच रहा है', transcript: 'सामग्री पढ़ रहा है', reasoning: 'जानकारी जोड़कर जवाब बना रहा है', general: 'जवाब बना रहा है' };
-const AI_TAB_LABEL = { dashboard: 'डैशबोर्ड', impact: 'Impact', full_audit: 'चैनल ऑडिट', doctor: 'Channel Doctor', seo: 'SEO', clipper: 'क्लिपर', thumbnail: 'थंबनेल लैब', planner: 'Planner', research: 'रिसर्च', radar: 'ट्रेंड रडार', script: 'स्क्रिप्ट', comments: 'कमेंट्स', ssiro_smart: 'SSIRO Smart', repurpose: 'Repurpose', chat: 'चैट', autopilot: 'Autopilot' };
+const AI_TAB_LABEL = { dashboard: 'डैशबोर्ड', impact: 'Impact', full_audit: 'चैनल ऑडिट', doctor: 'Channel Doctor', seo: 'SEO', clipper: 'क्लिपर', thumbnail: 'थंबनेल लैब', planner: 'Planner', research: 'रिसर्च', radar: 'ट्रेंड रडार', script: 'स्क्रिप्ट', comments: 'कमेंट्स', ssiro_smart: 'SSIRO Smart', repurpose: 'Repurpose', chat: 'चैट', autopilot: 'Autopilot', uploads: 'Upload Autopilot' };
 const aiAutoLabel = (taskType) => { const tab = AI_TAB_LABEL[(typeof state !== 'undefined' && state.activeTab) || '']; const base = AI_TASK_LABEL[taskType] || AI_TASK_LABEL.general; return tab ? `${tab} · ${base}` : base; };
 const aiShortName = (n) => String(n || '').split(' (')[0].split(' ')[0];
 
