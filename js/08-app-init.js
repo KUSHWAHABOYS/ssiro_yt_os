@@ -3241,71 +3241,21 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     }
   }));
 
-  // AI Command Chat events
+  // AI Command Chat events (engine in js/07i-chat.js)
   const sendChat = async (customText) => {
     const inp = document.getElementById('chatInput');
     const txt = (customText || inp?.value || '').trim();
-    if (!txt) return;
-    const pref = document.getElementById('chatProviderSelect')?.value || 'auto';
-    const recentHistory = state.chatMessages.slice(-8);
-    state.chatMessages.push({ role: 'user', text: txt });
-    if (inp) inp.value = '';
-    renderAll();
-    const chatBtn = document.getElementById('sendChatBtn');
-    if (chatBtn) { chatBtn.textContent = '...'; chatBtn.disabled = true; }
-    // Local commands — instant, no AI quota
-    const vids = state.videos || [];
-    const weak = vids.map(x => ({ x, sc: computeVideoPerformanceScore(x) })).sort((a, b) => a.sc - b.sc);
-    const localReply = (t) => { state.chatMessages.push({ role: 'assistant', provider: 'SSIRO • Local', text: t }); renderAll(); if (chatBtn) { chatBtn.textContent = 'Send'; chatBtn.disabled = false; } };
-    if (vids.length && /(कमज़ोर|कमजोर|weak|खराब|low)\s*(वीडियो|videos?)/i.test(txt)) {
-      return localReply('Weakest 5 videos:\n' + weak.slice(0, 5).map((w, i) => `${i + 1}. ${w.x.title} — ${Number(w.x.views || 0).toLocaleString('en-IN')} views, score ${Math.round(w.sc)}`).join('\n') + '\n\nType "open seo <name>".');
-    }
-    const openM = txt.match(/^(seo|thumbnail|थंबनेल|clip|क्लिप)\s*(?:खोलो|open)\s+(.+)$/i) || txt.match(/^open\s+(seo|thumbnail|clip)\s+(.+)$/i);
-    if (vids.length && openM) {
-      const hit = findBestChannelVideoForTopic(openM[2]) || vids.find(x => String(x.title).toLowerCase().includes(openM[2].toLowerCase()));
-      if (!hit) return localReply('Video not found — type 2–3 title words.');
-      state.selectedVideoId = hit.id;
-      state.activeTab = /seo/i.test(openM[1]) ? 'seo' : /clip|क्लिप/i.test(openM[1]) ? 'clipper' : 'thumbnail';
-      saveState(); if (chatBtn) { chatBtn.textContent = 'Send'; chatBtn.disabled = false; } renderAll(); return;
-    }
-    const avg = (k) => vids.length ? Math.round(vids.reduce((a, x) => a + (Number(x[k]) || 0), 0) / vids.length) : 0;
-    const channelSummary = vids.length
-      ? `Channel: ${state.oauth.channelTitle || 'Connected'} — ${vids.length} videos, avg views ${avg('views')}. Best: ${[...vids].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 3).map(x => `"${x.title}" (${x.views})`).join('; ')}. Weakest: ${weak.slice(0, 3).map(w => `"${w.x.title}" (${w.x.views} views)`).join('; ')}. Open video: "${v.title}" (views ${v.views}, CTR ${v.ctr}%${v.ctrEstimated ? ' est.' : ''}, retention ${v.avgRetention}%).`
-      : 'No channel synced yet.';
-    const detectAgentForQuery = (q) => {
-      const l = q.toLowerCase();
-      if (/(thumb|थंबनेल|ctr|photo|फोटो)/i.test(l)) return 'Thumbnail Lab Agent';
-      if (/(seo|title|desc|tag|टाइटल|टैग)/i.test(l)) return 'SEO Surgeon Agent';
-      if (/(clip|short|debate|कट|शॉर्ट्स|डिबेट)/i.test(l)) return 'Live Clipper Agent';
-      if (/(script|hook|स्क्रिप्ट|हुक)/i.test(l)) return 'Script Architect Agent';
-      if (/(audit|retention|doctor|रिटेंशन|व्यू)/i.test(l)) return 'Channel Doctor Agent';
-      return 'Master Manager Agent';
-    };
-    const activeAgentName = detectAgentForQuery(txt);
-    const res = await runMasterAI({
-      taskType: activeAgentName.includes('SEO') ? 'seo' : activeAgentName.includes('Doctor') ? 'reasoning' : 'general',
-      preferredProvider: pref,
-      history: recentHistory,
-      systemPrompt: `You are ${activeAgentName} inside SSIRO YT OS, Live Screen State: [${getLiveScreenStateSummary()}]. Context: ${channelSummary}. Reply clearly and concisely in modern professional Hindi/Hinglish without raw markdown clutter (### or ***). Guide the user on the current screen if asked.`,
-      userPrompt: txt,
-      demoFallbackFn: () => `नमस्ते! मैं ${activeAgentName} हूँ। अभी कोई लाइव AI API Key सेव नहीं है—AI Pool में अपनी फ़्री Gemini या Groq API Key डालें।`
-    });
-    state.chatMessages.push({ role: 'assistant', provider: `${activeAgentName} • ${res.providerUsed}`, text: res.text });
-    renderAll();
-    const box = document.getElementById('chatMessagesBox');
-    if (box) box.scrollTop = box.scrollHeight;
+    if (!txt || CHAT.busy) return;
+    if (inp && !customText) { inp.value = ''; chatAutoGrow(inp); }
+    await ssiroChatSend(txt, { pref: document.getElementById('chatProviderSelect')?.value || 'auto' });
   };
+  document.getElementById('chatProviderSelect')?.addEventListener('change', e => { state.chatPref = e.target.value; saveState(); });
+  { const box = document.getElementById('chatMessagesBox'); if (box) box.scrollTop = box.scrollHeight; }
   const clrChatBtn = document.getElementById('clearAllChatBtn');
   if (clrChatBtn) clrChatBtn.addEventListener('click', () => {
-    state.chatMessages = [];
-    showToast('Chat cleared!');
-    renderAll();
-  });
-  document.querySelectorAll('.del-msg-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.getAttribute('data-del-msg'));
-      if (!isNaN(idx)) { state.chatMessages.splice(idx, 1); renderAll(); }
-    });
+    if ((state.chatMessages || []).length && !confirm((window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? 'Start a new chat? Old messages will be removed.' : 'नई चैट शुरू करें? पुराने मैसेज हट जाएँगे।')) return;
+    state.chatMessages = []; saveState();
+    chatRepaint();
   });
   const sendBtn = document.getElementById('sendChatBtn');
   if (sendBtn) sendBtn.addEventListener('click', () => sendChat());
@@ -3316,45 +3266,52 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     });
   });
   const chatIn = document.getElementById('chatInput');
-  if (chatIn) chatIn.addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
-  document.querySelectorAll('.quick-chat-chip').forEach(ch => ch.addEventListener('click', () => sendChat(ch.getAttribute('data-quick-prompt'))));
+  if (chatIn) { chatIn.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); } }); chatIn.addEventListener('input', () => chatAutoGrow(chatIn)); }
   const cBG = document.getElementById('chatBridgeGeminiBtn');
   if (cBG) cBG.addEventListener('click', () => launchPaidBridge('gemini', v, 'Custom Channel Strategy Chat'));
   const cBC = document.getElementById('chatBridgeChatGPTBtn');
   if (cBC) cBC.addEventListener('click', () => launchPaidBridge('chatgpt', v, 'Custom Channel Strategy Chat'));
 
-  // Autopilot & AI Pool events (Live Test + Save)
+  // AI keys: save + real test (clear status), show/hide, on/off, remove
+  const aikEn = () => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
   document.querySelectorAll('.test-prov-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.getAttribute('data-test-prov');
       const inp = document.querySelector(`[data-key-prov="${id}"]`);
       const p = state.providers.find(x => x.id === id);
       if (!p || !inp) return;
-      p.apiKey = inp.value.trim();
-      if (!p.apiKey) {
-        p.status = 'idle';
-        saveState();
-        showToast(`${p.name} key cleared`);
-        renderAll();
-        return;
-      }
-      btn.textContent = 'Testing...';
-      btn.disabled = true;
-      try {
-        await autoDiscoverBestFreeModel(p);
-        await callSingleProvider(p, 'Reply with OK.', 'Say OK');
-        p.status = 'ok';
-        saveState();
-        showToast(`${p.name} Auto-Picked [${p.model}] & Connected!`);
-      } catch (err) {
-        p.status = 'warn';
-        saveState();
-        p.err = { status: err.status || 0, msg: String(err.message || '').slice(0, 160) }; saveState();
-        showToast(`${p.name}: key problem`, 'error'); try { showProviderFix(p, err); } catch (e) {}
-      }
+      const val = inp.value.replace(/\s+/g, '');
+      if (!val) { showToast(aikEn() ? 'Paste a key first' : 'पहले key पेस्ट करें', 'info'); inp.focus(); return; }
+      if (val !== p.apiKey) { p.apiKey = val; p.status = 'ready'; p.err = null; p.testedAt = 0; }
+      p.enabled = true;
+      saveState();
+      btn.textContent = aikEn() ? 'Testing…' : 'जाँच रहा है…'; btn.disabled = true;
+      const code = await testOneProvider(p);
+      saveState();
+      const t = PROV_STATE_TEXT[code] || PROV_STATE_TEXT.other;
+      if (code === 'ok') showToast(aikEn() ? `${p.name}: working (${p.model})` : `${p.name}: चालू है (${p.model})`);
+      else if (code === 'limit') showToast(aikEn() ? `${p.name}: key is fine, free limit hit for now` : `${p.name}: key सही है, अभी फ़्री सीमा पूरी — थोड़ी देर बाद अपने-आप चलेगी`, 'info');
+      else if (code === 'offline') showToast(aikEn() ? 'No internet — key saved, test again when online' : 'इंटरनेट नहीं — key सेव हो गई, इंटरनेट आने पर फिर जाँचें', 'info');
+      else { showToast(`${p.name}: ${aikEn() ? t.en : t.hi}`, 'error'); try { showProviderFix(p, p.err || {}); } catch (e) {} }
       renderAll();
     });
   });
+  document.querySelectorAll('.prov-key-input').forEach(inp => inp.addEventListener('keydown', e => { if (e.key === 'Enter') document.querySelector(`[data-test-prov="${inp.getAttribute('data-key-prov')}"]`)?.click(); }));
+  document.querySelectorAll('[data-aik-eye]').forEach(b => b.addEventListener('click', () => { const i = document.querySelector(`[data-key-prov="${b.getAttribute('data-aik-eye')}"]`); if (i) i.type = i.type === 'password' ? 'text' : 'password'; }));
+  document.querySelectorAll('[data-aik-on]').forEach(cb => cb.addEventListener('change', () => {
+    const p = state.providers.find(x => x.id === cb.getAttribute('data-aik-on')); if (!p) return;
+    p.enabled = cb.checked; saveState();
+    showToast(cb.checked ? (aikEn() ? `${p.name} on` : `${p.name} चालू`) : (aikEn() ? `${p.name} off — the app won't use it` : `${p.name} बंद — ऐप इसे इस्तेमाल नहीं करेगा`), 'info');
+    renderAll();
+  }));
+  document.querySelectorAll('[data-aik-del]').forEach(b => b.addEventListener('click', () => {
+    const p = state.providers.find(x => x.id === b.getAttribute('data-aik-del')); if (!p) return;
+    if (!confirm(aikEn() ? `Remove the ${p.name} key from this device?` : `${p.name} की key इस डिवाइस से हटाएँ?`)) return;
+    p.apiKey = ''; p.status = 'idle'; p.err = null; p.testedAt = 0; p.ms = 0; saveState();
+    showToast(aikEn() ? `${p.name} key removed` : `${p.name} की key हटा दी`);
+    renderAll();
+  }));
+  document.querySelectorAll('[data-aik-status]').forEach(el => el.addEventListener('click', () => { const p = state.providers.find(x => x.id === el.getAttribute('data-aik-status')); if (p && p.err) showProviderFix(p, p.err); }));
 
   document.getElementById('testAllProvBtn')?.addEventListener('click', e => withButtonLoading(e.currentTarget, 'Testing…', testAllProviders));
   document.getElementById('installOllamaBtn')?.addEventListener('click', async () => {
@@ -3643,22 +3600,8 @@ function getLiveScreenStateSummary() {
 function renderFloatingChat() {
   const box = document.getElementById('floatChatMessages');
   if (!box) return;
-  box.innerHTML = state.chatMessages.map((m, idx) => `
-    <div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}">
-      <div class="relative max-w-[88%] rounded-xl px-3 py-2 pr-6 ${m.role === 'user' ? 'bg-ink text-white' : 'bg-[#F7F6F2] border border-warmborder text-ink'}">
-        <button data-fdel-msg="${idx}" class="fdel-msg-btn absolute top-1.5 right-1.5 text-[10px] opacity-50 hover:opacity-100 font-bold">✕</button>
-        ${m.provider ? `<div class="text-[9px] font-bold text-crimson mb-0.5">${escapeHtml(m.provider)}</div>` : ''}
-        <div class="leading-snug">${m.role === 'user' ? escapeHtml(m.text) : formatAiRichHtml(m.text)}</div>
-      </div>
-    </div>
-  `).join('') || `<div class="text-center text-muted py-6">Ask or speak to any SSIRO Agent from here.</div>`;
+  box.innerHTML = chatBoxInner(true);
   box.scrollTop = box.scrollHeight;
-  document.querySelectorAll('.fdel-msg-btn').forEach(b => {
-    b.addEventListener('click', () => {
-      const i = Number(b.getAttribute('data-fdel-msg'));
-      if (!isNaN(i)) { state.chatMessages.splice(i, 1); renderFloatingChat(); if (state.activeTab === 'chat') renderAll(); }
-    });
-  });
 }
 
 function startEphemeralVoiceCommand(micBtn, onTranscriptReady) {
@@ -3685,33 +3628,14 @@ function startEphemeralVoiceCommand(micBtn, onTranscriptReady) {
 async function sendGlobalFloatingChat(customText) {
   const inp = document.getElementById('floatChatInput');
   const txt = (customText || inp?.value || '').trim();
-  if (!txt) return;
-  const v = getSelectedVideo() || { title: state.thumbLab.manualTitle || 'Fresh Workspace', views: 0, ctr: 0, avgRetention: 0 };
-  const recentHistory = state.chatMessages.slice(-8);
-  state.chatMessages.push({ role: 'user', text: txt });
-  if (inp) inp.value = '';
-  renderFloatingChat();
-  const l = txt.toLowerCase();
-  const agentName = /(thumb|थंबनेल|ctr)/i.test(l) ? 'Thumbnail Lab Agent'
-    : /(seo|title|desc|tag|टाइटल)/i.test(l) ? 'SEO Surgeon Agent'
-    : /(clip|short|debate|कट|डिबेट)/i.test(l) ? 'Live Clipper Agent'
-    : /(script|hook|स्क्रिप्ट)/i.test(l) ? 'Script Architect Agent'
-    : /(audit|retention|doctor)/i.test(l) ? 'Channel Doctor Agent'
-    : 'Master Manager Agent';
+  if (!txt || CHAT.busy) return;
+  if (inp && !customText) inp.value = '';
   const badge = document.getElementById('floatingAgentBadge');
-  if (badge) badge.textContent = `Working: ${agentName}...`;
-  const res = await runMasterAI({
-    taskType: 'general',
-    history: recentHistory,
-    systemPrompt: `You are ${agentName} inside SSIRO YT OS. You CAN SEE the user's current screen state: [${getLiveScreenStateSummary()}]. Guide the user step-by-step in clean, modern Hindi/Hinglish (avoid raw *** or ### markdown clutter) on how to use the current page or fix any missing setup.`,
-    userPrompt: txt,
-    demoFallbackFn: () => `मैं ${agentName} हूँ। लाइव जवाब के लिए AI Pool में अपनी फ़्री API Key डालें।`
-  });
-  state.chatMessages.push({ role: 'assistant', provider: `${agentName} • ${res.providerUsed}`, text: res.text });
-  speakHindiGuide(res.text);
-  if (badge) badge.textContent = `Last: ${agentName} (${res.providerUsed.split(' ')[0]})`;
-  renderFloatingChat();
-  if (state.activeTab === 'chat') renderAll();
+  const ag = chatAgentFor(txt);
+  if (badge) badge.textContent = chatT(`${ag.hi} काम कर रहा है…`, `${ag.en} working…`);
+  await ssiroChatSend(txt, { speak: true });
+  const last = (state.chatMessages || []).slice(-1)[0];
+  if (badge) badge.textContent = last && !last.error ? chatT(`आख़िरी: ${ag.hi}${last.ai ? ' (' + last.ai + ')' : ''}`, `Last: ${ag.en}${last.ai ? ' (' + last.ai + ')' : ''}`) : chatT('तैयार', 'Ready');
 }
 
 (() => {
@@ -3769,7 +3693,7 @@ document.getElementById('floatClearChatBtn').addEventListener('click', () => {
   if (state.activeTab === 'chat') renderAll();
 });
 document.getElementById('floatSendBtn').addEventListener('click', () => sendGlobalFloatingChat());
-document.getElementById('floatChatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendGlobalFloatingChat(); });
+document.getElementById('floatChatInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendGlobalFloatingChat(); } });
 document.getElementById('floatSpeakToggleBtn').addEventListener('click', () => {
   floatVoiceSpeakEnabled = !floatVoiceSpeakEnabled;
   const b = document.getElementById('floatSpeakToggleBtn');
@@ -3911,7 +3835,7 @@ document.addEventListener('keydown', (e) => {
 initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); if (new URLSearchParams(location.search).get('preview') === '1' && typeof DEFAULT_VIDEOS !== 'undefined' && !state.videos.length) { state.videos = DEFAULT_VIDEOS.map(x => ({ ...x })); if (typeof applyVideoStatsAndHealth === 'function') applyVideoStatsAndHealth(state.videos); state.selectedVideoId = state.videos[0].id; state.theme = 'dark'; } try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup().then(() => renderDesktopStatusBar()); } catch (e) {} try { renderAll(); renderDesktopStatusBar(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { await detectOllamaOnStartup(); renderAll(); renderDesktopStatusBar(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
-  .then(() => { setTimeout(() => { try { if (typeof testAllProviders === 'function') testAllProviders({ silent: true }); } catch (e) {} }, 2500); setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
+  .then(() => { setTimeout(() => { try { if (typeof testAllProviders === 'function' && (Date.now() - Number(localStorage.getItem('ssiro_keys_tested_at') || 0) > 6 * 3600000 || state.providers.some(p => p.apiKey && p.status !== 'ok'))) testAllProviders({ silent: true }); } catch (e) {} }, 2500); setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); if (window.SSIRO_24x7) SSIRO_24x7.register('tracking', { label: { hi: 'वीडियो हेल्थ + फ़िक्स का असर (Analytics)', en: 'Video health + fix impact (Analytics)' }, everyMin: 360, firstDelayMin: 60, when: () => (state.oauth.connected || state.oauth.refreshToken) && state.videos?.length ? true : 'YouTube लॉगिन नहीं', run: async () => { await runBackgroundTracking(); return 'हेल्थ और असर अपडेट'; } }); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
 setInterval(() => { if (state.oauth.refreshToken) ensureFreshToken(); }, 10 * 60000);
 // Published drafts (applied SEO, thumbnail 30 min after push) are cleaned while the app stays open, not only at start-up.
 setInterval(() => { try { if (typeof autoSenseClean === 'function') autoSenseClean({ silent: true }); } catch (e) {} }, 15 * 60000);

@@ -162,7 +162,8 @@ function providerIsCooling(p) { return (PROVIDER_HEALTH[p.id]?.coolUntil || 0) >
 function providerFailedRecently(p) { return Date.now() - (PROVIDER_HEALTH[p.id]?.failAt || 0) < 180000; }
 function markProviderResult(p, ok, ms = 0, status = 0) {
   const h = PROVIDER_HEALTH[p.id] || (PROVIDER_HEALTH[p.id] = { coolUntil: 0, ewma: 0, discovered: false });
-  if (ok) { h.coolUntil = 0; h.failAt = 0; h.ewma = h.ewma ? Math.round(h.ewma * 0.7 + ms * 0.3) : Math.round(ms); return; }
+  if (ok) { h.coolUntil = 0; h.failAt = 0; h.ewma = h.ewma ? Math.round(h.ewma * 0.7 + ms * 0.3) : Math.round(ms); window.__aiLast = { id: p.id, name: p.name, at: Date.now(), ms: Math.round(ms) }; return; }
+  h.lastStatus = status;
   h.failAt = Date.now();
   const noProxy = !(String(state.pcEngine?.pin || '').trim());
   // NVIDIA from a phone/browser without the PC Engine proxy is blocked by CORS: stop trying it for 10 min
@@ -334,6 +335,12 @@ async function runMasterAI(o = {}) {
     const hit = AI_RESULT_CACHE.get(key);
     if (hit && Date.now() - hit.at < AI_CACHE_MS) return { ...hit.res, cached: true };
     if (AI_INFLIGHT.has(key)) return AI_INFLIGHT.get(key).then(r => ({ ...r })); // same question already on its way: share the answer
+  }
+  // Background jobs (24x7 runner) have a daily AI budget so free tokens last; your own clicks are never limited
+  const R247 = window.SSIRO_24x7;
+  if (R247 && R247.inBackground() && !o.manual) {
+    if (!R247.aiAllowed()) return { text: '', providerUsed: 'Demo Mode (daily background AI limit reached)' };
+    R247.countAi();
   }
   __aiBusyCount++;
   const p = runMasterAICore(o).then((res) => {
@@ -1738,49 +1745,79 @@ function showProviderFix(p, err) {
     <div class="text-[10px] text-muted break-words">${escapeHtml(String(err?.message || err?.msg || '').replace(/(sk-|AIza|gsk_|nvapi-|ghp_)[\w-]+/g, '•••').slice(0, 140))}</div>
     <div class="flex gap-2 pt-1">${link ? `<a href="${link}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-ink text-white text-[11px] font-bold">Get new key</a>` : ''}<button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div></div>`);
 }
+// Plain status of one key after a test: what it means and what to do (Hindi / English)
+const PROV_STATE_TEXT = {
+  ok: { hi: 'चालू', en: 'Working', tone: 'ok' },
+  badkey: { hi: 'key गलत / हटाई गई', en: 'Wrong or deleted key', tone: 'bad' },
+  nocredit: { hi: 'खाते में क्रेडिट नहीं', en: 'No credit on account', tone: 'bad' },
+  blocked: { hi: 'key बंद / अनुमति नहीं', en: 'Key blocked / no permission', tone: 'bad' },
+  limit: { hi: 'फ़्री सीमा पूरी — थोड़ी देर बाद', en: 'Free limit hit — try later', tone: 'warn' },
+  offline: { hi: 'इंटरनेट नहीं', en: 'No internet', tone: 'warn' },
+  network: { hi: 'सर्वर तक नहीं पहुँचा', en: 'Could not reach server', tone: 'warn' },
+  cors: { hi: 'PC Engine चालू करें', en: 'Start PC Engine', tone: 'warn' },
+  nomodel: { hi: 'मॉडल नहीं मिला — फिर जाँचें', en: 'Model not found — test again', tone: 'warn' },
+  other: { hi: 'जवाब नहीं मिला', en: 'No answer', tone: 'bad' }
+};
+function classifyProviderError(p, err) {
+  const st = err?.status ?? 0, msg = String(err?.message || err?.msg || '');
+  if (!navigator.onLine) return 'offline';
+  if (st === 401 || /invalid.*key|api key not valid|incorrect api key|user not found|unauthori[sz]ed/i.test(msg)) return 'badkey';
+  if (st === 402) return 'nocredit';
+  if (st === 403) return 'blocked';
+  if (st === 429 || /rate.?limit|quota|resource.?exhausted/i.test(msg)) return 'limit';
+  if (st === 404 || st === 410) return 'nomodel';
+  if (st === 0 || /timeout|network|failed to fetch/i.test(msg)) return (p.id === 'nvidia' && !(state.pcEngine?.connected && state.pcEngine?.pin)) ? 'cors' : 'network';
+  return 'other';
+}
+function providerStateCode(p) {
+  if (!p.apiKey && p.id !== 'ollama') return 'nokey';
+  if (p.status === 'ok') return 'ok';
+  if (p.status === 'warn' || p.status === 'limit' || p.status === 'offline') return p.err?.code || (p.status === 'limit' ? 'limit' : p.status === 'offline' ? 'offline' : 'other');
+  return 'untested';
+}
+// One real test call per key: finds the best free model, sends a tiny prompt (16 tokens) and records the result
+async function testOneProvider(p) {
+  if (!navigator.onLine) { p.status = 'offline'; p.err = { status: 0, msg: 'offline', code: 'offline' }; p.testedAt = Date.now(); return 'offline'; }
+  const t0 = performance.now();
+  const ping = () => callSingleProvider(p, 'Reply with OK.', 'Say OK', [], [], { maxTokens: 16, timeoutMs: 25000, temperature: 0 });
+  try {
+    await autoDiscoverBestFreeModel(p);
+    try { await ping(); }
+    catch (e1) {
+      if (p.id === 'nvidia' && (e1?.status === 404 || e1?.status === 410 || e1?.status === 400 || e1?.status === 422 || /Empty AI response/i.test(String(e1?.message || '')))) {
+        const fallbacks = ['nvidia/nemotron-3-ultra-550b-a55b', 'mistralai/mistral-large-4-1t-a52b', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'google/gemma-3-12b-it', 'google/gemma-3-4b-it', 'minimaxai/minimax-m3.1-flash', 'z-ai/glm-5.3-flash'].filter(m => m !== p.model);
+        let ok = false;
+        for (const m of fallbacks) { p.model = m; try { await ping(); ok = true; break; } catch (e2) { if (e2?.status === 401 || e2?.status === 403 || e2?.status === 429) throw e2; } }
+        if (!ok) throw e1;
+      } else throw e1;
+    }
+    p.ms = Math.round(performance.now() - t0); p.status = 'ok'; p.err = null; p.testedAt = Date.now();
+    if (PROVIDER_HEALTH[p.id]) { PROVIDER_HEALTH[p.id].coolUntil = 0; PROVIDER_HEALTH[p.id].failAt = 0; }
+    return 'ok';
+  } catch (e) {
+    const code = classifyProviderError(p, e);
+    p.status = code === 'limit' ? 'limit' : code === 'offline' ? 'offline' : 'warn';
+    p.err = { status: e.status || 0, msg: String(e.message || '').replace(/(sk-|AIza|gsk_|nvapi-|ghp_|github_pat_)[\w-]+/g, '•••').slice(0, 160), code };
+    p.testedAt = Date.now();
+    if (code === 'limit') markProviderResult(p, false, 0, 429);
+    return code;
+  }
+}
 async function testAllProviders(opts = {}) {
   const silent = Boolean(opts && opts.silent);
   if (testAllProviders._busy) return testAllProviders._busy;
   testAllProviders._busy = (async () => {
     try { await detectOllamaOnStartup(); } catch (e) {}
-    const list = state.providers.filter(p => p.apiKey);
-    const res = await Promise.all(list.map(async p => {
-      try {
-        await autoDiscoverBestFreeModel(p);
-        try {
-          await callSingleProvider(p, 'Reply with OK.', 'Say OK');
-        } catch (e1) {
-          if (p.id === 'nvidia' && (e1?.status === 404 || e1?.status === 410 || e1?.status === 400 || e1?.status === 422 || /Empty AI response/i.test(String(e1?.message || '')))) {
-            const fallbacks = [
-              'nvidia/nemotron-3-ultra-550b-a55b',
-              'mistralai/mistral-large-4-1t-a52b',
-              'nvidia/nemotron-3.5-super-vl-120b-a12b',
-              'moonshotai/kimi-k3.1-pro',
-              'nvidia/nemotron-3.5-lightning-30b-a3b',
-              'google/gemma-3-12b-it',
-              'google/gemma-3-4b-it',
-              'minimaxai/minimax-m3.1-flash',
-              'z-ai/glm-5.3-flash'
-            ].filter(m => m !== p.model);
-            let ok = false;
-            for (const m of fallbacks) {
-              p.model = m;
-              try { await callSingleProvider(p, 'Reply with OK.', 'Say OK'); ok = true; break; } catch (e2) { if (e2?.status === 401 || e2?.status === 403 || e2?.status === 429) throw e2; }
-            }
-            if (!ok) throw e1;
-          } else {
-            throw e1;
-          }
-        }
-        p.status = 'ok'; p.err = null; return null;
-      }
-      catch (e) { p.status = 'warn'; p.err = { status: e.status || 0, msg: String(e.message || '').slice(0, 160) }; return [p, e]; }
-    }));
+    const list = state.providers.filter(p => p.apiKey && p.enabled !== false);
+    const res = await Promise.all(list.map(async p => { const code = await testOneProvider(p); return code === 'ok' ? null : [p, p.err || {}]; }));
+    try { localStorage.setItem('ssiro_keys_tested_at', String(Date.now())); } catch (e) {}
     saveState(); renderAll();
     if (silent) return;
     const bad = res.filter(Boolean);
-    if (!bad.length) { showToast('✓ All ' + list.length + ' keys working'); return; }
-    openModal(bad.length + ' key problem' + (bad.length > 1 ? 's' : ''), bad.map(([p, e]) => { const [t, st] = providerFix(p, e); return `<div class="mb-3 text-xs"><div class="font-bold text-crimson">${escapeHtml(p.name)}: ${escapeHtml(t)}</div><ol class="list-decimal pl-4">${st.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol></div>`; }).join('') + '<button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button>');
+    const en = (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
+    if (!list.length) { showToast(en ? 'No AI key added yet' : 'अभी कोई AI key नहीं जोड़ी', 'info'); return; }
+    if (!bad.length) { showToast(en ? `✓ All ${list.length} keys working` : `✓ सभी ${list.length} keys चालू हैं`); return; }
+    openModal(en ? `${bad.length} key(s) need attention` : `${bad.length} key में दिक्कत`, bad.map(([p, e]) => { const [t, st] = providerFix(p, e); const s0 = PROV_STATE_TEXT[e.code] || PROV_STATE_TEXT.other; return `<div class="mb-3 text-xs"><div class="font-bold ${s0.tone === 'warn' ? 'text-amber-700' : 'text-crimson'}">${escapeHtml(p.name)}: ${escapeHtml(en ? s0.en : s0.hi)}</div><div class="text-muted">${escapeHtml(t)}</div><ol class="list-decimal pl-4">${st.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol></div>`; }).join('') + `<button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">${en ? 'Close' : 'बंद करें'}</button>`);
   })();
   try { return await testAllProviders._busy; } finally { testAllProviders._busy = null; }
 }

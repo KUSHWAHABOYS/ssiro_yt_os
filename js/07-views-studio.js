@@ -2894,43 +2894,33 @@ function renderRepurposeView() {
 // ============================================================================
 function renderChatView() {
   const active = getActiveProviders();
+  const en = (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
   return `
     ${moduleHeader('chat', `
       <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-        <select id="chatProviderSelect" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 flex-1 sm:flex-none min-w-0">
-          <option value="auto">Auto (best AI)</option>
-          ${active.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
+        <select id="chatProviderSelect" title="${en ? 'Which AI answers' : 'कौन सा AI जवाब दे'}" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 flex-1 sm:flex-none min-w-0">
+          <option value="auto">${en ? 'Auto (best free AI)' : 'अपने-आप (सबसे अच्छा फ़्री AI)'}</option>
+          ${active.map(p => `<option value="${p.id}" ${state.chatPref === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
         </select>
-        <button id="clearAllChatBtn" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-red-50 text-crimson border border-red-200 hover:bg-red-100 transition shrink-0">Clear Chat</button>
+        <button id="clearAllChatBtn" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white text-crimson border border-warmborder hover:border-crimson transition shrink-0">${en ? 'New chat' : 'नई चैट'}</button>
       </div>
     `)}
 
-    <div class="bento-card p-3.5 sm:p-5 flex flex-col h-[calc(100vh-280px)] min-h-[380px] max-h-[580px]">
-      <div id="chatMessagesBox" class="flex-1 overflow-y-auto scrollbar-thin space-y-3 pr-1">
-        ${state.chatMessages.map((m, idx) => `
-          <div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'} group">
-            <div class="relative max-w-[85%] rounded-2xl px-4 py-2.5 pr-7 text-xs leading-relaxed ${m.role === 'user' ? 'bg-ink text-white' : 'bg-[#F7F6F2] border border-warmborder text-ink'}">
-              <button data-del-msg="${idx}" class="del-msg-btn absolute top-2 right-2 text-[10px] opacity-50 hover:opacity-100 font-bold" title="Delete message">✕</button>
-              ${m.provider ? `<div class="text-[10px] font-bold text-crimson mb-1">${escapeHtml(m.provider)}</div>` : ''}
-              <div class="${m.role === 'user' ? 'whitespace-pre-wrap' : 'leading-relaxed'}">${m.role === 'user' ? escapeHtml(m.text) : formatAiRichHtml(m.text)}</div>
-            </div>
-          </div>
-        `).join('')}
-      </div>
+    <div class="bento-card p-3 sm:p-5 flex flex-col h-[calc(100dvh-230px)] lg:h-[calc(100dvh-260px)] min-h-[360px] max-h-[720px]">
+      <div id="chatMessagesBox" class="flex-1 overflow-y-auto overscroll-contain scrollbar-thin space-y-3 pr-1">${chatBoxInner(false)}</div>
 
-      <div class="pt-3 mt-3 border-t border-warmborder space-y-2">
-        <div class="flex flex-wrap gap-1.5">
-          <button data-quick-prompt="मेरे सबसे कमजोर वीडियो का टाइटल और 30-सेकंड हुक सुधारो" class="quick-chat-chip text-[11px] px-2.5 py-1 rounded-full bg-stone-100 hover:bg-stone-200 text-ink">Fix Weakest Video</button>
-          <button data-quick-prompt="लाइव स्ट्रीम से 3 वायरल शॉर्ट्स के टाइमस्टैम्प और टाइटल बताओ" class="quick-chat-chip text-[11px] px-2.5 py-1 rounded-full bg-stone-100 hover:bg-stone-200 text-ink">Extract 3 Shorts</button>
-          <button id="chatBridgeGeminiBtn" class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100">↗ Open in My Gemini</button>
-          <button id="chatBridgeChatGPTBtn" class="text-[11px] px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 font-semibold hover:bg-amber-100">↗ Open in My ChatGPT</button>
+      <div class="pt-3 mt-2 border-t border-warmborder space-y-2">
+        <div class="flex gap-1.5 overflow-x-auto scrollbar-thin pb-0.5">
+          ${CHAT_SUGGEST.slice(0, 2).map(q => `<button data-chat-act="ask" data-q="${escapeHtml(en ? q.en : q.hi)}" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-stone-100 hover:bg-stone-200 text-ink">${escapeHtml(en ? q.en : q.hi)}</button>`).join('')}
+          <button id="chatBridgeGeminiBtn" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100">↗ ${en ? 'My Gemini' : 'मेरे Gemini में'}</button>
+          <button id="chatBridgeChatGPTBtn" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 font-semibold hover:bg-amber-100">↗ ${en ? 'My ChatGPT' : 'मेरे ChatGPT में'}</button>
         </div>
-        <div class="flex gap-2">
-          <button id="mainMicBtn" class="px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-ink shrink-0" title="Voice Command (Auto-Wipes After Reply)">
+        <div class="flex items-end gap-2 p-1.5 rounded-2xl border border-warmborder bg-white focus-within:border-ink transition">
+          <button id="mainMicBtn" class="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-ink shrink-0" title="${en ? 'Speak (Hindi)' : 'बोलकर पूछें'}">
             <i data-lucide="mic" class="w-4 h-4"></i>
           </button>
-          <input id="chatInput" type="text" placeholder="Speak or ask any agent..." class="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
-          <button id="sendChatBtn" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition shrink-0">Send</button>
+          <textarea id="chatInput" rows="1" enterkeyhint="send" placeholder="${en ? 'Ask anything… (Shift+Enter = new line)' : 'कुछ भी पूछें… (नई लाइन: Shift+Enter)'}" class="flex-1 min-w-0 resize-none bg-transparent px-1.5 py-2 text-[13px] leading-snug focus:outline-none max-h-[120px]"></textarea>
+          <button id="sendChatBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition shrink-0 ${CHAT.busy ? 'opacity-60' : ''}" ${CHAT.busy ? 'disabled' : ''}>${CHAT.busy ? '…' : (en ? 'Send' : 'भेजें')}</button>
         </div>
       </div>
     </div>
@@ -2940,58 +2930,102 @@ function renderChatView() {
 // ============================================================================
 // VIEW 11: AI POOL (1 TO 10 KEYS), GOOGLE OAUTH & PC CLIPPER
 // ============================================================================
+// ---------- AI keys: add / test / remove each free AI, see clearly which one works and which one the router uses ----------
+const AIK_INFO = {
+  gemini: { hi: 'फ़ोटो देखना, लंबा ट्रांसक्रिप्ट, गहरी सोच', en: 'Images, long transcripts, reasoning' },
+  groq: { hi: 'सबसे तेज़: टाइटल, SEO, जवाब', en: 'Fastest: titles, SEO, replies' },
+  openrouter: { hi: 'बैकअप: कई फ़्री मॉडल', en: 'Backup: many free models' },
+  nvidia: { hi: 'बड़े मॉडल, गहरा विश्लेषण (PC Engine से)', en: 'Big models, deep analysis (via PC Engine)' },
+  github: { hi: 'GitHub Models (GPT-4o mini)', en: 'GitHub Models (GPT-4o mini)' },
+  openai: { hi: 'ChatGPT API (पेड)', en: 'ChatGPT API (paid)' }
+};
+function aikAgo(t) {
+  if (!t) return '';
+  const m = Math.round((Date.now() - t) / 60000), en = (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
+  if (m < 1) return en ? 'just now' : 'अभी';
+  if (m < 60) return en ? `${m} min ago` : `${m} मिनट पहले`;
+  const h = Math.round(m / 60); if (h < 48) return en ? `${h} h ago` : `${h} घंटे पहले`;
+  return en ? `${Math.round(h / 24)} days ago` : `${Math.round(h / 24)} दिन पहले`;
+}
+function renderAiKeyRow(p) {
+  const en = (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
+  const code = providerStateCode(p);
+  const cooling = p.apiKey && typeof providerIsCooling === 'function' && providerIsCooling(p);
+  const st = code === 'nokey' ? { hi: 'key नहीं', en: 'No key', tone: 'none' } : code === 'untested' ? { hi: 'जाँची नहीं', en: 'Not tested', tone: 'none' } : (PROV_STATE_TEXT[code] || PROV_STATE_TEXT.other);
+  const tone = p.enabled === false ? ['bg-stone-100 text-muted border-warmborder', 'bg-stone-300'] : cooling && code === 'ok' ? ['bg-amber-50 text-amber-800 border-amber-200', 'bg-amber-400'] : ({ ok: ['bg-emerald-50 text-emerald-700 border-emerald-200', 'bg-emerald-500'], warn: ['bg-amber-50 text-amber-800 border-amber-200', 'bg-amber-400'], bad: ['bg-red-50 text-crimson border-red-200', 'bg-red-500'], none: ['bg-stone-100 text-muted border-warmborder', 'bg-stone-300'] })[st.tone];
+  const label = p.enabled === false ? (en ? 'Turned off' : 'बंद किया हुआ') : cooling && code === 'ok' ? (en ? 'Resting (rate limit)' : 'आराम पर (rate limit)') : (en ? st.en : st.hi);
+  const using = window.__aiLast && window.__aiLast.id === p.id && Date.now() - window.__aiLast.at < 30 * 60000;
+  const info = AIK_INFO[p.id] || {};
+  const link = (typeof PROV_LINKS !== 'undefined' && PROV_LINKS[p.id]) || '';
+  return `<div class="p-3 rounded-xl bg-[#F7F6F2] border ${using ? 'border-emerald-300' : 'border-warmborder'} space-y-2">
+    <div class="flex items-start justify-between gap-2 min-w-0">
+      <div class="min-w-0">
+        <div class="text-[13px] font-bold text-ink flex flex-wrap items-center gap-1.5">${escapeHtml(p.name)}${using ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[9.5px] font-bold">${en ? 'Answering now' : 'अभी यही जवाब दे रहा'}</span>` : ''}</div>
+        <div class="text-[11px] text-muted leading-snug">${escapeHtml(en ? info.en || p.skill : info.hi || p.skill)}</div>
+      </div>
+      <button data-aik-status="${p.id}" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-bold ${tone[0]}" ${code !== 'ok' && code !== 'nokey' && code !== 'untested' ? '' : 'disabled'}><span class="w-1.5 h-1.5 rounded-full ${tone[1]}"></span>${escapeHtml(label)}</button>
+    </div>
+    <div class="flex gap-1.5">
+      <div class="relative flex-1 min-w-0">
+        <input data-key-prov="${p.id}" type="password" autocomplete="off" spellcheck="false" value="${escapeHtml(p.apiKey)}" placeholder="${en ? 'Paste API key' : 'API key यहाँ पेस्ट करें'}" class="prov-key-input w-full pl-2.5 pr-8 py-1.5 rounded-lg bg-white border border-warmborder text-xs focus:outline-none focus:border-ink" />
+        <button data-aik-eye="${p.id}" type="button" title="${en ? 'Show / hide' : 'दिखाएँ / छुपाएँ'}" class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[11px] text-muted px-1">👁</button>
+      </div>
+      <button data-test-prov="${p.id}" class="test-prov-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">${p.apiKey ? (en ? 'Test' : 'जाँचें') : (en ? 'Save & test' : 'सेव + जाँच')}</button>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-muted">
+      <span class="truncate">${p.apiKey ? `${en ? 'Model' : 'मॉडल'}: ${escapeHtml(p.model || '')}${p.testedAt ? ` · ${en ? 'tested' : 'जाँचा'} ${aikAgo(p.testedAt)}` : ''}${p.status === 'ok' && p.ms ? ` · ${(p.ms / 1000).toFixed(1)}s` : ''}` : (link ? `<a href="${link}" target="_blank" rel="noopener" class="font-bold text-crimson hover:underline">${en ? 'Get a free key →' : 'फ़्री key यहाँ से लें →'}</a>` : '')}</span>
+      ${p.apiKey ? `<span class="flex items-center gap-2 shrink-0">
+        <label class="inline-flex items-center gap-1 cursor-pointer"><input data-aik-on="${p.id}" type="checkbox" ${p.enabled !== false ? 'checked' : ''} class="accent-emerald-600" />${en ? 'Use' : 'इस्तेमाल करें'}</label>
+        <button data-aik-del="${p.id}" class="font-bold text-crimson hover:underline">${en ? 'Remove' : 'हटाएँ'}</button>
+      </span>` : ''}
+    </div>
+  </div>`;
+}
+function renderAiKeysCard() {
+  const en = (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
+  const main = ['gemini', 'groq', 'openrouter', 'nvidia'];
+  const extra = state.providers.filter(p => !main.includes(p.id) && p.id !== 'ollama');
+  const working = state.providers.filter(p => p.apiKey && p.enabled !== false && p.status === 'ok').length;
+  const chain = (typeof pickProviderChain === 'function' ? pickProviderChain('general') : []).map(p => aiShortName ? aiShortName(p.name) : p.name);
+  const last = window.__aiLast;
+  const oll = state.providers.find(p => p.id === 'ollama');
+  return `<div class="bento-card p-5 space-y-4">
+    <div class="flex flex-wrap items-start justify-between gap-2">
+      <div class="min-w-0">
+        <h2 class="text-sm font-bold text-ink">${en ? 'AI keys' : 'AI keys'} <span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${working ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-crimson'}">${working} ${en ? 'working' : 'चालू'}</span></h2>
+        <p class="text-[11px] text-muted leading-snug">${en ? 'Keys stay encrypted on this device only. If one AI is busy or out of free limit, the app moves to the next one by itself.' : 'Keys सिर्फ़ इसी डिवाइस पर, ताले (encrypt) में रहती हैं। एक AI व्यस्त हो या फ़्री सीमा पूरी हो जाए, तो ऐप अपने-आप अगले पर चला जाता है।'}</p>
+      </div>
+      <button id="testAllProvBtn" class="shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white">${en ? 'Test all keys' : 'सारी keys जाँचें'}</button>
+    </div>
+    <div class="p-2.5 rounded-xl bg-white border border-warmborder text-[11px] space-y-1">
+      <div><span class="text-muted">${en ? 'Router order (normal work)' : 'AI का क्रम (आम काम)'}:</span> <b class="text-ink">${chain.length ? escapeHtml(chain.join(' → ')) : (en ? 'No working key — add one below' : 'कोई key चालू नहीं — नीचे जोड़ें')}</b></div>
+      <div><span class="text-muted">${en ? 'Last answer from' : 'आख़िरी जवाब'}:</span> <b class="text-ink">${last ? `${escapeHtml(aiShortName ? aiShortName(last.name) : last.name)} · ${aikAgo(last.at)} · ${(last.ms / 1000).toFixed(1)}s` : (en ? 'none yet in this session' : 'इस बार अभी कोई नहीं')}</b></div>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      ${state.providers.filter(p => main.includes(p.id)).map(renderAiKeyRow).join('')}
+    </div>
+    ${oll ? `<div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="text-[13px] font-bold text-ink">⚡ ${escapeHtml(oll.name)}</div>
+        <div class="text-[11px] text-muted">${en ? 'No key, runs on your PC — last backup when internet AIs are busy' : 'बिना key, आपके PC पर — इंटरनेट वाले AI व्यस्त हों तो आख़िरी सहारा'}${window.__SSIRO_OLLAMA_LIVE ? ` · ${escapeHtml(oll.model)}` : ''}</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center gap-1 text-[11px] font-semibold ${window.__SSIRO_OLLAMA_LIVE ? 'text-emerald-700' : 'text-amber-700'}"><span class="w-1.5 h-1.5 rounded-full ${window.__SSIRO_OLLAMA_LIVE ? 'bg-emerald-500' : 'bg-amber-400'}"></span>${window.__SSIRO_OLLAMA_LIVE ? (en ? 'Running' : 'चल रहा है') : (en ? 'Not found' : 'नहीं मिला')}</span>
+        <button id="installOllamaBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition">${window.__SSIRO_OLLAMA_LIVE ? (en ? 'Refresh' : 'फिर देखें') : (en ? '1-click install' : '1-क्लिक इंस्टॉल')}</button>
+      </div>
+      <span id="ollamaInstallStatus" class="w-full text-[11px] text-muted"></span>
+    </div>` : ''}
+    ${extra.length ? `<details class="text-[11px]" ${extra.some(p => p.apiKey) ? 'open' : ''}><summary class="cursor-pointer font-semibold text-ink">${en ? 'More options' : 'और विकल्प'} (${extra.map(p => escapeHtml(aiShortName ? aiShortName(p.name) : p.name)).join(', ')})</summary>
+      <div class="mt-2 grid grid-cols-1 md:grid-cols-2 gap-3">${extra.map(renderAiKeyRow).join('')}</div></details>` : ''}
+  </div>`;
+}
+
 function renderAutopilotView() {
-  const active = getActiveProviders();
   return `
     ${moduleHeader('autopilot')}
 
-    <!-- MASTER MANAGER DYNAMIC AI POOL -->
-    <div class="bento-card p-5 space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-bold text-ink">AI Keys (${state.providers.filter(p => p.apiKey && p.status === 'ok').length} working)</h2>
-          <button id="testAllProvBtn" class="mt-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-ink text-white">Test all keys</button>
-
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-        ${state.providers.map(p => p.id === 'ollama' ? `
-          <div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2 md:col-span-2" title="${escapeHtml(p.skill)}">
-            <div class="flex flex-wrap items-center justify-between gap-2 min-w-0">
-              <div class="min-w-0">
-                <div class="text-[13px] font-bold text-ink flex flex-wrap items-center gap-1.5">⚡ ${escapeHtml(p.name)} <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 whitespace-nowrap">Auto-Fallback</span></div>
-                <div class="text-[11px] text-muted leading-snug">Model: ${escapeHtml(p.model)} • Zero API key • Offline &amp; cloud backup</div>
-              </div>
-              <span class="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold ${window.__SSIRO_OLLAMA_LIVE ? 'text-emerald-700' : 'text-amber-700'}">
-                <span class="w-1.5 h-1.5 rounded-full ${window.__SSIRO_OLLAMA_LIVE ? 'bg-emerald-500' : 'bg-amber-400'}"></span>
-                ${window.__SSIRO_OLLAMA_LIVE ? 'Running Locally' : 'Not Detected'}
-              </span>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <button id="installOllamaBtn" class="px-3.5 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition">
-                ${window.__SSIRO_OLLAMA_LIVE ? '↻ Refresh / Pull Fast Model' : '⚡ 1-Click Install & Start Ollama'}
-              </button>
-              <span id="ollamaInstallStatus" class="text-[11px] text-muted"></span>
-            </div>
-          </div>
-        ` : `
-          <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2" title="${escapeHtml(p.skill)} · ${escapeHtml(p.freeNote)}">
-            <div class="flex items-center justify-between gap-2 min-w-0">
-              <div class="min-w-0">
-                <div class="text-[13px] font-bold text-ink truncate">${escapeHtml(p.name)}</div>
-                <div class="text-[11px] text-muted truncate">${escapeHtml(p.model)}</div>
-              </div>
-              ${(() => { const c = !p.apiKey ? ['text-muted', 'bg-stone-300', 'No key'] : p.status === 'ok' ? ['text-emerald-700', 'bg-emerald-500', 'Working'] : p.status === 'warn' ? ['text-crimson', 'bg-red-500', 'Error'] : ['text-amber-700', 'bg-amber-400', 'Untested']; return `<span data-prov-status="${p.id}" class="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold ${c[0]} ${p.status === 'warn' ? 'cursor-pointer underline' : ''}"><span class="w-1.5 h-1.5 rounded-full ${c[1]}"></span>${c[2]}</span>`; })()}
-            </div>
-            <div class="flex gap-1.5">
-              <input data-key-prov="${p.id}" type="password" value="${escapeHtml(p.apiKey)}" placeholder="API key" class="prov-key-input flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-warmborder text-xs focus:outline-none focus:border-ink" />
-              <button data-test-prov="${p.id}" class="test-prov-btn px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-ink text-white hover:bg-zinc-800 shrink-0">Save</button>
-            </div>
-          </div>
-        `).join('')}
-      </div>
-    </div>
+    ${renderAiKeysCard()}
+    ${window.SSIRO_24x7 ? SSIRO_24x7.cardHtml() : ''}
 
     <!-- YOUTUBE CHANNEL CONNECTION + 24/7 AUTOMATION KIT -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">

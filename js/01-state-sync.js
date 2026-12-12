@@ -774,7 +774,7 @@ function applySavedStateObj(saved) {
       const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash']; // a working discovered model is kept across reloads
       const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model;
       const decKey = vdec(match?.apiKey || '', `prov_${cat.id}`);
-      return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? (match.status === 'ok' || match.status === 'warn' ? match.status : 'ready') : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
+      return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? (['ok', 'warn', 'limit', 'offline'].includes(match.status) ? match.status : 'ready') : 'idle', testedAt: Number(match.testedAt) || 0, ms: Number(match.ms) || 0, err: match.err && typeof match.err === 'object' ? { status: Number(match.err.status) || 0, msg: String(match.err.msg || '').slice(0, 160) } : null } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
     });
   }
   if (typeof saved.autopilot === 'boolean') state.autopilot = saved.autopilot;
@@ -1367,7 +1367,7 @@ function saveState() {
     autopilot: state.autopilot,
     dailySafeCap: state.dailySafeCap,
     scheduleHours: state.scheduleHours,
-    providers: state.providers.map(p => ({ id: p.id, apiKey: venc(p.apiKey, `prov_${p.id}`), model: p.model, enabled: p.enabled, status: p.status })),
+    providers: state.providers.map(p => ({ id: p.id, apiKey: venc(p.apiKey, `prov_${p.id}`), model: p.model, enabled: p.enabled, status: p.status, testedAt: p.testedAt || 0, ms: p.ms || 0, err: p.err ? { status: p.err.status || 0, msg: String(p.err.msg || '').replace(/(sk-|AIza|gsk_|nvapi-|ghp_|github_pat_)[\w-]+/g, '•••').slice(0, 160) } : null })),
     theme: state.theme,
     selectedChannel: state.selectedChannel,
     repurposeMode: state.repurposeMode,
