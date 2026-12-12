@@ -1724,7 +1724,7 @@ function renderRadarView() {
           <button type="button" data-comp-vid-modal="${escapeHtml(v.id)}" title="${escapeHtml(v.title)}" class="comp-vid-thumb-btn group relative aspect-video w-full rounded-2xl overflow-hidden bg-black border border-warmborder hover:border-crimson shadow-xs transition block p-0">
             ${v.thumb ? `<img src="${escapeHtml(v.thumb)}" alt="${escapeHtml(v.title)}" class="w-full h-full object-cover group-hover:scale-[1.03] transition duration-200" loading="lazy" />` : `<div class="w-full h-full flex items-center justify-center text-xs text-white/70 p-2">${escapeHtml(v.title)}</div>`}
           </button>`).join('')}
-      </div>` : `<div class="px-1 text-[11px] text-muted">${comps.length ? 'Tap Scan.' : 'Add 2–5 channels from your niche.'}</div>`}
+      </div>` : `<div class="px-1 text-[11px] text-muted">${comps.length ? 'Tap Scan.' : 'Add channels'}</div>`}
 
     <div class="bento-card p-5 space-y-4">
       <h2 class="text-sm font-bold text-ink">📈 Trend Reader</h2>
@@ -1903,7 +1903,6 @@ function renderCommentsView() {
           <button type="button" data-cm-filter="low" class="cm-filter-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${filterTab === 'low' ? 'bg-ink text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink'}">Heart Only / Skip (${lowSignalList.length})</button>
           <button type="button" data-cm-filter="answered" class="cm-filter-pill px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${filterTab === 'answered' ? 'bg-emerald-700 text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink'}">Answered (${answeredList.length})</button>
         </div>
-        <span class="text-[10px] text-muted">Already replied &amp; low-value comments auto-filtered</span>
       </div>
     ` : ''}
 
@@ -1942,14 +1941,14 @@ function renderCommentsView() {
             ` : ''}
             ${(cm.replied || cm.threadStatus === 'answered') ? `
               <div class="p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200 text-xs text-emerald-900">
-                <strong class="text-[10px] uppercase tracking-wider text-emerald-700 block mb-0.5">Your Sent Reply (Locked — Won't Repeat):</strong>
+                <strong class="text-[10px] uppercase tracking-wider text-emerald-700 block mb-0.5">Sent Reply</strong>
                 ${escapeHtml(cm.lastCreatorReply || cm.draftReply || 'Already answered on YouTube ✓')}
               </div>
             ` : cm.category === 'spam' ? `
               <div class="text-[11px] text-crimson font-medium">Spam flagged — auto-skipped</div>
             ` : cm.needsReply === false ? `
               <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <span class="text-[11px] text-muted">${escapeHtml(cm.triageReason || 'Generic applause — Heart on YouTube is enough, no bot reply needed.')}</span>
+                <span class="text-[11px] text-muted">${escapeHtml(cm.triageReason || 'Heart only')}</span>
                 <button type="button" data-ai-reply="${cm.id}" class="ai-single-reply-btn px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder hover:border-ink text-ink">Draft Reply Anyway</button>
               </div>
               ${cm.draftReply ? `
