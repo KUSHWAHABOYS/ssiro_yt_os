@@ -547,15 +547,19 @@ async function ytThumbBlob(src) {
     const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
     const W = im.naturalWidth, H = im.naturalHeight;
     if (!W || !H) return orig;
-    let sw = W, sh = Math.round(W * 9 / 16), sx = 0, sy = Math.round((H - sh) / 2);
+    // Already a clean 16:9 file under 2 MB: send it as it is (every re-encode loses a little quality)
+    if (Math.abs(W / H - 16 / 9) < 0.01 && W >= 1280 && orig.size < 2000000 && /^image\/(jpeg|png)$/.test(orig.type)) return orig;
+    let sw = W, sh = Math.round(W * 9 / 16), sx = 0, sy = Math.round((H - sh) * 0.4);
     if (sh > H) { sh = H; sw = Math.round(H * 16 / 9); sy = 0; sx = Math.round((W - sw) / 2); }
     const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
-    const ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high';
+    const ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(im, sx, sy, sw, sh, 0, 0, 1280, 720);
-    for (const q of [0.92, 0.85, 0.75, 0.65]) {
-      const b = await new Promise(res => c.toBlob(res, 'image/jpeg', q));
-      if (b && b.size < 2000000) return b;
-    }
+    const enc = (q) => new Promise(res => c.toBlob(res, 'image/jpeg', q));
+    let best = await enc(0.95);
+    if (best && best.size < 2000000) return best;
+    let lo = 0.6, hi = 0.95; best = await enc(lo);
+    for (let i = 0; i < 5; i++) { const mid = (lo + hi) / 2, b = await enc(mid); if (b && b.size < 2000000) { best = b; lo = mid; } else hi = mid; }
+    if (best && best.size < 2000000) return best;
   } catch (e) {}
   return orig;
 }
@@ -766,7 +770,7 @@ function clearThumbWork({ removeFace = false } = {}) {
   const tl = state.thumbLab;
   const before = measureWork('thumbnail');
   THUMB_WORK_FIELDS.forEach(f => { delete tl[f]; });
-  Object.assign(tl, { manualTitle: '', docName: '', docText: '', detected: null, researchInsights: null, hooksPreview: [], lockedHookIdx: 0, customLockedHook: '', concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], generatedImages: {}, slots: [null, null, null], winnerSlot: 0, handoffVideoId: null, handoffBanner: '', arenaReview: null, wikiQuery: '', photoSearchStatus: '', wikiImages: [], selectedWikiUrls: [], wikiDataUrlCache: {}, opponentPhoto: null, opponentAiPrompt: '', deepBrief: null, titleCheck: null, linkSource: null, lastWorkAt: 0, doneAt: 0 });
+  Object.assign(tl, { manualTitle: '', docName: '', docText: '', detected: null, researchInsights: null, hooksPreview: [], lockedHookIdx: 'all', hookLocked: false, intentAuto: '', intentLock: false, intent: 'auto', formatLock: false, activeVar: 'A', customLockedHook: '', concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], generatedImages: {}, slots: [null, null, null], winnerSlot: 0, handoffVideoId: null, handoffBanner: '', arenaReview: null, wikiQuery: '', photoSearchStatus: '', wikiImages: [], selectedWikiUrls: [], wikiDataUrlCache: {}, opponentPhoto: null, opponentAiPrompt: '', deepBrief: null, titleCheck: null, linkSource: null, lastWorkAt: 0, doneAt: 0 });
   if (removeFace) tl.hostPhoto = null;
   state.customThumbPreview = null;
   allVideoLists().flat().forEach(v => { if (String(v.thumbUrl || '').startsWith('data:')) v.thumbUrl = lightThumbUrl(v); });

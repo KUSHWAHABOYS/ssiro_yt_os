@@ -69,7 +69,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v187';
+const APP_VERSION = 'v188';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -1546,8 +1546,10 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   document.querySelectorAll('.thumb-fmt-pill').forEach(btn => {
     btn.addEventListener('click', () => {
       const fId = btn.getAttribute('data-thumb-fmt');
-      if (!YT_THUMB_FORMATS_DB[fId]) return;
       const y = window.scrollY;
+      if (fId === 'auto') { state.thumbLab.formatLock = false; saveState(); renderAll(); window.scrollTo(0, y); return; }
+      if (!YT_THUMB_FORMATS_DB[fId]) return;
+      state.thumbLab.formatLock = true;
       state.thumbLab.formatId = fId;
       state.thumbLab.subStyleId = YT_THUMB_FORMATS_DB[fId].subStyles[0]?.id || '';
       state.thumbLab.overrideFormat = fId === 'debate' ? 'debate' : 'auto';
@@ -1579,6 +1581,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     btn.addEventListener('click', () => {
       const y = window.scrollY;
       state.thumbLab.intent = btn.getAttribute('data-tl-intent') || 'auto';
+      state.thumbLab.intentLock = state.thumbLab.intent !== 'auto';
       if (!state.thumbLab.variants?.length) {
         const { cls } = getActiveThumbContext();
         state.thumbLab.detected = { ...(state.thumbLab.detected || {}), ...cls };
@@ -1873,6 +1876,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   document.querySelectorAll('.pick-hook-pill').forEach(btn => {
     btn.addEventListener('click', () => {
       state.thumbLab.lockedHookIdx = Number(btn.getAttribute('data-pick-hook')) || 0;
+      state.thumbLab.hookLocked = true;
       state.thumbLab.customLockedHook = '';
       rebuildThumbVariantsIfReady();
       renderAll();
@@ -1880,6 +1884,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   });
   document.getElementById('useAll3HooksBtn')?.addEventListener('click', () => {
     state.thumbLab.lockedHookIdx = 'all';
+    state.thumbLab.hookLocked = false;
     state.thumbLab.customLockedHook = '';
     rebuildThumbVariantsIfReady();
     renderAll();
@@ -1909,6 +1914,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     rebuildThumbVariantsIfReady();
     showToast('Switched to fresh Concept angle + A/B/C!');
     renderAll();
+  });
+  document.querySelectorAll('.tl-var-tab').forEach(btn => {
+    btn.addEventListener('click', () => { const y = window.scrollY; state.thumbLab.activeVar = btn.getAttribute('data-var') || 'A'; renderAll(); window.scrollTo(0, y); });
   });
   document.querySelectorAll('.var-lang-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1966,9 +1974,10 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if ((tl.inputMode !== 'doc' || !tl.docText) && !ctx.tl.linkSource) { tl.docText = tl.aiSummary; tl.docAutoKey = ctx.topicTitle; }
     }
     // 2. format + intent + face expression
+    // the creator's own Format / Intent pick always wins; AI only fills what is on Auto
     const fm = fmts.find(f => f.id === plan.format);
-    if (fm) { tl.formatId = fm.id; tl.subStyleId = fm.subStyles?.[0]?.id || tl.subStyleId; }
-    if (['exposing', 'shock', 'tribute', 'debate', 'documentary'].includes(plan.intent)) tl.intent = plan.intent;
+    if (fm && !tl.formatLock) { tl.formatId = fm.id; tl.subStyleId = fm.subStyles?.[0]?.id || tl.subStyleId; }
+    if (!tl.intentLock && ['exposing', 'shock', 'tribute', 'debate', 'documentary'].includes(plan.intent)) { tl.intentAuto = plan.intent; tl.intent = 'auto'; }
     // auto-setup only gives a soft hint; each layout concept still picks the face that fits it (the user's own pick always wins)
     if (plan.expression && THUMB_BANK_TAGS[plan.expression]) tl.expressionAuto = plan.expression;
     saveState();
@@ -2000,11 +2009,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     finally { delete tl.__freshRun; }
     tl.handoffBanner = '';
     addLog('Thumbnail Lab', `Built ${tl.concepts?.length || 0} concepts + A/B/C (${provUsed || 'AI'})`, 'emerald');
-    if (Array.isArray(tl.hooksPreview) && tl.hooksPreview.length) {
-      let bi = 0, bs = -1;
-      tl.hooksPreview.forEach((h, i) => { const s = Number(h?.score || 0); if (s > bs) { bs = s; bi = i; } });
-      tl.lockedHookIdx = bi; tl.customLockedHook = '';
-    }
+    // A/B/C get three different hooks (a real test); the creator can still lock one hook for all
+    tl.lockedHookIdx = 'all'; tl.hookLocked = false; tl.customLockedHook = '';
+    tl.activeVar = 'A';
     tl.selectedConceptIdx = 0;
     tl.autoSetupDone = true;
     tl.autoSetupKey = ctx.topicTitle;
@@ -2504,7 +2511,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const idx = Number(inp.getAttribute('data-slot-upload'));
       const f = e.target.files?.[0];
       if (!f) return;
-      compressImageFile(f, 1600, 0.9).then(d => { state.thumbLab.slots[idx] = d; state.thumbLab.winnerSlot = idx; state.thumbLab.arenaReview = null; try { saveState(); } catch (e) {} showToast(`Slot ${['A','B','C'][idx]} thumbnail loaded!`); renderAll(); }).catch(err => showToast('Image load failed: ' + err.message, 'error'));
+      thumbSlotDataUrl(f).then(d => { state.thumbLab.slots[idx] = d; state.thumbLab.winnerSlot = idx; state.thumbLab.arenaReview = null; try { saveState(); } catch (e) {} showToast(`Slot ${['A','B','C'][idx]} thumbnail loaded!`); renderAll(); }).catch(err => showToast('Image load failed: ' + err.message, 'error'));
       inp.value = '';
     });
   });
@@ -2543,15 +2550,13 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
           const imgType = item.types.find(t => t.startsWith('image/'));
           if (imgType) {
             const blob = await item.getType(imgType);
-            const r = new FileReader();
-            r.onload = ev => {
-              state.thumbLab.slots[idx] = ev.target.result;
-              state.thumbLab.winnerSlot = idx;
-              state.thumbLab.arenaReview = null;
-              showToast(`📋 Pasted into Slot ${['A', 'B', 'C'][idx]}`);
-              renderAll();
-            };
-            r.readAsDataURL(blob);
+            const d = await thumbSlotDataUrl(blob);
+            state.thumbLab.slots[idx] = d;
+            state.thumbLab.winnerSlot = idx;
+            state.thumbLab.arenaReview = null;
+            try { saveState(); } catch (e) {}
+            showToast(`📋 Pasted into Slot ${['A', 'B', 'C'][idx]}`);
+            renderAll();
             return;
           }
         }

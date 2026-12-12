@@ -675,6 +675,8 @@ const YT_MOOD_DIRECTIVES = {
   authority: '99% identical facial bone structure from IMAGE #1, animated with COMMANDING DOCUMENTARY GRAVITAS: intense focused eyes, calm determined brow, poised 3/4 chest-up stance.'
 };
 
+// Filler hooks that never earn a click (also blocked in the AI prompt)
+const THUMB_BANNED_HOOK_RE = /(असली सच|पूरा सच|पूरी पड़ताल|सबूत क्या|प्रमाण देखिए|स्रोत बोलते|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;
 function detectThumbIntent(title = '', desc = '', formatId = 'auto') {
   const blob = `${title} ${desc}`.toLowerCase();
   if (/(गलत|झूठ|धोखा|फर्जी|पर्दाफाश|बेनकाब|खंडन|expose|debunk|fake|myth|lie|false)/i.test(blob)) return YT_INTENT_RULES.exposing;
@@ -686,6 +688,7 @@ function detectThumbIntent(title = '', desc = '', formatId = 'auto') {
 
 function getEffectiveThumbIntent(title = '', desc = '', tl = {}) {
   if (tl.intent && tl.intent !== 'auto' && YT_INTENT_RULES[tl.intent]) return YT_INTENT_RULES[tl.intent];
+  if (tl.intentAuto && YT_INTENT_RULES[tl.intentAuto]) return YT_INTENT_RULES[tl.intentAuto];
   return detectThumbIntent(title, desc, tl.formatId || 'auto');
 }
 
@@ -1047,17 +1050,56 @@ FINAL CHECK before output: ${overlayText ? 'no text anywhere • headline area c
 }
 
 // Puts the exact headline on a generated image using the REAL font (no AI letter-guessing).
+// Highest JPEG quality that still fits YouTube's 2 MB limit (binary search, never below 0.6)
+function bestJpegDataUrl(canvas, maxBytes = 1990000) {
+  const bytes = (d) => Math.floor((d.length - d.indexOf(',') - 1) * 0.75);
+  let out = canvas.toDataURL('image/jpeg', 0.95);
+  if (bytes(out) <= maxBytes) return out;
+  let lo = 0.6, hi = 0.95, best = canvas.toDataURL('image/jpeg', lo);
+  for (let i = 0; i < 5; i++) {
+    const mid = (lo + hi) / 2, d = canvas.toDataURL('image/jpeg', mid);
+    if (bytes(d) <= maxBytes) { best = d; lo = mid; } else hi = mid;
+  }
+  return best;
+}
+// Slot image: keep the original file untouched when it is already fine (no re-encode = no quality loss)
+function thumbSlotDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onerror = () => reject(new Error('File read failed'));
+    r.onload = (ev) => {
+      const src = ev.target.result;
+      const im = new Image();
+      im.onerror = () => reject(new Error('Invalid image file'));
+      im.onload = () => {
+        const w = im.naturalWidth, h = im.naturalHeight;
+        if (/^image\/(jpeg|png|webp)$/.test(file.type || '') && (file.size || 0) <= 1900000 && Math.max(w, h) <= 1920) { resolve(src); return; }
+        const sc = Math.min(1, 1920 / Math.max(w, h));
+        const c = document.createElement('canvas'); c.width = Math.round(w * sc); c.height = Math.round(h * sc);
+        const cx = c.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(im, 0, 0, c.width, c.height);
+        resolve(bestJpegDataUrl(c));
+      };
+      im.src = src;
+    };
+    r.readAsDataURL(file);
+  });
+}
+
 async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
   const fontFam = String(opts.font || 'Khand').replace(' Bold', '');
   try { await Promise.all([document.fonts.load(`700 120px "${fontFam}"`, line1 + line2), document.fonts.load('700 120px "Noto Sans Devanagari"', line1 + line2)]); } catch (e) {}
   const img = new Image();
   await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = srcUrl; });
-  const vertical = img.height > img.width;
-  const W = vertical ? 1080 : 1280;
-  const H = Math.round(W * img.height / img.width);
+  // Exact output frame for the chosen size (AI images often come 3:2 or square): cover-crop, so text is never cut later
+  const FRAMES = { '16:9': [1280, 720], '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080] };
+  const ratio = opts.ratio || state.thumbLab?.sizeRatio || '16:9';
+  const [W, H] = FRAMES[ratio] || FRAMES['16:9'];
+  const vertical = H > W;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const ctx = c.getContext('2d');
-  ctx.drawImage(img, 0, 0, W, H);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  { const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height, sc = Math.max(W / iw, H / ih);
+    const sw = W / sc, sh = H / sc; ctx.drawImage(img, (iw - sw) / 2, Math.max(0, (ih - sh) * 0.4), sw, sh, 0, 0, W, H); }
   // choose the calmer side (less detail) for the text
   let side = opts.side || 'auto';
   if (side === 'auto' && !vertical) {
@@ -1107,9 +1149,7 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
     ctx.fillText(txt, x, y);
     y += size * 0.12;
   });
-  let q = 0.92, out = c.toDataURL('image/jpeg', q);
-  while (out.length * 0.75 > 1.9 * 1024 * 1024 && q > 0.6) { q -= 0.08; out = c.toDataURL('image/jpeg', q); } // YouTube 2 MB limit
-  return out;
+  return bestJpegDataUrl(c);
 }
 
 function stripPromptGatesForDirectApi(fullPrompt = '') {
@@ -1588,7 +1628,7 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   const hostPick = typeof getThumbHostPick === 'function' ? getThumbHostPick(tl) : { photo: tl.hostPhoto, tag: 'auto' };
   const hasHost = Boolean(hostPick?.photo || tl.hostPhoto);
   const selectedFontName = typeof getThumbFontName === 'function' ? getThumbFontName(tl) : (tl.selectedFont || 'auto');
-  const selectedRefObj = (typeof REF_THUMB_LIBRARY !== 'undefined' && tl.refId) ? REF_THUMB_LIBRARY.find(r => r.id === tl.refId) : null;
+  const selectedRefObj = (() => { try { return typeof getActiveRef === 'function' ? getActiveRef(tl) : null; } catch (e) { return null; } })();
   const wikiTitles = (tl.selectedWikiUrls || []).map(u => (tl.wikiImages || []).find(w => w.url === u)?.title || u.split('/').pop()).filter(Boolean);
   const rawPhotoInput = `${topicTitle} ${sourceFacts.slice(0, 400)}`.trim();
   const fallbackQuery = extractWikiSearchKeywords(rawPhotoInput, tl.photoCategory || 'all');
@@ -1633,7 +1673,7 @@ Size Ratio: ${tl.sizeRatio || '16:9'} | Line Mode: ${tl.lineMode || '2line'}
 Format: ${fmtObj.name}
 Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${tl.mood || 'auto'} | Pattern: ${tl.patternOverride || 'auto'}
 Brand Font: ${selectedFontName}
-Design Reference: ${selectedRefObj ? `${selectedRefObj.name} (${selectedRefObj.style || selectedRefObj.note || ''})` : 'Auto Best'}
+Design Reference: ${tl.refId === 'none' ? 'None' : selectedRefObj?.dna ? `${selectedRefObj.dna.angle || 'pattern'} — ${selectedRefObj.dna.recipe || selectedRefObj.dna.layout || ''} (idea only, never copy)` : 'Auto'}
 Niche: ${cls.niche}
 Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (tl.debatePhotoMode === 'my_plus_ai' && tl.opponentAiPrompt ? `AI (${tl.opponentAiPrompt})` : 'NO')}, attached_internet_photos=${(tl.selectedWikiUrls || []).length}${wikiTitles.length ? ` [${wikiTitles.slice(0, 5).join(', ')}]` : ''}.
 LAYOUT MENU (id — name — layout):
@@ -1649,16 +1689,16 @@ ${(() => { try { const l = refInsightLine(tl, topicTitle, sourceFacts); return l
     (tl.selectedWikiUrls && tl.selectedWikiUrls.length) ? Promise.resolve(tl.selectedWikiUrls) : smartAutoFetchBestWebPhotos(topicTitle, sourceFacts, tl).catch(() => [])
   ]);
 
-  const bannedCliche = /(असली सच|पूरा सच|पूरी पड़ताल|सबूत क्या|प्रमाण देखिए|स्रोत बोलते|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;
+  const bannedCliche = THUMB_BANNED_HOOK_RE;
   try {
     const parsed = extractJsonFromAI(aiRes.text);
     if (parsed.topicBrief && tl.inputMode === 'title' && String(tl.docText || '').trim().length < 40) {
       tl.docText = String(parsed.topicBrief).trim(); tl.docAutoKey = topicTitle;
     }
-    if (parsed.recommendedIntent && (!tl.intent || tl.intent === 'auto')) {
-      tl.intent = String(parsed.recommendedIntent).toLowerCase();
+    if (parsed.recommendedIntent && !tl.intentLock && (!tl.intent || tl.intent === 'auto')) {
+      tl.intentAuto = String(parsed.recommendedIntent).toLowerCase();
     }
-    if (parsed.recommendedFormat && YT_THUMB_FORMATS_DB[parsed.recommendedFormat] && tl.overrideFormat === 'auto') {
+    if (parsed.recommendedFormat && YT_THUMB_FORMATS_DB[parsed.recommendedFormat] && !tl.formatLock && tl.overrideFormat === 'auto') {
       tl.formatId = parsed.recommendedFormat;
       tl.subStyleId = YT_THUMB_FORMATS_DB[tl.formatId].subStyles[0]?.id || tl.subStyleId;
     }
@@ -1683,7 +1723,7 @@ ${(() => { try { const l = refInsightLine(tl, topicTitle, sourceFacts); return l
       whatIsShownHindi: c.whatIsShownHindi || c.whatIsShown || '',
       whyItWorks: c.whyItWorks || '',
       whyItWorksHindi: c.whyItWorksHindi || c.whyItWorks || '',
-      hookHindi: enforceThumbPunchlineCap(c.hookHindi, 6) || 'असली प्रमाण?',
+      hookHindi: (() => { const h = enforceThumbPunchlineCap(c.hookHindi, 6); return h && !bannedCliche.test(h) ? h : ''; })(),
       hookHinglish: enforceThumbPunchlineCap(c.hookHinglish, 6) || 'REAL PROOF?',
       hookEnglish: enforceThumbPunchlineCap(c.hookEnglish, 6) || 'REAL PROOF?'
       };
