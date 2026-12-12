@@ -2755,7 +2755,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     openModal(v.channel || 'Competitor Video', `
       <div class="space-y-4">
         <div class="relative aspect-video w-full rounded-2xl overflow-hidden bg-black border border-warmborder shadow-sm">
-          ${v.thumb ? `<img src="${escapeHtml(v.thumb)}" alt="" class="w-full h-full object-cover" />` : ''}
+          ${ytThumbImg(v.id, v.thumb, { lazy: false, cls: 'w-full h-full object-cover' })}
           ${v.duration && v.duration !== '0:00' ? `<span class="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/85 text-white text-[11px] font-bold">${escapeHtml(v.duration)}</span>` : ''}
         </div>
         <div class="space-y-2">
@@ -2768,9 +2768,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
             ${v.isRecent ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold">🆕 Recent</span>` : ''}
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2 pt-1">
-          <button type="button" id="modalCompXrayBtn" class="px-4 py-2 rounded-full text-xs font-bold ${x ? 'bg-emeraldpro text-white' : 'bg-crimson hover:bg-red-600 text-white'} shadow-xs transition">${x ? '✅ X-Ray Ready (Re-open)' : '🔍 Run AI X-Ray'}</button>
-          <a href="${escapeHtml(ytOpenUrl(v.id))}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-full text-xs font-bold bg-white border border-warmborder hover:border-ink text-ink transition">↗ Open in ${ytOpenLabel(v.id)}</a>
+        <div class="doc-acts is-two">
+          <button type="button" id="modalCompXrayBtn" class="doc-act ${x ? 'is-done' : 'is-primary'}"><i data-lucide="${x ? 'check-circle-2' : 'sparkles'}"></i><span>${x ? 'X-Ray Ready' : 'AI X-Ray'}</span></button>
+          <a href="${escapeHtml(ytOpenUrl(v.id))}" target="_blank" rel="noopener noreferrer" class="doc-act"><i data-lucide="external-link"></i><span>${ytOpenLabel(v.id)}</span></a>
         </div>
         ${x ? `<div class="pt-3 border-t border-warmborder">${renderXrayHtml(v, x)}</div>` : ''}
       </div>

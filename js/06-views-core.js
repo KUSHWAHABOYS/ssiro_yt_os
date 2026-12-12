@@ -1018,6 +1018,18 @@ const DOC_TONE = { emerald: 'doc-tone-good', blue: 'doc-tone-info', amber: 'doc-
 function docThumbUrl(v, size = 'hqdefault') {
   return sanitizeImageUrl(/^[\w-]{11}$/.test(String(v.id || '')) ? `https://i.ytimg.com/vi/${v.id}/${size}.jpg` : (v.thumbUrl || ''));
 }
+// Best-quality YouTube thumbnail: tries maxres (1280px) and falls back to hq (480px) when YouTube has no maxres.
+window.ssiroThumbFix = window.ssiroThumbFix || function (img, err) {
+  if (!img || !img.dataset.fb) return;
+  if (err || (img.naturalWidth && img.naturalWidth <= 120)) { const f = img.dataset.fb; img.dataset.fb = ''; img.src = f; }
+};
+function ytThumbImg(id, fallback, opts = {}) {
+  const yt = /^[\w-]{11}$/.test(String(id || ''));
+  const hi = sanitizeImageUrl(yt ? `https://i.ytimg.com/vi/${id}/maxresdefault.jpg` : (fallback || ''));
+  const lo = sanitizeImageUrl(yt ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : '');
+  if (!hi) return '';
+  return `<img src="${escapeHtml(hi)}"${lo ? ` data-fb="${escapeHtml(lo)}" onload="ssiroThumbFix(this)" onerror="ssiroThumbFix(this,1)"` : ''} alt="${escapeHtml(opts.alt || '')}"${opts.lazy === false ? '' : ' loading="lazy"'} decoding="async"${opts.cls ? ` class="${opts.cls}"` : ''} />`;
+}
 function docTypeOf(v) { return v.type === 'Short' ? 'Short' : (v.type === 'Live Stream' || v.type === 'Live') ? 'Live' : 'Video'; }
 function docTrendHtml(pct) {
   if (pct == null || !isFinite(pct)) return '';
@@ -1029,7 +1041,6 @@ function docVideoCardHtml(item) {
   const avp = item.a28?.avp28 ?? (item.retentionReal ? item.avgRetention : null);
   const tr = item.a28 && item.a28.p28 ? Math.round((item.a28.v28 - item.a28.p28) / item.a28.p28 * 100) : null;
   const ctrV = item.a28?.ctr28 ?? (item.ctrEstimated || !item.ctr ? null : item.ctr);
-  const thumb = docThumbUrl(item);
   const t = docTypeOf(item);
   let locked = false; try { locked = getVideoFixLock(item).locked; } catch (e) {}
   const views = item.a28 ? item.a28.v28 : item.views;
@@ -1037,7 +1048,7 @@ function docVideoCardHtml(item) {
   return `
   <div data-select-vid="${escapeHtml(item.id)}" data-m-card role="button" tabindex="0" class="video-select-card doc-card min-w-0">
     <div class="doc-thumb">
-      ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" />` : `<div class="doc-thumb-txt">${escapeHtml(item.title || '')}</div>`}
+      ${ytThumbImg(item.id, item.thumbUrl) || `<div class="doc-thumb-txt">${escapeHtml(item.title || '')}</div>`}
       ${t !== 'Video' ? `<span class="doc-badge tl ${t === 'Short' ? 'is-short' : 'is-live'}">${t}</span>` : ''}
       ${locked ? `<span class="doc-badge tr"><i data-lucide="hourglass"></i>14d</span>` : ''}
       ${item.duration ? `<span class="doc-badge br">${escapeHtml(item.duration)}</span>` : ''}
@@ -1085,36 +1096,35 @@ function openDoctorVideoModal(v) {
   const vType = docTypeOf(v);
   const vDate = v.publishedAt ? new Date(v.publishedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   const realId = /^[\w-]{11}$/.test(String(v.id || ''));
-  const thumbHi = docThumbUrl(v, 'maxresdefault'), thumbLo = docThumbUrl(v, 'hqdefault');
   const seo = (() => { try { return computeVidIqSeoScore(v).total; } catch (e) { return null; } })();
   const a = v.a28 || {};
-  const fact = (icon, label, val) => `<div class="doc-fact"><i data-lucide="${icon}"></i><div class="min-w-0"><div class="doc-fact-l">${label}</div><div class="doc-fact-v">${val}</div></div></div>`;
-  const facts = [
-    fact('eye', 'Total views', fmtCount(v.views)),
-    a.wm28 != null ? fact('clock', 'Watch · 28d', `${fmtCount(Math.round(a.wm28 / 60))} hrs`) : '',
-    fact('thumbs-up', 'Likes', fmtCount(v.likes)),
-    fact('message-circle', 'Comments', fmtCount(v.commentCount)),
-    seo != null ? fact('search', 'SEO', `${seo}/100`) : '',
-    v.thumbAudit?.score ? fact('image', 'Thumbnail', `${v.thumbAudit.score}/100`) : ''
+  const h0 = v.health || {};
+  const chip = (txt, cls = '') => `<span class="doc-chip ${cls}">${txt}</span>`;
+  const chips = [
+    chip(`<span class="doc-dot"></span>${escapeHtml(h0.label || 'Status')}`, `is-status ${DOC_TONE[h0.tone] || ''}`),
+    chip(`${fmtCount(v.views)} views`),
+    vDate ? chip(escapeHtml(vDate)) : '',
+    vType !== 'Video' ? chip(vType) : '',
+    v.likes != null ? chip(`<i data-lucide="thumbs-up"></i>${fmtCount(v.likes)}`) : '',
+    v.commentCount != null ? chip(`<i data-lucide="message-circle"></i>${fmtCount(v.commentCount)}`) : '',
+    a.wm28 != null ? chip(`<i data-lucide="clock"></i>${fmtCount(Math.round(a.wm28 / 60))} hrs`) : '',
+    seo != null ? chip(`SEO ${seo}`) : '',
+    v.thumbAudit?.score ? chip(`Thumb ${v.thumbAudit.score}`) : ''
   ].join('');
   openModal('Video Status', `
     <div class="doc-detail">
       <div class="doc-detail-side">
         <div class="doc-detail-thumb">
-          ${thumbHi ? `<img src="${escapeHtml(thumbHi)}" data-fallback="${escapeHtml(thumbLo)}" alt="" onload="if(this.naturalWidth&&this.naturalWidth<200&&this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback=''}" onerror="if(this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback=''}" />` : `<div class="doc-thumb-txt">${escapeHtml(v.title || '')}</div>`}
-          ${vType !== 'Video' ? `<span class="doc-badge tl ${vType === 'Short' ? 'is-short' : 'is-live'}">${vType}</span>` : ''}
+          ${ytThumbImg(v.id, v.thumbUrl, { lazy: false }) || `<div class="doc-thumb-txt">${escapeHtml(v.title || '')}</div>`}
           ${v.duration ? `<span class="doc-badge br">${escapeHtml(v.duration)}</span>` : ''}
         </div>
-        <div>
-          <div class="doc-detail-title">${escapeHtml(v.title || '')}</div>
-          <div class="doc-detail-meta">${escapeHtml(vType)}${vDate ? ` · ${escapeHtml(vDate)}` : ''} · ${fmtCount(v.views)} views</div>
-        </div>
+        <div class="doc-detail-title">${escapeHtml(v.title || '')}</div>
+        <div class="doc-chips">${chips}</div>
         <div class="doc-acts">
           <button type="button" id="runDoctorAiBtn" class="doc-act is-primary"><i data-lucide="sparkles"></i><span>AI X-Ray</span></button>
           ${realId ? `<a href="${escapeHtml(ytOpenUrl(v.id, vType))}" target="_blank" rel="noopener noreferrer" class="doc-act"><i data-lucide="external-link"></i><span>${ytOpenLabel(v.id)}</span></a>` : ''}
           <button type="button" id="docFullStatusBtn" class="doc-act" title="Thumbnail scan + SEO checklist"><i data-lucide="file-search"></i><span>Report</span></button>
         </div>
-        <div class="doc-facts">${facts}</div>
       </div>
       <div class="doc-detail-main">
         <div id="doctorAiOutput" class="space-y-3">${renderDoctorDiagnosisHtml(v, ctx)}</div>
