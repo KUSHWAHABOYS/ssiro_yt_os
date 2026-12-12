@@ -3695,6 +3695,13 @@ async function sendGlobalFloatingChat(customText) {
   fab.addEventListener('touchstart', (e) => { lastTouch = Date.now(); const t = e.touches[0]; if (t) onDown(t.clientX, t.clientY); }, { passive: true });
   window.addEventListener('touchmove', (e) => { if (!dragging) return; const t = e.touches[0]; if (t) onMove(t.clientX, t.clientY); }, { passive: true });
   window.addEventListener('touchend', () => { lastTouch = Date.now(); onUp(); });
+  // after a drag the button sits at a fixed left/top: keep it on screen when the phone rotates or the window shrinks
+  window.addEventListener('resize', () => {
+    if (!fab.style.left || fab.style.left === 'auto') return;
+    const maxL = window.innerWidth - fab.offsetWidth - 6, maxT = window.innerHeight - fab.offsetHeight - 6;
+    fab.style.left = `${Math.max(6, Math.min(maxL, parseFloat(fab.style.left) || 6))}px`;
+    fab.style.top = `${Math.max(6, Math.min(maxT, parseFloat(fab.style.top) || 6))}px`;
+  });
 })();
 document.getElementById('closeFloatChatBtn').addEventListener('click', () => {
   const dr = document.getElementById('floatingChatDrawer');
