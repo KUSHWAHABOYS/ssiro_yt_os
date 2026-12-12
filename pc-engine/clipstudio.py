@@ -283,7 +283,7 @@ def _final_encode(jid, src, dst, fmt, dur, max_mb, vf, enhance_voice):
     if max_mb:
         total = (float(max_mb) * 0.94 * 8192.0) / max(dur, 5)  # 6% safety margin
         v_kbps = max(70, int(total - a_kbps))
-    for attempt in range(3):
+    for attempt in range(4):
         if v_kbps:
             h = 1080 if v_kbps >= 2500 else 720 if v_kbps >= 1100 else 540 if v_kbps >= 600 else 480 if v_kbps >= 330 else 360
             scale = f"scale=-2:'min({h},ih)'"
@@ -302,6 +302,7 @@ def _final_encode(jid, src, dst, fmt, dur, max_mb, vf, enhance_voice):
             return
         v_kbps = max(60, int(v_kbps * (max_mb / mb) * 0.93))
         G["log_job"](jid, f"{mb:.0f}MB > {max_mb}MB, retrying smaller...")
+    G["log_job"](jid, f"WARNING: {mb:.0f}MB is still over the {max_mb}MB cap - split this clip")
 
 
 def worker_export(jid, p):

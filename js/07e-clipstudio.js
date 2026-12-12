@@ -306,6 +306,11 @@ Return STRICT JSON only:
           }
         } catch (e) {}
       }
+      if (!total) { // engine off: take the length from the synced channel video, so a 2-3h live is split into parts
+        const sv = (state.videos || []).find(x => x.id === vid(url));
+        const secs = sv ? String(sv.duration || '').split(':').reduce((a, n) => a * 60 + (parseInt(n, 10) || 0), 0) : 0;
+        if (secs > 0) total = secs;
+      }
       let segs = [], meta = {}; const failedParts = [];
       if (total > 1800) {
         const step = 1500, ov = 60;
