@@ -1983,9 +1983,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     });
   });
 
-  // ===== AI Auto-Setup: summary -> format -> design ref search -> face pose -> internet photos -> concepts/hooks =====
-  const autoSetupBtn = document.getElementById('thumbAutoSetupBtn');
-  if (autoSetupBtn) autoSetupBtn.addEventListener('click', () => withButtonLoading(autoSetupBtn, 'AI सेटअप चल रहा है...', async () => {
+  // ===== ONE button: first press for a topic = full setup (summary -> format -> refs -> face -> photos -> concepts -> best hook -> prompts);
+  // later presses = rebuild prompts from the current choices; "Fresh ideas" = full setup again =====
+  const runThumbFullSetup = async () => {
     let ctx = await getActiveThumbContextAsync();
     const tl = ctx.tl;
     if (!ctx.topicTitle && !ctx.sourceFacts) { showToast('पहले Title / PDF / Video चुनें', 'error'); return; }
@@ -2032,7 +2032,11 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     if ((tl.selectedWikiUrls || []).length > 3) tl.selectedWikiUrls = tl.selectedWikiUrls.slice(0, 3);
     // 5. hooks + 6 concepts using all of the above
     ctx = getActiveThumbContext();
-    await generateThumbConceptsAndVariantsCore({ topicTitle: ctx.topicTitle, sourceFacts: ctx.sourceFacts, cls: ctx.cls, tl });
+    const curVid = tl.inputMode === 'video' ? getSelectedVideo() : null;
+    const counterHint = curVid?.thumbAudit?.weaknesses?.length ? `Old thumbnail flaws to COUNTER: ${curVid.thumbAudit.weaknesses.join('; ')}` : '';
+    const provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle: ctx.topicTitle, sourceFacts: ctx.sourceFacts, cls: ctx.cls, tl, counterHint });
+    tl.handoffBanner = '';
+    addLog('Thumbnail Lab', `Built ${tl.concepts?.length || 0} concepts + A/B/C (${provUsed || 'AI'})`, 'emerald');
     if (Array.isArray(tl.hooksPreview) && tl.hooksPreview.length) {
       let bi = 0, bs = -1;
       tl.hooksPreview.forEach((h, i) => { const s = Number(h?.score || 0); if (s > bs) { bs = s; bi = i; } });
@@ -2040,73 +2044,32 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     }
     tl.selectedConceptIdx = 0;
     tl.autoSetupDone = true;
+    tl.autoSetupKey = ctx.topicTitle;
     rebuildThumbVariantsIfReady();
     saveState();
     if (tl.hookWarn) showToast('⚠️ ' + tl.hookWarn, 'info');
-    showToast(`✅ Auto-Setup पूरा: ${tl.concepts?.length || 0} concepts, ${tl.selectedWikiUrls?.length || 0} photos — Concept चुनकर Run AI दबाएँ`);
+    showToast(`✅ ${tl.concepts?.length || 0} concepts, ${tl.selectedWikiUrls?.length || 0} photos — prompt ready`);
     renderAll();
-  }));
-
-  // Main Agentic 6-Concept + Cliché-Free Hook + Wikimedia Pipeline
+    setTimeout(() => document.querySelector('[data-bridge-var^="chatgpt:"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
+  };
   const runTlBtn = document.getElementById('runAgentThumbPipelineBtn');
-  if (runTlBtn) runTlBtn.addEventListener('click', () => withButtonLoading(runTlBtn, 'Building 6 Concepts...', async () => {
-    const { tl, topicTitle, sourceFacts, cls } = await getActiveThumbContextAsync();
-    if (!topicTitle && !sourceFacts) {
-      showToast('Enter a title or add a document', 'error');
-      return;
-    }
-    if (tl.autoSetupDone && tl.concepts?.length) {
-      // Concept already chosen above: write the prompt exactly from the current selections (no re-roll)
+  if (runTlBtn) runTlBtn.addEventListener('click', () => withButtonLoading(runTlBtn, 'Working…', async () => {
+    const { tl, topicTitle, sourceFacts } = await getActiveThumbContextAsync();
+    if (!topicTitle && !sourceFacts) { showToast('पहले Title / PDF / Video चुनें', 'error'); return; }
+    if (tl.autoSetupDone && tl.concepts?.length && (!tl.autoSetupKey || tl.autoSetupKey === topicTitle)) {
+      // same topic: keep the user's choices and only rewrite the prompts
       tl.generatedImages = {};
       rebuildThumbVariantsIfReady();
       saveState();
-      showToast(`✅ Prompt तैयार — Concept ${(tl.selectedConceptIdx || 0) + 1} के हिसाब से। अब ChatGPT/Gemini बटन से भेजें`);
+      showToast(`✅ Prompt updated — Concept ${(tl.selectedConceptIdx || 0) + 1}`);
       renderAll();
       setTimeout(() => document.querySelector('[data-bridge-var^="chatgpt:"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
       return;
     }
-    const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
-    const curVid = getSelectedVideo();
-    const weaknesses = (tl.inputMode === 'video' && curVid?.thumbAudit?.weaknesses?.length)
-      ? `Old thumbnail flaws to COUNTER: ${curVid.thumbAudit.weaknesses.join('; ')}`
-      : '';
-    if (tl.refId !== 'none') {
-      try { await findTopicViralRefs(topicTitle, { max: 3, silent: true }); } catch (e) {}
-    }
-    const provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl, counterHint: weaknesses });
-    tl.handoffBanner = '';
-    addLog('Thumbnail Lab', `Built 6 ${fmtObj.name} Concepts + A/B/C (${provUsed})`, 'emerald');
-    showToast(`✅ 6 concepts ready (${tl.wikiImages.length} photos)`);
-    renderAll();
+    await runThumbFullSetup();
   }));
-
-  // Auto-Pilot (Research + Auto-Lock Best Hook + Smart Non-Copyright Photos + Variants)
-  const autoPilotBtn = document.getElementById('runThumbAutoPilotBtn');
-  if (autoPilotBtn) autoPilotBtn.addEventListener('click', () => withButtonLoading(autoPilotBtn, 'Auto-Pilot...', async () => {
-    const { tl, topicTitle, sourceFacts, cls } = await getActiveThumbContextAsync();
-    if (!topicTitle && !sourceFacts) {
-      showToast('Enter a title or add a document', 'error');
-      return;
-    }
-    if (tl.refId !== 'none') {
-      try { await findTopicViralRefs(topicTitle, { max: 3, silent: true }); } catch (e) {}
-    }
-    const provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl });
-    if (Array.isArray(tl.hooksPreview) && tl.hooksPreview.length) {
-      let bestIdx = 0, bestScore = -1;
-      tl.hooksPreview.forEach((h, i) => {
-        const sc = Number(h?.score || 0);
-        if (sc > bestScore) { bestScore = sc; bestIdx = i; }
-      });
-      tl.lockedHookIdx = bestIdx;
-      tl.customLockedHook = '';
-      rebuildThumbVariantsIfReady();
-    }
-    saveState();
-    showToast(`🚀 Ready — sending to ChatGPT (${tl.selectedWikiUrls.length} photos)`);
-    renderAll();
-    setTimeout(() => { document.querySelector('[data-bridge-var^="chatgpt:"]')?.click(); }, 180);
-  }));
+  const freshBtn = document.getElementById('thumbFreshIdeasBtn');
+  if (freshBtn) freshBtn.addEventListener('click', () => withButtonLoading(freshBtn, 'Working…', async () => { state.thumbLab.autoSetupDone = false; await runThumbFullSetup(); }));
 
   // Live Editable Line 1 / Line 2 -> live-update 2D Canvas & Prompt
   document.querySelectorAll('.edit-hook-in').forEach(inp => {

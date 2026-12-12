@@ -591,7 +591,7 @@ function renderThumbStepNav(activeTitle) {
     ['thumbBrandSection', 'Font', getBrandKit().confirmed],
     ['thumbMyFaceSection', 'My Face', Boolean(getThumbHostPick(tl).photo)],
     ['thumbPhotosSection', 'Search', Boolean(tl.selectedWikiUrls?.length)],
-    ['thumbRunAiSection', 'Run AI', Boolean(tl.concepts?.length)],
+    ['thumbRunAiSection', 'Create', Boolean(tl.concepts?.length)],
     ['thumbHooksSection', 'Hook', Boolean(tl.variants?.length)],
     ['thumbArenaSection', 'Test', Boolean((tl.slots || []).some(Boolean))]
   ];
@@ -898,7 +898,7 @@ function renderThumbnailView() {
           ${thumbStepBadge(1, Boolean(tl.manualTitle || tl.docText || tl.inputMode === 'video'))}
           <h2 class="text-sm font-bold text-ink">1. Topic &amp; Source</h2>
         </div>
-        <span class="text-[10px] font-semibold text-muted">Choose all settings below first, then Run AI at the end ↓</span>
+        <span class="text-[10px] font-semibold text-muted">Settings below are optional ↓</span>
       </div>
 
       <div class="flex flex-wrap gap-1.5">
@@ -928,12 +928,8 @@ function renderThumbnailView() {
       `}
     </div>
 
-    <!-- AI AUTO-SETUP -->
-    <div id="thumbAutoSetupCard" class="bento-card p-3.5 space-y-2 border border-crimson/30">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-xs font-bold text-ink">🤖 AI Auto-Setup <span class="font-normal text-muted text-[10px]">Summary → Format → Design Ref (search) → Face pose → Internet photos → Hooks &amp; Concepts</span></span>
-        <button type="button" id="thumbAutoSetupBtn" class="px-4 py-2 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white shadow-sm">🤖 AI Auto-Setup</button>
-      </div>
+    <!-- TOPIC BRIEF (filled by Create) -->
+    ${(tl.aiSummary || tl.linkSource || tl.deepBrief?.mostEngaging || tl.titleCheck?.score) ? `<div id="thumbAutoSetupCard" class="bento-card p-3.5 space-y-2">`: '<div id="thumbAutoSetupCard" class="hidden">'}
       ${tl.aiSummary ? `<div class="text-[11px] text-ink bg-[#F7F6F2] border border-warmborder rounded-xl p-2.5 leading-relaxed">📝 ${escapeHtml(tl.aiSummary)}</div>` : ''}
       ${tl.linkSource ? `<div class="text-[10px] text-muted">Link read: ${escapeHtml(tl.linkSource.title || '')} · ${tl.linkSource.hasTranscript ? 'transcript' : 'details only'}</div>` : ''}
       ${tl.deepBrief?.mostEngaging ? `<div class="text-[11px] text-ink bg-white border border-warmborder rounded-xl p-2.5 leading-relaxed space-y-0.5">
@@ -1185,16 +1181,14 @@ function renderThumbnailView() {
         <div class="flex items-center gap-2 min-w-0">
           ${thumbStepBadge(6, Boolean(tl.concepts?.length))}
           <div>
-            <h2 class="text-sm font-bold text-ink">Run AI — Generate Detailed Prompt &amp; Concepts</h2>
+            <h2 class="text-sm font-bold text-ink">${tl.autoSetupDone && tl.concepts?.length ? 'Update Prompt' : 'Create Thumbnail'}</h2>
           </div>
         </div>
         <div class="flex flex-wrap gap-2 w-full sm:w-auto">
-          <button id="runAgentThumbPipelineBtn" class="flex-auto sm:flex-initial justify-center px-4 py-2.5 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 whitespace-nowrap shadow-sm">
-            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Run AI &amp; Build Prompts
+          <button id="runAgentThumbPipelineBtn" class="flex-auto sm:flex-initial justify-center px-5 py-2.5 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center gap-1.5 shrink-0 whitespace-nowrap shadow-sm">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> ${tl.autoSetupDone && tl.concepts?.length ? 'Update Prompt' : 'Create'}
           </button>
-          <button id="runThumbAutoPilotBtn" class="flex-auto sm:flex-initial justify-center px-4 py-2.5 rounded-full text-xs font-bold bg-ink hover:bg-zinc-800 text-white transition flex items-center gap-1.5 shrink-0 whitespace-nowrap shadow-sm">
-            🚀 Auto-Pilot
-          </button>
+          ${tl.autoSetupDone && tl.concepts?.length ? `<button type="button" id="thumbFreshIdeasBtn" class="px-3 py-2.5 rounded-full text-xs font-bold bg-white border border-warmborder text-ink hover:bg-stone-50 shrink-0 whitespace-nowrap">↻ Fresh ideas</button>` : ''}
         </div>
       </div>
       <div class="flex flex-wrap gap-1.5 text-[10px]">
@@ -1386,7 +1380,7 @@ function renderThumbnailView() {
           ${thumbStepBadge(5, false)}
           <span class="text-xs sm:text-sm font-bold text-ink whitespace-nowrap">Hook &amp; Concept</span>
         </span>
-        <span class="text-[11px] text-muted sm:text-right pl-9 sm:pl-0">Select your choices above and click <strong>Run AI &amp; Build Prompts</strong></span>
+        <span class="text-[11px] text-muted sm:text-right pl-9 sm:pl-0">Press <strong>Create</strong> below</span>
       </div>
     `}
 
