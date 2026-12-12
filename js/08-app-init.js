@@ -91,7 +91,8 @@ function renderAll() {
     ssiro_smart: renderSsiroSmartView,
     repurpose: renderRepurposeView,
     chat: renderChatView,
-    autopilot: renderAutopilotView
+    autopilot: renderAutopilotView,
+    uploads: renderUploadAutopilotView
   };
   main.innerHTML = lightenInlineImages((views[state.activeTab] || renderDashboardView)());
   document.querySelectorAll('input, textarea').forEach(el => el.setAttribute('autocomplete', 'off'));
