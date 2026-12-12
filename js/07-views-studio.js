@@ -598,7 +598,7 @@ function renderThumbStepNav(activeTitle) {
   const next = steps.findIndex(x => !x[2]);
   return `
     <nav class="thumb-step-nav sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-[#FBFAF7]/95 backdrop-blur border-b border-warmborder">
-      <div class="flex flex-wrap lg:flex-nowrap items-center gap-1 lg:overflow-x-auto no-scrollbar">
+      <div class="thumb-step-strip flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar">
         ${steps.map(([id, label, done], i) => {
           const isCur = i === (next === -1 ? 0 : next);
           const chipCls = isCur
@@ -608,7 +608,7 @@ function renderThumbStepNav(activeTitle) {
               : 'bg-white border-warmborder text-ink';
           const numCls = isCur ? 'bg-white text-crimson' : done ? 'bg-emeraldpro text-white' : 'bg-stone-100 text-ink';
           return `
-            <a href="#${id}" class="thumb-step-chip shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${chipCls}">
+            <a href="#${id}" ${isCur ? 'aria-current="step"' : ''} class="thumb-step-chip shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${chipCls}">
               <span class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-extrabold ${numCls}">${done && !isCur ? '✓' : i + 1}</span>
               <span>${label}</span>
             </a>${i < steps.length - 1 ? '<span class="text-stone-300 text-xs shrink-0">›</span>' : ''}`;

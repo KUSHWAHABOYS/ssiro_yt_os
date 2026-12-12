@@ -277,10 +277,11 @@ img, canvas, video, iframe {
   line-height: 1.2 !important;
 }
 @media (max-width: 639px) {
-  #mainContent button:not(.hdr-icon-btn):not(.shrink-0),
-  #modalBody button:not(.shrink-0) {
-    white-space: normal;
-    overflow-wrap: break-word;
+  /* Never break a word in the middle: card-like buttons wrap at spaces, plain buttons stay on one line */
+  #mainContent button:not(.hdr-icon-btn),
+  #modalBody button {
+    overflow-wrap: normal;
+    word-break: normal;
   }
   .bento-card {
     border-radius: 14px;
@@ -1041,29 +1042,6 @@ body.dark-mode .ak-link-red { color: #FCA5A5; }
 .ak-fold[open] > summary::after { transform: rotate(-135deg); }
 .ak-fold[open] { padding-bottom: 12px; }
 
-/* ===== Phone: button groups never leave one lonely button on a second row ===== */
-@media (max-width: 639px) {
-  /* A wrapping row made only of buttons becomes an even grid: up to 4 share one row, more go 3 per row */
-  #mainContent .flex-wrap:has(> :is(button, a, label):nth-child(2)):not(:has(> :not(button, a, label, input[type=hidden]))):not(.ak-keep),
-  #modalBody .flex-wrap:has(> :is(button, a, label):nth-child(2)):not(:has(> :not(button, a, label, input[type=hidden]))):not(.ak-keep) {
-    display: grid !important;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    align-items: stretch;
-  }
-  #mainContent .flex-wrap:has(> :is(button, a, label):nth-child(5)):not(:has(> :not(button, a, label, input[type=hidden]))):not(.ak-keep),
-  #modalBody .flex-wrap:has(> :is(button, a, label):nth-child(5)):not(:has(> :not(button, a, label, input[type=hidden]))):not(.ak-keep) {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  #mainContent .flex-wrap:has(> :is(button, a, label):nth-child(2)):not(:has(> :not(button, a, label, input[type=hidden]))) > :is(button, a, label),
-  #modalBody .flex-wrap:has(> :is(button, a, label):nth-child(2)):not(:has(> :not(button, a, label, input[type=hidden]))) > :is(button, a, label) {
-    width: 100%; min-width: 0; margin: 0 !important; justify-content: center; text-align: center;
-    padding-left: 6px; padding-right: 6px;
-  }
-  /* Buttons that sit at the end of a title row stay on that row */
-  #mainContent .ak-head > button, #mainContent .ak-row > button { white-space: nowrap !important; }
-}
 .ak-google-btn { width: 100%; display: flex !important; align-items: center; justify-content: center; gap: 10px; padding: 12px 16px; min-height: 46px; border-radius: 14px; background: #18181B; color: #FFFFFF; font-size: 14px; font-weight: 700; white-space: nowrap !important; box-shadow: 0 6px 18px rgba(24, 24, 27, .18); transition: transform .15s ease, background .15s ease; }
 .ak-google-btn svg { background: #FFFFFF; border-radius: 999px; padding: 2px; width: 22px; height: 22px; flex-shrink: 0; }
 .ak-google-btn:hover { background: #27272A; }
@@ -1296,3 +1274,86 @@ body.dark-mode .mgr-switch span { background: #3A4258; }
 body.dark-mode .ssiro-mgr { box-shadow: 0 24px 60px -12px rgba(0, 0, 0, .7), 0 0 0 1px var(--border-warm); }
 body.dark-mode .mgr-live { color: #F4F4F5; background: rgba(230, 57, 70, .14); }
 .mgr-range { accent-color: #E63946; }
+
+/* =====================================================================================
+   PHONE DESIGN STANDARD (< 640px) — one scale for every screen. PC layout is untouched.
+   Laid out by js/02g-mobile-ui.js (SSIRO_MobileUI), which measures each button group on the phone.
+   Action button 40px · chip 34px · icon 16px · label 12.5px (chip 12px) · radius 12px (chip pill) · gap 8px
+   ===================================================================================== */
+:root { --m-btn-h: 40px; --m-chip-h: 34px; --m-ico: 16px; --m-fs: 12.5px; --m-chip-fs: 12px; --m-r: 12px; --m-gap: 8px; }
+@media (max-width: 639px) {
+  .m-grp { gap: var(--m-gap) !important; row-gap: var(--m-gap) !important; }
+  .m-measure { display: flex !important; flex-wrap: nowrap !important; width: max-content !important; max-width: none !important; overflow: visible !important; }
+  .m-measure > * { flex: 0 0 auto !important; width: auto !important; max-width: none !important; grid-column: auto !important; }
+  .m-measure > :is(.m-btn, .m-chip) > .m-lbl { overflow: visible !important; }
+
+  /* one line, equal shares when they fit */
+  .m-row { display: flex !important; flex-wrap: nowrap !important; align-items: center; }
+  .m-row > .m-btn { flex: 1 1 auto; min-width: 0; }
+  .m-row.m-even > :is(.m-btn, .m-chip) { flex: 1 1 0 !important; min-width: 0; }
+
+  /* chips, steps, filters: one swipeable line, no wrapping */
+  .m-scroll { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding: 2px 0; margin-right: -12px; padding-right: 24px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+  .m-scroll::-webkit-scrollbar { display: none; }
+  .m-scroll > * { flex: 0 0 auto !important; scroll-snap-align: start; }
+
+  /* action groups: even grid, a short last row is stretched (never one lonely button) */
+  .m-grid { display: grid !important; grid-template-columns: repeat(var(--m-cols, 2), minmax(0, 1fr)) !important; align-items: stretch; }
+  .m-grid > * { width: 100% !important; min-width: 0; margin: 0 !important; }
+  .m-cells > :is(.m-btn, .m-chip) { width: 100%; min-width: 0; padding: 0 8px !important; }
+
+  /* the buttons themselves */
+  .m-btn, .m-chip { align-items: center !important; justify-content: center; white-space: nowrap !important; overflow: hidden; text-overflow: clip; letter-spacing: 0; line-height: 1.2 !important;
+    -webkit-tap-highlight-color: transparent; transition: transform .12s ease, background-color .15s ease, border-color .15s ease, box-shadow .15s ease; }
+  .m-btn:not(.hidden):not([hidden]), .m-chip:not(.hidden):not([hidden]) { display: inline-flex; }
+  .m-btn { min-height: var(--m-btn-h) !important; height: auto !important; padding: 0 12px !important; border-radius: var(--m-r) !important; font-size: var(--m-fs) !important; font-weight: 600 !important; gap: 6px !important; }
+  .m-chip { min-height: var(--m-chip-h) !important; height: auto !important; padding: 0 12px !important; border-radius: 999px !important; font-size: var(--m-chip-fs) !important; font-weight: 600 !important; gap: 6px !important; }
+  .m-sq { flex: 0 0 auto !important; min-width: 36px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; }
+  .m-grid > .m-sq { width: auto !important; }
+  .m-tight > .m-btn { padding: 0 6px !important; gap: 4px !important; }
+  .m-btn:active, .m-chip:active { transform: scale(.97); }
+  .m-btn > svg, .m-chip > svg, .m-btn > i, .m-chip > i, .m-btn > span > svg { width: var(--m-ico) !important; height: var(--m-ico) !important; flex-shrink: 0; }
+  .m-ico { flex-shrink: 0; font-size: 15px; line-height: 1; }
+  .m-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit !important; }
+  .m-lbl[data-short] { font-size: 0 !important; }
+  .m-lbl[data-short]::after { content: attr(data-short); font-size: var(--m-fs); }
+  .m-chip > .m-lbl[data-short]::after { font-size: var(--m-chip-fs); }
+  .m-icon-only { padding: 0 !important; }
+  .m-icon-only > .m-lbl { display: none !important; }
+  .m-icon-only > svg, .m-icon-only > i { width: 18px !important; height: 18px !important; }
+  .m-icon-only > .m-ico { font-size: 18px; }
+  /* small labels inside a chip line ("Intent:") sit on the chip baseline */
+  .m-grp > span:not(.m-btn):not(.m-chip) { flex: 0 0 auto; align-self: center; font-size: 11.5px !important; }
+
+  /* Thumbnail Lab step bar: one swipeable line */
+  .thumb-step-strip { padding-right: 20px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+  .thumb-step-chip { min-height: 32px; padding: 0 12px !important; font-size: 12px !important; }
+  .thumb-step-nav { margin-left: -12px !important; margin-right: -12px !important; padding-left: 12px !important; }
+
+  /* Header: one tidy second row — channel (wide) + icon buttons */
+  .ssiro-hdr-row2 { flex-wrap: nowrap !important; gap: 6px !important; }
+  .ssiro-hdr-row2 > * { flex: 0 0 auto; }
+  .ssiro-hdr-row2 .ssiro-select-btn, #authHeaderBtnMobile { flex: 1 1 0 !important; min-width: 0 !important; max-width: none !important; height: 34px !important; justify-content: flex-start; }
+  #authHeaderBtnMobile .truncate { max-width: none !important; }
+  header.hdr-live .ssiro-hdr-row2 .ssiro-select-btn { display: none !important; }
+  #runAuditBtn, #logoutHeaderBtnMobile, #installPwaBtn { width: 34px !important; height: 34px !important; padding: 0 !important; justify-content: center; flex: 0 0 34px !important; }
+  #runAuditBtn > span, #logoutHeaderBtnMobile .hdr-lbl { display: none !important; }
+  #runAuditBtn svg, #logoutHeaderBtnMobile svg { width: 16px; height: 16px; }
+
+  /* Home channel card: actions in one even line */
+  .dash-ch-acts { flex-direction: column; align-items: stretch !important; }
+  .dash-ch-acts > div { width: 100%; }
+
+  /* Bottom bar: solid, with room for the phone's own gesture bar; content never hides under it */
+  #mobileBottomNav { background-color: var(--bg-surface) !important; padding-bottom: calc(6px + env(safe-area-inset-bottom)) !important; box-shadow: 0 -6px 20px rgba(24, 24, 27, .06); }
+  body.dark-mode #mobileBottomNav { box-shadow: 0 -6px 20px rgba(0, 0, 0, .45); }
+  #mainContent { padding-bottom: calc(120px + env(safe-area-inset-bottom)) !important; }
+
+  /* AI button: smaller, above the bottom bar, steps aside while you scroll */
+  #floatingChatFab { bottom: calc(80px + env(safe-area-inset-bottom)); transition: opacity .2s ease; }
+  #floatingChatFab.m-fab-away { opacity: .25; pointer-events: none; }
+
+  /* Sheets (modals) use the full phone width */
+  #modalBox { border-radius: 20px !important; }
+}

@@ -2175,6 +2175,7 @@ function renderHeaderAndPoolStatus() {
   if (mobBadge) mobBadge.textContent = `${active.length} Key${active.length === 1 ? '' : 's'}`;
 
   const isAuthLive = Boolean(state.oauth.connected && state.oauth.accessToken);
+  document.querySelector('header')?.classList.toggle('hdr-live', isAuthLive);
   const authDeskBtn = document.getElementById('authHeaderBtn');
   const authMobBtn = document.getElementById('authHeaderBtnMobile');
   const hdrCh = (state.savedChannels || []).find(c => c.id === state.selectedChannel);

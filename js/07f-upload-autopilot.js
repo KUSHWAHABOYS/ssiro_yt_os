@@ -293,13 +293,15 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
   try {
     const rv = await runMasterAI({
       taskType: 'reasoning', json: true, maxTokens: 500, temperature: 0.2,
-      systemPrompt: 'You review YouTube titles for a Hindi history channel. Pick the one a real viewer would click most WITHOUT it being false or misleading versus the facts. If the best one overclaims, fix it lightly. Return STRICT JSON: {"best":0,"fixed":"title (same language/style, max 70 chars, or empty if no fix needed)","why":"Hindi, max 12 words"}',
+      systemPrompt: 'You review YouTube titles for a Hindi history channel. Pick the one a real viewer would click most WITHOUT it being false or misleading versus the facts. If the best one overclaims, fix it lightly. Return STRICT JSON: {"best":0,"fixed":"","why":""}. "best" = index of the best title. "fixed" = the corrected best title written out in full (same language and style, max 70 characters), or "" when no fix is needed. "why" = reason in Hindi, max 12 words.',
       userPrompt: `Facts: ${p.topic || ''} | Claim: ${p.claim || ''} | Counter: ${p.counter || ''}\nTitles:\n${titles.map((t, i) => `${i}. ${t}`).join('\n')}${fix && cur0 ? `\nCURRENT live title (pick "best": -1 if it is already as good — changing a title too often hurts): ${cur0}` : ''}`
     });
     const q = aiOk(rv) ? uapParseJson(rv.text) : null;
     if (fix && q && q.best === -1) keepTitle = true;
     if (q && Number.isInteger(q.best) && titles[q.best]) best = q.best;
-    if (q?.fixed && String(q.fixed).trim().length >= 12) titles[best] = uapNoAngle(String(q.fixed).trim()).slice(0, 100);
+    // a weak model can echo the instruction text back as the title: never use that
+    const looksLikeInstr = (t) => /same language|max\s*\d+\s*char|empty if no fix|^\s*title\s*\(|^\s*corrected best title/i.test(t);
+    if (q?.fixed && String(q.fixed).trim().length >= 12 && !looksLikeInstr(String(q.fixed))) titles[best] = uapNoAngle(String(q.fixed).trim()).slice(0, 100);
     why = String(q?.why || '').slice(0, 80);
   } catch (e) {}
   const ordered = keepTitle ? [cur0.slice(0, 100), ...titles] : [titles[best], ...titles.filter((_, i) => i !== best)];
@@ -514,6 +516,7 @@ async function uapApplyMeta(chId, it, { auto = false, allowPublic = false } = {}
   const c = uapCh(chId);
   const d = it.draft;
   if (!d?.title) throw new Error('पहले टाइटल बनने दें');
+  if (/same language|max\s*\d+\s*char|empty if no fix|^\s*title\s*\(/i.test(d.title)) throw new Error('टाइटल ग़लत बना (AI ने निर्देश लिख दिया) — फिर से बनाएँ');
   if (typeof metaLockTake === 'function' && !metaLockTake(it.id, 'Upload Autopilot')) throw new Error('यह वीडियो अभी दूसरा टूल बदल रहा है — थोड़ी देर बाद');
   try { return await uapApplyMetaInner(chId, it, { auto, allowPublic }); } finally { if (typeof metaLockFree === 'function') metaLockFree(it.id); }
 }

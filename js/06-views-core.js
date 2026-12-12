@@ -94,13 +94,15 @@ function renderDashboardView() {
           </div>
         </div>
       </div>
-      <div class="flex flex-wrap items-center gap-1.5">
-        ${state.savedChannels.map(ch => `
-          <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill px-2.5 py-1 rounded-xl text-[11px] font-bold transition ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">${escapeHtml(ch.title)}</button>
-        `).join('')}
-        <button id="dashQuickSyncBtn" title="Refresh YouTube, Analytics, Drive & Search Console" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-stone-100 text-ink hover:bg-stone-200 transition">↻ Sync All</button>
-        <button data-quick-go="full_audit" class="quick-go-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition">📊 Full Audit</button>
-        <button id="dashOpenConnectModalBtn" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">+ Connect / Manage YT</button>
+      <div class="dash-ch-acts flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        ${state.savedChannels.length > 1 ? `<div class="dash-ch-pills flex flex-wrap items-center gap-1.5">${state.savedChannels.map(ch => `
+          <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill px-2.5 py-1 rounded-full text-[11px] font-bold transition ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">${escapeHtml(ch.title)}</button>
+        `).join('')}</div>` : ''}
+        <div class="dash-ch-btns flex flex-wrap items-center gap-1.5">
+          <button id="dashQuickSyncBtn" title="Refresh YouTube, Analytics, Drive & Search Console" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-stone-100 text-ink hover:bg-stone-200 transition"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>Sync All</button>
+          <button data-quick-go="full_audit" class="quick-go-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition"><i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>Full Audit</button>
+          <button id="dashOpenConnectModalBtn" data-short="Channels" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition"><i data-lucide="users" class="w-3.5 h-3.5"></i>Connect / Manage YT</button>
+        </div>
       </div>
     </div>
 
@@ -1056,7 +1058,7 @@ function openDoctorVideoModal(v) {
     <div class="grid grid-cols-3 gap-2">
       <button type="button" id="runDoctorAiBtn" class="px-2 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 inline-flex items-center justify-center gap-1.5"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i>AI X-Ray</button>
       ${vidUrl ? `<a href="${escapeHtml(vidUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink inline-flex items-center justify-center gap-1.5"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>YouTube</a>` : '<span></span>'}
-      <button type="button" id="docFullStatusBtn" class="px-2 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink inline-flex items-center justify-center gap-1.5"><i data-lucide="layout-list" class="w-3.5 h-3.5"></i>Full status</button>
+      <button type="button" id="docFullStatusBtn" class="px-2 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink inline-flex items-center justify-center gap-1.5"><i data-lucide="layout-list" class="w-3.5 h-3.5"></i>Status</button>
     </div>
   `);
   const out = document.getElementById('doctorAiOutput');
