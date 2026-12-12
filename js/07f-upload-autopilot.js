@@ -815,14 +815,22 @@ async function uapRun(chId, { manual = false } = {}) {
     uapRerender();
   }
 }
-async function uapTick() {
-  if (!window.__tabReady || !VAULT_READY || !navigator.onLine) return;
+async function uapTickInner() {
   for (const ch of (state.savedChannels || [])) {
     const c = uapRoot().channels[ch.id];
     if (c && c.paused) continue;
     if (!uapHasLogin(ch.id)) continue;
     try { await uapRun(ch.id); } catch (e) {}
   }
+}
+async function uapTick() {
+  if (!window.__tabReady || !VAULT_READY || !navigator.onLine) return;
+  // Only one open tab/window of the app runs the background pass, so two tabs never edit the same video twice or spend quota twice
+  if (navigator.locks?.request) {
+    try { await navigator.locks.request('ssiro-upload-autopilot', { ifAvailable: true }, async (lock) => { if (lock) await uapTickInner(); }); } catch (e) {}
+    return;
+  }
+  await uapTickInner();
 }
 if (!window.__uapTimer) {
   window.__uapTimer = setInterval(uapTick, 10 * 60000);
@@ -1021,6 +1029,7 @@ function renderUploadAutopilotView() {
 
     <div class="bento-card p-3.5 ${items.length ? '' : 'text-center'}">
       ${items.length ? `<div class="text-xs font-bold text-ink">${items.length} वीडियो प्रोसेस में: ${ready} तैयार · ${sched} शेड्यूल${thumbLeft ? ` · <span class="text-crimson animate-pulse">${thumbLeft} थंबनेल बाकी</span>` : ''}${waiting ? ` · ${waiting} पढ़ना बाकी` : ''}</div>` : `<div class="text-xs font-semibold text-muted">अभी कोई वीडियो प्रोसेस में नहीं है। अनलिस्टेड या प्राइवेट वीडियो अपलोड करें, यह खुद पकड़ लेगा (हर 10 मिनट में जाँच)।</div>`}
+      <div class="text-[10px] text-muted">${c.lastScanAt ? `आखिरी जाँच ${Math.max(0, Math.round((Date.now() - c.lastScanAt) / 60000))} मिनट पहले` : 'अभी जाँच नहीं हुई'} · ऐप (फ़ोन या PC पर) खुला रहे तो हर 10 मिनट में अपने-आप जाँचता है</div>
     </div>
 
     <div class="space-y-2.5">${items.map(it => uapItemCard(chId, it)).join('')}</div>
