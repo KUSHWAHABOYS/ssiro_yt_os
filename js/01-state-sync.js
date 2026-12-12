@@ -338,6 +338,7 @@ let state = {
     quickText: '',
     promoText: '',
     liveMins: 120,
+    autoEndMins: 0,
     quotaBudget: 5000,
     strikes: {},
     modLogs: []
@@ -1316,6 +1317,7 @@ function saveState() {
       quickText: (state.ssiroSmart.quickText || '').slice(0, 2000),
       promoText: (state.ssiroSmart.promoText || '').slice(0, 1500),
       liveMins: state.ssiroSmart.liveMins,
+      autoEndMins: state.ssiroSmart.autoEndMins || 0,
       quotaBudget: state.ssiroSmart.quotaBudget,
       autoBanOnRepeat: state.ssiroSmart.autoBanOnRepeat,
       cooldownSec: state.ssiroSmart.cooldownSec

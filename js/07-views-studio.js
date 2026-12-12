@@ -2007,6 +2007,8 @@ const SM_SRC_CUE = /(किताब|पुस्तक|ग्रंथ|book|स
 function smPhase() {
   const sm = state.ssiroSmart;
   if (sm.endAt) return 'end';
+  // Planned live length set → ending phase starts 10 min before the end automatically
+  if (sm.running && sm.autoEndMins && (Date.now() - (sm.startedAt || Date.now())) / 60000 >= sm.autoEndMins - 10) { sm.endAt = Date.now(); return 'end'; }
   return (Date.now() - (sm.startedAt || Date.now())) / 60000 < 8 ? 'start' : 'mid';
 }
 // Host says he is closing the live (voice) or taps 🏁 → active ending phase
@@ -2086,6 +2088,7 @@ async function smPostChat(text) {
   const sm = state.ssiroSmart; const tok = smToken();
   if (!tok || !sm.liveChatId) { showToast('Detect live first', 'info'); return false; }
   if ((sm.quotaUsed || 0) + 50 > (sm.quotaBudget || 5000)) return false; // never overspend the live budget
+  if (smPhase() !== 'end' && (sm.quotaUsed || 0) + 50 > (sm.quotaBudget || 5000) - 600) return false; // keep quota for the ending
   const r = await fetch('https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet', {
     method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ snippet: { liveChatId: sm.liveChatId, type: 'textMessageEvent', textMessageDetails: { messageText: String(text).slice(0, 195) } } })
@@ -2166,7 +2169,7 @@ What the host is saying on the live right now: ${(sm.lastSpoken || '-').slice(-2
 Recent chat:\n${(sm.recent || []).slice(-6).join('\n')}
 Rules: answer only if you are sure from the facts below or well-established scholarship; otherwise say the host will answer this point in the live. Never invent dates, quotes or sources. No hashtags, no emojis except one at most.
 Host facts (Research Vault): ${rsFactsForBot(msg) || '-'}
-${vid ? `Relevant channel video: "${vid.title}" https://youtu.be/${vid.id}` : ''}`,
+${vid && wantsLink ? `Relevant channel video: "${vid.title}" https://youtu.be/${vid.id}` : ''}`,
     userPrompt: msg,
     demoFallbackFn: () => ''
   });
@@ -2277,6 +2280,7 @@ function renderSsiroSmartView() {
             <input id="smLiveVideoIn" type="text" value="${escapeHtml(sm.liveVideoInput)}" placeholder="Paste Live Video URL or ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           </div>
           <select id="smBudgetSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[3000, 5000, 7000].map(m => `<option value="${m}" ${Number(sm.quotaBudget) === m ? 'selected' : ''}>Live quota budget ${m}</option>`).join('')}</select>
+          <select id="smAutoEndSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[[0, 'Auto end: Off'], [90, 'Live length 1.5h'], [120, 'Live length 2h'], [150, 'Live length 2.5h'], [180, 'Live length 3h']].map(([m, l]) => `<option value="${m}" ${Number(sm.autoEndMins || 0) === m ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <div>
             <label class="text-[10px] font-bold uppercase text-muted block mb-1">Promo Lines (rotate ~25 min)</label>
             <textarea id="smPromoIn" rows="2" placeholder="WhatsApp channel: https://...&#10;Our 2nd channel: https://..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.promoText || '')}</textarea>
@@ -2310,7 +2314,7 @@ function renderSsiroSmartView() {
         <div class="space-y-3">
           <div class="flex items-center justify-between">
             <h2 class="text-sm font-bold text-ink">2. Live Chat</h2>
-            <button id="smPollNowBtn" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">↻ Poll</button>
+            <button id="smPollNowBtn" ${sm.running ? 'disabled' : ''} class="shrink-0 disabled:opacity-40 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">↻ Poll</button>
           </div>
 
           <!-- Test / Simulate Viewer Message -->

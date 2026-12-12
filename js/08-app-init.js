@@ -2947,6 +2947,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
   document.getElementById('smPromoIn')?.addEventListener('input', e => { state.ssiroSmart.promoText = e.target.value; saveState(); });
   document.getElementById('smEndNowBtn')?.addEventListener('click', smEndNow);
   document.getElementById('smBudgetSel')?.addEventListener('change', e => { state.ssiroSmart.quotaBudget = Number(e.target.value); saveState(); });
+  document.getElementById('smAutoEndSel')?.addEventListener('change', e => { state.ssiroSmart.autoEndMins = Number(e.target.value); saveState(); });
   document.getElementById('smQuickIn')?.addEventListener('input', e => { state.ssiroSmart.quickText = e.target.value; saveState(); });
   const smBanCb = document.getElementById('smAutoBanCb');
   if (smBanCb) smBanCb.addEventListener('change', e => { state.ssiroSmart.autoBanOnRepeat = e.target.checked; });
