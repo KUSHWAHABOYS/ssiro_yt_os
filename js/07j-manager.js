@@ -7,8 +7,8 @@
    - Floating button and the panel can both be dragged anywhere; positions are remembered (phone and PC) */
 (() => {
   const LS_POS = 'ssiro_mgr_pos', LS_FAB = 'ssiro_fab_pos', LS_KB = 'ssiro_mgr_kb';
-  const DEF = { name: '', wakeAlt: '', voiceURI: '', rate: 1, pitch: 1, speak: 'voice', wake: false, say: '', notes: [] };
-  const M = { mode: 'idle', rec: null, wakeRec: null, wakeTimer: null, wakeFails: 0, utterQ: 0, session: false, buf: '', cur: '', gapT: null, restarts: 0, lock: null, setOpen: false };
+  const DEF = { name: '', wakeAlt: '', voiceURI: '', rate: 1, pitch: 1, speak: 'voice', wake: false, say: '', engine: 'human', gVoice: 'Charon', notes: [] };
+  const M = { mode: 'idle', rec: null, wakeRec: null, wakeTimer: null, wakeFails: 0, utterQ: 0, session: false, buf: '', cur: '', gapT: null, restarts: 0, lock: null, ttsAbort: null, srcs: [], warned: '', setOpen: false };
   const $ = (id) => document.getElementById(id);
   const en = () => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
   const T = (hi, e) => en() ? e : hi;
@@ -158,7 +158,7 @@
       k.brief ? `TODAY'S YOUTUBE BRIEF (${k.web ? 'from web search' : 'general tips, not web news'}, ${k.briefAt ? new Date(k.briefAt).toLocaleDateString('en-IN') : ''}):\n${k.brief}` : `TODAY'S YOUTUBE BRIEF: not fetched yet${k.web === false ? '' : ''}. If asked for latest YouTube news, say the daily update has not run and suggest Refresh in Settings.`,
       c.notes.length ? `THINGS ${user.toUpperCase()} ASKED YOU TO REMEMBER:\n${c.notes.map(x => '• ' + x.t).join('\n')}` : '',
       voice
-        ? `This is a LIVE VOICE conversation, like a phone call with a smart, warm colleague. Reply in natural spoken Hindi (Devanagari), lively and friendly, a light touch of humour when it fits, address ${user} naturally. Keep it to 1 to 3 short sentences, answer first, then at most one short question back to keep the talk going. No lists, no symbols, no markdown, no emojis, numbers written simply. Write names the way they are spoken, in Devanagari: SSIRO = सिरो, Sanaatan Samiksha = सनातन समीक्षा, Decoding Indology = डिकोडिंग इंडोलॉजी, your own name as ${me}. Never write words in ALL CAPS.`
+        ? `This is a LIVE VOICE conversation, like a phone call with a smart, warm colleague. Reply in natural spoken Hindi (Devanagari), lively and friendly, a light touch of humour when it fits, address ${user} naturally. Keep it to 1 to 3 short sentences, answer first, then at most one short question back to keep the talk going. No lists, no symbols, no markdown, no emojis, numbers written simply. Write names the way they are spoken, in Devanagari: SSIRO = सिरो, Sanaatan Samiksha = सनातन समीक्षा, Decoding Indology = डिकोडिंग इंडोलॉजी, your own name as ${me}. Never write words in ALL CAPS.${femaleVoice() ? ' You speak with a female voice, so use feminine Hindi verb forms for yourself (करूँगी, बताती हूँ, समझ गई).' : ''}`
         : `Reply in clear, natural Hindi (Devanagari; English terms where natural) unless the user writes in English. Short paragraphs or short numbered points, no ### or ***. If something is a guess, say so.`
     ].filter(Boolean).join('\n\n');
   }
@@ -215,13 +215,119 @@
     if (cur) out.push(cur);
     return out.flatMap(c => c.length > 220 ? c.match(/.{1,200}(\s|$)/g) : [c]).filter(x => x && x.trim());
   }
-  function stopSpeaking() { M.utterQ++; try { if (hasTTS()) speechSynthesis.cancel(); } catch (e) {} if (M.mode === 'speaking') setMode('idle'); }
-  function speak(text, onDone) {
-    const t = speechText(text);
-    if (!hasTTS() || !t) { onDone && onDone(); return; }
-    stopSpeaking();
-    const my = ++M.utterQ, v = pickVoice(), c = cfg();
-    const list = chunks(t);
+  /* ---------------- human voice: Gemini TTS (free tier). Phone/PC voice only as backup ---------------- */
+  const HV = {
+    male: [['Charon', 'Deep'], ['Algenib', 'Bass'], ['Orus', 'Firm'], ['Iapetus', 'Clear']],
+    female: [['Sulafat', 'Warm'], ['Kore', 'Crisp'], ['Aoede', 'Breezy'], ['Achernar', 'Soft']]
+  };
+  const TTS_MODEL = 'gemini-3.1-flash-tts-preview';
+  const LS_TTS = 'ssiro_mgr_tts';
+  let AC = null;
+  function audioCtx() {
+    try {
+      if (!AC) { const C = window.AudioContext || window.webkitAudioContext; if (C) AC = new C(); }
+      if (AC && AC.state === 'suspended') AC.resume().catch(() => {});
+    } catch (e) {}
+    return AC;
+  }
+  function femaleVoice() { const c = cfg(); return c.engine !== 'device' && HV.female.some(v => v[0] === c.gVoice); }
+  function geminiKey() {
+    const g = (state.providers || []).find(p => p.id === 'gemini' && p.enabled !== false && String(p.apiKey || '').trim().length > 6);
+    return g ? g.apiKey.trim() : '';
+  }
+  function ttsStat() {
+    try { const x = JSON.parse(localStorage.getItem(LS_TTS) || '{}'); if (x.day === today()) return x; } catch (e) {}
+    return { day: today(), n: 0, cool: 0, why: '' };
+  }
+  function ttsSet(x) { try { localStorage.setItem(LS_TTS, JSON.stringify(x)); } catch (e) {} }
+  function humanOn() {
+    return cfg().engine !== 'device' && !!geminiKey() && navigator.onLine !== false
+      && !!(window.AudioContext || window.webkitAudioContext) && Date.now() > (ttsStat().cool || 0);
+  }
+  function ttsFail(err) {
+    const st = Number(err) || 0, x = ttsStat();
+    if (st === 429) { x.cool = Date.now() + 60 * 60000; x.why = 'limit'; }
+    else if (st === 400 || st === 403 || st === 404) { x.cool = Date.now() + 6 * 3600000; x.why = 'key'; }
+    else return; // network hiccup: try the human voice again next time
+    ttsSet(x);
+    if (M.warned !== x.why) {
+      M.warned = x.why;
+      toast(x.why === 'limit' ? T('Gemini आवाज़ की मुफ़्त सीमा अभी पूरी, फ़ोन की आवाज़ चल रही है', 'Free Gemini voice limit reached, using device voice')
+        : T('Gemini key से आवाज़ नहीं बनी, फ़ोन की आवाज़ चल रही है', 'Gemini voice unavailable, using device voice'), 'error');
+    }
+  }
+  function b64bytes(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+  function paceWord() { const r = Number(cfg().rate) || 1; return r >= 1.15 ? 'a little brisk' : r <= 0.9 ? 'slow and calm' : 'natural'; }
+  // Streams the audio and starts playing from the first piece, so the reply begins quickly.
+  async function speakHuman(t, my) {
+    const ctx = audioCtx(); if (!ctx) throw 0;
+    const c = cfg(), ac = new AbortController(); M.ttsAbort = ac;
+    const to = setTimeout(() => ac.abort(), 40000);
+    const say = `Read aloud in natural, warm, conversational Hindi, like a friendly expert talking with a friend on a phone call, clear and crisp, with real human pauses and a ${paceWord()} pace. Say only this:\n${t}`;
+    let at = 0, got = 0, carry = null, rate = 24000;
+    const play = (b64, mime) => {
+      if (my !== M.utterQ) return;
+      const m = /rate=(\d+)/.exec(mime || ''); if (m) rate = Number(m[1]) || rate;
+      let bytes = b64bytes(b64);
+      if (carry) { const u = new Uint8Array(carry.length + bytes.length); u.set(carry); u.set(bytes, carry.length); bytes = u; carry = null; }
+      if (bytes.length % 2) { carry = bytes.slice(-1); bytes = bytes.slice(0, -1); }
+      const n = bytes.length / 2; if (!n) return;
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), f = new Float32Array(n);
+      for (let i = 0; i < n; i++) f[i] = dv.getInt16(i * 2, true) / 32768;
+      const buf = ctx.createBuffer(1, n, rate); buf.getChannelData(0).set(f);
+      const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+      const start = Math.max(at, ctx.currentTime + 0.06); src.start(start); at = start + buf.duration;
+      M.srcs.push(src);
+      if (!got++) setMode('speaking');
+    };
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:streamGenerateContent?alt=sse`, {
+        method: 'POST', signal: ac.signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: say }] }],
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: c.gVoice || 'Charon' } } } }
+        })
+      });
+      if (!r.ok) throw r.status;
+      const x = ttsStat(); x.n = (x.n || 0) + 1; ttsSet(x);
+      const rd = r.body.getReader(), dec = new TextDecoder(); let line = '';
+      const eat = (l) => {
+        if (!l.startsWith('data:')) return;
+        try {
+          const j = JSON.parse(l.slice(5).trim());
+          ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [])
+            .forEach(pt => { if (pt.inlineData && pt.inlineData.data) play(pt.inlineData.data, pt.inlineData.mimeType); });
+        } catch (e) {}
+      };
+      for (;;) {
+        const { value, done } = await rd.read();
+        if (my !== M.utterQ) { try { ac.abort(); } catch (e) {} return false; }
+        if (done) break;
+        line += dec.decode(value, { stream: true });
+        const ls = line.split(/\r?\n/); line = ls.pop();
+        ls.forEach(eat);
+      }
+      eat(line);
+    } catch (e) {
+      if (!got) throw e; // nothing played yet: let the device voice take over
+    } finally { clearTimeout(to); }
+    if (!got) throw 'noaudio';
+    return new Promise(res => {
+      const tick = () => { if (my !== M.utterQ) return res(false); if (ctx.currentTime >= at - 0.03) { M.srcs = []; res(true); } else setTimeout(tick, 120); };
+      tick();
+    });
+  }
+  function stopSpeaking() {
+    M.utterQ++;
+    try { M.ttsAbort && M.ttsAbort.abort(); } catch (e) {} M.ttsAbort = null;
+    (M.srcs || []).forEach(s => { try { s.stop(); } catch (e) {} }); M.srcs = [];
+    try { if (hasTTS()) speechSynthesis.cancel(); } catch (e) {}
+    if (M.mode === 'speaking') setMode('idle');
+  }
+  function speakDevice(t, my, onDone) {
+    if (!hasTTS()) { setMode('idle'); onDone && onDone(); return; }
+    const v = pickVoice(), c = cfg(), list = chunks(t);
     setMode('speaking');
     let i = 0;
     const next = () => {
@@ -234,6 +340,19 @@
       try { speechSynthesis.speak(u); } catch (e) { next(); }
     };
     next();
+  }
+  function speak(text, onDone) {
+    const t = speechText(text);
+    if (!t) { onDone && onDone(); return; }
+    stopSpeaking();
+    const my = ++M.utterQ;
+    if (humanOn()) {
+      setMode('thinking');
+      speakHuman(t, my).then(() => { if (my !== M.utterQ) return; setMode('idle'); onDone && onDone(); })
+        .catch(err => { if (my !== M.utterQ) return; ttsFail(err); speakDevice(t, my, onDone); });
+      return;
+    }
+    speakDevice(t, my, onDone);
   }
 
   /* ---------------- conversation: one tap, it keeps talking until you say "चलो ठीक है" ---------------- */
@@ -257,7 +376,8 @@
   function stopListening() { killRec(); M.buf = ''; M.cur = ''; live(''); if (M.mode === 'listening') setMode('idle'); }
   function startSession(greet) {
     if (!SR()) { toast(T('बोलकर बात करना Chrome या Edge में चलता है', 'Voice needs Chrome or Edge'), 'error'); return; }
-    pauseWake(); stopSpeaking();
+    audioCtx(); pauseWake(); stopSpeaking();
+    if (kbGet().date !== today()) refreshKnowledge().catch(() => {});
     M.session = true; M.buf = ''; M.cur = ''; M.restarts = 0;
     wakeLockOn(); paintMic();
     badge(T('बातचीत चालू · बंद करने के लिए "चलो ठीक है" बोलें', 'Talking · say "ok bye" to end'));
@@ -365,6 +485,14 @@
         return T(`ठीक है, अब से मेरा नाम ${name} है।`, `Done, my name is ${name} from now on.`);
       }
     }
+    const vx = norm(txt);
+    if (vx.split(' ').length <= 9 && /(आवाज़|आवाज|voice)/i.test(vx)) {
+      const fem = /(लेडीज़|लेडीज|महिला|औरत|लड़की|लडकी|female|lady|ladies|स्त्री)/i.test(vx), mal = /(जेंट्स|जेन्ट्स|पुरुष|मर्द|लड़का|लडका|male|gents|आदमी)/i.test(vx);
+      if (fem !== mal) {
+        c.engine = 'human'; c.gVoice = fem ? 'Sulafat' : 'Charon'; save(); paintSettings();
+        return fem ? T('ठीक है, अब मैं इस आवाज़ में बात करूँगी।', 'Done, switching to the female voice.') : T('ठीक है, अब मैं इस आवाज़ में बात करूँगा।', 'Done, switching to the male voice.');
+      }
+    }
     const rem = txt.match(/^(?:याद\s*रखो|याद\s*रखना|याद\s*कर\s*लो|remember(?:\s+that)?)[\s:,-]+(.{3,300})$/i);
     if (rem) {
       c.notes.push({ t: rem[1].trim(), at: Date.now() }); c.notes = c.notes.slice(-40); save(); paintSettings();
@@ -432,11 +560,21 @@
     const inp = $('floatChatInput'); if (inp) inp.placeholder = T(`${nm} से पूछें या माइक दबाएँ`, `Ask ${nm} or tap the mic`);
   }
 
+  const sample = () => T(`नमस्ते! मैं ${shownName()} हूँ। सिरो, सनातन समीक्षा और डिकोडिंग इंडोलॉजी, सब मेरे ध्यान में है। बताइए, आज क्या करना है?`, `Hi, I am ${shownName()}. Tell me what we are doing today.`);
   function voiceOptions() {
+    const c = cfg(), human = c.engine !== 'device';
+    const g = (label, list) => `<optgroup label="${label}">` + list.map(([v, d]) => `<option value="g:${v}" ${human && c.gVoice === v ? 'selected' : ''}>${d} · ${v}</option>`).join('') + '</optgroup>';
     const vs = allVoices().slice().sort((a, b) => rankVoice(b) - rankVoice(a));
-    const cur = cfg().voiceURI;
-    const auto = `<option value="">Auto (best Hindi voice)</option>`;
-    return auto + vs.slice(0, 40).map(v => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === cur ? 'selected' : ''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join('');
+    const dev = `<optgroup label="Device (offline)"><option value="d:" ${!human && !c.voiceURI ? 'selected' : ''}>Auto (best Hindi)</option>`
+      + vs.slice(0, 30).map(v => `<option value="d:${esc(v.voiceURI)}" ${!human && v.voiceURI === c.voiceURI ? 'selected' : ''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join('') + '</optgroup>';
+    return g('Human · Male', HV.male) + g('Human · Female', HV.female) + dev;
+  }
+  function voiceState() {
+    const c = cfg(), x = ttsStat();
+    if (c.engine === 'device') return T('फ़ोन/PC की आवाज़, बिना इंटरनेट भी चलती है', 'Device voice, works offline');
+    if (!geminiKey()) return T('Human आवाज़ के लिए AI Pool में Gemini key डालें। अभी फ़ोन की आवाज़ चलेगी।', 'Add a Gemini key in AI Pool for the human voice');
+    if (Date.now() < (x.cool || 0)) return T('मुफ़्त सीमा अभी पूरी, थोड़ी देर फ़ोन की आवाज़ चलेगी', 'Free limit reached, device voice for now');
+    return T(`Gemini human voice · आज ${x.n || 0} जवाब बोले`, `Gemini human voice · ${x.n || 0} today`);
   }
   const sw = (id, on) => `<label class="mgr-switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span></span></label>`;
   function paintSettings() {
@@ -448,6 +586,7 @@
         <div class="flex gap-1.5 flex-1 min-w-0"><input id="mgrNameIn" maxlength="24" value="${esc(c.name)}" placeholder="e.g. Sarthi" class="mgr-in flex-1 min-w-0"><button id="mgrNameSave" class="mgr-chip-btn">Save</button></div></div>
       <div class="mgr-set-row"><div class="mgr-set-l">Voice</div>
         <div class="flex gap-1.5 flex-1 min-w-0"><select id="mgrVoiceSel" class="mgr-in flex-1 min-w-0">${voiceOptions()}</select><button id="mgrVoiceTest" class="mgr-chip-btn">Test</button></div></div>
+      <div class="mgr-set-row"><div class="mgr-set-l"></div><div class="flex-1 min-w-0 text-[11px] text-muted">${esc(voiceState())}</div></div>
       <div class="mgr-set-row"><div class="mgr-set-l">Speed</div>
         <input id="mgrRate" type="range" min="0.8" max="1.4" step="0.05" value="${Number(c.rate) || 1}" class="flex-1 mgr-range"><span class="text-[11px] text-muted w-9 text-right">${(Number(c.rate) || 1).toFixed(2)}x</span></div>
       <div class="mgr-set-row"><div class="mgr-set-l">Speak replies</div>
@@ -473,6 +612,8 @@
         <li>लाल माइक दोबारा दबाने से भी बंद होती है।</li>
         <li>"तुम्हारा नाम … है" बोलें, नाम बदल जाएगा।</li>
         <li>"याद रखो …" बोलें, बात हमेशा याद रहेगी।</li>
+        <li>Voice में Male या Female, जो आवाज़ पसंद हो चुनें।</li>
+        <li>"लेडीज़ आवाज़ में बोलो" या "जेंट्स आवाज़" बोलकर भी बदलें।</li>
         <li>Pronunciation में लिखें: शब्द = कैसे बोले।</li>
         <li>Call by name: ऐप खुला हो तो नाम पुकारें, पैनल खुल जाएगा।</li>
         <li>बटन को देर तक दबाएँ, सीधे बोलना शुरू।</li>
@@ -482,7 +623,8 @@
         <li>ऐप बंद या स्क्रीन बंद हो तो नाम से नहीं जागेगा।</li>
         <li>Android पर Call by name में बीच-बीच में बीप आ सकती है।</li>
         <li>iPhone पर बोलकर पूछना कम चलता है, टाइप करके पूछें।</li>
-        <li>आवाज़ फ़ोन/PC की अपनी है। Edge में Swara/Madhur सबसे साफ़।</li>
+        <li>Human आवाज़ Gemini key की मुफ़्त सीमा से चलती है। सीमा पूरी हो तो फ़ोन की आवाज़ अपने आप।</li>
+        <li>Human आवाज़ शुरू होने में 1-2 सेकंड लगते हैं, इंटरनेट चाहिए।</li>
         <li>जवाब आपकी AI Pool keys से आते हैं, कोई खर्च नहीं।</li>
       </ul></details>`;
   }
@@ -607,7 +749,7 @@
         toast(T(`नाम सेव: ${v}`, `Name saved: ${v}`), 'success');
         speak(T(`नमस्ते, मैं ${v} हूँ। आपके चैनल और पूरे SSIRO का ध्यान अब मैं रखूँगा।`, `Hi, I am ${v}. I will look after your channels and SSIRO.`));
       } else if (b.id === 'mgrVoiceTest') {
-        speak(T(`नमस्ते, मैं ${shownName()} हूँ। ऐसे बोलूँगा।`, `Hello, I am ${shownName()}. This is how I sound.`));
+        audioCtx(); speak(sample());
       } else if (b.id === 'mgrKbRefresh') {
         b.disabled = true; b.textContent = '…';
         refreshKnowledge({ force: true }).then(k => toast(k.web ? T('जानकारी ताज़ा हुई (वेब से)', 'Knowledge refreshed (web)') : T('चैनल डेटा ताज़ा हुआ। वेब न्यूज़ के लिए Gemini key चाहिए', 'Channel data refreshed. Web news needs a Gemini key'), 'success')).catch(() => toast(T('ताज़ा नहीं हो पाया', 'Refresh failed'), 'error'));
@@ -619,7 +761,11 @@
     });
     box?.addEventListener('change', (e) => {
       const c = cfg(), t = e.target;
-      if (t.id === 'mgrVoiceSel') { c.voiceURI = t.value; save(); speak(T('यह आवाज़ चुनी गई', 'Voice selected')); }
+      if (t.id === 'mgrVoiceSel') {
+        const v = String(t.value || '');
+        if (v.startsWith('g:')) { c.engine = 'human'; c.gVoice = v.slice(2); } else { c.engine = 'device'; c.voiceURI = v.slice(2); }
+        save(); paintSettings(); audioCtx(); speak(sample());
+      }
       else if (t.id === 'mgrRate') { c.rate = Number(t.value) || 1; save(); paintSettings(); }
       else if (t.id === 'mgrSpeakSel') { c.speak = t.value; save(); }
       else if (t.id === 'mgrWakeSw') {
