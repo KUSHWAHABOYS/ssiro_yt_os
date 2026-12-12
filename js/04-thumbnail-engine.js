@@ -1769,7 +1769,9 @@ async function handoffVideoToThumbnailLab(video) {
   state.activeTab = 'thumbnail';
   renderAll();
 
+  const pj = window.SSIRO_Progress ? SSIRO_Progress.begin('पुराने थंबनेल का नया डिज़ाइन', { step: 'पुराना थंबनेल देख रहा है', to: 15 }) : null;
   const updateProgressUi = (step, msg) => {
+    if (pj) pj.step(step >= 3 ? 'प्रॉम्प्ट तैयार कर रहा है' : 'कमियाँ देखकर 6 कॉन्सेप्ट बना रहा है', step >= 3 ? 95 : 15, step >= 3 ? 99 : 95);
     tl.handoffProgress = { active: true, step, videoTitle: video.title, msg };
     const box = document.getElementById('thumbHandoffProgressBox');
     if (box) {
@@ -1799,8 +1801,10 @@ async function handoffVideoToThumbnailLab(video) {
       : `वीडियो डेटा व पुराना थंबनेल (Slot A) लोड हो गया — नीचे किसी वैरिएंट से ChatGPT/Gemini में नया बनाकर Slot B/C में लगाएँ!`;
     addLog('Thumbnail Lab', `Loaded "${video.title.slice(0, 32)}" (Old Thumb → Slot A) & built 6 counter concepts`, 'emerald');
     showToast('✅ Strategy & prompts ready');
+    if (pj) pj.done('6 नए कॉन्सेप्ट तैयार');
   } catch (err) {
     tl.handoffProgress = null;
+    if (pj) pj.fail('⚠️ ' + String(err.message || '').slice(0, 80));
     showToast(`Handoff note: ${err.message}`, 'info');
   }
   renderAll();

@@ -314,25 +314,13 @@ function aiEstimateTokens(text) {
   const dev = (s.match(/[ऀ-ॿ]/g) || []).length; // Devanagari costs ~2-3x more tokens than English
   return Math.round(dev / 1.6 + (s.length - dev) / 3.8);
 }
-let __aiBusyCount = 0, __aiPillTimer = null;
-function aiStatusPill(mode, text = '') {
-  try {
-    let el = document.getElementById('ssiroAiPill');
-    if (!el) {
-      el = document.createElement('div');
-      el.id = 'ssiroAiPill';
-      el.setAttribute('role', 'status');
-      el.style.cssText = 'position:fixed;left:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);z-index:9998;padding:5px 11px;border-radius:999px;font:700 11px/1.3 system-ui,sans-serif;pointer-events:none;transition:opacity .35s;opacity:0;box-shadow:0 4px 14px rgba(0,0,0,.18);max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-      document.body.appendChild(el);
-    }
-    clearTimeout(__aiPillTimer);
-    const tone = { busy: ['#1f2937', '#fde68a'], ok: ['#064e3b', '#a7f3d0'], err: ['#7f1d1d', '#fecaca'], wait: ['#78350f', '#fde68a'] }[mode] || ['#1f2937', '#fff'];
-    el.style.background = tone[0]; el.style.color = tone[1];
-    el.textContent = text;
-    el.style.opacity = '1';
-    if (mode !== 'busy' && mode !== 'wait') __aiPillTimer = setTimeout(() => { if (!__aiBusyCount) el.style.opacity = '0'; }, mode === 'err' ? 6000 : 3500);
-  } catch (e) {}
-}
+let __aiBusyCount = 0;
+// Plain-Hindi names for the live progress panel (js/02b-ai-progress.js) when a caller opened no job of its own
+const AI_TASK_LABEL = { seo: 'AI लिख रहा है', vision: 'AI फ़ोटो देख रहा है', transcript: 'AI वीडियो/टेक्स्ट पढ़ रहा है', reasoning: 'AI सोच-समझ रहा है', general: 'AI काम कर रहा है' };
+const AI_TASK_STEP = { seo: 'टाइटल/टेक्स्ट तैयार कर रहा है', vision: 'तस्वीर जाँच रहा है', transcript: 'सामग्री पढ़ रहा है', reasoning: 'जानकारी जोड़कर जवाब बना रहा है', general: 'जवाब बना रहा है' };
+const AI_TAB_LABEL = { dashboard: 'डैशबोर्ड', impact: 'Impact', full_audit: 'चैनल ऑडिट', doctor: 'Channel Doctor', seo: 'SEO', clipper: 'क्लिपर', thumbnail: 'थंबनेल लैब', planner: 'Planner', research: 'रिसर्च', radar: 'ट्रेंड रडार', script: 'स्क्रिप्ट', comments: 'कमेंट्स', ssiro_smart: 'SSIRO Smart', repurpose: 'Repurpose', chat: 'चैट', autopilot: 'Autopilot' };
+const aiAutoLabel = (taskType) => { const tab = AI_TAB_LABEL[(typeof state !== 'undefined' && state.activeTab) || '']; const base = AI_TASK_LABEL[taskType] || AI_TASK_LABEL.general; return tab ? `${tab} · ${base}` : base; };
+const aiShortName = (n) => String(n || '').split(' (')[0].split(' ')[0];
 
 async function runMasterAI(o = {}) {
   const imgs = (Array.isArray(o.images) ? o.images : []).filter(im => im && (im.dataUrl || im.url));
@@ -356,7 +344,7 @@ async function runMasterAI(o = {}) {
   return p;
 }
 
-async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto', systemPrompt = '', userPrompt = '', history = [], images = [], demoFallbackFn, json = false, maxTokens = 0, timeoutMs = 0, temperature, deadlineMs = 0, retry = true, quiet = false }) {
+async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto', systemPrompt = '', userPrompt = '', history = [], images = [], demoFallbackFn, json = false, maxTokens = 0, timeoutMs = 0, temperature, deadlineMs = 0, retry = true, quiet = false, progressLabel = '', progressStep = '' }) {
   let chain = pickProviderChain(taskType, preferredProvider);
   const needsVision = (Array.isArray(images) ? images : []).some(im => im && (im.dataUrl || im.url));
   if (needsVision) chain = chain.filter(p => VISION_CAPABLE_PROVIDERS.has(p.id));
@@ -387,7 +375,13 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
   let bestRaw = null;
   const opts = { json, maxTokens, timeoutMs: perCallMs, signal: outer.signal, temperature };
   const t0All = performance.now();
-  if (!quiet) aiStatusPill('busy', `🤖 AI काम कर रहा है… (${chain[0].name.split(' ')[0]})`);
+  // Live progress: report on the caller's open job, or show a small job of our own
+  const PG = window.SSIRO_Progress;
+  const pjOuter = (!quiet && PG) ? PG.current() : null;
+  const pjOwn = (!quiet && PG && !pjOuter) ? PG.auto(progressLabel || aiAutoLabel(taskType), { step: progressStep || AI_TASK_STEP[taskType] || AI_TASK_STEP.general, expectMs: perCallMs * 0.55, to: 92 }) : null;
+  const pjob = pjOuter || pjOwn;
+  if (pjOuter) pjOuter.expect(perCallMs * 0.55);
+  if (pjob) pjob.setAI(chain[0].name);
 
   const accept = (prov, content) => {
     if (!wantJson) return content;
@@ -435,6 +429,7 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
       if (done) return;
       if (next >= chain.length) { if (running === 0) fail(); return; }
       const prov = chain[next++];
+      if (running > 0 && pjob) pjob.setNote(`धीमा जवाब — साथ में ${aiShortName(prov.name)} भी आज़मा रहा है`, 'warn');
       running++;
       const t0 = performance.now();
       clearTimeout(hedgeTimer);
@@ -449,7 +444,9 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
         markProviderResult(prov, true, ms);
         addLog('Master Manager', `Routed [${taskType}] to ${prov.name} (${prov.model}) in ${(ms / 1000).toFixed(1)}s`, 'emerald');
         window.SSIRO_lastAI = { provider: prov.name, model: prov.model, taskType, ms: Math.round(ms), at: Date.now() };
-        if (!quiet) aiStatusPill('ok', `✓ ${prov.name.split(' (')[0]} · ${((performance.now() - t0All) / 1000).toFixed(1)}s`);
+        if (pjob) pjob.setAI(prov.name);
+        if (pjOwn) pjOwn.done(`✓ ${aiShortName(prov.name)} ने ${((performance.now() - t0All) / 1000).toFixed(1)}s में जवाब दिया`);
+        else if (pjOuter) pjOuter.setNote(`✓ ${aiShortName(prov.name)} ने जवाब दिया`);
         finish({ text: content, providerUsed: `${prov.name} (${prov.model})` });
       }).catch((err) => {
         running--;
@@ -459,7 +456,7 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
         if ([401, 402, 403].includes(err.status) && !(window.__provPop ||= {})[prov.id]) { window.__provPop[prov.id] = 1; try { saveState(); showProviderFix(prov, err); } catch (e) {} }
         errors.push(`${prov.name}: ${err.message}`);
         addLog('Master Manager', `${prov.name} failed (${String(err.message).slice(0, 80)}), switching...`, 'amber');
-        if (!quiet && next < chain.length) aiStatusPill('busy', `🔁 ${prov.name.split(' ')[0]} नहीं चला → ${chain[next].name.split(' ')[0]}`);
+        if (pjob && next < chain.length) { pjob.setNote(`🔁 ${aiShortName(prov.name)} नहीं चला → ${aiShortName(chain[next].name)} आज़मा रहा है`, 'warn'); pjob.setAI(chain[next].name); }
         clearTimeout(hedgeTimer);
         launch(); // immediate failover to the next provider
       });
@@ -471,7 +468,7 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
     let out = await runOnce(retry);
     if (out) return out;
     // Every provider was busy (free-tier limit / network). Wait once and try again instead of failing.
-    if (!quiet) aiStatusPill('wait', '⏳ सभी AI व्यस्त — 15 सेकंड में दोबारा…');
+    if (pjob) pjob.setNote('⏳ सभी AI व्यस्त — 15 सेकंड में दोबारा कोशिश…', 'warn');
     await new Promise(r => setTimeout(r, 15000));
     if (outer.signal.aborted && deadlineMs) return null;
     chain.forEach(p => { if (PROVIDER_HEALTH[p.id]) PROVIDER_HEALTH[p.id].coolUntil = 0; });
@@ -488,7 +485,10 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
     res = await work;
   }
   if (!res) res = { text: demoText(), providerUsed: 'API Error (AI too slow)' };
-  if (!quiet && !aiOk(res)) aiStatusPill('err', '⚠️ AI जवाब नहीं मिला — key/इंटरनेट जाँचें');
+  if (!aiOk(res)) {
+    if (pjOwn) pjOwn.fail(/too slow/i.test(res.providerUsed || '') ? '⚠️ AI बहुत धीमा था — बैकअप जवाब इस्तेमाल हुआ' : '⚠️ AI जवाब नहीं मिला — key/इंटरनेट जाँचें या थोड़ी देर बाद');
+    else if (pjOuter) pjOuter.setNote('⚠️ AI जवाब नहीं मिला — बैकअप तरीका इस्तेमाल हुआ', 'err');
+  } else if (pjOwn) pjOwn.done(res.partial ? `✓ ${aiShortName(res.providerUsed)} (अधूरा जवाब ठीक किया)` : '');
   return res;
 }
 

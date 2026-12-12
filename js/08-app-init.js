@@ -1999,18 +1999,29 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
 
   // ===== ONE button: first press for a topic = full setup (summary -> format -> refs -> face -> photos -> concepts -> best hook -> prompts);
   // later presses = rebuild prompts from the current choices; "Fresh ideas" = full setup again =====
-  const runThumbFullSetup = async ({ fresh = false } = {}) => {
+  const runThumbFullSetup = async (o = {}) => {
+    const pj = window.SSIRO_Progress ? SSIRO_Progress.begin('थंबनेल बना रहा है', { step: 'शुरू कर रहा है…' }) : null;
+    try {
+      const out = await runThumbFullSetupCore(o, pj);
+      if (pj && out === false) pj.fail('पहले Title / PDF / Video चुनें');
+      else if (pj) pj.done(`${state.thumbLab.concepts?.length || 0} कॉन्सेप्ट + ${state.thumbLab.selectedWikiUrls?.length || 0} फ़ोटो तैयार`);
+    } catch (e) { if (pj) pj.fail('⚠️ ' + String(e?.message || e).slice(0, 80)); throw e; }
+  };
+  const runThumbFullSetupCore = async ({ fresh = false } = {}, pj = null) => {
     let ctx = await getActiveThumbContextAsync();
     const tl = ctx.tl;
-    if (!ctx.topicTitle && !ctx.sourceFacts) { showToast('पहले Title / PDF / Video चुनें', 'error'); return; }
+    if (!ctx.topicTitle && !ctx.sourceFacts) { showToast('पहले Title / PDF / Video चुनें', 'error'); return false; }
     const staleAuto = (tl.docAutoKey && tl.docAutoKey !== tl.manualTitle) || (!tl.docAutoKey && tl.docText && tl.docText === tl.aiSummary && tl.autoSetupKey && tl.autoSetupKey !== tl.manualTitle);
     if (tl.inputMode === 'title' && !tl.linkSource && staleAuto) { tl.docText = ''; tl.docAutoKey = ''; ctx = getActiveThumbContext(); }
     // Step progress on the button that was pressed, so a long run never looks frozen
-    const stepLbl = (txt) => ['runAgentThumbPipelineBtn', 'thumbFreshIdeasBtn'].forEach(id => { const b = document.getElementById(id); if (b && b.disabled) b.textContent = txt; });
+    const stepLbl = (txt, hi, from, to) => {
+      ['runAgentThumbPipelineBtn', 'thumbFreshIdeasBtn'].forEach(id => { const b = document.getElementById(id); if (b && b.disabled) b.textContent = txt; });
+      if (pj && hi) pj.step(hi, from, to);
+    };
     const fmts = Object.values(YT_THUMB_FORMATS_DB);
     let plan = {};
     tl.__freshRun = fresh;
-    stepLbl('1/3 विषय समझ रहा…');
+    stepLbl('1/3 विषय समझ रहा…', 'टॉपिक समझ रहा है (1/3)', 2, 30);
     try {
       const res = await runMasterAI({
         taskType: 'seo', json: true, maxTokens: 1200, deadlineMs: 45000, fresh,
@@ -2037,7 +2048,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     tl.selectedWikiUrls = (tl.selectedWikiUrls || []).filter(u => String(u).startsWith('data:image/') && tl.wikiImages?.some(w => w.url === u && w.source === 'My photo'));
     const queries = (Array.isArray(plan.photoQueries) ? plan.photoQueries : [plan.photoQuery]).map(q => String(q || '').trim()).filter(Boolean);
     tl.wikiQuery = queries[0] || tl.wikiQuery || '';
-    stepLbl('2/3 फ़ोटो + रेफ़रेंस…');
+    stepLbl('2/3 फ़ोटो + रेफ़रेंस…', 'फ़ोटो और रेफ़रेंस ढूँढ रहा है (2/3)', 30, 55);
     await Promise.all([
       (async () => {
         if (tl.refId === 'none') return;
@@ -2055,7 +2066,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     ctx = getActiveThumbContext();
     const curVid = tl.inputMode === 'video' ? getSelectedVideo() : null;
     const counterHint = curVid?.thumbAudit?.weaknesses?.length ? `Old thumbnail flaws to COUNTER: ${curVid.thumbAudit.weaknesses.join('; ')}` : '';
-    stepLbl('3/3 हुक + 6 कॉन्सेप्ट…');
+    stepLbl('3/3 हुक + 6 कॉन्सेप्ट…', 'हुक और 6 कॉन्सेप्ट बना रहा है (3/3)', 55, 97);
     let provUsed = '';
     try { provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle: ctx.topicTitle, sourceFacts: ctx.sourceFacts, cls: ctx.cls, tl, counterHint }); }
     finally { delete tl.__freshRun; }
