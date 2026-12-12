@@ -1073,10 +1073,9 @@ function renderThumbnailView() {
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <label class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold bg-white border-2 border-dashed border-crimson text-crimson hover:bg-red-50">
-          ＋ अपनी फ़ोटो जोड़ें (इंटरनेट फ़ोटो के साथ भेजी जाएगी)
+          ＋ Add Photo
           <input id="tlOwnPhotoInput" type="file" accept="image/*" multiple class="hidden" />
         </label>
-        <span class="text-[10px] text-muted">कुल 3 फ़ोटो भेजी जाती हैं — आपकी फ़ोटो सबसे पहले रहती है</span>
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1139,7 +1138,7 @@ function renderThumbnailView() {
 
     ${tl.concepts?.length ? `
     <div id="thumbConceptStrip" class="bento-card p-3.5 space-y-2">
-      <div class="text-[11px] font-extrabold text-ink uppercase tracking-wider">Hook &amp; Concept — एक चुनें, फिर नीचे Run AI &amp; Build</div>
+      <div class="text-[11px] font-extrabold text-ink uppercase tracking-wider">Hook &amp; Concept</div>
       ${tl.hookWarn ? `<div class="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">⚠️ ${escapeHtml(tl.hookWarn)}</div>` : ''}
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
         ${tl.concepts.slice(0, 6).map((c, i) => `<button type="button" data-pick-concept="${i}" class="pick-concept-pill text-left px-2.5 py-2 rounded-xl border transition ${i === (tl.selectedConceptIdx || 0) ? 'bg-crimson text-white border-crimson' : 'bg-white border-warmborder text-ink hover:border-crimson'}"><div class="text-[10px] font-bold opacity-80">Concept ${i + 1}</div><div class="text-[11px] font-bold">${escapeHtml(c.hookHindi || '')}</div><div class="text-[10px] opacity-80 line-clamp-2">${escapeHtml(c.title || '')}</div></button>`).join('')}
@@ -1153,7 +1152,6 @@ function renderThumbnailView() {
           ${thumbStepBadge(6, Boolean(tl.concepts?.length))}
           <div>
             <h2 class="text-sm font-bold text-ink">Run AI — Generate Detailed Prompt &amp; Concepts</h2>
-            <p class="text-[11px] text-muted">AI reads your Title, Style, Reference, Font, Face Stock &amp; Internet Photos together.</p>
           </div>
         </div>
         <div class="flex flex-wrap gap-2 w-full sm:w-auto">
@@ -1276,7 +1274,6 @@ function renderThumbnailView() {
             ${thumbStepBadge(6, Boolean(genImg))}
             <span class="min-w-0 truncate">
               <span class="text-xs sm:text-sm font-bold text-ink">Prompt &amp; Send</span>
-              <span class="text-[11px] text-muted ml-2 hidden sm:inline">Advanced settings, prompts and AI dispatch</span>
             </span>
           </span>
           <span class="flex items-center gap-2 shrink-0">
@@ -1287,14 +1284,14 @@ function renderThumbnailView() {
         <div class="p-4 sm:p-5 pt-2 border-t border-warmborder space-y-3.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">${escapeHtml(fontFam)} • ${escapeHtml(tl.sizeRatio)}</span>
-          <span class="text-[10px] font-semibold ${extActive ? 'text-emerald-700' : 'text-amber-700'}">${extActive ? '🟢 Extension Active (Auto-Attach Photos)' : '🟡 ChatGPT: Prompt via URL + Photos via Ctrl+V'}</span>
+          <span class="text-[10px] font-semibold ${extActive ? 'text-emerald-700' : 'text-amber-700'}">${extActive ? '🟢 Bridge On' : '🟡 Bridge Off'}</span>
         </div>
 
         ${genImg ? `
           <div class="rounded-xl overflow-hidden border-2 border-emeraldpro bg-zinc-950 space-y-1.5 p-2">
             <img src="${escapeHtml(genImg)}" alt="AI Generated Thumbnail" class="w-full max-h-[360px] object-contain rounded-lg mx-auto" />
             <div class="flex items-center justify-between gap-1 px-1">
-              <span class="text-[10px] font-bold text-emerald-400">✓ AI Generated 8K Thumbnail</span>
+              <span class="text-[10px] font-bold text-emerald-400">✓ Generated</span>
               <div class="flex gap-1.5">
                 <button type="button" data-use-gen="${vr.id}" class="use-gen-slot-btn px-2.5 py-1 rounded-lg bg-emeraldpro text-white text-[10px] font-bold">→ Arena Slot A</button>
                 <a href="${escapeHtml(genImg)}" download="ssiro_thumb.png" class="px-2.5 py-1 rounded-lg bg-white text-ink text-[10px] font-bold">Save</a>
@@ -1332,11 +1329,11 @@ function renderThumbnailView() {
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div>
-            <label class="text-[10px] font-bold text-muted block mb-0.5">Line 1 (Yellow #FFD700)</label>
+            <label class="text-[10px] font-bold text-muted block mb-0.5">Line 1</label>
             <input data-edit-hook="${vr.id}:hook1" type="text" value="${escapeHtml(vr.hook1)}" class="edit-hook-in w-full px-2.5 py-1.5 rounded-lg bg-[#F7F6F2] border border-warmborder text-xs font-bold text-ink focus:outline-none focus:border-ink" />
           </div>
           <div>
-            <label class="text-[10px] font-bold text-muted block mb-0.5">Line 2 (White #FFFFFF)</label>
+            <label class="text-[10px] font-bold text-muted block mb-0.5">Line 2</label>
             <input data-edit-hook="${vr.id}:hook2" type="text" value="${escapeHtml(vr.hook2)}" class="edit-hook-in w-full px-2.5 py-1.5 rounded-lg bg-[#F7F6F2] border border-warmborder text-xs font-bold text-crimson focus:outline-none focus:border-ink" />
           </div>
         </div>
