@@ -796,9 +796,9 @@ const THUMB_FORMAT_PLAYBOOK = {
     none: 'The real evidence or historical site alone is the hero, dramatic museum-style light, strong depth. No presenter.'
   },
   debate: {
-    full: 'Clean face-off: creator on one half, second person on the other, both faces large and sharp, a subtle diagonal divider or contrast-light split between them. Creator calm and confident; second person neutral and dignified (never mocked or made ugly).',
-    host: 'Creator vs CLAIM: creator on one half; the other half shows the disputed claim as an object (a book, a torn page, a phone/post shape WITHOUT readable text) or the evidence that answers it. Do NOT invent the opponent\'s face.',
-    none: 'Claim vs Evidence split: one half = symbol of the claim (book / statue / object in cold light), other half = the real evidence in warm light. Optionally two anonymous dark silhouettes facing each other. Never invent real people.'
+    full: 'Both sides appear: creator and second person, both faces large and sharp. Creator calm and confident; second person neutral and dignified (never mocked or made ugly).',
+    host: 'Creator vs CLAIM: the opposing side is shown as the disputed claim (a book, a torn page, a phone/post shape WITHOUT readable text) or as an anonymous silhouette. Do NOT invent the opponent\'s face.',
+    none: 'Claim vs Evidence: the claim as a symbol/object in cold light, the real evidence in warm light; people only as anonymous dark silhouettes. Never invent real people.'
   },
   podcast: {
     full: 'Host and guest seated at studio microphones, both faces large, warm studio bokeh behind, eye-level 50mm look.',
@@ -883,7 +883,10 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const moodDir = YT_MOOD_DIRECTIVES[moodKey] || YT_MOOD_DIRECTIVES.curiosity;
   const sc = (vr.shortCode || vr.id || 'A').toUpperCase();
   const nichePal = THUMB_NICHE_PALETTES.find(([re]) => re.test(`${cls?.niche || ''} ${cls?.subNiche || ''}`));
-  const palettes = nichePal ? [nichePal[1], ...(THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary).slice(0, 1)] : (THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary);
+  const basePalettes = nichePal ? [nichePal[1], ...(THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary).slice(0, 1)] : (THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary);
+  const conceptObj = typeof findThumbConcept === 'function' ? findThumbConcept(vr.layoutId || concept?.layoutId) : null;
+  const conceptPal = conceptObj?.palette || '';
+  const palettes = conceptPal && !(tl.patternOverride && tl.patternOverride !== 'auto') ? [conceptPal, ...basePalettes.filter(x => x !== conceptPal)].slice(0, 3) : basePalettes;
   const overlayText = (tl.textMode || 'ai') === 'overlay';
   const isVertical = Number(pxH) > Number(pxW);
   const hostPick = getThumbHostPick(tl, intent.id);
@@ -892,6 +895,7 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const wantAiOpp = !hasOpp && tl.debatePhotoMode !== 'symbolic' && (fmtObj.id === 'debate' || intent.id === 'debate' || tl.personSceneContext?.mode === 'reply_two_person');
   const evidenceCount = (tl.selectedWikiUrls || []).slice(0, 3).length;
   const play = THUMB_FORMAT_PLAYBOOK[fmtObj.id] || THUMB_FORMAT_PLAYBOOK.documentary;
+  const layoutConcept = (tl.patternOverride && tl.patternOverride !== 'auto') ? null : conceptObj;
   const assetCase = hasHost && (hasOpp || wantAiOpp) ? 'full' : hasHost ? 'host' : 'none';
   const formatRule = (assetCase === 'full' ? play.full : assetCase === 'host' ? play.host : play.none) + (!hasHost && hasOpp ? ' The attached person photo is the second subject; do not invent the creator.' : '');
 
@@ -928,7 +932,9 @@ OUTPUT: generate exactly ONE finished thumbnail image now. Do not ask questions,
 - Context: "${String(facts || title || '').replace(/\s+/g, ' ').slice(0, 300)}"
 - Emotion: ${intent.label} — ${intent.rule}
 - Format: ${fmtObj.name} — ${formatRule}
-- Variant ${sc} starting idea: ${concept?.whatIsShown || vr.angle || 'creator reacting to the key proof'}. Suggested layout (adapt freely, colours follow section 4): ${getThumbPosePatternSpec(sc, fmtObj.id, cls, intent.id, tl.patternOverride)}
+- Scene for this video: ${concept?.whatIsShown || vr.angle || 'creator reacting to the key proof'}
+- ${layoutConcept ? `${conceptPromptLines(layoutConcept)} Follow this layout for where each element stands (people, evidence, headline); colours follow section 4.` : `Suggested layout (adapt freely, colours follow section 4): ${getThumbPosePatternSpec(sc, fmtObj.id, cls, intent.id, tl.patternOverride)}`}
+- Originality: this channel uploads often and YouTube flags look-alike thumbnails. Do not fall back on the usual "face on one side, gold text on the other, blue background" template unless the layout above asks for it.
 - Mood: ${moodDir}
 
 3. ATTACHED IMAGES
@@ -1025,7 +1031,7 @@ function stripPromptGatesForDirectApi(fullPrompt = '') {
     .replace(/• Check if Creator Portrait[^\n]+/i, '• GENERATE THE FINAL 8K THUMBNAIL IMAGE DIRECTLY NOW using all attached images and rules below.');
 }
 
-function buildFallbackSixConcepts(topicTitle, factsText, cls, fmtObj, intentObj) {
+function buildFallbackSixConcepts(topicTitle, factsText, cls, fmtObj, intentObj, layoutMenu = null) {
   const cleanT = (topicTitle || 'विषय').trim();
   const shortEnt = cleanT.split(/[:|\-–—?]/)[0].trim().split(/\s+/).slice(0, 3).join(' ') || 'प्राचीन प्रमाण';
   const subs = fmtObj.subStyles || [];
@@ -1037,11 +1043,14 @@ function buildFallbackSixConcepts(topicTitle, factsText, cls, fmtObj, intentObj)
     { hi: `${shortEnt} | स्रोत बोलते हैं`, hg: `${shortEnt} | SOURCES SAY`, en: `${shortEnt} | SOURCES SAY` },
     { hi: `${shortEnt} | नज़र से देखें`, hg: `${shortEnt} | CLOSE LOOK`, en: `${shortEnt} | CLOSE LOOK` }
   ];
+  const lays = Array.isArray(layoutMenu) && layoutMenu.length ? layoutMenu : (typeof pickThumbConcepts === 'function' ? pickThumbConcepts(state.thumbLab, cleanT, 6) : []);
   return Array.from({ length: 6 }, (_, i) => {
-    const sub = subs[i % subs.length] || { id: 'doc', name: fmtObj.name, blueprint: 'Balanced rule-of-thirds composition.' };
+    const lay = lays[i];
+    const sub = lay ? { id: lay.id, name: lay.name, blueprint: lay.layout } : (subs[i % subs.length] || { id: 'doc', name: fmtObj.name, blueprint: 'Balanced rule-of-thirds composition.' });
     const hk = sampleHooks[i];
     return {
       num: i + 1,
+      layoutId: lay?.id || '',
       title: `${sub.name}: ${shortEnt}`,
       subStyleName: sub.name,
       subStyleBlueprint: sub.blueprint,
@@ -1475,6 +1484,8 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   const wikiTitles = (tl.selectedWikiUrls || []).map(u => (tl.wikiImages || []).find(w => w.url === u)?.title || u.split('/').pop()).filter(Boolean);
   const rawPhotoInput = `${topicTitle} ${sourceFacts.slice(0, 400)}`.trim();
   const fallbackQuery = extractWikiSearchKeywords(rawPhotoInput, tl.photoCategory || 'all');
+  // Fresh, topic-matched layout menu (recently used layouts are pushed back)
+  const layoutMenu = pickThumbConcepts(tl, `${topicTitle} ${String(sourceFacts || '').slice(0, 800)}`, 10);
 
   // Run 6-Concept/Hook AI + Smart Non-Copyright Photo Fetcher (only if user hasn't already selected web photos)
   const [aiRes] = await Promise.all([
@@ -1495,29 +1506,31 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
     {"hindi":"3-6 words twist","hinglish":"...","english":"...","score":8.8}
   ],
   "concepts": [
-    {"num":1,"title":"plain-words description of what is visible, 5-9 words","subStyleName":"${activeSub.name}","whatIsShown":"2 crisp English visual sentences","whatIsShownHindi":"2 सरल हिंदी वाक्य","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","hookHindi":"3-6 words","hookHinglish":"3-6 words","hookEnglish":"3-6 words"}
+    {"num":1,"layoutId":"one id from LAYOUT MENU","title":"plain-words description of what is visible, 5-9 words","whatIsShown":"2 crisp English sentences: THIS topic's real subject, evidence and people placed in that layout","whatIsShownHindi":"2 सरल हिंदी वाक्य","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","hookHindi":"3-6 words","hookHinglish":"3-6 words","hookEnglish":"3-6 words"}
   ]
 }
 STRICT RULES:
 0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number.
 1. USER SELECTION LOCK: Strictly respect the user's chosen Format, Sub-Style, Design Reference, Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected!
-2. "concepts" MUST have EXACTLY 6 distinct items covering diverse ${fmtObj.name} angles (${fmtObj.subStyles.slice(0, 6).map(s => s.name).join(', ')}).
+2. "concepts" MUST have EXACTLY 6 items and each MUST use a DIFFERENT layoutId from the LAYOUT MENU (the menu is ordered fresh-first for this channel; prefer the top ones that truly fit this topic). Never describe a generic "face on one side, text on the other" scene: place THIS video's real subject, evidence and people exactly as that layout says. YouTube penalises channels whose thumbnails all look alike, so the 6 must look clearly different from each other.
 3. HOOKS (this decides the click): write like a real Hindi YouTuber speaking, NOT like an AI. Each hook = 2 short lines "Line 1 | Line 2", 3-6 words TOTAL, every line a COMPLETE phrase (never cut a sentence in the middle, never end on का/की/के/में/क्या-alone). Line 1 = the bold claim or the surprising concrete thing; Line 2 = the twist / the question / the contrast. It MUST contain at least one CONCRETE anchor taken from the Title/Context (a name, place, object, inscription, number that really appears there). All 6 concept hooks MUST use 6 DIFFERENT angles and DIFFERENT opening words: (1) bold claim, (2) sharp question, (3) number or date contrast, (4) clash / "they say vs proof", (5) challenge to the viewer or opponent, (6) reversal / hidden-fact. BANNED filler (never use): सच, असली सच, पूरा सच, पूरी पड़ताल, सबूत क्या, प्रमाण देखिए, स्रोत बोलते, नज़र, रहस्य, खुलासा, 99% लोग, पूरा विश्लेषण, अंतिम निष्कर्ष. Good style examples (pattern only, use the real facts): "इस पत्थर पर लिखा है | जो छुपाया गया", "दावा 2000 साल का | पर लेख 300 साल का", "इतिहासकार चुप क्यों? | यह शिलालेख देखो".
 4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.`,
       userPrompt: `Title: ${topicTitle}
 Size Ratio: ${tl.sizeRatio || '16:9'} | Line Mode: ${tl.lineMode || '2line'}
-Format: ${fmtObj.name} | Sub-Style: ${activeSub.name} (${activeSub.blueprint || ''})
+Format: ${fmtObj.name}
 Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${tl.mood || 'auto'} | Pattern: ${tl.patternOverride || 'auto'}
 Brand Font: ${selectedFontName}
 Design Reference: ${selectedRefObj ? `${selectedRefObj.name} (${selectedRefObj.style || selectedRefObj.note || ''})` : 'Auto Best'}
 Niche: ${cls.niche}
 Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (tl.debatePhotoMode === 'my_plus_ai' && tl.opponentAiPrompt ? `AI (${tl.opponentAiPrompt})` : 'NO')}, attached_internet_photos=${(tl.selectedWikiUrls || []).length}${wikiTitles.length ? ` [${wikiTitles.slice(0, 5).join(', ')}]` : ''}.
+LAYOUT MENU (id — name — layout):
+${layoutMenu.map(c => `${c.id} — ${c.name} — ${c.layout}`).join('\n')}
 ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sourceFacts.slice(0, 2800)}`,
       demoFallbackFn: () => JSON.stringify({
         curiosityQuestion: `${topicTitle} का असली प्रमाण क्या है?`,
         bestVisualAnchor: activeSub.blueprint,
         hooks: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj).slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: Number((9.3 - idx * 0.3).toFixed(1)) })),
-        concepts: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj)
+        concepts: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj, layoutMenu)
       })
     }),
     (tl.selectedWikiUrls && tl.selectedWikiUrls.length) ? Promise.resolve(tl.selectedWikiUrls) : smartAutoFetchBestWebPhotos(topicTitle, sourceFacts, tl).catch(() => [])
@@ -1536,20 +1549,31 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
       tl.formatId = parsed.recommendedFormat;
       tl.subStyleId = YT_THUMB_FORMATS_DB[tl.formatId].subStyles[0]?.id || tl.subStyleId;
     }
-    const rawConcepts = Array.isArray(parsed.concepts) && parsed.concepts.length ? parsed.concepts : buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj);
-    tl.concepts = rawConcepts.slice(0, 6).map((c, i) => ({
+    const rawConcepts = Array.isArray(parsed.concepts) && parsed.concepts.length ? parsed.concepts : buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj, layoutMenu);
+    const usedLayouts = new Set();
+    const layoutFor = (wanted) => {
+      let hit = layoutMenu.find(m => m.id === wanted && !usedLayouts.has(m.id)) || layoutMenu.find(m => !usedLayouts.has(m.id)) || layoutMenu[0];
+      if (hit) usedLayouts.add(hit.id);
+      return hit;
+    };
+    tl.concepts = rawConcepts.slice(0, 6).map((c, i) => {
+      const lay = layoutFor(String(c.layoutId || '').trim());
+      return {
       num: i + 1,
+      layoutId: lay?.id || '',
       title: c.title || `Concept ${i + 1}`,
-      subStyleName: c.subStyleName || fmtObj.subStyles[i % fmtObj.subStyles.length]?.name || fmtObj.name,
-      subStyleBlueprint: fmtObj.subStyles.find(s => s.name === c.subStyleName)?.blueprint || activeSub.blueprint,
-      whatIsShown: c.whatIsShown || activeSub.blueprint,
+      subStyleName: lay?.name || fmtObj.name,
+      subStyleBlueprint: lay?.layout || activeSub.blueprint,
+      whatIsShown: c.whatIsShown || lay?.layout || activeSub.blueprint,
       whatIsShownHindi: c.whatIsShownHindi || c.whatIsShown || '',
       whyItWorks: c.whyItWorks || '',
       whyItWorksHindi: c.whyItWorksHindi || c.whyItWorks || '',
       hookHindi: enforceThumbPunchlineCap(c.hookHindi, 6) || 'असली प्रमाण?',
       hookHinglish: enforceThumbPunchlineCap(c.hookHinglish, 6) || 'REAL PROOF?',
       hookEnglish: enforceThumbPunchlineCap(c.hookEnglish, 6) || 'REAL PROOF?'
-    }));
+      };
+    });
+    logThumbConcepts(tl.concepts.map(c => c.layoutId), 'offer');
     const rawHooks = Array.isArray(parsed.hooks) && parsed.hooks.length ? parsed.hooks : tl.concepts.slice(0, 3).map(c => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.0 }));
     tl.hooksPreview = rawHooks.slice(0, 3).map(h => {
       const hi = enforceThumbPunchlineCap(h.hindi, 6);
@@ -1564,7 +1588,7 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
     tl.detected = { ...cls, aiGenerated: !String(aiRes.providerUsed || '').includes('Demo'), summary: aiRes.providerUsed };
     tl.hookWarn = String(aiRes.providerUsed || '').includes('Demo') ? 'AI key सक्रिय नहीं — ये टेम्पलेट हुक हैं। AI Manager में Gemini/OpenAI key जोड़ें।' : '';
   } catch (e) {
-    tl.concepts = buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj);
+    tl.concepts = buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj, layoutMenu);
     tl.hooksPreview = tl.concepts.slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.2 - idx * 0.2 }));
     tl.detected = { ...cls, aiGenerated: false };
     tl.hookWarn = 'AI जवाब पढ़ नहीं पाया — टेम्पलेट हुक दिख रहे हैं। दोबारा चलाएँ।';

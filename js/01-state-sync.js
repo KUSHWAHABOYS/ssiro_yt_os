@@ -765,6 +765,7 @@ function applySavedStateObj(saved) {
   if (Array.isArray(saved.radarResults)) state.radarResults = saved.radarResults;
   if (Array.isArray(saved.competitors)) state.competitors = saved.competitors.slice(0, 8);
   if (Array.isArray(saved.posterHistory)) state.posterHistory = saved.posterHistory.slice(-60);
+  if (Array.isArray(saved.thumbConceptLog)) state.thumbConceptLog = saved.thumbConceptLog.slice(-150);
   if (Array.isArray(saved.evidence)) state.evidence = saved.evidence.slice(0, 1000);
   if (Array.isArray(saved.planner)) state.planner = saved.planner.slice(0, 300);
   if (Array.isArray(saved.ideaBank)) state.ideaBank = saved.ideaBank.slice(0, 300);
@@ -936,7 +937,7 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
 }
 
 // ===== CLOUD SYNC (Google Drive appDataFolder): same Google account → same data on phone & PC. Keys/tokens never synced. =====
-const SYNC_KEYS = ['evidence', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'posterHistory'];
+const SYNC_KEYS = ['evidence', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'posterHistory', 'thumbConceptLog'];
 const SYNC_FILE = 'ssiro_sync.json', SYNC_META_KEY = 'ssiro_sync_meta';
 // One short, human message per problem; the same message is logged at most once per 30 min (no red spam on the dashboard)
 function syncLog(prefix, e) {
@@ -1415,6 +1416,7 @@ function saveState() {
     planner: state.planner || [],
     evidence: state.evidence || [],
     posterHistory: state.posterHistory || [],
+    thumbConceptLog: (state.thumbConceptLog || []).slice(-150),
     ideaBank: state.ideaBank || [],
     compVideos: (state.compVideos || []).slice(0, 60),
     compScannedAt: state.compScannedAt || 0,

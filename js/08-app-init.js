@@ -2219,15 +2219,10 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   // Shared helper to collect real DataURL images (Host + Font Blueprint + Opponent + converted Wiki/PDF URLs)
   const buildStrictPrompt = (vr) => {
     const tl = state.thumbLab;
-    const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '');
-    const refs = [];
-    if (tl.hostPhoto) refs.push('IMAGE #1: Creator Face Photo (Attached — keep 99% exact face)');
-    refs.push(`IMAGE #2: Exact "${fontFam}" Typography Blueprint PNG (Attached — match this exact font weight, Devanagari matras, Gold #FFD700 Line-1 & White #FFFFFF Line-2 style)`);
-    if (tl.opponentPhoto) refs.push('Attached 2nd Person Photo');
-    if (false) refs.push(`Attached ${(tl.selectedWikiUrls || []).length} Reference Evidence Photo(s) — composite directly from attached images (never invent unrelated scenes)`);
     // Rebuild fresh so the prompt always matches the photos attached right now
     const ctx = tl._lastPromptCtx;
     if (ctx) vr.prompt = buildVariantPromptFromData(vr, ctx.title, ctx.facts, ctx.cls, tl);
+    if (typeof markThumbConceptUsed === 'function') markThumbConceptUsed(tl);
     return vr.prompt;
   };
   const collectAttachedThumbImages = async (vr) => {

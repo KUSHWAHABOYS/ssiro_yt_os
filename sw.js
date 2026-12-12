@@ -1,7 +1,7 @@
-const CACHE_NAME = 'ssiro-yt-os-v131';
+const CACHE_NAME = 'ssiro-yt-os-v132';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   './styles/main.css?v=124',
-  './js/00-lock.js?v=124', './js/00b-auth-gate.js?v=124', './js/01-state-sync.js?v=124', './js/02-utils-analytics.js?v=124', './js/03-ai-youtube-bridge.js?v=124', './js/04-thumbnail-engine.js?v=124',
+  './js/00-lock.js?v=124', './js/00b-auth-gate.js?v=124', './js/01-state-sync.js?v=124', './js/02-utils-analytics.js?v=124', './js/03-ai-youtube-bridge.js?v=124', './js/04-thumbnail-engine.js?v=124', './js/04b-thumb-concepts.js?v=124',
   './js/05-comment-repurpose-nav.js?v=124', './js/06-views-core.js?v=124', './js/07-views-studio.js?v=124', './js/07b-planner.js?v=124', './js/07c-poster.js?v=124', './js/07d-research.js?v=124', './js/07e-clipstudio.js?v=124', './js/08-app-init.js?v=124',
   './vendor/tailwind.min.css', './vendor/chart.umd.min.js', './vendor/lucide.min.js', './fonts/Khand-Bold.ttf', './fonts/Teko-Bold.ttf', './fonts/poppins-devanagari-400-normal.woff2', './fonts/poppins-devanagari-500-normal.woff2', './fonts/poppins-devanagari-600-normal.woff2', './fonts/poppins-latin-400-normal.woff2', './fonts/poppins-latin-500-normal.woff2', './fonts/poppins-latin-600-normal.woff2'];
 

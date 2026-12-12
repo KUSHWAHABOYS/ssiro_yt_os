@@ -151,7 +151,7 @@ function autoClassifyTopicClient(text, forceFormat = 'auto', fontOverride = 'aut
 
 function buildVariantPromptFromData(vr, topicTitle, factsText, cls, tl) {
   const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
-  const concept = (tl.concepts && tl.concepts[tl.selectedConceptIdx || 0]) || {
+  const concept = (vr.layoutId && (tl.concepts || []).find(c => c.layoutId === vr.layoutId)) || (tl.concepts && tl.concepts[tl.selectedConceptIdx || 0]) || {
     num: 1,
     title: topicTitle,
     subStyleName: (fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0])?.name || fmtObj.name,
@@ -185,44 +185,24 @@ function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
   const hB = pickHook(1, intentObj.id === 'debate' || fmtObj.id === 'debate' ? '1 सवाल | जवाब गायब!' : 'दावा बनाम | असली प्रमाण', 'CLAIM VS | REAL PROOF', 'MYTH VS | REAL FACT');
   const hC = pickHook(2, concept.hookHindi || 'अनकहा सच?', concept.hookHinglish || 'UNTOLD FACT?', concept.hookEnglish || 'THE UNTOLD TRUTH');
 
-  const specs = [
-    {
-      id: 'A', shortCode: 'A',
-      label: `Variant A — Hero Close-Up & Proof`,
-      angle: `${concept.subStyleName || fmtObj.name}: Hero Close-Up + Primary Proof`,
-      lighting: '-2.5 EV Deep Cobalt-Obsidian backdrop (#071020) + 2px Gold (#FFD700) rim light + spotlight on proof',
-      hooks: hA, activeLang: 'hindi',
-      hindiGuide: {
-        layout: 'दाईं तरफ मुख्य व्यक्ति/चेहरा क्लोज़-अप, बीच में चमकता हुआ मुख्य सबूत, बाईं तरफ गहरे बैकग्राउंड पर बोल्ड टाइटल।',
-        cameraExp: '85mm पोर्ट्रेट लेंस + गहरा जिज्ञासु/चौंकाने वाला भाव (99% असली चेहरा लॉक)।',
-        lightingStyle: 'सब्जेक्ट पर सुनहरी रिम-लाइट और -2.5 EV कोबाल्ट-ब्लैक बैकग्राउंड कंट्रास्ट।'
-      }
-    },
-    {
-      id: 'B', shortCode: 'B',
-      label: (fmtObj.id === 'debate' || intentObj.id === 'debate' || intentObj.id === 'exposing') ? `Variant B — Dual VS Diagonal Split` : `Variant B — 3-Panel Yellow Split`,
-      angle: `3-Panel Yellow Diagonal Split (#FFD700) + 3D Overlap Contrast`,
-      lighting: 'Dual-tone chiaroscuro split: Warm Crimson/Gold Left vs Crisp Emerald/Cyan Spotlight Right',
-      hooks: hB, activeLang: 'hindi',
-      hindiGuide: {
-        layout: 'तिरेछे पीले (#FFD700) डिवाइडर से बंटी स्प्लिट स्क्रीन — एक तरफ दावा/विरोधी और दूसरी तरफ असली प्रमाण + आगे उभरता चेहरा।',
-        cameraExp: 'लो-एंगल 35mm ड्रामाई फ्रेम, तीखी नज़र और पॉइंटिंग जेस्चर।',
-        lightingStyle: 'दो रंगों का तेज़ कंट्रास्ट (गर्म लाल-गोल्ड बनाम ठंडा सियान/एमराल्ड) और साफ़ सेफ़-ज़ोन स्क्रिम।'
-      }
-    },
-    {
-      id: 'C', shortCode: 'C',
-      label: `Variant C — 24mm Cinema Scale & Reveal`,
-      angle: `24mm IMAX Scale Tableau + Foreground Evidence inset`,
-      lighting: 'Volumetric god-rays + deep obsidian shadows + metallic/carved stone micro-detailing',
-      hooks: hC, activeLang: 'hindi',
-      hindiGuide: {
-        layout: 'Netflix/NatGeo पोस्टर जैसी भव्य गहराई — पीछे पूरा दृश्य, कोने में ज़ूम किया हुआ सबूत, ऊपर-बाएँ बोल्ड टाइटल।',
-        cameraExp: '24mm वाइड-एंगल कमांडिंग स्टांस व सिनेमैटिक लाइट किरणें।',
-        lightingStyle: 'ऊपर से आती सुनहरी किरणें (God-Rays) और डीप ऑब्सिडियन परछाई।'
-      }
-    }
-  ];
+  // Each variant gets its own layout concept: A = chosen concept, B/C = the next two (all different families)
+  const cList = Array.isArray(tl.concepts) && tl.concepts.length ? tl.concepts : [concept];
+  const baseIdx = tl.selectedConceptIdx || 0;
+  const hookSet = [hA, hB, hC];
+  const specs = ['A', 'B', 'C'].map((code, k) => {
+    const cc = cList[(baseIdx + k) % cList.length] || concept;
+    const lay = typeof findThumbConcept === 'function' ? findThumbConcept(cc.layoutId) : null;
+    return {
+      id: code, shortCode: code,
+      layoutId: lay?.id || '',
+      layoutSpec: lay ? conceptMockSpec(lay, tl, code) : null,
+      label: `Variant ${code} — ${lay?.name || cc.subStyleName || fmtObj.name}`,
+      angle: lay ? `${lay.name}: ${lay.layout}` : `${cc.subStyleName || fmtObj.name}: ${cc.whatIsShown || ''}`,
+      lighting: lay?.light || 'Light chosen to fit the emotion',
+      hooks: hookSet[k], activeLang: 'hindi',
+      hindiGuide: { layout: lay?.hi || cc.whatIsShownHindi || '', cameraExp: lay?.camera || '', lightingStyle: lay?.light || '' }
+    };
+  });
 
   return specs.map(vr => {
     const chosenStr = vr.hooks[vr.activeLang] || vr.hooks.hindi;
