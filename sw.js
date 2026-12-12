@@ -1,5 +1,5 @@
-const CACHE_NAME = 'ssiro-yt-os-v184';
-const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
+const CACHE_NAME = 'ssiro-yt-os-v185';
+const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-192.png', './icons/maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png', './icons/favicon.ico',
   './styles/main.css?v=124',
   './js/00-lock.js?v=124', './js/00b-auth-gate.js?v=124', './js/01-state-sync.js?v=124', './js/02-utils-analytics.js?v=124', './js/02b-ai-progress.js?v=124',
   './js/02c-yt-quota.js?v=124', './js/02d-layout-order.js?v=124', './js/02e-runner.js?v=124', './js/02f-device.js?v=124', './js/02g-mobile-ui.js?v=124', './js/03-ai-youtube-bridge.js?v=124', './js/04-thumbnail-engine.js?v=124', './js/04b-thumb-concepts.js?v=124',
