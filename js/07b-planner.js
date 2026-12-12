@@ -1,7 +1,8 @@
 // ===== Planner (calendar + pipeline), Idea Bank (Trend Radar), Weekly Report (Full Audit) =====
 const PL_STAGES = ['Idea', 'Script', 'Edit', 'Thumb', 'Upload', 'Live'];
-const plToday = () => new Date().toISOString().slice(0, 10);
-const plAddDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+const plYmd = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; // local date (IST), not UTC
+const plToday = () => plYmd(new Date());
+const plAddDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return plYmd(x); };
 const plId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const plList = () => (state.planner = Array.isArray(state.planner) ? state.planner : []);
 const ibList = () => (state.ideaBank = Array.isArray(state.ideaBank) ? state.ideaBank : []);

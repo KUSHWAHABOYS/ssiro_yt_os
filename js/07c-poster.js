@@ -1,5 +1,6 @@
 // ===== Poster Studio: code-generated daily posters + one-tap Share All (no AI, no API) =====
-const PS = { date: new Date().toISOString().slice(0, 10), sel: 0, kind: 'video', text: '' };
+const psYmd = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+const PS = { date: psYmd(new Date()), sel: 0, kind: 'video', text: '' };
 const PS_PAL = {
   stone: [['#6b6e72', '#4a4d51', '#f1efe9', '#e0b95a'], ['#8a7f72', '#5e554b', '#f6efe2', '#c8553d'], ['#5f6b66', '#3d4743', '#eef3ef', '#d9a441']],
   palm: [['#e6cf9f', '#c9ad73', '#3b2a14', '#8c3b1f'], ['#dcc48e', '#b99a5c', '#2c2010', '#7a2d2d'], ['#efdcb0', '#d1b57b', '#40301a', '#355e3b']],
@@ -115,7 +116,7 @@ function psRemember() { const o = psPick(PS.date, PS.sel); psHist().push({ date:
 function psRefresh() { const el = document.getElementById('posterStudio'); if (el) { el.innerHTML = psInner(); psPaint(); } }
 if (!window.__psBound) {
   window.__psBound = true;
-  const shift = (n) => { const x = new Date(PS.date + 'T00:00:00'); x.setDate(x.getDate() + n); PS.date = x.toISOString().slice(0, 10); PS.sel = 0; psRefresh(); };
+  const shift = (n) => { const x = new Date(PS.date + 'T00:00:00'); x.setDate(x.getDate() + n); PS.date = psYmd(x); PS.sel = 0; psRefresh(); };
   document.addEventListener('input', (e) => {
     const f = e.target.getAttribute?.('data-ps-f'); if (!f) return;
     if (f === 'date') { PS.date = e.target.value || PS.date; PS.sel = 0; psRefresh(); }
