@@ -1970,22 +1970,14 @@ function orderedAgentModules() {
 function renderSidebarNav() {
   // Dots show real state only: red = videos waiting for a fix, green = live bot running.
   let fixN = 0; try { fixN = getAutoFixQueueVideos(state.videos).length; } catch (e) {}
-  // Your own order (drag in "⇅ क्रम बदलें"); new tabs from updates appear in their default place.
-  const L8 = window.SSIRO_Layout, arr = Boolean(L8 && L8.arranging('nav'));
+  // Your own order: press and drag (mouse) or hold and slide (touch); new tabs from updates appear in their default place.
+  const L8 = window.SSIRO_Layout;
   const navMods = orderedAgentModules();
-  const html = navMods.map((m, idx) => {
+  const html = navMods.map(m => {
     const isActive = state.activeTab === m.id;
     const dotColor = (m.id === 'seo' || m.id === 'dashboard') && fixN ? 'bg-crimson' : m.id === 'ssiro_smart' && state.ssiroSmart?.running ? 'bg-emeraldpro' : 'bg-transparent';
-    if (arr) return `
-      <div data-ssl-id="${m.id}" class="ssl-nav-item w-full flex items-center gap-2 px-2 py-1.5 rounded-xl">
-        <span class="ssl-grip" data-ssl-grip>⠿</span>
-        <i data-lucide="${m.icon}" class="w-4 h-4 shrink-0 text-muted"></i>
-        <div class="truncate flex-1 min-w-0"><div class="text-xs leading-tight truncate text-ink">${m.label}</div></div>
-        <button type="button" class="ssl-mv" data-ssl-move="-1" ${idx === 0 ? 'disabled' : ''} aria-label="Up">↑</button>
-        <button type="button" class="ssl-mv" data-ssl-move="1" ${idx === navMods.length - 1 ? 'disabled' : ''} aria-label="Down">↓</button>
-      </div>`;
     return `
-      <button data-nav-id="${m.id}" class="nav-item ${isActive ? 'active' : 'text-muted hover:bg-stone-100 hover:text-ink'} w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left">
+      <button data-nav-id="${m.id}" data-ssl-id="${m.id}" class="nav-item ssl-nav-item ${isActive ? 'active' : 'text-muted hover:bg-stone-100 hover:text-ink'} w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left">
         <div class="flex items-center gap-2.5 min-w-0">
           <i data-lucide="${m.icon}" class="w-4 h-4 shrink-0 ${isActive ? 'text-crimson' : 'text-muted'}"></i>
           <div class="truncate">
@@ -1997,18 +1989,13 @@ function renderSidebarNav() {
       </button>
     `;
   }).join('');
-  const hi8 = !(window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
-  const navTools = `<div class="ssl-nav-tools">
-      <button type="button" class="ssl-btn ssl-btn-xs" data-ssl-toggle="nav">${arr ? '✓ ' + (hi8 ? 'हो गया' : 'Done') : '⇅ ' + (hi8 ? 'क्रम बदलें' : 'Reorder')}</button>
-      ${arr && L8.isCustom('nav') ? `<button type="button" class="ssl-btn ssl-btn-xs ssl-btn-soft" data-ssl-reset="nav">↺ ${hi8 ? 'पहले जैसा' : 'Reset'}</button>` : ''}
-    </div>${arr ? `<div class="ssl-hint px-1 pb-1">${hi8 ? 'खींचकर या ↑ ↓ से जगह बदलें' : 'Drag or use ↑ ↓'}</div>` : ''}`;
   ['desktopNavList', 'mobileNavList'].forEach(idN => {
     const el = document.getElementById(idN);
     if (!el) return;
-    el.innerHTML = `${navTools}<div class="ssl-group ssl-compact${arr ? ' ssl-arranging' : ''}" data-ssl-group="nav">${html}</div>`;
+    el.innerHTML = `<div class="ssl-group ssl-compact" data-ssl-group="nav">${html}</div>`;
     if (L8) L8.bind(el);
   });
-  if (L8) L8._after.nav = () => renderSidebarNav();
+  if (L8) L8._after.nav = () => { renderSidebarNav(); try { if (window.lucide) lucide.createIcons(); } catch (e) {} };
   const sqB = document.getElementById('squadCountBadge'); if (sqB) sqB.textContent = `${AGENT_MODULES.length} Active`;
 
   document.querySelectorAll('[data-nav-id]').forEach(btn => {

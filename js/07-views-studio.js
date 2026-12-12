@@ -2789,6 +2789,15 @@ function renderAutopilotView() {
       </div>
     </div>
     ${renderAppHealthCard()}
+  
+    <!-- LAYOUT: reset the order of Agent Squad tabs and Command Home boxes -->
+    <div class="bento-card p-5 flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-0">
+        <h2 class="text-sm font-bold text-ink">लेआउट / Layout</h2>
+        <p class="text-[11px] text-muted leading-snug">${window.SSIRO_Layout && SSIRO_Layout.isCustom() ? 'Agent Squad और Command Home का क्रम आपने बदला है।' : 'अभी सब पहले वाले क्रम में है। किसी भी टैब या बॉक्स को दबाकर (फ़ोन पर थोड़ा रुककर) खींचें।'}</p>
+      </div>
+      ${window.SSIRO_Layout && SSIRO_Layout.isCustom() ? '<button type="button" data-ssl-reset-all="1" class="px-3 py-1.5 rounded-xl text-[11px] font-bold border border-stone-200 text-ink hover:bg-stone-100">↺ पहले जैसा क्रम</button>' : ''}
+    </div>
   `;
 }
 

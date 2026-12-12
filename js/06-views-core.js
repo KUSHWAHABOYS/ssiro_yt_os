@@ -2,18 +2,6 @@
 // VIEW 1: COMMAND HOME (DAYLIGHT BENTO DASHBOARD)
 // ============================================================================
 // Command Home sections you can reorder (⇅ सेक्शन का क्रम). Ids match the <!--ssl:id--> markers below.
-const DASH_SECTION_TITLES = {
-  channel: { hi: 'चैनल की जानकारी', en: 'Channel info' },
-  google: { hi: 'Google सेवाएँ', en: 'Google services' },
-  picker: { hi: 'वीडियो चुनें', en: 'Video picker' },
-  channels: { hi: 'जुड़े हुए चैनल', en: 'Connected channels' },
-  metrics: { hi: 'मुख्य आँकड़े', en: 'Key numbers' },
-  revenue: { hi: 'कमाई (झलक)', en: 'Earnings snapshot' },
-  main: { hi: 'चुना वीडियो + रिटेंशन', en: 'Selected video + retention' },
-  recent: { hi: 'हाल के वीडियो', en: 'Recent videos' },
-  viral: { hi: 'वायरल वीडियो', en: 'Viral videos' },
-  fixq: { hi: 'फ़िक्स वाले वीडियो', en: 'Videos needing fix' }
-};
 function renderDashboardView() {
   const v = getSelectedVideo();
   if (!v) {
@@ -531,7 +519,7 @@ function renderDashboardView() {
       `;
     })()}
   `;
-  return window.SSIRO_Layout ? SSIRO_Layout.arrangeHtml('dash', dashHtml, DASH_SECTION_TITLES) : dashHtml;
+  return window.SSIRO_Layout ? SSIRO_Layout.arrangeHtml('dash', dashHtml) : dashHtml;
 }
 
 function openAutoFixQueueModal() {

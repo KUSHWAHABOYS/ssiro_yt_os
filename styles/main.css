@@ -610,34 +610,20 @@ body.dark-mode .cmx-tick { background: rgba(16,185,129,.15); border-color: rgba(
 body.dark-mode .cmx-hold { background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.35); color: #FCD34D; }
 @media (max-width: 640px) { .cmx-thumb { width: 78px; } .cmx-bub { max-width: 94%; } }
 
-/* ===== Your own order: Agent Squad + Command Home (js/02d-layout-order.js) ===== */
-.ssl-toolbar { display: flex; justify-content: flex-end; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: -6px; }
-.ssl-toolbar-on { justify-content: space-between; background: var(--bg-surface); border: 1px dashed #E63946; border-radius: 14px; padding: 8px 10px; margin-bottom: 0; }
-.ssl-btn { font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 10px; border: 1px solid var(--border-warm); background: var(--bg-surface); color: var(--text-ink); cursor: pointer; transition: border-color .15s, background .15s; }
-.ssl-btn:hover { border-color: var(--text-ink); }
-.ssl-btn-soft { color: var(--text-muted); }
-.ssl-btn-xs { font-size: 10px; padding: 2px 8px; }
-.ssl-nav-tools { display: flex; gap: 4px; justify-content: flex-end; padding: 0 2px 4px; }
-.ssl-hint { font-size: 11px; color: var(--text-muted); }
-.ssl-group > .ssl-item + .ssl-item { margin-top: 1rem; }
-.ssl-group.ssl-arranging > * + * { margin-top: 2px; }
-.ssl-item.ssl-on { border: 1px solid var(--border-warm); border-radius: 16px; background: var(--bg-subtle); padding: 6px; }
-.ssl-group > .ssl-item.ssl-on + .ssl-item.ssl-on { margin-top: 8px; }
-.ssl-bar { display: flex; align-items: center; gap: 8px; padding: 4px 4px 6px; }
-.ssl-title { flex: 1; min-width: 0; font-size: 12px; font-weight: 700; color: var(--text-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ssl-empty { font-style: normal; font-weight: 500; color: var(--text-muted); }
-.ssl-grip { cursor: grab; touch-action: none; user-select: none; font-size: 16px; line-height: 1; color: var(--text-muted); padding: 6px 6px; border-radius: 8px; }
-.ssl-grip:hover { background: var(--bg-hover); color: var(--text-ink); }
-.ssl-mv { width: 28px; height: 28px; border-radius: 9px; border: 1px solid var(--border-warm); background: var(--bg-surface); color: var(--text-ink); font-weight: 800; font-size: 13px; cursor: pointer; flex-shrink: 0; }
-.ssl-mv:disabled { opacity: .3; cursor: default; }
-.ssl-body-mini { max-height: 76px; overflow: hidden; pointer-events: none; opacity: .55; -webkit-mask-image: linear-gradient(#000 40%, transparent); mask-image: linear-gradient(#000 40%, transparent); }
-.ssl-ph { border: 2px dashed #E63946; border-radius: 14px; background: rgba(230, 57, 70, .05); margin: 6px 0; }
-.ssl-dragging { box-shadow: 0 18px 40px -12px rgba(0,0,0,.35); transform: rotate(.6deg) scale(1.01); opacity: .96; border-radius: 14px; background: var(--bg-surface); }
-.ssl-flash { animation: sslFlash .45s ease; }
-@keyframes sslFlash { 0% { background: rgba(230,57,70,.18); } 100% { background: transparent; } }
-.ssl-noselect, .ssl-noselect * { user-select: none !important; cursor: grabbing !important; }
-.ssl-compact.ssl-arranging .ssl-nav-item { touch-action: none; cursor: grab; border: 1px dashed var(--border-warm); background: var(--bg-surface); }
-.ssl-compact.ssl-arranging .ssl-nav-item .ssl-mv { width: 24px; height: 24px; font-size: 12px; }
+/* ===== Your own order: Agent Squad + Command Home (js/02d-layout-order.js) =====
+   No buttons: press + drag with the mouse, hold + slide on touch. */
+.ssl-group > .ssl-item + .ssl-item, .ssl-group > .ssl-ph + .ssl-item, .ssl-group > .ssl-item + .ssl-ph { margin-top: 1rem; }
+.ssl-item, .ssl-nav-item { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.ssl-item { transition: transform .18s ease, box-shadow .18s ease; border-radius: 18px; }
+.ssl-pressing { transform: scale(.985); transition: transform .3s ease; }
+.ssl-ph { border: 2px dashed rgba(230, 57, 70, .55); border-radius: 16px; background: rgba(230, 57, 70, .05); }
+.ssl-compact > .ssl-ph { border-radius: 12px; margin: 2px 0; }
+.ssl-dragging { box-shadow: 0 22px 48px -14px rgba(0,0,0,.38), 0 0 0 2px rgba(230,57,70,.35); transform: scale(1.025) rotate(.4deg); opacity: .97; background: var(--bg-surface); overflow: hidden; transition: none; cursor: grabbing; }
+.ssl-dragging-tall { -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.ssl-dropped { animation: sslDrop .38s ease; }
+@keyframes sslDrop { 0% { transform: scale(1.02); box-shadow: 0 0 0 2px rgba(230,57,70,.45); } 100% { transform: none; box-shadow: none; } }
+.ssl-noselect, .ssl-noselect * { user-select: none !important; -webkit-user-select: none !important; cursor: grabbing !important; }
+body.dark-mode .ssl-dragging { box-shadow: 0 22px 48px -14px rgba(0,0,0,.7), 0 0 0 2px rgba(230,57,70,.5); }
 
 /* ===== Revenue & Growth tab (js/07h-revenue.js) ===== */
 .rv-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 14px}
