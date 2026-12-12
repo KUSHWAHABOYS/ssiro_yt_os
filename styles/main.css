@@ -14,6 +14,21 @@
     @font-face { font-family: 'Bebas Neue'; src: url('../fonts/BebasNeue-Regular.ttf') format('truetype'); font-weight: 400 900; font-display: swap; }
     @font-face { font-family: 'Montserrat'; src: url('../fonts/Montserrat-Black.ttf') format('truetype'); font-weight: 700 900; font-display: swap; }
     @font-face { font-family: 'Oswald'; src: url('../fonts/Oswald-Bold.ttf') format('truetype'); font-weight: 500 900; font-display: swap; }
+    @font-face { font-family: 'Mukta'; src: url('../fonts/Mukta-ExtraBold.ttf') format('truetype'); font-weight: 500 900; font-display: swap; }
+    @font-face { font-family: 'Hind'; src: url('../fonts/Hind-Bold.ttf') format('truetype'); font-weight: 500 900; font-display: swap; }
+    @font-face { font-family: 'Baloo 2'; src: url('../fonts/Baloo2-Variable.ttf') format('truetype'); font-weight: 400 800; font-display: swap; }
+    @font-face { font-family: 'Rajdhani'; src: url('../fonts/Rajdhani-Bold.ttf') format('truetype'); font-weight: 500 900; font-display: swap; }
+    @font-face { font-family: 'Palanquin Dark'; src: url('../fonts/PalanquinDark-Bold.ttf') format('truetype'); font-weight: 500 900; font-display: swap; }
+    @font-face { font-family: 'Yatra One'; src: url('../fonts/YatraOne-Regular.ttf') format('truetype'); font-weight: 400 900; font-display: swap; }
+    @font-face { font-family: 'Martel'; src: url('../fonts/Martel-Heavy.ttf') format('truetype'); font-weight: 600 900; font-display: swap; }
+    @font-face { font-family: 'Eczar'; src: url('../fonts/Eczar-Variable.ttf') format('truetype'); font-weight: 400 800; font-display: swap; }
+    @font-face { font-family: 'Amita'; src: url('../fonts/Amita-Bold.ttf') format('truetype'); font-weight: 400 900; font-display: swap; }
+    @font-face { font-family: 'Kurale'; src: url('../fonts/Kurale-Regular.ttf') format('truetype'); font-weight: 400 900; font-display: swap; }
+    @font-face { font-family: 'Archivo Black'; src: url('../fonts/ArchivoBlack-Regular.ttf') format('truetype'); font-weight: 400 900; font-display: swap; }
+    @font-face { font-family: 'League Gothic'; src: url('../fonts/LeagueGothic-Variable.ttf') format('truetype'); font-weight: 400 900; font-display: swap; }
+    @font-face { font-family: 'Barlow Condensed'; src: url('../fonts/BarlowCondensed-ExtraBold.ttf') format('truetype'); font-weight: 600 900; font-display: swap; }
+    @font-face { font-family: 'Bangers'; src: url('../fonts/Bangers-Regular.ttf') format('truetype'); font-weight: 400 900; font-display: swap; }
+    @font-face { font-family: 'Luckiest Guy'; src: url('../fonts/LuckiestGuy-Regular.ttf') format('truetype'); font-weight: 400 900; font-display: swap; }
 
     :root {
       --bg-canvas: #F7F6F2;

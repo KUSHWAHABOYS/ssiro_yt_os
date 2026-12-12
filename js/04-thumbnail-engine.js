@@ -768,11 +768,13 @@ function renderFontBlueprintDataUrl(hookRaw, fontFam = 'Khand', lineMode = '2lin
     ctx.fillStyle = '#10B981'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center';
     ctx.fillText(`FONT SPECIMEN: ${bk.enabled ? `${bk.hindiFont.toUpperCase()} (HINDI) + ${bk.englishFont.toUpperCase()} (ENGLISH)` : fontFam.toUpperCase()} · ${l2 ? '2-LINE' : '1-LINE'}`, 480, 34);
     const draw = (txt, size, y, color) => {
-      ctx.font = `700 ${size}px "${fFor(txt)}", "Noto Sans Devanagari", sans-serif`;
-      ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(6, size * 0.11); ctx.strokeStyle = bk.enabled ? bk.strokeColor : '#000000';
-      ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4;
-      ctx.strokeText(txt, 480, y, 880); ctx.shadowColor = 'transparent';
-      ctx.fillStyle = color; ctx.fillText(txt, 480, y, 880);
+      const fam = fFor(txt);
+      ctx.font = `${(typeof fontMeta === 'function' ? fontMeta(fam).weight : 700) || 700} ${size}px "${fam}", "Noto Sans Devanagari", sans-serif`;
+      // no outline: clean letters + a soft faded glow only
+      ctx.fillStyle = color;
+      ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = Math.round(size * 0.3); ctx.shadowOffsetY = Math.round(size * 0.04);
+      ctx.fillText(txt, 480, y, 880);
+      ctx.shadowColor = 'transparent'; ctx.fillText(txt, 480, y, 880);
     };
     const c1 = bk.enabled ? bk.line1Color : '#FFD700', c2 = bk.enabled ? bk.line2Color : '#FFFFFF';
     if (!l2) draw(l1, 96, 225, c1);
@@ -906,7 +908,7 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   if (designRef) imgLines.push('- One attached image is the DESIGN REFERENCE (another channel\'s thumbnail). Use it only for composition and art direction — see section 3b. Never copy its people, logos or words.');
   if (hostPick.chart) imgLines.push(`- ${hostPick.photo ? 'One attached image' : 'The FIRST attached image'} is a PHOTO CHART of the same creator from many angles and expressions. Use it to keep his identity exact${hostPick.photo ? '' : ', and take from it the head angle and expression that best fit the emotion below'}. Never place the chart grid itself in the thumbnail.`);
   if (hostPick.photo) imgLines.push('- The FIRST attached image is the CREATOR (channel host). STRICT FACE & POSE LOCK (NON-NEGOTIABLE): place this exact photo AS-IS. Keep 100% identical eyes, lips, mouth, nose, jawline, skin tone, hair, expression, head angle, and hand/body pose. Do NOT thicken lips, do NOT alter eyes, do NOT change pose or expression, do NOT beautify or redraw him. ONLY apply colour grading, rim light, and clean background blending.');
-  if (!overlayText) imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (${typo}). Never place the sheet itself in the thumbnail.${bkP.enabled && bkP.sendFontFile ? ' If the font file (.ttf) is attached, render the headline with that exact font file.' : ''}`);
+  if (!overlayText) imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (no outline). Never place the sheet itself in the thumbnail.${bkP.enabled && bkP.sendFontFile ? ` If the font files (${[...new Set([bkP.hindiFont, bkP.englishFont])].map(f => fontMeta(f).file.split('/').pop()).join(', ')}) are attached, render the headline with those exact fonts.` : ''}`);
   if (wantAiOpp) imgLines.push(`- No second-person photo is attached: GENERATE an original, photorealistic, AI-created face for the OPPOSING debater — a fictional person, NOT a real or identifiable individual and not resembling any public figure. Look: ${String(tl.opponentAiPrompt || tl.personSceneContext?.poseGuidance || 'mature Indian scholar-type, serious sceptical expression').slice(0, 160)}. Place him on the opposite side facing the creator, matched light, scale and colour grade, sharp natural skin, clean edges.`);
   if (hasOpp) imgLines.push('- One attached image is a SECOND PERSON portrait. Keep 100% identical face, eyes, lips, and pose AS-IS; place on the opposite side.');
   if (evidenceCount) imgLines.push(`- The other attached image(s) are REAL EVIDENCE / REFERENCE photos (${evidenceCount} photo(s)). MANDATORY ASSET LOCK: you MUST use every attached evidence/reference photo directly in the thumbnail — NEVER skip, ignore, or replace them with AI-invented objects. Only colour-grade, light-match, and composite them cleanly AS-IS.`);
@@ -978,11 +980,11 @@ ${overlayText ? `6. NO TEXT IN THE IMAGE
 - Do NOT write any text, letters, numbers, captions or logos anywhere. The exact Hindi headline "${h1}${h2 ? ' / ' + h2 : ''}" will be added afterwards in the real font, so keep its area clean (see section 4).` : `6. HEADLINE TEXT — render character-perfect
 ${h2 ? `- Line 1: "${h1}" — ${bkP.enabled ? `brand colour ${bkP.line1Color}` : 'accent colour of the chosen palette (default golden yellow #FFD700)'}\n- Line 2: "${h2}" — ${bkP.enabled ? `brand colour ${bkP.line2Color}` : 'pure white #FFFFFF'}` : `- Single line only: "${h1}" — ${bkP.enabled ? `brand colour ${bkP.line1Color}` : 'accent colour (default golden yellow #FFD700)'}. Do not add a second line.`}
 - Copy the text EXACTLY: same Devanagari letters, every matra, half-letter and nukta, same punctuation. No translation, no extra words.
-- Style: CHANNEL BRAND FONT — ${typo}, exactly like the font sheet${bkP.enabled ? ` (this is fixed for every thumbnail; do not swap it for another font even if the design reference uses a different one)` : ''}; outline and shadow style chosen by you for maximum contrast with the background (thick, clean edge) + soft drop shadow; line 1 height ≈ ${isVertical ? '12–14' : '26–32'}% of the image height and line 2 ≈ 22–26% (EXTRA BOLD, fills the headline area edge to edge; must read instantly at phone size); aligned to the empty side; never covering faces or the key evidence.
+- Style: CHANNEL BRAND FONT — ${typo}, exactly like the font sheet${bkP.enabled ? ` (this is fixed for every thumbnail; do not swap it for another font even if the design reference uses a different one)` : ''}; NO outline or stroke around the letters (no black line behind the text); on a dark background the clean letters need no backing at all; only where the area behind is light or busy, add a soft feathered dark glow / faded shadow behind the words (blurred, low opacity, no hard edge, no box); line 1 height ≈ ${isVertical ? '12–14' : '26–32'}% of the image height and line 2 ≈ 22–26% (EXTRA BOLD, fills the headline area edge to edge; must read instantly at phone size); aligned to the empty side; never covering faces or the key evidence.
 - No other text anywhere in the image.`}
 
 7. AVOID
-- Extra people, fake symbols, invented scripts or numbers, unreadable small text, busy backgrounds, neon outline boxes, emoji, stock-photo look, distorted hands or faces.
+- Extra people, fake symbols, invented scripts or numbers, unreadable small text, busy backgrounds, thick black outline or stroke around letters, hard text boxes, neon outline boxes, emoji, stock-photo look, distorted hands or faces.
 
 FINAL CHECK before output: ${overlayText ? 'no text anywhere • headline area clean' : 'text spelled exactly as given'} • faces identical to attached photos • corner/safe zones clear • readable at phone size. Then output the single image${weakTitle ? ', then section 8' : ''}.${afterImage}`;
 }
@@ -1013,10 +1015,21 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
   const lines = [String(line1 || '').trim(), String(line2 || '').trim()].filter(Boolean);
   const boxW = vertical ? W * 0.92 : W * 0.54;
   const startY = vertical ? H * 0.56 : H * 0.14;
-  // readability scrim
+  // readability: measure how dark/calm the text area is; dark areas get no backing
+  const area = (() => {
+    try {
+      const x0 = vertical ? Math.round(W * 0.04) : (side === 'left' ? 0 : Math.round(W * 0.46));
+      const y0 = Math.round(startY), w = Math.round(boxW), h = Math.round(Math.min(H - startY, H * (vertical ? 0.4 : 0.6)));
+      const d = ctx.getImageData(x0, y0, w, h).data;
+      let lum = 0, edge = 0, n = 0;
+      for (let i = 4; i < d.length; i += 24) { lum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; edge += Math.abs(d[i] - d[i - 4]); n++; }
+      return { lum: lum / Math.max(1, n), edge: edge / Math.max(1, n) };
+    } catch (e) { return { lum: 128, edge: 20 }; }
+  })();
+  const needsLift = area.lum > 70 || area.edge > 18;
+  const scrimA = !needsLift ? 0 : Math.min(0.5, 0.18 + Math.max(0, area.lum - 70) / 400 + Math.max(0, area.edge - 18) / 120);
   const g = vertical ? ctx.createLinearGradient(0, H * 0.45, 0, H) : (side === 'left' ? ctx.createLinearGradient(0, 0, W * 0.6, 0) : ctx.createLinearGradient(W, 0, W * 0.4, 0));
-  g.addColorStop(0, 'rgba(0,0,0,0.62)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  if (scrimA > 0) { g.addColorStop(0, `rgba(0,0,0,${scrimA.toFixed(2)})`); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
   let y = startY;
   const bkC = getBrandKit();
   const colors = [opts.accent || (bkC.enabled ? bkC.line1Color : '#FFD700'), opts.second || (bkC.enabled ? bkC.line2Color : '#FFFFFF')];
@@ -1024,16 +1037,17 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
   lines.forEach((txt, i) => {
     const lineFont = bkC.enabled ? brandFontFor(txt) : fontFam;
     let size = Math.round(H * (vertical ? 0.13 : (i === 0 ? 0.28 : 0.24)));
-    ctx.font = `700 ${size}px "${lineFont}", "Noto Sans Devanagari", sans-serif`;
-    while (ctx.measureText(txt).width > boxW && size > 24) { size -= 4; ctx.font = `700 ${size}px "${lineFont}", "Noto Sans Devanagari", sans-serif`; }
+    const lw = (typeof fontMeta === 'function' && bkC.enabled ? fontMeta(lineFont).weight : 700) || 700;
+    ctx.font = `${lw} ${size}px "${lineFont}", "Noto Sans Devanagari", sans-serif`;
+    while (ctx.measureText(txt).width > boxW && size > 24) { size -= 4; ctx.font = `${lw} ${size}px "${lineFont}", "Noto Sans Devanagari", sans-serif`; }
     const tw = ctx.measureText(txt).width;
     const x = vertical ? (W - tw) / 2 : (side === 'left' ? W * 0.05 : W * 0.95 - tw);
     y += size;
-    ctx.lineJoin = 'round';
-    ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = size * 0.18; ctx.shadowOffsetY = size * 0.06;
-    ctx.lineWidth = Math.max(8, size * 0.17); ctx.strokeStyle = bkC.enabled ? bkC.strokeColor : '#000000'; ctx.strokeText(txt, x, y);
+    // no outline: soft faded glow only when the area needs it
+    ctx.fillStyle = colors[i] || '#FFFFFF';
+    if (needsLift) { ctx.shadowColor = `rgba(0,0,0,${Math.min(0.75, 0.4 + scrimA).toFixed(2)})`; ctx.shadowBlur = size * 0.32; ctx.shadowOffsetY = size * 0.03; ctx.fillText(txt, x, y); }
     ctx.shadowColor = 'transparent';
-    ctx.fillStyle = colors[i] || '#FFFFFF'; ctx.fillText(txt, x, y);
+    ctx.fillText(txt, x, y);
     y += size * 0.12;
   });
   let q = 0.92, out = c.toDataURL('image/jpeg', q);

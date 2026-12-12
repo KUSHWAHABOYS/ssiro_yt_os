@@ -220,18 +220,37 @@ function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
 // ============================================================================
 // BRAND KIT (channel typography) + bundled font files
 // ============================================================================
+// spec = typography to tell the image AI; url = free official source (Google Fonts, OFL/Apache)
+const GF = (n) => `https://fonts.google.com/specimen/${n.replace(/ /g, '+')}`;
 const THUMB_FONT_CATALOG = [
-  { id: 'Khand', file: 'fonts/Khand-Bold.ttf', weight: 700, deva: true, note: 'Hindi headline' },
-  { id: 'Teko', file: 'fonts/Teko-Bold.ttf', weight: 700, deva: true, note: 'English / numbers' },
-  { id: 'Rozha One', file: 'fonts/RozhaOne-Regular.ttf', weight: 400, deva: true, note: 'Royal / history' },
-  { id: 'Poppins', file: 'fonts/Poppins-ExtraBold.ttf', weight: 800, deva: true, note: 'Clean modern' },
-  { id: 'Noto Sans Devanagari', file: 'fonts/NotoSansDevanagari-Black.ttf', weight: 900, deva: true, note: 'Safe Hindi' },
-  { id: 'Anton', file: 'fonts/Anton-Regular.ttf', weight: 400, deva: false, note: 'English impact' },
-  { id: 'Bebas Neue', file: 'fonts/BebasNeue-Regular.ttf', weight: 400, deva: false, note: 'English documentary' },
-  { id: 'Montserrat', file: 'fonts/Montserrat-Black.ttf', weight: 900, deva: false, note: 'English bold' },
-  { id: 'Oswald', file: 'fonts/Oswald-Bold.ttf', weight: 700, deva: false, note: 'English condensed' }
+  // Hindi (Devanagari) — styles used by big Hindi news/documentary/podcast channels
+  { id: 'Khand', file: 'fonts/Khand-Bold.ttf', weight: 700, deva: true, note: 'Hindi headline', spec: 'Bold 700, condensed, tight letter spacing, line height 0.9' },
+  { id: 'Mukta', file: 'fonts/Mukta-ExtraBold.ttf', weight: 800, deva: true, note: 'News channel bold', spec: 'ExtraBold 800, wide clean strokes, line height 1.0' },
+  { id: 'Hind', file: 'fonts/Hind-Bold.ttf', weight: 700, deva: true, note: 'Clean explainer', spec: 'Bold 700, neutral sans, line height 1.0' },
+  { id: 'Baloo 2', file: 'fonts/Baloo2-Variable.ttf', weight: 800, deva: true, note: 'Round podcast', spec: 'ExtraBold 800, rounded friendly strokes, line height 0.95' },
+  { id: 'Rajdhani', file: 'fonts/Rajdhani-Bold.ttf', weight: 700, deva: true, note: 'Tech / modern', spec: 'Bold 700, squared geometric, slightly wide tracking' },
+  { id: 'Palanquin Dark', file: 'fonts/PalanquinDark-Bold.ttf', weight: 700, deva: true, note: 'Heavy debate', spec: 'Bold 700, very heavy, compact, line height 0.95' },
+  { id: 'Yatra One', file: 'fonts/YatraOne-Regular.ttf', weight: 400, deva: true, note: 'Brush / mythology', spec: 'Regular 400 brush style (already heavy), no fake bold' },
+  { id: 'Rozha One', file: 'fonts/RozhaOne-Regular.ttf', weight: 400, deva: true, note: 'Royal / history', spec: 'Regular 400 high-contrast serif (already heavy), no fake bold' },
+  { id: 'Martel', file: 'fonts/Martel-Heavy.ttf', weight: 900, deva: true, note: 'Classic serif', spec: 'Heavy 900 serif, editorial, line height 1.0' },
+  { id: 'Eczar', file: 'fonts/Eczar-Variable.ttf', weight: 800, deva: true, note: 'Ancient / epic', spec: 'ExtraBold 800 sharp serif, epic documentary look' },
+  { id: 'Amita', file: 'fonts/Amita-Bold.ttf', weight: 700, deva: true, note: 'Calligraphy', spec: 'Bold 700 calligraphic, for short words only' },
+  { id: 'Kurale', file: 'fonts/Kurale-Regular.ttf', weight: 400, deva: true, note: 'Storybook serif', spec: 'Regular 400 soft serif, story / spiritual mood' },
+  { id: 'Teko', file: 'fonts/Teko-Bold.ttf', weight: 700, deva: true, note: 'English / numbers', spec: 'Bold 700, tall condensed, ALL CAPS for English, line height 0.85' },
+  { id: 'Poppins', file: 'fonts/Poppins-ExtraBold.ttf', weight: 800, deva: true, note: 'Clean modern', spec: 'ExtraBold 800 geometric, line height 1.0' },
+  { id: 'Noto Sans Devanagari', file: 'fonts/NotoSansDevanagari-Black.ttf', weight: 900, deva: true, note: 'Safe Hindi', spec: 'Black 900, plain and very readable' },
+  // English — styles used by big English documentary/commentary channels
+  { id: 'Anton', file: 'fonts/Anton-Regular.ttf', weight: 400, deva: false, note: 'English impact', spec: 'Regular 400 (very heavy), condensed, ALL CAPS, line height 0.9' },
+  { id: 'Bebas Neue', file: 'fonts/BebasNeue-Regular.ttf', weight: 400, deva: false, note: 'English documentary', spec: 'Regular 400, tall condensed, ALL CAPS, slight wide tracking' },
+  { id: 'Montserrat', file: 'fonts/Montserrat-Black.ttf', weight: 900, deva: false, note: 'English bold', spec: 'Black 900 geometric, ALL CAPS, tight tracking' },
+  { id: 'Oswald', file: 'fonts/Oswald-Bold.ttf', weight: 700, deva: false, note: 'English condensed', spec: 'Bold 700 condensed, ALL CAPS, line height 0.95' },
+  { id: 'Archivo Black', file: 'fonts/ArchivoBlack-Regular.ttf', weight: 400, deva: false, note: 'Commentary heavy', spec: 'Regular 400 (black weight), wide grotesk, ALL CAPS' },
+  { id: 'League Gothic', file: 'fonts/LeagueGothic-Variable.ttf', weight: 400, deva: false, note: 'Tall news', spec: 'Regular 400, very tall narrow, ALL CAPS, line height 0.85' },
+  { id: 'Barlow Condensed', file: 'fonts/BarlowCondensed-ExtraBold.ttf', weight: 800, deva: false, note: 'Modern condensed', spec: 'ExtraBold 800 condensed, ALL CAPS, tight tracking' },
+  { id: 'Bangers', file: 'fonts/Bangers-Regular.ttf', weight: 400, deva: false, note: 'Comic energy', spec: 'Regular 400 comic, slight italic, ALL CAPS' },
+  { id: 'Luckiest Guy', file: 'fonts/LuckiestGuy-Regular.ttf', weight: 400, deva: false, note: 'Playful bold', spec: 'Regular 400 chunky rounded, ALL CAPS' }
 ];
-const BRAND_KIT_DEFAULT = { enabled: true, confirmed: false, hindiFont: 'Khand', englishFont: 'Teko', line1Color: '#FFD700', line2Color: '#FFFFFF', strokeColor: '#000000', outline: 'thick', sendFontFile: true };
+const BRAND_KIT_DEFAULT = { enabled: true, confirmed: false, hindiFont: 'Khand', englishFont: 'Teko', line1Color: '#FFD700', line2Color: '#FFFFFF', strokeColor: '#000000', outline: 'soft', sendFontFile: true };
 function getBrandKit() { return { ...BRAND_KIT_DEFAULT, ...(state.brandKit || {}) }; }
 function fontMeta(id) { return THUMB_FONT_CATALOG.find(f => f.id === id) || THUMB_FONT_CATALOG[0]; }
 const hasDeva = (t) => /[ऀ-ॿ]/.test(String(t || ''));
@@ -245,8 +264,9 @@ function getThumbFontName(tl = state.thumbLab, cls = null) {
 function brandTypographyLine() {
   const bk = getBrandKit();
   if (!bk.enabled) return '';
-  const same = bk.hindiFont === bk.englishFont;
-  return same ? `${bk.hindiFont} (all text)` : `${bk.hindiFont} for Hindi/Devanagari words, ${bk.englishFont} for English words and numbers`;
+  const h = fontMeta(bk.hindiFont), e = fontMeta(bk.englishFont);
+  const one = (f) => `"${f.id}" (${f.spec || `weight ${f.weight}`}; free font: ${GF(f.id)})`;
+  return h.id === e.id ? `${one(h)} for all text` : `${one(h)} for Hindi/Devanagari words, ${one(e)} for English words and numbers`;
 }
 const __fontFileCache = {};
 async function getFontFileDataUrl(id) {
@@ -610,8 +630,8 @@ function renderBrandKitCard() {
           <label class="flex items-center gap-1.5"><input id="bkSendFontFile" type="checkbox" ${bk.sendFontFile ? 'checked' : ''} class="rounded"> Also send font file (.ttf)</label>
         </div>
         <div class="rounded-xl bg-[#0b1220] p-3 text-center leading-tight">
-          <div style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:700;font-size:34px;color:${escapeHtml(bk.line1Color)};-webkit-text-stroke:1.5px #000;paint-order:stroke fill">असली प्रमाण</div>
-          <div style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:700;font-size:30px;color:${escapeHtml(bk.line2Color)};-webkit-text-stroke:1.5px #000;paint-order:stroke fill">2300 YEARS OLD PROOF</div>
+          <div style="font-family:'${escapeHtml(bk.hindiFont)}';font-weight:${fontMeta(bk.hindiFont).weight};font-size:34px;color:${escapeHtml(bk.line1Color)};text-shadow:0 2px 14px rgba(0,0,0,.55)">असली प्रमाण</div>
+          <div style="font-family:'${escapeHtml(bk.englishFont)}';font-weight:${fontMeta(bk.englishFont).weight};font-size:30px;color:${escapeHtml(bk.line2Color)};text-shadow:0 2px 14px rgba(0,0,0,.55)">2300 YEARS OLD PROOF</div>
         </div>
         ${infoToggle('Font की असली .ttf files app के साथ आती हैं। <b>Desktop (Chrome Bridge):</b>  <b>Phone:</b> share में सिर्फ़ फ़ोटो जा सकती हैं, इसलिए "⬇ Font" से file save करके ChatGPT में attach करें। Gemini और Claude font file नहीं लेते — उन्हें आपके font में बनी Typography image जाती है।', 'Font file कैसे जाती है')}
         <div class="flex flex-wrap gap-2">
