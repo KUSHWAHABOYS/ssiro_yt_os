@@ -2763,6 +2763,13 @@ function renderAutopilotView() {
             <button id="googleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">${state.oauth.connected ? 'Switch / Reconnect Google' : 'Sign in with Google'}</button>
             <button id="saveOauthBtn" class="py-2.5 px-3 rounded-full text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save OAuth ID</button>
           </div>
+          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
+            <span class="text-[11px] font-bold text-ink">☁ Phone ⇄ PC Sync</span>
+            <div class="flex items-center gap-1.5">
+              <button id="syncNowBtn" class="px-3 py-1 rounded-full text-[10px] font-bold text-white bg-slate-500">Sync now</button>
+              ${(typeof syncAuth === 'function' && syncAuth().rt) ? '<button id="syncOffBtn" class="px-3 py-1 rounded-full text-[10px] font-bold bg-white border border-warmborder text-ink">Remove</button>' : '<button id="syncConnectBtn" class="px-3 py-1 rounded-full text-[10px] font-bold bg-white border border-warmborder text-ink">Sync Account</button>'}
+            </div>
+          </div>
           <button id="appLockBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🔒 Idle Screen Lock: ${window.SSIRO_LOCK?.enabled() ? 'On' : 'Off'}</button>
         </div>
 
