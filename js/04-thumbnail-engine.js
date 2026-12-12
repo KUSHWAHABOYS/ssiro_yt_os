@@ -1728,6 +1728,17 @@ ${(() => { try { const l = refInsightLine(tl, topicTitle, sourceFacts); return l
   return aiRes.providerUsed;
 }
 
+// Which YouTube video a Thumbnail Lab "Push" would change. Only the video the creator picked
+// (Video mode) or his own video pasted as a link — never a fallback, so a new topic's
+// thumbnail can't land on the latest upload by mistake.
+function thumbPushTarget() {
+  const tl = state.thumbLab || {};
+  const vids = state.videos || [];
+  if (tl.inputMode === 'video') return getSelectedVideo() || null;
+  const lid = tl.linkSource?.id || (typeof thumbLinkVideoId === 'function' ? thumbLinkVideoId(tl.manualTitle || '') : '');
+  return lid ? (vids.find(x => x.id === lid) || null) : null;
+}
+
 async function handoffVideoToThumbnailLab(video) {
   if (!video) return;
   closeModal();

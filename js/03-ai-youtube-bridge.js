@@ -1276,6 +1276,10 @@ async function openFixReviewModal(videoId) {
       maxTokens: needDesc ? 2000 : 700,
       demoFallbackFn: () => '{}'
     });
+    if (!aiOk(res)) {
+      if (stTxt) stTxt.textContent = '⚠️ AI अभी व्यस्त था — "✨ AI Generate Fix" फिर दबाएँ, या खुद बदलें';
+      return;
+    }
     try {
       const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags, origDesc: v.description || curD });
       const setVal = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };

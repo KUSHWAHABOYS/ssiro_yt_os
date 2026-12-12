@@ -536,8 +536,9 @@ function bindViewEvents() {
       demoFallbackFn: () => (h.reasons || ['पर्याप्त data नहीं']).map(r => `• ${r}`).join('\n')
     });
     const out = document.getElementById('doctorAiOutput');
-    if (/^(Demo|API Error)/.test(res.providerUsed || '')) {
-      if (out) out.innerHTML = `${renderDoctorDiagnosisHtml(v)}<div class="mt-2 text-[10px] text-muted">No AI key — add in AI Pool</div>`;
+    if (!aiOk(res)) {
+      const why = getActiveProviders().length ? 'AI अभी व्यस्त था — थोड़ी देर बाद दोबारा दबाएँ (ऊपर नियम वाली जाँच सही है)' : 'No AI key — add in AI Pool';
+      if (out) out.innerHTML = `${renderDoctorDiagnosisHtml(v)}<div class="mt-2 text-[10px] text-muted">${why}</div>`;
       out?.querySelectorAll('.dash-fix-now-btn').forEach(b => b.addEventListener('click', () => openFixReviewModal(b.getAttribute('data-dash-fix-now'))));
       return;
     }
@@ -585,15 +586,17 @@ function bindViewEvents() {
         if (!res.ok) throw new Error(`Playlist API HTTP ${res.status}`);
         const created = await res.json();
         pl.createdId = created.id;
+        let added = 0, failedAdd = 0;
         for (const vidId of pl.videoIds.slice(0, 15)) {
-          await fetch('https://www.googleapis.com/youtube/v3/playlistItems?part=snippet', {
+          const r = await fetch('https://www.googleapis.com/youtube/v3/playlistItems?part=snippet', {
             method: 'POST',
             headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({ snippet: { playlistId: created.id, resourceId: { kind: 'youtube#video', videoId: vidId } } })
-          });
+          }).catch(() => null);
+          if (r && r.ok) added++; else failedAdd++;
         }
-        addLog('Playlist Organizer', `Created YouTube Playlist "${pl.name}" (${pl.videoIds.length} videos)`, 'emerald');
-        showToast(`Created "${pl.name}" on YouTube!`);
+        addLog('Playlist Organizer', `Created YouTube Playlist "${pl.name}" (${added} videos added${failedAdd ? `, ${failedAdd} failed` : ''})`, failedAdd ? 'amber' : 'emerald');
+        showToast(failedAdd ? `"${pl.name}" बनी — ${added} वीडियो जुड़े, ${failedAdd} नहीं जुड़े (quota/permission)` : `Created "${pl.name}" on YouTube! (${added} videos)`, failedAdd ? 'info' : undefined);
         renderAll();
       } catch (err) {
         showToast(`Playlist create failed: ${err.message}`, 'error');
@@ -2638,6 +2641,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const slotLetter = ['A', 'B', 'C'][idx];
     const dataUrl = sanitizeImageUrl(state.thumbLab.slots[idx]);
     if (!dataUrl) { showToast(`First upload an image into Slot ${slotLetter}!`, 'error'); return; }
+    const v = typeof thumbPushTarget === 'function' ? thumbPushTarget() : null;
+    if (!v) { showToast('यह थंबनेल नए टॉपिक का है — किसी वीडियो पर लगाने के लिए ऊपर "Video" मोड में वह वीडियो चुनें।', 'info'); return; }
     if (!state.oauth.connected || !state.oauth.accessToken || !v.id || v.id.startsWith('custom') || v.id.startsWith('vid_') || v.id.startsWith('studio_')) {
       addLog('Thumbnail Lab', `Locked Slot ${slotLetter} locally (connect OAuth & select synced video to push live).`, 'amber');
       showToast(`Slot ${slotLetter} locked — log in to push`, 'info');

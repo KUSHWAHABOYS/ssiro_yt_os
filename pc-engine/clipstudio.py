@@ -310,6 +310,10 @@ def _final_encode(jid, src, dst, fmt, dur, max_mb, vf, enhance_voice):
     G["log_job"](jid, f"WARNING: {mb:.0f}MB is still over the {max_mb}MB cap - split this clip")
 
 
+VERTICAL_916 = ("split=2[ssa][ssb];[ssa]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:2[ssbg];"
+                "[ssb]scale=1080:-2[ssfg];[ssbg][ssfg]overlay=(W-w)/2:(H-h)/2")
+
+
 def worker_export(jid, p):
     try:
         url = p["url"]
@@ -350,6 +354,9 @@ def worker_export(jid, p):
                 vf_sub = tmp / f"clip_{i}.srt"
                 _make_srt(sub_src, ranges, vf_sub)
             vf = G["build_video_filter"](watermark=p.get("watermark", ""), fade_edges=bool(p.get("fade_edges")), sub_path=vf_sub)
+            if fmt == "mp4" and c.get("vertical"):
+                # Shorts: 9:16 frame, the whole picture kept in the middle on a blurred copy (no speaker cut off)
+                vf = ",".join(x for x in [VERTICAL_916, vf] if x)
             ext = "mp3" if fmt == "mp3" else "mp4"
             dst = out_dir / f"{i:02d}_{label}.{ext}"
             k = 1

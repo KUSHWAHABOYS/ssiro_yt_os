@@ -1494,7 +1494,7 @@ function renderThumbnailView() {
           </div>
 
           <button id="pushWinnerThumbBtn" class="w-full py-3 px-4 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white shadow-sm transition flex items-center justify-center gap-2">
-            <i data-lucide="upload-cloud" class="w-4 h-4"></i> Push ${['A','B','C'][tl.winnerSlot]} to YouTube
+            <i data-lucide="upload-cloud" class="w-4 h-4"></i> ${(() => { const tv = typeof thumbPushTarget === 'function' ? thumbPushTarget() : null; return tv ? `Push ${['A','B','C'][tl.winnerSlot]} → ${escapeHtml(String(tv.title || '').slice(0, 30))}` : `Push ${['A','B','C'][tl.winnerSlot]} (पहले वीडियो चुनें)`; })()}
           </button>
         </div>
       </div>

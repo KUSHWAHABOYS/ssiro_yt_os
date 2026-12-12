@@ -408,7 +408,7 @@ Return STRICT JSON only:
     CS.busy = 'export'; CS.logs = ['Starting…']; CS.results = []; render();
     try {
       const body = { url: CS.analysis.url, project: (CS.analysis.title || 'clips').slice(0, 40), out_dir: CS.outDir || c.outputDir || '', fmt: c.clipFormat === 'mp3' ? 'mp3' : 'mp4', max_mb: parseInt(c.compressTargetMb) || 0, watermark: c.watermarkText || '', burn_captions: !!c.burnCaptions, fade_edges: c.fadeEdges !== false, enhance_voice: c.voicePolish !== false,
-        clips: items.map(it => ({ label: it.label, ranges: it.ranges, package: { title: it.title, description: it.g.description, tags: it.g.tags, hook: it.g.hook, why_cut: it.g.why_cut, why_reupload: it.g.why_reupload } })) };
+        clips: items.map(it => ({ label: it.label, ranges: it.ranges, vertical: it.g.kind === 'short' && c.shortsVertical !== false, package: { title: it.title, description: it.g.description, tags: it.g.tags, hook: it.g.hook, why_cut: it.g.why_cut, why_reupload: it.g.why_reupload } })) };
       const { job_id } = await pc('/api/clip_export', body);
       const j = await poll(job_id, (j) => { CS.logs = (j.logs || []).slice(-6); CS.results = j.files_done || []; render(); });
       CS.results = j.results || []; CS.outFolder = j.out_dir || ''; CS.logs = []; CS.busy = ''; save(); render();
@@ -494,6 +494,7 @@ Return STRICT JSON only:
         ${[[0, 'No limit'], [42, '≤ 42 MB'], [88, '≤ 88 MB']].map(([v, n]) => btn((parseInt(c.compressTargetMb) || 0) === v, 'bg-emeraldpro text-white', `data-cs="set" data-k="compressTargetMb" data-v="${v}"`, n)).join('')}
       </div>
       <div class="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-ink">
+        <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" data-cs="chk" data-k="shortsVertical" ${c.shortsVertical !== false ? 'checked' : ''} /> Shorts 9:16</label>
         <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" data-cs="chk" data-k="voicePolish" ${c.voicePolish !== false ? 'checked' : ''} /> Pro Studio Voice</label>
         <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" data-cs="chk" data-k="burnCaptions" ${c.burnCaptions ? 'checked' : ''} /> Burn Captions</label>
         <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" data-cs="chk" data-k="fadeEdges" ${c.fadeEdges !== false ? 'checked' : ''} /> Smooth Fade</label>
