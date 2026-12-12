@@ -985,116 +985,169 @@ function renderDoctorDiagnosisHtml(v, ctx) {
 }
 function renderDoctorView() {
   const v = getSelectedVideo();
-  if (!v) {
-    return `
-      ${moduleHeader('doctor', `
+  const csvBtn = `
         <label class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold bg-white border border-warmborder px-3 py-1.5 rounded-xl hover:bg-stone-50">
           <i data-lucide="upload" class="w-3.5 h-3.5"></i> Import Studio CSV
           <input id="csvImportInput" type="file" accept=".csv" class="hidden" />
-        </label>
-      `)}
-      <div class="bento-card p-6 text-center space-y-2">
-        <div class="text-sm font-bold text-ink">No Channel Videos Synced Yet</div>
-        <p class="text-xs text-muted">Connect YouTube first</p>
+        </label>`;
+  if (!v) {
+    return `
+      ${moduleHeader('doctor', csvBtn)}
+      <div class="bento-card p-8 text-center space-y-3">
+        <div class="mx-auto w-12 h-12 rounded-2xl bg-stone-100 flex items-center justify-center"><i data-lucide="stethoscope" class="w-5 h-5 text-muted"></i></div>
+        <div class="text-sm font-bold text-ink">अभी कोई वीडियो नहीं आया</div>
+        <p class="text-xs text-muted max-w-sm mx-auto">YouTube चैनल जोड़ते ही हर वीडियो का हेल्थ, CTR और रिटेंशन यहाँ दिखेगा।</p>
+        <button id="docConnectBtn" type="button" class="px-4 py-2 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600">YouTube चैनल जोड़ें</button>
       </div>
     `;
   }
   const curChDoc = state.savedChannels.find(x => x.id === state.selectedChannel);
   const needsResyncNotice = curChDoc && (!curChDoc.typeVerified || curChDoc.typeVerified < 4);
-  const docTabs = ['All', 'Weak', 'Video', 'Short', 'Live'];
+  // older saved filters mixed type and health in one value: split them
+  if (['Video', 'Short', 'Live'].includes(state.doctorFilter)) { state.doctorType = state.doctorFilter; state.doctorFilter = 'All'; }
   const HC = { Dead: 'dead', Slowing: 'slowing', Stable: 'stable', Growing: 'growing', New: 'new' };
-  const matchDoctorFilter = (x, f) => f === 'All' || (f === 'Weak' && ['dead', 'slowing'].includes(x.health?.code)) || (HC[f] && x.health?.code === HC[f]) || (f === 'Tracking' && getVideoFixLock(x).locked) || x.type === f || (f === 'Video' && x.type === 'Long Video') || (f === 'Live' && x.type === 'Live Stream');
-  const weakN = state.videos.filter(x => ['dead', 'slowing'].includes(x.health?.code)).length;
-  const activeDocFilter = state.doctorFilter || (weakN ? 'Weak' : 'All');
+  let fixQIds = new Set(); try { fixQIds = new Set(getAutoFixQueueVideos(state.videos).map(x => x.id)); } catch (e) {}
+  const matchHealth = (x, f) => f === 'All' || (f === 'Weak' && ['dead', 'slowing'].includes(x.health?.code)) || (HC[f] && x.health?.code === HC[f]) || (f === 'FixQueue' && fixQIds.has(x.id)) || (f === 'Tracking' && getVideoFixLock(x).locked);
+  const matchType = (x, t) => t === 'All' || (t === 'Video' && (x.type === 'Long Video' || x.type === 'Video')) || (t === 'Short' && x.type === 'Short') || (t === 'Live' && (x.type === 'Live Stream' || x.type === 'Live'));
+  const activeDocFilter = state.doctorFilter || 'All';
+  const activeType = state.doctorType || 'All';
   const docQ = String(state.doctorQ || '').trim().toLowerCase();
   const docSort = state.doctorSort || 'worst';
   const rank = { dead: 0, slowing: 1, stable: 2, new: 3, growing: 4 };
   const trendOf = (x) => x.a28 && x.a28.p28 ? (x.a28.v28 - x.a28.p28) / x.a28.p28 : 0;
-  const filteredDocVideos = state.videos.filter(item => matchDoctorFilter(item, activeDocFilter) && (!docQ || String(item.title || '').toLowerCase().includes(docQ)))
+  const typeVids = state.videos.filter(x => matchType(x, activeType));
+  const filteredDocVideos = typeVids.filter(item => matchHealth(item, activeDocFilter) && (!docQ || String(item.title || '').toLowerCase().includes(docQ)))
     .sort((a, b) => docSort === 'newest' ? new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0)
       : docSort === 'views' ? (b.a28?.v28 ?? b.views ?? 0) - (a.a28?.v28 ?? a.views ?? 0)
       : ((rank[a.health?.code] ?? 5) - (rank[b.health?.code] ?? 5)) || (trendOf(a) - trendOf(b)) || ((a.a28?.v28 ?? a.views ?? 0) - (b.a28?.v28 ?? b.views ?? 0)));
   const docShow = Math.max(24, Number(state.doctorShow) || 24);
   const healthCtx = (() => { try { return buildHealthContext(state.videos); } catch (e) { return null; } })();
-  const hcCount = state.videos.reduce((acc, x) => { const c = x.health?.code; if (c) acc[c] = (acc[c] || 0) + 1; return acc; }, {});
-  let fixQN = 0, trackN = 0; try { fixQN = getAutoFixQueueVideos(state.videos).length; trackN = state.videos.filter(x => getVideoFixLock(x).locked).length; } catch (e) {}
-  const sumTile = (key, label, n, tone) => `<button type="button" data-doc-filter="${key}" class="doc-filter-btn p-2.5 rounded-2xl border text-left transition ${activeDocFilter === key ? 'border-ink bg-white ring-1 ring-ink/20' : 'border-warmborder bg-white hover:border-ink/50'}"><div class="text-[10px] font-semibold text-muted">${label}</div><div class="text-lg font-extrabold leading-tight ${tone}">${n}</div></button>`;
+  const hcCount = typeVids.reduce((acc, x) => { const c = x.health?.code; if (c) acc[c] = (acc[c] || 0) + 1; return acc; }, {});
+  const fixQN = typeVids.filter(x => fixQIds.has(x.id)).length;
+  let trackN = 0; try { trackN = typeVids.filter(x => getVideoFixLock(x).locked).length; } catch (e) {}
+  const totalH = ['dead', 'slowing', 'stable', 'growing', 'new'].reduce((a, k) => a + (hcCount[k] || 0), 0);
+  const SEG = [['dead', 'Dead', 'bg-red-500', 'text-crimson'], ['slowing', 'Slowing', 'bg-amber-400', 'text-amber-700'], ['stable', 'Stable', 'bg-blue-400', 'text-blue-700'], ['growing', 'Growing', 'bg-emerald-500', 'text-emerald-700'], ['new', 'New (7d)', 'bg-stone-400', 'text-ink']];
+  const healthBar = totalH ? `<div class="flex h-2 w-full rounded-full overflow-hidden bg-stone-100" role="img" aria-label="Channel health split">${SEG.map(([k, , bg]) => hcCount[k] ? `<span class="${bg} h-full" style="width:${(hcCount[k] / totalH * 100).toFixed(2)}%"></span>` : '').join('')}</div>` : '';
+  const healthTile = ([k, label, bg, tone]) => {
+    const key = Object.keys(HC).find(x => HC[x] === k), on = activeDocFilter === key, n = hcCount[k] || 0;
+    return `<button type="button" data-doc-filter="${on ? 'All' : key}" aria-pressed="${on}" class="doc-filter-btn wrap-ok min-w-0 p-2.5 rounded-2xl border text-left transition ${on ? 'border-ink bg-white ring-1 ring-ink/20' : 'border-warmborder bg-white hover:border-ink/50'}">
+      <div class="flex items-center gap-1.5 text-[10px] font-semibold text-muted"><span class="w-2 h-2 rounded-full ${bg} shrink-0"></span><span class="truncate">${label}</span></div>
+      <div class="text-lg font-extrabold leading-tight ${n ? tone : 'text-muted'}">${n}</div>
+    </button>`;
+  };
+  const actChip = (key, icon, label, n, sub) => {
+    const on = activeDocFilter === key;
+    return `<button type="button" data-doc-filter="${on ? 'All' : key}" aria-pressed="${on}" class="doc-filter-btn wrap-ok flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition ${on ? 'border-crimson bg-red-50' : 'border-warmborder bg-white hover:border-crimson/60'}">
+      <span class="text-base leading-none">${icon}</span>
+      <span class="min-w-0"><span class="block text-xs font-bold text-ink">${label} · ${n}</span><span class="block text-[10px] text-muted">${sub}</span></span>
+    </button>`;
+  };
+  const typeCount = (t) => state.videos.filter(x => matchType(x, t)).length;
+  const filtersOn = activeDocFilter !== 'All' || activeType !== 'All' || docQ;
+  const filterName = { Dead: 'Dead', Slowing: 'Slowing', Stable: 'Stable', Growing: 'Growing', New: 'New', Weak: 'कमज़ोर', FixQueue: 'Fix queue', Tracking: 'Tracking' }[activeDocFilter] || '';
+  const vType = v.type === 'Short' ? 'Short' : (v.type === 'Live Stream' || v.type === 'Live') ? 'Live' : 'Video';
+  const vDate = v.publishedAt ? new Date(v.publishedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const vidUrl = /^[\w-]{6,20}$/.test(String(v.id || '')) ? `https://www.youtube.com/watch?v=${v.id}` : '';
   return `
-    ${moduleHeader('doctor', `
-      <label class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold bg-white border border-warmborder px-3 py-1.5 rounded-xl hover:bg-stone-50">
-        <i data-lucide="upload" class="w-3.5 h-3.5"></i> Import Studio CSV
-        <input id="csvImportInput" type="file" accept=".csv" class="hidden" />
-      </label>
-    `)}
+    ${moduleHeader('doctor', csvBtn)}
 
     ${needsResyncNotice ? `
-      <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span class="text-amber-900 font-semibold">🔄 Refresh channel <strong>Shorts / Video / Live</strong> to update categories.</span>
+      <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+        <span class="text-amber-900 font-semibold">🔄 Shorts / Video / Live अलग करने के लिए चैनल एक बार रिफ़्रेश करें।</span>
         <button id="docVerifySyncBtn" class="px-3 py-1.5 rounded-xl bg-crimson text-white font-bold text-[11px] hover:bg-red-600 transition shrink-0">↻ 1-Click Sync &amp; Separate</button>
       </div>
     ` : ''}
 
-    <div class="grid grid-cols-3 sm:grid-cols-7 gap-2">
-      ${sumTile('Dead', 'Dead', hcCount.dead || 0, 'text-crimson')}
-      ${sumTile('Slowing', 'Slowing', hcCount.slowing || 0, 'text-amber-700')}
-      ${sumTile('Stable', 'Stable', hcCount.stable || 0, 'text-blue-700')}
-      ${sumTile('Growing', 'Growing', hcCount.growing || 0, 'text-emerald-700')}
-      ${sumTile('New', 'New (7d)', hcCount.new || 0, 'text-ink')}
-      ${sumTile('Weak', 'Fix queue', fixQN, 'text-crimson')}
-      ${sumTile('Tracking', 'Tracking 14d', trackN, 'text-amber-700')}
-    </div>
-    <div class="flex flex-wrap items-center gap-1.5">
-      ${docTabs.map(f => `<button data-doc-filter="${f}" class="doc-filter-btn px-3 py-1.5 rounded-full text-xs font-bold ${activeDocFilter === f ? 'bg-crimson text-white border border-crimson shadow-xs' : 'bg-white border border-warmborder text-ink hover:border-crimson/60'}">${f} (${state.videos.filter(x => matchDoctorFilter(x, f)).length})</button>`).join('')}
-      <span class="flex-1"></span>
-      <input id="docSearchIn" type="search" value="${escapeHtml(state.doctorQ || '')}" placeholder="Search title" class="w-full sm:w-48 px-3 py-1.5 rounded-xl border border-warmborder text-xs bg-white" />
-      <select id="docSortSel" class="px-2.5 py-1.5 rounded-xl border border-warmborder text-xs bg-white">
-        ${[['worst', 'Worst first'], ['newest', 'Newest'], ['views', 'Most views']].map(([k, n]) => `<option value="${k}" ${docSort === k ? 'selected' : ''}>${n}</option>`).join('')}
-      </select>
-    </div>
-    ${filteredDocVideos.length === 0 ? `
-      <div class="bento-card p-6 text-center space-y-1.5">
-        <div class="text-sm font-bold text-ink">${activeDocFilter === 'Live' ? '📺 No live streams' : `No ${escapeHtml(activeDocFilter)} Found`}</div>
-        <p class="text-xs text-muted">${activeDocFilter === 'Live' ? '' : ''}</p>
+    <div class="bento-card p-4 space-y-3">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 class="text-sm font-bold text-ink">चैनल हेल्थ</h2>
+        <span class="text-[10px] text-muted">${typeVids.length} वीडियो · पिछले 28 दिन बनाम उससे पहले के 28 दिन</span>
       </div>
-    ` : `
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        ${filteredDocVideos.slice(0, docShow).map(item => `
-        <div data-select-vid="${item.id}" class="video-select-card bento-card p-3.5 cursor-pointer hover:border-ink transition ${item.id === v.id ? 'ring-2 ring-crimson' : ''}">
-          ${renderThumbnailArt(item, item.applied, false)}
-          <div class="mt-3 flex items-start justify-between gap-2">
-            <div class="text-xs font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(item.title)}</div>
-            <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-lg ${({ emerald: 'bg-emerald-50 text-emerald-700', blue: 'bg-blue-50 text-blue-700', amber: 'bg-amber-50 text-amber-800', crimson: 'bg-red-50 text-crimson' })[item.health?.tone] || 'bg-stone-100 text-muted'}">${escapeHtml(item.health?.label || '—')}</span>
+      ${healthBar}
+      <div class="grid grid-cols-3 sm:grid-cols-5 gap-2">${SEG.map(healthTile).join('')}</div>
+      ${(fixQN || trackN) ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        ${fixQN ? actChip('FixQueue', '🛠', 'Fix queue', fixQN, 'जिनकी title/thumbnail सुधारने से views बढ़ सकते हैं') : ''}
+        ${trackN ? actChip('Tracking', '⏳', 'Tracking 14d', trackN, 'सुधार हो चुका, नतीजे देखे जा रहे हैं, अभी न छेड़ें') : ''}
+      </div>` : ''}
+    </div>
+
+    <div class="flex flex-col lg:flex-row lg:items-center gap-2">
+      <div class="grid grid-cols-4 gap-1 p-1 rounded-xl bg-stone-100 lg:w-auto" role="tablist">
+        ${[['All', 'All'], ['Video', 'Video'], ['Short', 'Shorts'], ['Live', 'Live']].map(([t, l]) => `<button type="button" role="tab" aria-selected="${activeType === t}" data-doc-type="${t}" class="doc-type-btn px-2 sm:px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${activeType === t ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'}">${l} <span class="font-semibold opacity-70">${typeCount(t)}</span></button>`).join('')}
+      </div>
+      <div class="flex items-center gap-2 lg:ml-auto">
+        <input id="docSearchIn" type="search" value="${escapeHtml(state.doctorQ || '')}" placeholder="Title खोजें" class="flex-1 min-w-0 lg:flex-none lg:w-56 px-3 py-2 rounded-xl border border-warmborder text-xs bg-white" />
+        <select id="docSortSel" class="shrink-0 px-2.5 py-2 rounded-xl border border-warmborder text-xs bg-white" aria-label="Sort">
+          ${[['worst', 'सबसे कमज़ोर पहले'], ['newest', 'नए पहले'], ['views', 'ज़्यादा views']].map(([k, n]) => `<option value="${k}" ${docSort === k ? 'selected' : ''}>${n}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    ${filtersOn ? `<div class="flex flex-wrap items-center gap-2 text-[11px] text-muted">
+      <span>${filteredDocVideos.length} वीडियो${filterName ? ` · ${escapeHtml(filterName)}` : ''}${activeType !== 'All' ? ` · ${escapeHtml(activeType)}` : ''}${docQ ? ` · “${escapeHtml(state.doctorQ.trim())}”` : ''}</span>
+      <button type="button" id="docClearFilters" class="px-2.5 py-1 rounded-full bg-white border border-warmborder font-bold text-ink hover:border-ink">✕ फ़िल्टर हटाएँ</button>
+    </div>` : ''}
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <div class="lg:col-span-7 xl:col-span-8 min-w-0 space-y-3">
+        ${filteredDocVideos.length === 0 ? `
+          <div class="bento-card p-8 text-center space-y-2">
+            <div class="text-2xl">${activeDocFilter === 'Dead' || activeDocFilter === 'FixQueue' ? '🎉' : '🔍'}</div>
+            <div class="text-sm font-bold text-ink">${docQ ? 'इस नाम का कोई वीडियो नहीं मिला' : activeDocFilter === 'Dead' ? 'कोई Dead वीडियो नहीं' : activeDocFilter === 'FixQueue' ? 'अभी कोई वीडियो सुधार की कतार में नहीं' : activeType === 'Live' ? 'कोई लाइव स्ट्रीम नहीं मिली' : 'इस फ़िल्टर में कोई वीडियो नहीं'}</div>
+            <p class="text-xs text-muted">दूसरा फ़िल्टर चुनें या सब वीडियो देखें।</p>
+            <button type="button" id="docClearFilters2" class="px-4 py-1.5 rounded-full text-xs font-bold bg-ink text-white">सब वीडियो दिखाएँ</button>
           </div>
-          <div class="mt-2 flex items-center justify-between text-[11px] text-muted">
-            <span>CTR <strong class="text-ink">${item.ctrEstimated || !item.ctr ? '—' : `${item.ctr}%`}</strong></span>
-            <span>Viewed <strong class="text-ink">${item.a28?.avp28 ?? (item.retentionReal ? item.avgRetention : '—')}${(item.a28?.avp28 ?? (item.retentionReal ? 1 : null)) != null ? '%' : ''}</strong></span>
-            <span>${item.a28 ? `${fmtCount(item.a28.v28)}/28d${item.a28.p28 ? ` <strong class="${item.a28.v28 >= item.a28.p28 ? 'text-emerald-700' : 'text-crimson'}">${item.a28.v28 >= item.a28.p28 ? '↑' : '↓'}${Math.abs(Math.round((item.a28.v28 - item.a28.p28) / item.a28.p28 * 100))}%</strong>` : ''}` : `${fmtCount(item.views)} views`}</span>
+        ` : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            ${filteredDocVideos.slice(0, docShow).map(item => {
+              const avp = item.a28?.avp28 ?? (item.retentionReal ? item.avgRetention : null);
+              const tr = item.a28 && item.a28.p28 ? Math.round((item.a28.v28 - item.a28.p28) / item.a28.p28 * 100) : null;
+              const seo = computeVidIqSeoScore(item).total;
+              return `
+            <div data-select-vid="${item.id}" role="button" tabindex="0" class="video-select-card bento-card p-3 cursor-pointer hover:border-ink transition min-w-0 ${item.id === v.id ? 'ring-2 ring-crimson' : ''}">
+              ${renderThumbnailArt(item, item.applied, false)}
+              <div class="mt-2.5 flex items-start justify-between gap-2">
+                <div class="text-xs font-bold text-ink line-clamp-2 leading-snug min-w-0">${escapeHtml(item.title)}</div>
+                <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-lg ${({ emerald: 'bg-emerald-50 text-emerald-700', blue: 'bg-blue-50 text-blue-700', amber: 'bg-amber-50 text-amber-800', crimson: 'bg-red-50 text-crimson' })[item.health?.tone] || 'bg-stone-100 text-muted'}">${escapeHtml(item.health?.label || '—')}</span>
+              </div>
+              <div class="mt-2 grid grid-cols-3 gap-1.5 text-center">
+                <div class="min-w-0 rounded-lg bg-stone-100 px-1 py-1"><div class="text-[10px] text-muted truncate">CTR</div><div class="text-xs font-bold text-ink truncate">${item.ctrEstimated || !item.ctr ? '—' : `${item.ctr}%`}</div></div>
+                <div class="min-w-0 rounded-lg bg-stone-100 px-1 py-1"><div class="text-[10px] text-muted truncate">Viewed</div><div class="text-xs font-bold text-ink truncate">${avp != null ? `${avp}%` : '—'}</div></div>
+                <div class="min-w-0 rounded-lg bg-stone-100 px-1 py-1"><div class="text-[10px] text-muted truncate">${item.a28 ? 'Views 28d' : 'Views'}</div><div class="text-xs font-bold text-ink truncate">${item.a28 ? fmtCount(item.a28.v28) : fmtCount(item.views)}${tr != null ? ` <span class="${tr >= 0 ? 'text-emerald-700' : 'text-crimson'}">${tr >= 0 ? '↑' : '↓'}${Math.abs(tr)}%</span>` : ''}</div></div>
+              </div>
+              <div class="mt-2 pt-2 border-t border-warmborder flex items-center justify-between gap-2 text-[10px] font-semibold">
+                <span class="text-muted truncate">SEO ${seo}/100 · ${item.thumbAudit ? `${item.thumbAudit.score >= 78 ? '✅' : '⚠️'} Thumb ${item.thumbAudit.score}` : 'Thumb जाँच बाकी'}</span>
+                <span class="text-crimson shrink-0">X-Ray →</span>
+              </div>
+            </div>`;
+            }).join('')}
           </div>
-          <div class="mt-2 pt-2 border-t border-warmborder flex items-center justify-between text-[10px] font-semibold">
-            <span class="text-muted">SEO ${computeVidIqSeoScore(item).total}/100 • ${item.thumbAudit ? `${item.thumbAudit.score >= 78 ? '✅' : '⚠️'} Thumb ${item.thumbAudit.score}/100` : '🔬 Tap to X-Ray'}</span>
-            <span class="text-crimson">X-Ray &amp; Status →</span>
+          ${filteredDocVideos.length > docShow ? `<button id="docShowMoreBtn" class="w-full py-2.5 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink">और दिखाएँ (${filteredDocVideos.length - docShow} बाकी)</button>` : ''}
+        `}
+      </div>
+
+      <div id="doctorDeepXrayCard" class="lg:col-span-5 xl:col-span-4 min-w-0 lg:sticky lg:top-3 bento-card p-4 space-y-3">
+        <div class="flex items-start gap-3">
+          ${v.thumbUrl ? `<img src="${escapeHtml(sanitizeImageUrl(v.thumbUrl) || '')}" alt="" class="w-24 sm:w-28 aspect-video object-cover rounded-lg border border-warmborder shrink-0" loading="lazy" />` : ''}
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-crimson">X-Ray</div>
+            <h2 class="text-sm font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(v.title)}</h2>
+            <div class="text-[10px] text-muted mt-0.5">${escapeHtml(vType)}${vDate ? ` · ${escapeHtml(vDate)}` : ''} · ${fmtCount(v.views)} views</div>
           </div>
         </div>
-      `).join('')}
-      </div>
-      ${filteredDocVideos.length > docShow ? `<button id="docShowMoreBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink">Show more (${filteredDocVideos.length - docShow})</button>` : ''}
-    `}
-
-    <div id="doctorDeepXrayCard" class="bento-card p-5 space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-sm font-bold text-ink truncate max-w-xl">X-Ray: ${escapeHtml(v.title)}</h2>
-        <button id="runDoctorAiBtn" class="text-xs font-bold px-3.5 py-2 rounded-full bg-crimson text-white hover:bg-red-600 flex items-center gap-1.5">
-          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Run AI X-Ray
-        </button>
-      </div>
-      <div class="relative h-56 w-full">
-        <canvas id="doctorRetentionCanvas"></canvas>
-      </div>
-      <div id="doctorAiOutput" class="rounded-xl bg-[#F7F6F2] border border-warmborder p-4 text-xs leading-relaxed space-y-2">
-        ${renderDoctorDiagnosisHtml(v, healthCtx)}
+        <div class="grid grid-cols-2 gap-2">
+          <button id="runDoctorAiBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 inline-flex items-center justify-center gap-1.5">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> AI X-Ray
+          </button>
+          ${vidUrl ? `<a href="${vidUrl}" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink inline-flex items-center justify-center gap-1.5"><i data-lucide="external-link" class="w-3.5 h-3.5"></i> YouTube</a>` : `<span></span>`}
+        </div>
+        <div class="relative h-48 sm:h-56 w-full">
+          <canvas id="doctorRetentionCanvas"></canvas>
+        </div>
+        <div id="doctorAiOutput" class="rounded-xl bg-[#F7F6F2] border border-warmborder p-3.5 text-xs leading-relaxed space-y-2">
+          ${renderDoctorDiagnosisHtml(v, healthCtx)}
+        </div>
       </div>
     </div>
-
     <!-- TOPIC-WISE PLAYLIST ORGANIZER -->
     <div class="bento-card p-4 sm:p-5 space-y-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">

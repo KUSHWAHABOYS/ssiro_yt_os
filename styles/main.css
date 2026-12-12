@@ -859,3 +859,13 @@ body.dark-mode .rv-type-long{border-top-color:#e7e5e4}
   .rv-snap-hide{display:none}
   .rv-two>div{grid-template-columns:90px minmax(0,1fr) 34px}
 }
+
+/* ── Phone safety net (<= 639px): nothing pushes the page sideways, media and long text stay inside the card ── */
+@media (max-width: 639px) {
+  #mainContent { overflow-x: clip; }
+  #mainContent img, #mainContent video, #mainContent canvas, #mainContent iframe { max-width: 100%; }
+  #mainContent .flex > input, #mainContent .flex > select, #mainContent .flex > textarea { min-width: 0; }
+  #mainContent pre, #mainContent code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #mainContent table { display: block; max-width: 100%; overflow-x: auto; }
+  #modalBox { max-height: calc(100dvh - 24px); }
+}

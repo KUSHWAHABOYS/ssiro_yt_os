@@ -442,6 +442,11 @@ function bindViewEvents() {
   document.querySelectorAll('.doc-filter-btn').forEach(btn => {
     btn.addEventListener('click', () => { state.doctorFilter = btn.getAttribute('data-doc-filter'); state.doctorShow = 24; renderAll(); });
   });
+  document.querySelectorAll('.doc-type-btn').forEach(btn => {
+    btn.addEventListener('click', () => { state.doctorType = btn.getAttribute('data-doc-type'); state.doctorShow = 24; renderAll(); });
+  });
+  ['docClearFilters', 'docClearFilters2'].forEach(id => document.getElementById(id)?.addEventListener('click', () => { state.doctorFilter = 'All'; state.doctorType = 'All'; state.doctorQ = ''; state.doctorShow = 24; renderAll(); }));
+  document.getElementById('docConnectBtn')?.addEventListener('click', () => { if (typeof openChannelConnectModal === 'function') openChannelConnectModal(); });
   document.getElementById('docSortSel')?.addEventListener('change', e => { state.doctorSort = e.target.value; renderAll(); });
   document.getElementById('docShowMoreBtn')?.addEventListener('click', () => { const y = window.scrollY; state.doctorShow = (Number(state.doctorShow) || 24) + 24; renderAll(); window.scrollTo(0, y); });
   const docSearch = document.getElementById('docSearchIn');
@@ -455,6 +460,7 @@ function bindViewEvents() {
     });
   }
   document.querySelectorAll('.video-select-card').forEach(card => {
+    card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); card.click(); } });
     card.addEventListener('click', () => {
       const vidId = card.getAttribute('data-select-vid');
       state.selectedVideoId = vidId;
@@ -462,7 +468,7 @@ function bindViewEvents() {
       const y = window.scrollY;
       renderAll();
       window.scrollTo(0, y);
-      if (state.activeTab === 'doctor') document.getElementById('doctorDeepXrayCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (state.activeTab === 'doctor' && window.innerWidth < 1024) document.getElementById('doctorDeepXrayCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); // on PC the X-Ray panel stays beside the list
       openVideoStatusModal(picked);
     });
   });

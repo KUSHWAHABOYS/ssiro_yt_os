@@ -484,7 +484,7 @@ Return STRICT JSON only:
       ${pv.token ? `<div class="pl-7"><video controls preload="metadata" src="${base}/pv/${pv.token}.mp4" class="w-full max-w-xl rounded-xl bg-black"></video>
         </div>` : ''}
       ${open ? `<div class="pl-7 space-y-2.5 border-t border-warmborder pt-2.5">
-        <div class="grid grid-cols-2 gap-2 max-w-sm">
+        <div class="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2 max-w-sm">
           ${[['start', 'Start'], ['end', 'End']].map(([f, n]) => `<label class="text-[10px] font-bold uppercase text-muted">${n}
             <div class="flex items-center gap-1 mt-0.5"><button data-cs="nudge" data-id="${g.id}" data-f="${f}" data-d="-5" class="px-1.5 py-1 rounded bg-stone-100 text-[11px]">−5s</button>
             <input data-cs="time" data-id="${g.id}" data-f="${f}" value="${tc(g[f])}" class="w-full px-2 py-1 rounded-lg border border-warmborder text-xs font-mono" />

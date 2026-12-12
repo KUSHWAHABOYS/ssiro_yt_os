@@ -43,7 +43,7 @@ function renderPlannerView() {
             <button data-pl-act="thumb" data-id="${it.id}" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-ink shrink-0">🎨 Thumb</button>
             <button data-pl-act="del" data-id="${it.id}" class="text-muted hover:text-crimson text-xs shrink-0">✕</button>
           </div>
-          <div class="grid grid-cols-6 gap-1">${PL_STAGES.map((s, i) => `<button data-pl-act="stage" data-id="${it.id}" data-stage="${i}" class="py-1 rounded-lg text-[10px] font-bold ${i <= it.stage ? (i === 5 ? 'bg-emerald-600 text-white' : 'bg-crimson text-white') : 'bg-stone-100 text-muted'}">${s}</button>`).join('')}</div>
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-1">${PL_STAGES.map((s, i) => `<button data-pl-act="stage" data-id="${it.id}" data-stage="${i}" class="py-1 rounded-lg text-[10px] font-bold ${i <= it.stage ? (i === 5 ? 'bg-emerald-600 text-white' : 'bg-crimson text-white') : 'bg-stone-100 text-muted'}">${s}</button>`).join('')}</div>
         </div>`;
       }).join('') : `<div class="bento-card p-5 text-center text-xs text-muted">${PL_UI.day ? 'Nothing on this day' : 'No videos planned'}</div>`}
       ${doneItems.length ? `<button data-pl-act="done-tog" class="w-full py-2 rounded-xl text-[11px] font-bold bg-[#F1F0EC] text-ink">${PL_UI.showDone ? '▾' : '▸'} Done (${doneItems.length})</button>
