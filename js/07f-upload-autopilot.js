@@ -250,24 +250,7 @@ function uapStyleTitles(chId) {
   return (ch?.videos || []).filter(v => v.title && Number(v.views) > 0).sort((a, b) => (Number(b.views) || 0) - (Number(a.views) || 0)).slice(0, 8).map(v => `- ${v.title}`).join('\n');
 }
 function uapFooter(chId) {
-  const c = uapCh(chId);
-  if (typeof c.footer === 'string') return c.footer;
-  const isMain = (state.savedChannels || [])[0]?.id === chId;
-  let f = '';
-  if (isMain && typeof getChannelLinkBlocks === 'function') { try { f = getChannelLinkBlocks().text || ''; } catch (e) {} }
-  if (!f) { // other channels: the link block of their own latest video
-    const ch = uapChannel(chId);
-    const last = (ch?.videos || []).filter(v => v.description && /https?:\/\//.test(v.description)).sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')))[0];
-    if (last) {
-      const ls = last.description.split('\n');
-      const i = ls.findIndex(l => /https?:\/\//.test(l));
-      let start = i;
-      while (start > 0 && ls[start - 1].trim() && !/https?:\/\//.test(ls[start - 1]) && ls[start - 1].length < 60) start--;
-      f = ls.slice(Math.max(0, start)).filter(l => !/^(\s*#[^\s#]+)+\s*$/.test(l)).join('\n').trim().slice(0, 1500);
-    }
-  }
-  c.footer = f;
-  return f;
+  try { return typeof getChannelLinkBlocks === 'function' ? (getChannelLinkBlocks(chId).text || '') : ''; } catch (e) { return ''; }
 }
 function uapParseJson(t) {
   try { return JSON.parse(String(t).replace(/```(?:json)?/gi, '').trim()); } catch (e) {}
@@ -277,6 +260,7 @@ async function uapWriteSeo(chId, it, { fix = false } = {}) {
   const ch = uapChannel(chId);
   const short = it.kind === 'short';
   const sys = `You write YouTube metadata for the Hindi YouTube channel "${ch?.title || ''}" (Indian history, archaeology, inscriptions, live debates).
+CHANNEL SEPARATION: write only as "${ch?.title || ''}". Never mention, name or link any other YouTube channel, website or social page (this channel's own links are added later).
 VOICE: a sharp human YouTuber talking to his audience — NOT a professor, NOT a press release. Simple spoken Hindi in Devanagari, with the English words people really search (e.g. Debate, Buddhism, Ashoka, Ramayana, Proof). Punchy, a little spicy, curiosity-driven, click-worthy — but every word must be TRUE to the transcript. No fake promises, no invented facts, no "100% सच", no ALL CAPS, no "shocking" unless something really is. Title: at most one emoji, usually none.
 DEBATES: if people argue (host vs caller/guest), make the clash visible: who claimed what, who countered. Use names only if spoken in the video. Match the channel's own debate style, e.g. "<Topic> Debate | <Hindi hook>".
 ${short ? 'This is a YouTube SHORT: title 35-60 characters, one hook line, description 2-4 lines, include #shorts.' : 'This is a long video: title 45-70 characters with the main search keyword in the first 40 characters.'}
@@ -341,13 +325,12 @@ function uapCleanChapters(body, dur = 0) {
 }
 function uapFullDescription(chId, it) {
   const d = it.draft || {};
-  const footer = uapFooter(chId);
-  let body = String(d.body || '');
-  // channel links only once: drop link lines from the AI body that the footer already has
-  if (footer) { const fl = new Set(footer.split('\n').map(x => x.trim()).filter(x => /https?:\/\//.test(x))); body = body.split('\n').filter(x => !fl.has(x.trim())).join('\n'); }
   const tagsLine = (d.hashtags || []).slice(0, 3).join(' ');
-  const room = 4900 - footer.length - tagsLine.length - 4;
-  return uapNoAngle([body.slice(0, Math.max(800, room)), footer, tagsLine].filter(x => String(x || '').trim()).join('\n\n')).slice(0, 4900);
+  const raw = [d.body, tagsLine].filter(x => String(x || '').trim()).join('\n\n');
+  let out = '';
+  try { out = typeof mergeChannelKitIntoDescription === 'function' ? mergeChannelKitIntoDescription(raw, it.description || '', chId) : ''; } catch (e) { out = ''; }
+  if (!out) out = [d.body, uapFooter(chId), tagsLine].filter(x => String(x || '').trim()).join('\n\n');
+  return uapNoAngle(out).slice(0, 4900);
 }
 
 // ---------- 4. thumbnail ----------
@@ -514,6 +497,12 @@ async function uapApplyMeta(chId, it, { auto = false, allowPublic = false } = {}
   const c = uapCh(chId);
   const d = it.draft;
   if (!d?.title) throw new Error('पहले टाइटल बनने दें');
+  if (typeof metaLockTake === 'function' && !metaLockTake(it.id, 'Upload Autopilot')) throw new Error('यह वीडियो अभी दूसरा टूल बदल रहा है — थोड़ी देर बाद');
+  try { return await uapApplyMetaInner(chId, it, { auto, allowPublic }); } finally { if (typeof metaLockFree === 'function') metaLockFree(it.id); }
+}
+async function uapApplyMetaInner(chId, it, { auto = false, allowPublic = false } = {}) {
+  const c = uapCh(chId);
+  const d = it.draft;
   const v = await uapLiveVideo(chId, it.id, auto);
   if (v.status?.privacyStatus === 'public' && auto && !(allowPublic && it.isFix)) throw new Error('पब्लिक वीडियो — अपने-आप नहीं बदलेंगे');
   const before = { title: v.snippet.title, description: v.snippet.description || '', tags: v.snippet.tags || [], categoryId: v.snippet.categoryId, defaultLanguage: v.snippet.defaultLanguage || '', defaultAudioLanguage: v.snippet.defaultAudioLanguage || '' };
@@ -552,7 +541,7 @@ function uapAfterFix(chId, it, before) {
     const snap = { title: before.title, views: v.views, ctr: v.ctr, avgRetention: v.avgRetention, healthScore: v.healthScore };
     v.title = it.title; v.description = it.description; v.tags = [...(it.tags || [])];
     v.optimizedTitle = v.title; v.optimizedDescription = v.description; v.optimizedTags = [...v.tags];
-    if (list === state.videos && typeof recordVideoFixInHistory === 'function') {
+    if (typeof recordVideoFixInHistory === 'function' && !(list !== state.videos && lists[0]?.some(x => x.id === it.id))) {
       try { recordVideoFixInHistory(v, 'SEO', snap, { liveVerified: true, seoFixed: true, thumbFixed: it.thumbCheck?.verdict === 'good' }); v.applied = true; v.status = 'healthy'; v.lastEditedAt = new Date().toISOString(); } catch (e) {}
     }
   });
@@ -629,6 +618,7 @@ async function uapProcessItem(chId, it, { manual = false } = {}) {
   if (!auto) return;
   // Fully automatic: only on his own placeholder titles / empty descriptions; his own metadata stays.
   const own = !uapPlaceholderTitle(it.title) && String(it.description || '').trim().length > 40;
+  if (!uapKitOk(chId)) { it.err = 'ऑटो रुका: पहले नीचे "डिस्क्रिप्शन के लिंक" जाँचकर सेव करें'; return; }
   if (!it.st.applied && !own) await uapApplyMeta(chId, it, { auto: true });
   if (it.st.thumb === 'ready' && c.verified !== false) { try { await uapSetThumb(chId, it, { auto: true }); } catch (e) { it.err = e.message; } }
   const thumbOk = it.kind === 'short' || it.st.thumb === 'set';
@@ -662,10 +652,17 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
   it.transcript = tr || `(No transcript.) Title: ${it.title}\nDescription: ${it.description}`;
   await uapWriteSeo(chId, it, { fix: true });
   it.transcript = '';
+  if (typeof auditSeoMetadata === 'function' && it.draft) {
+    const aud = auditSeoMetadata(it.title, it.description, it.tags);
+    if (aud.titleScore >= 80) { it.draft.title = it.title.slice(0, 100); it.draft.keepTitle = true; }
+    if (aud.tagsScore >= 80 && (it.tags || []).length >= 8) it.draft.tags = [...it.tags];
+    if (aud.descPassed) it.draft.body = String(it.description || '').replace(/(\n\s*#[^\s#]+(\s+#[^\s#]+)*\s*)+$/, '').trim(); // keep his text; only the link block is rebuilt
+    it.draft.weak = [aud.titleScore < 80 && 'टाइटल', !aud.descPassed && 'डिस्क्रिप्शन', (aud.tagsScore < 80 || (it.tags || []).length < 8) && 'टैग'].filter(Boolean);
+  }
   if (it.kind !== 'short') { try { it.thumbCheck = await uapCheckThumb(it); it.st.thumb = it.thumbCheck?.designed ? 'set' : (it.thumbCheck && !it.thumbCheck.unchecked ? 'pending' : ''); } catch (e) {} }
   else it.st.thumb = 'na';
   it.fixState = 'review';
-  if (auto) await uapApplyMeta(chId, it, { auto: true, allowPublic: true });
+  if (auto && uapKitOk(chId)) await uapApplyMeta(chId, it, { auto: true, allowPublic: true });
 }
 async function uapFixStep(chId, { manual = false } = {}) {
   const c = uapCh(chId);
@@ -814,6 +811,7 @@ function uapItemCard(chId, it) {
     </div>` : `<button data-uap-act="process" data-id="${escapeHtml(it.id)}" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white">अभी पढ़कर टाइटल बनाओ</button>`}
   </div>`;
 }
+const uapKitOk = (chId) => Boolean(state.channelKits?.[chId]?.confirmed);
 function uapThumbNote(it) {
   const tc = it.thumbCheck;
   if (!tc || it.kind === 'short') return '';
@@ -831,6 +829,7 @@ function uapFixCard(chId, it) {
         ${changed ? `<div class="text-muted line-through truncate">${escapeHtml(it.title)}</div>` : ''}
         <div class="font-bold text-ink leading-snug">${escapeHtml(it.fixState === 'review' ? (d.title || it.title) : it.title)}</div>
         <div class="text-muted">${fmtViewsUap(it.views)} व्यू · ${escapeHtml((it.reasons || [])[0] || '')}</div>
+        ${d.weak ? `<div class="text-muted">बदलेगा: ${d.weak.length ? escapeHtml(d.weak.join(', ')) : 'सिर्फ़ लिंक/हैशटैग'}${d.keepTitle ? ' · टाइटल पहले से अच्छा, वही रहेगा' : ''}</div>` : ''}
       </div>
     </div>
     ${it.err ? `<div class="text-[10px] text-crimson">⚠ ${escapeHtml(it.err)}</div>` : ''}
@@ -937,10 +936,9 @@ function renderUploadAutopilotView() {
 
     ${uapFixSection(chId)}
 
-    <details class="bento-card p-4 text-[11px]" ${UAP_UI.openSettings ? 'open' : ''}>
-      <summary class="cursor-pointer text-sm font-bold text-ink" data-uap-act="tog-settings">⚙ डिस्क्रिप्शन फ़ुटर (इस चैनल के लिंक)</summary>
-      <textarea data-uap-set="footer" rows="6" class="mt-2 w-full px-3 py-2 rounded-xl border border-warmborder text-[11px] bg-white">${escapeHtml(uapFooter(chId))}</textarea>
-      <div class="text-[10px] text-muted">हर डिस्क्रिप्शन के नीचे यही जुड़ेगा। ${chans[0]?.id === chId ? 'Channel Kit से लिया गया।' : 'इस चैनल की आख़िरी वीडियो से लिया गया — जाँच लें।'}</div>
+    <details class="bento-card p-4 text-[11px]" ${UAP_UI.openSettings || !uapKitOk(chId) ? 'open' : ''}>
+      <summary class="cursor-pointer text-sm font-bold text-ink" data-uap-act="tog-settings">⚙ डिस्क्रिप्शन के लिंक (सिर्फ़ इसी चैनल के)${uapKitOk(chId) ? '' : ' <span class="text-crimson animate-pulse">· जाँचना बाकी</span>'}</summary>
+      <div class="mt-2">${typeof channelKitEditorHtml === 'function' ? channelKitEditorHtml(chId) : ''}</div>
       <label class="flex items-center gap-2 mt-2"><input type="checkbox" data-uap-set="paused" ${c.paused ? 'checked' : ''}> इस चैनल पर अपने-आप जाँच बंद रखें</label>
     </details>
 
@@ -1075,7 +1073,6 @@ if (!window.__uapBound) {
       else if (k === 'longPerWeek') c.longPerWeek = Math.max(1, Math.min(7, parseInt(s.value) || 3));
       else if (k === 'shortsPerDay') c.shortsPerDay = Math.max(0, Math.min(3, parseInt(s.value) || 0));
       else if (k === 'fixPerDay') c.fixPerDay = Math.max(0, Math.min(10, parseInt(s.value) || 0));
-      else if (k === 'footer') c.footer = uapNoAngle(s.value).slice(0, 2000);
       else if (k === 'paused') c.paused = s.checked;
       saveState(); renderAll(); return;
     }
