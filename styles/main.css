@@ -1070,3 +1070,16 @@ body.dark-mode .ak-link-red { color: #FCA5A5; }
 .ak-google-btn:active { transform: scale(.98); }
 body.dark-mode .ak-google-btn { background: #FFFFFF; color: #18181B; box-shadow: 0 6px 18px rgba(0, 0, 0, .4); }
 body.dark-mode .ak-google-btn:hover { background: #E4E4E7; }
+
+/* ===== Help rows: one label + one short line, same shape everywhere ===== */
+.ssiro-help-rows { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; }
+.ssiro-help-rows dt { font-weight: 600; color: var(--text-ink); white-space: nowrap; }
+.ssiro-help-rows dd { margin: 0; color: var(--text-muted); }
+
+/* ===== Impact & Fixed: compact rows that open in place ===== */
+.imp-row > summary { list-style: none; }
+.imp-row > summary::-webkit-details-marker { display: none; }
+.imp-row .imp-chev { transition: transform .2s ease; }
+.imp-row[open] .imp-chev { transform: rotate(180deg); }
+.imp-row[open] > summary { background: var(--bg-subtle); }
+body.dark-mode .divide-warmborder > :not([hidden]) ~ :not([hidden]) { border-color: var(--border-warm) !important; }

@@ -1950,9 +1950,8 @@ function openVideoStatusModal(video) {
   else runModalVisionScan();
 
   document.getElementById('modalGoXrayBtn')?.addEventListener('click', () => {
-    closeModal();
     if (state.activeTab !== 'doctor') { state.activeTab = 'doctor'; renderAll(); }
-    setTimeout(() => document.getElementById('doctorDeepXrayCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+    openDoctorVideoModal(video);
   });
   document.getElementById('modalGoSeoBtn')?.addEventListener('click', () => { closeModal(); state.activeTab = 'seo'; renderAll(); });
   document.getElementById('modalGoThumbBtn')?.addEventListener('click', () => handoffVideoToThumbnailLab(video));

@@ -593,13 +593,15 @@ function openAutoFixQueueModal() {
 // ============================================================================
 async function runImpactLedgerAnalysis() {
   const entries = Object.values(state.fixHistory || {}).filter(r => r && r.liveVerified === true);
-  if (!entries.length) { showToast('No live fixes tracked', 'info'); return; }
-  if (!state.oauth.accessToken && !state.oauth.ytApiKey) { showToast('Connect YouTube for tracking', 'info'); openChannelConnectModal(); return; }
+  if (!entries.length) { showToast('अभी कोई live बदलाव ट्रैक नहीं हो रहा', 'info'); return; }
+  if (!state.oauth.accessToken && !state.oauth.ytApiKey && !state.oauth.refreshToken) { showToast('असर मापने के लिए YouTube जोड़ें', 'info'); openChannelConnectModal(); return; }
   const res = await autoTrackFixImpacts({ force: true });
   const anyAnalytics = entries.some(r => r.impact?.source === 'analytics');
-  if (!analyticsTokenReady()) showToast('Sign in for analytics — views snapshot updated', 'info');
-  else if (res?.errors && !res?.tracked) showToast('No analytics data yet — try later', 'error');
-  else showToast(`✅ ${res?.tracked || 0} videos updated`);
+  if (res?.busy) showToast('जाँच पहले से चल रही है', 'info');
+  else if (!res?.ran) showToast(res?.count === 0 ? 'सब वीडियो का नतीजा आ चुका — नया कुछ जाँचना नहीं' : 'जाँच नहीं हो पाई', 'info');
+  else if (!res.tracked && !res.snapOk) showToast(`जाँच नहीं हो पाई${res.lastError ? `: ${res.lastError}` : ''}`, 'error');
+  else if (!res.tracked) showToast(analyticsTokenReady() ? `${res.snapOk} वीडियो के views अपडेट · Analytics data अभी नहीं आया` : `${res.snapOk} वीडियो के views अपडेट · Analytics के लिए Google login करें`, 'info');
+  else showToast(`✅ ${res.tracked} वीडियो का असली Analytics अपडेट${res.errors ? ` · ${res.errors} में दिक़्क़त` : ''}`);
   // Short AI read-out only on finished windows with real numbers; otherwise the rule verdict is shown as-is.
   const done = entries.filter(r => { const lv = state.videos.find(x => x.id === r.videoId); const st = getVideoFixStatus(lv, r); return !st.inCooldown && r.impact?.before && r.impact?.after && !r.aiAnalysis; }).slice(0, 8);
   if (anyAnalytics && done.length && getActiveProviders().length) {
@@ -624,18 +626,78 @@ function impactMetricTile(label, b, a, unit = '', digits = 1) {
   const pct = has && b > 0 ? Math.round((a - b) / b * 100) : null;
   const tone = d == null ? 'text-muted' : d > 0 ? 'text-emerald-700' : d < 0 ? 'text-crimson' : 'text-muted';
   const fmt = (x) => x == null ? '—' : `${Number(x).toLocaleString(undefined, { maximumFractionDigits: digits })}${unit}`;
-  return `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
+  return `<div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder min-w-0">
     <div class="text-[10px] text-muted truncate">${label}</div>
-    <div class="font-extrabold text-ink text-xs mt-0.5 truncate">${fmt(b)} → ${fmt(a)}</div>
-    <div class="text-[10px] font-bold ${tone}">${d == null ? '&nbsp;' : `${d > 0 ? '+' : ''}${unit === '%' ? `${d} pt` : pct != null ? `${pct > 0 ? '+' : ''}${pct}%` : d}`}</div>
+    <div class="font-bold text-ink text-xs mt-0.5 truncate">${fmt(b)} → ${fmt(a)}</div>
+    <div class="text-[10px] font-bold ${tone}">${d == null ? '&nbsp;' : unit === '%' ? `${d > 0 ? '+' : ''}${d} pt` : pct != null ? `${pct > 0 ? '+' : ''}${pct}%` : `${d > 0 ? '+' : ''}${d}`}</div>
   </div>`;
 }
 function impactSparkHtml(daily = []) {
   if (!daily.length) return '';
   const max = Math.max(1, ...daily.map(x => x.v));
-  return `<div class="flex items-end gap-[2px] h-10" title="Daily views — grey: before, red: after">
-    ${daily.map(x => `<div class="flex-1 rounded-sm ${x.post ? 'bg-crimson' : 'bg-stone-300'}" style="height:${Math.max(4, Math.round(x.v / max * 100))}%" title="${escapeHtml(x.d)}: ${x.v} views${x.c != null ? ` · CTR ${x.c}%` : ''}"></div>`).join('')}
+  return `<div class="space-y-1">
+    <div class="flex items-end gap-[2px] h-9" title="Daily views">
+      ${daily.map(x => `<div class="flex-1 rounded-sm ${x.post ? 'bg-crimson' : 'bg-stone-300'}" style="height:${Math.max(4, Math.round(x.v / max * 100))}%" title="${escapeHtml(x.d)}: ${x.v} views${x.c != null ? ` · CTR ${x.c}%` : ''}"></div>`).join('')}
+    </div>
+    <div class="flex items-center gap-3 text-[10px] text-muted"><span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-stone-300"></span>पहले</span><span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-crimson"></span>बाद में</span><span class="ml-auto">रोज़ के views</span></div>
   </div>`;
+}
+const fmtImpactWhen = (ms) => {
+  if (!ms) return '';
+  const d = new Date(ms), now = Date.now(), mins = Math.round((now - d.getTime()) / 60000);
+  if (mins < 2) return 'अभी';
+  if (mins < 60) return `${mins} मिनट पहले`;
+  if (mins < 24 * 60) return `${Math.round(mins / 60)} घंटे पहले`;
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+};
+// One line that says what the tracker really did last time — never a made-up "running" state.
+function impactStatusStrip(totalTracked) {
+  const log = state.impactTrackLog || null;
+  const signedIn = analyticsTokenReady() || Boolean(state.oauth?.refreshToken);
+  const ytOk = Boolean(state.oauth?.accessToken || state.oauth?.ytApiKey);
+  let tone = 'bg-stone-400', main = '', sub = '', action = '';
+  if (!totalTracked) { tone = 'bg-stone-400'; main = 'अभी कोई live बदलाव ट्रैक नहीं हो रहा'; sub = 'SEO Surgeon या Thumbnail Lab से YouTube पर बदलाव करते ही वीडियो यहाँ आ जाएगा'; }
+  else if (!ytOk) { tone = 'bg-crimson'; main = 'YouTube जुड़ा नहीं — असर नहीं मापा जा सकता'; action = `<button type="button" id="impactConnectBtn" class="px-3 py-1.5 rounded-xl bg-crimson text-white text-[11px] font-bold shrink-0">जोड़ें</button>`; }
+  else if (log && log.errors && !log.tracked && !log.snapOk) { tone = 'bg-crimson'; main = `आख़िरी जाँच नहीं हो पाई · ${fmtImpactWhen(log.at)}`; sub = log.lastError ? String(log.lastError).slice(0, 90) : 'दोबारा Refresh दबाएँ'; }
+  else if (!state.lastImpactTrackAt) { tone = 'bg-amberpro'; main = 'अभी तक जाँच नहीं हुई'; sub = 'Refresh दबाएँ — या ऐप खुलने के कुछ देर बाद अपने-आप होगी'; }
+  else {
+    const mode = log?.mode || (signedIn ? 'analytics' : 'snapshot');
+    tone = mode === 'analytics' ? 'bg-emeraldpro' : 'bg-amberpro';
+    main = `आख़िरी जाँच ${fmtImpactWhen(state.lastImpactTrackAt)}`;
+    const nextH = Math.max(0, Math.ceil((state.lastImpactTrackAt + 20 * 3600000 - Date.now()) / 3600000));
+    sub = [
+      mode === 'analytics' ? `YouTube Analytics · ${log?.tracked ?? 0}/${log?.checked ?? totalTracked} वीडियो` : 'सिर्फ़ views गिनती (अनुमान) · Analytics के लिए Google login',
+      log?.errors ? `${log.errors} में दिक़्क़त` : '',
+      nextH ? `अगली अपने-आप ~${nextH} घंटे में` : 'अगली जाँच जल्द'
+    ].filter(Boolean).join(' · ');
+    if (mode !== 'analytics' && !signedIn) action = `<button type="button" id="impactConnectBtn" class="px-3 py-1.5 rounded-xl bg-white border border-warmborder text-ink text-[11px] font-bold shrink-0">Login</button>`;
+  }
+  return `<div class="bento-card px-3.5 py-2.5 flex items-center gap-3">
+    <span class="w-2.5 h-2.5 rounded-full ${tone} shrink-0"></span>
+    <div class="min-w-0 flex-1"><div class="text-xs font-bold text-ink truncate">${main}</div>${sub ? `<div class="text-[10px] text-muted truncate">${escapeHtml(sub)}</div>` : ''}</div>
+    ${action}
+  </div>`;
+}
+const IMPACT_HOW_HTML = `<dl class="ssiro-help-rows">
+  <dt>कब</dt><dd>Title, Description, Tags या Thumbnail YouTube पर बदलते ही।</dd>
+  <dt>क्या</dt><dd>Views/दिन, Impressions/दिन, CTR और Avg viewed %।</dd>
+  <dt>तुलना</dt><dd>बदलाव से पहले के 14 दिन बनाम बाद के दिन।</dd>
+  <dt>Data</dt><dd>YouTube Analytics से, 2–3 दिन देर से। Login न हो तो views गिनती (अनुमान)।</dd>
+  <dt>नतीजा</dt><dd>Views/दिन +20% या CTR +0.5 pt = Worked। वरना Re-fix।</dd>
+  <dt>Lock</dt><dd>14 दिन वीडियो नहीं छेड़ा जाता। Worked वाले कभी नहीं।</dd>
+  <dt>Update</dt><dd>दिन में एक बार अपने-आप, या Refresh दबाएँ।</dd>
+</dl>`;
+function impactKeyLine(rec, st, liveVid) {
+  const b = rec.impact?.before, a = rec.impact?.after;
+  const pctTxt = (x, y) => (x > 0 ? `${Math.round((y - x) / x * 100) >= 0 ? '+' : ''}${Math.round((y - x) / x * 100)}%` : '');
+  if (a && b) {
+    const parts = [`Views/दिन ${b.viewsPerDay} → <b class="${a.viewsPerDay >= b.viewsPerDay ? 'text-emerald-700' : 'text-crimson'}">${a.viewsPerDay}</b> ${pctTxt(b.viewsPerDay, a.viewsPerDay)}`];
+    if (a.ctr != null && b.ctr != null) parts.push(`CTR ${b.ctr} → ${a.ctr}%`);
+    return parts.join(' · ');
+  }
+  if (b && !a) return `पहले: ${b.viewsPerDay} views/दिन · बाद का data 2–3 दिन में`;
+  const cur = st.curViews, before = Number(rec.beforeViews || 0);
+  return `Views ${fmtCount(before)} → ${fmtCount(cur)}${cur > before ? ` <span class="text-emerald-700">(+${fmtCount(cur - before)})</span>` : ''} <span class="text-muted">· अनुमान</span>`;
 }
 function renderImpactView() {
   const curChId = state.selectedChannel;
@@ -657,45 +719,46 @@ function renderImpactView() {
     archived: enrichedAll.filter(x => x.rec.archived)
   };
   const enriched = lists[filterMode] || lists.all;
-  const realCnt = enrichedAll.filter(x => x.rec.impact?.source === 'analytics').length;
-  const lastTrack = state.lastImpactTrackAt ? new Date(state.lastImpactTrackAt) : null;
+  const statTile = (key, label, n, tone) => {
+    const on = filterMode === key;
+    return `<button type="button" data-impact-filter="${on && key !== 'all' ? 'all' : key}" aria-pressed="${on}" class="impact-filter-pill wrap-ok min-w-0 px-2.5 py-2 rounded-2xl border text-left transition ${on ? 'border-ink bg-white ring-1 ring-ink/20' : 'border-warmborder bg-white hover:border-ink/50'}">
+      <div class="text-[10px] font-semibold text-muted truncate">${label}</div>
+      <div class="text-lg font-extrabold leading-tight ${n ? tone : 'text-muted'}">${n}</div>
+    </button>`;
+  };
+  const listTitle = { all: 'सभी', active: 'Tracking', improved: 'Worked', refix: 'Re-fix', archived: 'Archived' }[filterMode] || 'सभी';
 
   return `
     ${moduleHeader('impact', `
-      <div class="flex flex-wrap items-center gap-1.5">
-        ${lastTrack ? `<span class="text-[10px] text-muted">Updated ${lastTrack.toLocaleDateString()} ${lastTrack.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>` : ''}
-        ${enrichedAll.length ? `<button id="exportImpactCsvBtn" title="Export CSV" class="w-8 h-8 rounded-xl bg-white border border-warmborder hover:border-ink text-ink flex items-center justify-center"><i data-lucide="download" class="w-3.5 h-3.5"></i></button>` : ''}
-        ${enrichedAll.length ? `<button id="clearAllImpactBtn" title="Clear all" class="w-8 h-8 rounded-xl bg-white border border-warmborder hover:border-crimson text-crimson flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ''}
-        <button id="impactSyncAndAnalyzeBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition flex items-center gap-1.5">
+      <div class="flex items-center gap-1.5 ml-auto sm:ml-0">
+        ${enrichedAll.length ? `<button id="exportImpactCsvBtn" title="CSV डाउनलोड" aria-label="CSV डाउनलोड" class="w-9 h-9 rounded-xl bg-white border border-warmborder hover:border-ink text-ink flex items-center justify-center"><i data-lucide="download" class="w-3.5 h-3.5"></i></button>` : ''}
+        ${enrichedAll.length ? `<button id="clearAllImpactBtn" title="सब रिकॉर्ड हटाएँ" aria-label="सब रिकॉर्ड हटाएँ" class="w-9 h-9 rounded-xl bg-white border border-warmborder hover:border-crimson text-crimson flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ''}
+        <button id="impactSyncAndAnalyzeBtn" class="h-9 px-3.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition flex items-center gap-1.5">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh
         </button>
       </div>
     `)}
 
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-      <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Tracking</div><div class="mt-1 text-2xl font-extrabold text-amberpro">${lists.active.length}</div></div>
-      <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Worked</div><div class="mt-1 text-2xl font-extrabold text-emeraldpro">${lists.improved.length}</div></div>
-      <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">No gain → Re-fix</div><div class="mt-1 text-2xl font-extrabold text-crimson">${lists.refix.length}</div></div>
-      <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Data source</div><div class="mt-1 text-sm font-extrabold ${realCnt ? 'text-emeraldpro' : 'text-muted'}">${realCnt ? `YouTube Analytics (${realCnt})` : enrichedAll.length ? 'Views snapshot (approx)' : '—'}</div></div>
-    </div>
+    ${impactStatusStrip(live.length)}
 
-    ${infoToggle(`हर live बदलाव (Title/Description/Tags/Thumbnail) के बाद वीडियो <b>14 दिन lock</b> रहता है। YouTube Analytics से fix से पहले के 14 दिन और बाद के दिनों का <b>प्रति-दिन औसत</b> (Views, Impressions, CTR, Avg viewed %) मिलाया जाता है; data 2-3 दिन देर से आता है। 14 दिन बाद: सुधार हुआ → <b>Worked</b> (दोबारा नहीं छेड़ा जाएगा); सुधार नहीं → Fix Queue में वापस। App खुलते ही दिन में एक बार अपने-आप update होता है।`, 'How it is measured')}
+    ${enrichedAll.length ? `<div class="grid grid-cols-4 gap-2">
+      ${statTile('all', 'सभी', lists.all.length, 'text-ink')}
+      ${statTile('active', 'Tracking', lists.active.length, 'text-amber-700')}
+      ${statTile('improved', 'Worked', lists.improved.length, 'text-emerald-700')}
+      ${statTile('refix', 'Re-fix', lists.refix.length, 'text-crimson')}
+    </div>` : ''}
 
-    ${enrichedAll.length ? `
-      <div class="flex flex-wrap gap-1.5">
-        ${[['all', 'All', lists.all.length], ['active', 'Tracking', lists.active.length], ['improved', 'Worked', lists.improved.length], ['refix', 'Re-fix', lists.refix.length], ['archived', 'Archived', lists.archived.length]].map(([fk, fl, n]) => `
-          <button type="button" data-impact-filter="${fk}" class="impact-filter-pill px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${filterMode === fk ? 'bg-ink text-white' : 'bg-white border border-warmborder text-muted hover:text-ink'}">${fl} (${n})</button>
-        `).join('')}
-      </div>
-    ` : ''}
+    ${infoToggle(IMPACT_HOW_HTML, 'कैसे मापा जाता है')}
 
-    ${!enriched.length ? `
-      <div class="bento-card p-8 text-center space-y-1.5">
-        <div class="text-sm font-bold text-ink">${enrichedAll.length ? 'Nothing in this filter' : 'No live fixes'}</div>
-        <p class="text-xs text-muted max-w-md mx-auto">${enrichedAll.length ? '' : ''}</p>
-      </div>
-    ` : `
-      <div class="space-y-3">
+    ${enrichedAll.length ? `<div class="flex items-center justify-between gap-2 px-0.5">
+      <span class="text-xs font-bold text-ink">${listTitle} · ${enriched.length}</span>
+      ${lists.archived.length || filterMode === 'archived' ? `<button type="button" data-impact-filter="${filterMode === 'archived' ? 'all' : 'archived'}" class="impact-filter-pill text-[11px] font-semibold text-muted hover:text-ink inline-flex items-center gap-1"><i data-lucide="archive" class="w-3 h-3"></i>${filterMode === 'archived' ? 'वापस' : `Archived (${lists.archived.length})`}</button>` : ''}
+    </div>` : ''}
+
+    ${!enriched.length ? (enrichedAll.length ? `
+      <div class="bento-card p-6 text-center text-xs text-muted">इस फ़िल्टर में कोई वीडियो नहीं</div>
+    ` : '') : `
+      <div class="bento-card divide-y divide-warmborder overflow-hidden p-0">
         ${enriched.map(({ rec, liveVid, st }) => {
           const pctWait = Math.min(100, Math.round((st.daysSinceFix / st.cooldownDays) * 100));
           const titleDisplay = liveVid?.title || rec.afterTitle || rec.videoTitle;
@@ -705,61 +768,55 @@ function renderImpactView() {
           const iv = st.impact || {};
           const toneCls = st.verdictTone === 'emerald' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : st.verdictTone === 'crimson' ? 'bg-red-50 text-crimson border-red-200' : 'bg-amber-50 text-amber-800 border-amber-200';
           const titleChanged = rec.videoTitle && titleDisplay && rec.videoTitle !== titleDisplay;
+          const checked = im?.checkedAt ? new Date(im.checkedAt).getTime() : 0;
           return `
-            <div class="bento-card p-4 space-y-3 ${rec.archived ? 'opacity-80' : ''}">
-              <div class="flex items-start gap-3">
-                <img src="${escapeHtml(rec.thumbUrl || lightThumbUrl(liveVid || {}))}" alt="" loading="lazy" class="w-24 sm:w-28 aspect-video rounded-xl object-cover shrink-0 bg-black border border-warmborder" />
+            <details class="imp-row ${rec.archived ? 'opacity-80' : ''}" ${keepOpen('imp_' + rec.videoId)}>
+              <summary class="flex items-center gap-3 px-3 py-2.5 cursor-pointer hover:bg-stone-50">
+                <img src="${escapeHtml(rec.thumbUrl || lightThumbUrl(liveVid || {}))}" alt="" loading="lazy" class="w-20 aspect-video rounded-lg object-cover shrink-0 bg-black" />
                 <div class="min-w-0 flex-1 space-y-1">
                   <div class="flex items-start justify-between gap-2">
-                    <div class="text-xs sm:text-sm font-bold text-ink line-clamp-2">${escapeHtml(titleDisplay)}</div>
-                    <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${toneCls}">${escapeHtml(st.verdictLabel)}</span>
+                    <div class="text-xs font-bold text-ink line-clamp-1">${escapeHtml(titleDisplay)}</div>
+                    <span class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${toneCls}">${escapeHtml(st.verdictLabel)}</span>
                   </div>
-                  ${titleChanged ? `<div class="text-[10px] text-muted line-clamp-1">Before: ${escapeHtml(rec.videoTitle)}</div>` : ''}
-                  <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
-                    <span class="px-1.5 py-0.5 rounded bg-white border border-warmborder font-bold text-ink">${escapeHtml(rec.fixType)}</span>
-                    <span class="text-muted">${new Date(rec.fixedAt).toLocaleDateString()}</span>
-                    ${(rec.cycles || []).length ? `<span class="text-muted">· Fix #${rec.cycles.length + 1}</span>` : ''}
+                  <div class="text-[11px] text-ink truncate">${impactKeyLine(rec, st, liveVid)}</div>
+                  ${st.inCooldown ? `<div class="h-1 w-full rounded-full bg-stone-200 overflow-hidden"><div class="h-full bg-amberpro" style="width:${pctWait}%"></div></div>` : `<div class="text-[10px] text-muted truncate">${escapeHtml(rec.fixType)} · ${new Date(rec.fixedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</div>`}
+                </div>
+                <i data-lucide="chevron-down" class="imp-chev w-4 h-4 text-muted shrink-0"></i>
+              </summary>
+              <div class="px-3 pb-3 pt-1 space-y-2.5">
+                <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span class="px-1.5 py-0.5 rounded bg-white border border-warmborder font-bold text-ink">${escapeHtml(rec.fixType)}</span>
+                  <span class="text-muted">बदला: ${new Date(rec.fixedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                  ${(rec.cycles || []).length ? `<span class="text-muted">· Fix #${rec.cycles.length + 1}</span>` : ''}
+                  ${st.inCooldown ? `<span class="text-muted">· दिन ${Math.floor(st.daysSinceFix)}/${st.cooldownDays}, ${st.daysLeft} बाकी</span>` : ''}
+                </div>
+                ${titleChanged ? `<div class="text-[10px] text-muted line-clamp-1">पुराना title: ${escapeHtml(rec.videoTitle)}</div>` : ''}
+                ${b || a ? `
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    ${impactMetricTile('Views / दिन', b?.viewsPerDay, a?.viewsPerDay)}
+                    ${impactMetricTile('Impressions / दिन', b?.imprPerDay, a?.imprPerDay)}
+                    ${impactMetricTile('CTR', b?.ctr, a?.ctr, '%', 2)}
+                    ${impactMetricTile('Avg viewed', b?.avp, a?.avp, '%')}
                   </div>
+                  ${impactSparkHtml(im?.daily || [])}
+                  <div class="text-[10px] text-muted">पहले ${b ? `${b.from} → ${b.to}` : '—'} · बाद ${a ? `${a.from} → ${a.to}` : 'data 2–3 दिन में'}${im?.hasImpr === false ? ' · CTR/Impressions YouTube ने नहीं दिए' : ''}</div>
+                ` : `
+                  <div class="grid grid-cols-2 gap-2">
+                    ${impactMetricTile('कुल views', rec.beforeViews, st.curViews, '', 0)}
+                    ${impactMetricTile('Likes', rec.beforeLikes, rec.afterLikes ?? liveVid?.likes, '', 0)}
+                  </div>
+                `}
+                ${(iv.reasons || []).length && !st.inCooldown ? `<div class="text-[11px] text-ink">${escapeHtml(iv.reasons.join(' · '))}${iv.approx ? ' <span class="text-muted">(अनुमान)</span>' : ''}</div>` : ''}
+                ${rec.aiAnalysis ? `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-ink leading-relaxed">${escapeHtml(rec.aiAnalysis)}</div>` : ''}
+                <div class="text-[10px] ${rec.impactError ? 'text-crimson' : 'text-muted'}">${rec.impactError ? `जाँच में दिक़्क़त: ${escapeHtml(rec.impactError)}` : checked ? `Analytics जाँच: ${fmtImpactWhen(checked)}` : im?.source === 'analytics' ? '' : 'अभी Analytics data नहीं — views गिनती से अनुमान'}</div>
+                <div class="grid ${st.verdict === 'needs_recheck' && liveVid ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5">
+                  ${ytUrl ? `<a href="${escapeHtml(ytUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-1.5 rounded-lg bg-white border border-warmborder hover:border-ink text-[11px] font-bold text-ink inline-flex items-center justify-center gap-1"><i data-lucide="external-link" class="w-3 h-3"></i>YouTube</a>` : '<span></span>'}
+                  ${st.verdict === 'needs_recheck' && liveVid ? `<button type="button" data-impact-recheck="${escapeHtml(rec.videoId)}" class="impact-recheck-btn px-2 py-1.5 rounded-lg bg-crimson text-white text-[11px] font-bold">फिर सुधारें</button>` : ''}
+                  <button type="button" data-impact-archive="${escapeHtml(rec.videoId)}" class="impact-archive-btn px-2 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink text-[11px] font-bold inline-flex items-center justify-center gap-1"><i data-lucide="${rec.archived ? 'archive-restore' : 'archive'}" class="w-3 h-3"></i>${rec.archived ? 'वापस' : 'Archive'}</button>
+                  <button type="button" data-impact-delete="${escapeHtml(rec.videoId)}" class="impact-delete-btn px-2 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-crimson text-[11px] font-bold inline-flex items-center justify-center gap-1"><i data-lucide="trash-2" class="w-3 h-3"></i>हटाएँ</button>
                 </div>
               </div>
-
-              ${st.inCooldown ? `
-                <div class="space-y-1">
-                  <div class="flex justify-between text-[10px] font-semibold text-muted"><span>Day ${Math.floor(st.daysSinceFix)}/${st.cooldownDays}</span><span>${st.daysLeft}d left</span></div>
-                  <div class="h-1.5 w-full rounded-full bg-stone-200 overflow-hidden"><div class="h-full bg-amberpro" style="width:${pctWait}%"></div></div>
-                </div>` : ''}
-
-              ${b || a ? `
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  ${impactMetricTile('Views / day', b?.viewsPerDay, a?.viewsPerDay)}
-                  ${impactMetricTile('Impressions / day', b?.imprPerDay, a?.imprPerDay)}
-                  ${impactMetricTile('CTR', b?.ctr, a?.ctr, '%', 2)}
-                  ${impactMetricTile('Avg viewed', b?.avp, a?.avp, '%')}
-                </div>
-                <div class="text-[10px] text-muted">Before: ${b ? `${b.from} → ${b.to} (${b.days}d)` : '—'} · After: ${a ? `${a.from} → ${a.to} (${a.days}d)` : 'Data in 2–3 days'}${im?.hasImpr === false ? ' · No impressions/CTR' : ''}</div>
-                ${impactSparkHtml(im?.daily || [])}
-              ` : `
-                <div class="grid grid-cols-2 gap-2">
-                  ${impactMetricTile('Total views (snapshot)', rec.beforeViews, st.curViews, '', 0)}
-                  ${impactMetricTile('Likes', rec.beforeLikes, rec.afterLikes ?? liveVid?.likes, '', 0)}
-                </div>
-                <div class="text-[10px] text-muted">${analyticsTokenReady() ? 'Data on next refresh' : 'Approx · sign in'}${rec.impactError ? ` · ${escapeHtml(rec.impactError)}` : ''}</div>
-              `}
-
-              ${(iv.reasons || []).length && !st.inCooldown ? `<div class="text-[11px] text-ink">${escapeHtml(iv.reasons.join(' · '))}${iv.approx ? ' <span class="text-muted">(approx)</span>' : ''}</div>` : ''}
-              ${rec.aiAnalysis ? `<div class="p-2.5 rounded-xl bg-white border border-warmborder text-[11px] text-ink leading-relaxed">${escapeHtml(rec.aiAnalysis)}</div>` : ''}
-
-              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-warmborder/60">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  ${ytUrl ? `<a href="${escapeHtml(ytUrl)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-white border border-warmborder hover:border-ink text-[10px] font-bold text-ink">↗ YouTube</a>` : ''}
-                  ${st.verdict === 'needs_recheck' && liveVid ? `<button type="button" data-impact-recheck="${escapeHtml(rec.videoId)}" class="impact-recheck-btn px-2.5 py-1 rounded-lg bg-crimson text-white text-[10px] font-bold">Fix again</button>` : ''}
-                </div>
-                <div class="flex items-center gap-1">
-                  <button type="button" data-impact-archive="${escapeHtml(rec.videoId)}" title="${rec.archived ? 'Unarchive' : 'Archive'}" class="impact-archive-btn w-7 h-7 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink flex items-center justify-center"><i data-lucide="${rec.archived ? 'archive-restore' : 'archive'}" class="w-3.5 h-3.5"></i></button>
-                  <button type="button" data-impact-delete="${escapeHtml(rec.videoId)}" title="Delete record" class="impact-delete-btn w-7 h-7 rounded-lg bg-red-50 hover:bg-red-100 text-crimson flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
-                </div>
-              </div>
-            </div>
+            </details>
           `;
         }).join('')}
       </div>
@@ -971,6 +1028,68 @@ function renderDoctorDiagnosisHtml(v, ctx) {
     ${h.fixable && !lock.locked ? `<button type="button" data-dash-fix-now="${escapeHtml(v.id)}" class="dash-fix-now-btn px-3 py-1.5 rounded-xl bg-crimson text-white text-[11px] font-bold">Fix Now</button>` : ''}
   `;
 }
+// Tap a video in Channel Doctor → one sheet with everything for that video (status, numbers, retention, AI X-Ray, actions).
+function openDoctorVideoModal(v) {
+  if (!v) return;
+  state.selectedVideoId = v.id;
+  const ctx = (() => { try { return buildHealthContext(state.videos); } catch (e) { return null; } })();
+  const vType = v.type === 'Short' ? 'Short' : (v.type === 'Live Stream' || v.type === 'Live') ? 'Live' : 'Video';
+  const vDate = v.publishedAt ? new Date(v.publishedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const realId = /^[\w-]{11}$/.test(String(v.id || ''));
+  const vidUrl = realId ? (vType === 'Short' ? `https://www.youtube.com/shorts/${v.id}` : `https://www.youtube.com/watch?v=${v.id}`) : '';
+  const thumb = sanitizeImageUrl(realId ? `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg` : (v.thumbUrl || ''));
+  const seo = (() => { try { return computeVidIqSeoScore(v).total; } catch (e) { return null; } })();
+  openModal('Video X-Ray', `
+    <div class="flex items-start gap-3">
+      ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" class="w-28 aspect-video object-cover rounded-lg shrink-0 bg-zinc-900" />` : ''}
+      <div class="min-w-0 flex-1">
+        <div class="text-sm font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(v.title || '')}</div>
+        <div class="text-[11px] text-muted mt-0.5">${escapeHtml(vType)}${vDate ? ` · ${escapeHtml(vDate)}` : ''} · ${fmtCount(v.views)} views${seo != null ? ` · SEO ${seo}/100` : ''}${v.thumbAudit?.score ? ` · Thumb ${v.thumbAudit.score}/100` : ''}</div>
+      </div>
+    </div>
+    <div id="doctorAiOutput" class="rounded-xl bg-[#F7F6F2] border border-warmborder p-3 text-xs leading-relaxed space-y-2">
+      ${renderDoctorDiagnosisHtml(v, ctx)}
+    </div>
+    <div>
+      <div class="text-[11px] font-bold text-ink mb-1">Retention</div>
+      <div class="relative h-44 w-full"><canvas id="doctorRetentionCanvas"></canvas></div>
+    </div>
+    <div class="grid grid-cols-3 gap-2">
+      <button type="button" id="runDoctorAiBtn" class="px-2 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 inline-flex items-center justify-center gap-1.5"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i>AI X-Ray</button>
+      ${vidUrl ? `<a href="${escapeHtml(vidUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink inline-flex items-center justify-center gap-1.5"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>YouTube</a>` : '<span></span>'}
+      <button type="button" id="docFullStatusBtn" class="px-2 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink inline-flex items-center justify-center gap-1.5"><i data-lucide="layout-list" class="w-3.5 h-3.5"></i>पूरा स्टेटस</button>
+    </div>
+  `);
+  const out = document.getElementById('doctorAiOutput');
+  const bindFix = () => out?.querySelectorAll('.dash-fix-now-btn').forEach(b => b.addEventListener('click', () => openFixReviewModal(b.getAttribute('data-dash-fix-now'))));
+  bindFix();
+  requestAnimationFrame(() => {
+    if (!document.getElementById('doctorRetentionCanvas')) return;
+    renderRetentionChart('doctorRetentionCanvas', v);
+    ensureVideoRealRetentionCurve(v, 'doctorRetentionCanvas');
+  });
+  document.getElementById('docFullStatusBtn')?.addEventListener('click', () => openVideoStatusModal(v));
+  const aiBtn = document.getElementById('runDoctorAiBtn');
+  aiBtn?.addEventListener('click', () => withButtonLoading(aiBtn, 'Analyzing...', async () => {
+    const h = v.health || {};
+    const res = await runMasterAI({
+      taskType: 'reasoning',
+      maxTokens: 700,
+      systemPrompt: 'You are a YouTube growth doctor for a Hindi history/research channel. Use ONLY the real metrics given — never invent numbers. In Hindi, give 3 short bullets: (1) where the video loses (discovery/impressions, click/CTR, or watch/retention) with the number, (2) the single best fix, (3) what NOT to change. If the video is growing or stable, say clearly that it should not be touched. No markdown asterisks.',
+      userPrompt: `Title: ${v.title}\nType: ${v.type}, published ${String(v.publishedAt || '').slice(0, 10)}\nStatus: ${h.label || '-'}\nMetrics: ${doctorMetricsLine(v)}\nChannel medians: ${JSON.stringify((ctx || buildHealthContext(state.videos))[healthGroup(v)] || {})}\nRule findings: ${(h.reasons || []).join(' | ')}`,
+      demoFallbackFn: () => (h.reasons || ['पर्याप्त data नहीं']).map(r => `• ${r}`).join('\n')
+    });
+    const box = document.getElementById('doctorAiOutput');
+    if (!box) return;
+    if (!aiOk(res)) {
+      const why = getActiveProviders().length ? 'AI अभी व्यस्त था — थोड़ी देर बाद दोबारा दबाएँ (ऊपर नियम वाली जाँच सही है)' : 'AI key नहीं है — AI Pool में जोड़ें';
+      box.innerHTML = `${renderDoctorDiagnosisHtml(v, ctx)}<div class="mt-2 text-[10px] text-muted">${why}</div>`;
+    } else {
+      box.innerHTML = `${renderDoctorDiagnosisHtml(v, ctx)}<div class="mt-2 pt-2 border-t border-warmborder"><div class="text-[10px] font-bold text-crimson mb-1">${escapeHtml(res.providerUsed)}</div><div class="text-ink">${formatAiRichHtml(res.text)}</div></div>`;
+    }
+    box.querySelectorAll('.dash-fix-now-btn').forEach(b => b.addEventListener('click', () => openFixReviewModal(b.getAttribute('data-dash-fix-now'))));
+  }));
+}
 function renderDoctorView() {
   const v = getSelectedVideo();
   const csvBtn = `
@@ -1009,7 +1128,6 @@ function renderDoctorView() {
       : docSort === 'views' ? (b.a28?.v28 ?? b.views ?? 0) - (a.a28?.v28 ?? a.views ?? 0)
       : ((rank[a.health?.code] ?? 5) - (rank[b.health?.code] ?? 5)) || (trendOf(a) - trendOf(b)) || ((a.a28?.v28 ?? a.views ?? 0) - (b.a28?.v28 ?? b.views ?? 0)));
   const docShow = Math.max(24, Number(state.doctorShow) || 24);
-  const healthCtx = (() => { try { return buildHealthContext(state.videos); } catch (e) { return null; } })();
   const hcCount = typeVids.reduce((acc, x) => { const c = x.health?.code; if (c) acc[c] = (acc[c] || 0) + 1; return acc; }, {});
   const fixQN = typeVids.filter(x => fixQIds.has(x.id)).length;
   let trackN = 0; try { trackN = typeVids.filter(x => getVideoFixLock(x).locked).length; } catch (e) {}
@@ -1030,12 +1148,26 @@ function renderDoctorView() {
       <span class="min-w-0"><span class="block text-xs font-bold text-ink">${label} · ${n}</span><span class="block text-[10px] text-muted">${sub}</span></span>
     </button>`;
   };
+  const docKpiHtml = (() => {
+    const withA = typeVids.filter(x => x.a28);
+    if (!withA.length) return `<div class="text-[11px] text-muted">28 दिन के views, CTR और watch time के लिए Google login करें — अभी कुल views से अनुमान है।</div>`;
+    const v28 = withA.reduce((s2, x) => s2 + (x.a28.v28 || 0), 0), p28 = withA.reduce((s2, x) => s2 + (x.a28.p28 || 0), 0);
+    const wh = Math.round(withA.reduce((s2, x) => s2 + (x.a28.wm28 || 0), 0) / 60);
+    const avpRows = withA.filter(x => x.a28.avp28 != null && x.a28.v28 > 0), avpV = avpRows.reduce((s2, x) => s2 + x.a28.v28, 0);
+    const avp = avpV ? +(avpRows.reduce((s2, x) => s2 + x.a28.avp28 * x.a28.v28, 0) / avpV).toFixed(1) : null;
+    let ctr = null; try { ctr = channelAvgCtr(typeVids); } catch (e) {}
+    const trend = p28 ? Math.round((v28 - p28) / p28 * 100) : null;
+    const k = (label, val, extra = '') => `<div class="min-w-0 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-[10px] text-muted truncate">${label}</div><div class="text-sm font-extrabold text-ink truncate">${val}</div>${extra ? `<div class="text-[10px] font-semibold truncate">${extra}</div>` : ''}</div>`;
+    return `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      ${k('Views · 28d', fmtCount(v28), trend != null ? `<span class="${trend >= 0 ? 'text-emerald-700' : 'text-crimson'}">${trend >= 0 ? '↑' : '↓'} ${Math.abs(trend)}%</span> <span class="text-muted font-medium">पिछले 28d से</span>` : '')}
+      ${k('Watch time', `${fmtCount(wh)} घंटे`)}
+      ${k('CTR', ctr != null ? `${ctr}%` : '—', ctr == null ? '<span class="text-muted font-medium">YouTube ने नहीं दिया</span>' : '')}
+      ${k('Avg viewed', avp != null ? `${avp}%` : '—')}
+    </div>`;
+  })();
   const typeCount = (t) => state.videos.filter(x => matchType(x, t)).length;
   const filtersOn = activeDocFilter !== 'All' || activeType !== 'All' || docQ;
   const filterName = { Dead: 'Dead', Slowing: 'Slowing', Stable: 'Stable', Growing: 'Growing', New: 'New', Weak: 'कमज़ोर', FixQueue: 'Fix queue', Tracking: 'Tracking' }[activeDocFilter] || '';
-  const vType = v.type === 'Short' ? 'Short' : (v.type === 'Live Stream' || v.type === 'Live') ? 'Live' : 'Video';
-  const vDate = v.publishedAt ? new Date(v.publishedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-  const vidUrl = /^[\w-]{6,20}$/.test(String(v.id || '')) ? `https://www.youtube.com/watch?v=${v.id}` : '';
   return `
     ${moduleHeader('doctor', csvBtn)}
 
@@ -1051,6 +1183,7 @@ function renderDoctorView() {
         <h2 class="text-sm font-bold text-ink">चैनल हेल्थ</h2>
         <span class="text-[10px] text-muted">${typeVids.length} वीडियो · पिछले 28 दिन बनाम उससे पहले के 28 दिन</span>
       </div>
+      ${docKpiHtml}
       ${healthBar}
       <div class="grid grid-cols-3 sm:grid-cols-5 gap-2">${SEG.map(healthTile).join('')}</div>
       ${(fixQN || trackN) ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1075,8 +1208,7 @@ function renderDoctorView() {
       <button type="button" id="docClearFilters" class="px-2.5 py-1 rounded-full bg-white border border-warmborder font-bold text-ink hover:border-ink">✕ फ़िल्टर हटाएँ</button>
     </div>` : ''}
 
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-      <div class="lg:col-span-7 xl:col-span-8 min-w-0 space-y-3">
+    <div class="min-w-0 space-y-3">
         ${filteredDocVideos.length === 0 ? `
           <div class="bento-card p-8 text-center space-y-2">
             <div class="text-2xl">${activeDocFilter === 'Dead' || activeDocFilter === 'FixQueue' ? '🎉' : '🔍'}</div>
@@ -1085,56 +1217,39 @@ function renderDoctorView() {
             <button type="button" id="docClearFilters2" class="px-4 py-1.5 rounded-full text-xs font-bold bg-ink text-white">सब वीडियो दिखाएँ</button>
           </div>
         ` : `
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             ${filteredDocVideos.slice(0, docShow).map(item => {
               const avp = item.a28?.avp28 ?? (item.retentionReal ? item.avgRetention : null);
               const tr = item.a28 && item.a28.p28 ? Math.round((item.a28.v28 - item.a28.p28) / item.a28.p28 * 100) : null;
-              const seo = computeVidIqSeoScore(item).total;
+              const ctrV = item.a28?.ctr28 ?? (item.ctrEstimated || !item.ctr ? null : item.ctr);
+              const thumb = sanitizeImageUrl(/^[\w-]{11}$/.test(String(item.id || '')) ? `https://i.ytimg.com/vi/${item.id}/mqdefault.jpg` : (item.thumbUrl || ''));
+              const typeTag = item.type === 'Short' ? ['Short', 'bg-crimson text-white'] : (item.type === 'Live' || item.type === 'Live Stream') ? ['Live', 'bg-amberpro text-white'] : null;
+              let locked = false; try { locked = getVideoFixLock(item).locked; } catch (e) {}
+              const stat = (label, val) => `<div class="min-w-0"><div class="text-[9px] text-muted truncate">${label}</div><div class="text-[11px] font-bold text-ink truncate">${val}</div></div>`;
               return `
-            <div data-select-vid="${item.id}" role="button" tabindex="0" class="video-select-card bento-card p-3 cursor-pointer hover:border-ink transition min-w-0 ${item.id === v.id ? 'ring-2 ring-crimson' : ''}">
-              ${renderThumbnailArt(item, item.applied, false)}
-              <div class="mt-2.5 flex items-start justify-between gap-2">
-                <div class="text-xs font-bold text-ink line-clamp-2 leading-snug min-w-0">${escapeHtml(item.title)}</div>
-                <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-lg ${({ emerald: 'bg-emerald-50 text-emerald-700', blue: 'bg-blue-50 text-blue-700', amber: 'bg-amber-50 text-amber-800', crimson: 'bg-red-50 text-crimson' })[item.health?.tone] || 'bg-stone-100 text-muted'}">${escapeHtml(item.health?.label || '—')}</span>
+            <div data-select-vid="${escapeHtml(item.id)}" role="button" tabindex="0" class="video-select-card bento-card p-2 cursor-pointer hover:border-ink transition min-w-0 flex sm:flex-col gap-2.5 sm:gap-2">
+              <div class="relative w-32 sm:w-full shrink-0 aspect-video rounded-lg overflow-hidden bg-zinc-900">
+                ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" class="w-full h-full object-cover" />` : `<div class="w-full h-full p-2 text-[10px] font-bold text-white line-clamp-3">${escapeHtml(item.title || '')}</div>`}
+                ${typeTag ? `<span class="absolute top-1 left-1 text-[9px] font-bold px-1.5 py-0.5 rounded ${typeTag[1]}">${typeTag[0]}</span>` : ''}
+                ${locked ? `<span class="absolute top-1 right-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/80 text-white">⏳ 14d</span>` : ''}
+                ${item.duration ? `<span class="absolute bottom-1 right-1 text-[9px] font-bold px-1 py-0.5 rounded bg-black/80 text-white font-mono">${escapeHtml(item.duration)}</span>` : ''}
               </div>
-              <div class="mt-2 grid grid-cols-3 gap-1.5 text-center">
-                <div class="min-w-0 rounded-lg bg-stone-100 px-1 py-1"><div class="text-[10px] text-muted truncate">CTR</div><div class="text-xs font-bold text-ink truncate">${item.ctrEstimated || !item.ctr ? '—' : `${item.ctr}%`}</div></div>
-                <div class="min-w-0 rounded-lg bg-stone-100 px-1 py-1"><div class="text-[10px] text-muted truncate">Viewed</div><div class="text-xs font-bold text-ink truncate">${avp != null ? `${avp}%` : '—'}</div></div>
-                <div class="min-w-0 rounded-lg bg-stone-100 px-1 py-1"><div class="text-[10px] text-muted truncate">${item.a28 ? 'Views 28d' : 'Views'}</div><div class="text-xs font-bold text-ink truncate">${item.a28 ? fmtCount(item.a28.v28) : fmtCount(item.views)}${tr != null ? ` <span class="${tr >= 0 ? 'text-emerald-700' : 'text-crimson'}">${tr >= 0 ? '↑' : '↓'}${Math.abs(tr)}%</span>` : ''}</div></div>
-              </div>
-              <div class="mt-2 pt-2 border-t border-warmborder flex items-center justify-between gap-2 text-[10px] font-semibold">
-                <span class="text-muted truncate">SEO ${seo}/100 · ${item.thumbAudit ? `${item.thumbAudit.score >= 78 ? '✅' : '⚠️'} Thumb ${item.thumbAudit.score}` : 'Thumb जाँच बाकी'}</span>
-                <span class="text-crimson shrink-0">X-Ray →</span>
+              <div class="min-w-0 flex-1 flex flex-col gap-1.5 sm:px-0.5 sm:pb-0.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="text-xs font-semibold text-ink line-clamp-2 leading-snug min-w-0">${escapeHtml(item.title)}</div>
+                  <span class="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded-md ${({ emerald: 'bg-emerald-50 text-emerald-700', blue: 'bg-blue-50 text-blue-700', amber: 'bg-amber-50 text-amber-800', crimson: 'bg-red-50 text-crimson' })[item.health?.tone] || 'bg-stone-100 text-muted'}">${escapeHtml(item.health?.label || '—')}</span>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5 mt-auto">
+                  ${stat(item.a28 ? 'Views 28d' : 'Views', `${item.a28 ? fmtCount(item.a28.v28) : fmtCount(item.views)}${tr != null ? ` <span class="${tr >= 0 ? 'text-emerald-700' : 'text-crimson'}">${tr >= 0 ? '↑' : '↓'}${Math.abs(tr)}%</span>` : ''}`)}
+                  ${stat('CTR', ctrV != null ? `${ctrV}%` : '—')}
+                  ${stat('Viewed', avp != null ? `${avp}%` : '—')}
+                </div>
               </div>
             </div>`;
             }).join('')}
           </div>
           ${filteredDocVideos.length > docShow ? `<button id="docShowMoreBtn" class="w-full py-2.5 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink">और दिखाएँ (${filteredDocVideos.length - docShow} बाकी)</button>` : ''}
         `}
-      </div>
-
-      <div id="doctorDeepXrayCard" class="lg:col-span-5 xl:col-span-4 min-w-0 lg:sticky lg:top-3 bento-card p-4 space-y-3">
-        <div class="flex items-start gap-3">
-          ${v.thumbUrl ? `<img src="${escapeHtml(sanitizeImageUrl(v.thumbUrl) || '')}" alt="" class="w-24 sm:w-28 aspect-video object-cover rounded-lg border border-warmborder shrink-0" loading="lazy" />` : ''}
-          <div class="min-w-0 flex-1">
-            <div class="text-[10px] font-bold uppercase tracking-wider text-crimson">X-Ray</div>
-            <h2 class="text-sm font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(v.title)}</h2>
-            <div class="text-[10px] text-muted mt-0.5">${escapeHtml(vType)}${vDate ? ` · ${escapeHtml(vDate)}` : ''} · ${fmtCount(v.views)} views</div>
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <button id="runDoctorAiBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 inline-flex items-center justify-center gap-1.5">
-            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> AI X-Ray
-          </button>
-          ${vidUrl ? `<a href="${vidUrl}" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink inline-flex items-center justify-center gap-1.5"><i data-lucide="external-link" class="w-3.5 h-3.5"></i> YouTube</a>` : `<span></span>`}
-        </div>
-        <div class="relative h-48 sm:h-56 w-full">
-          <canvas id="doctorRetentionCanvas"></canvas>
-        </div>
-        <div id="doctorAiOutput" class="rounded-xl bg-[#F7F6F2] border border-warmborder p-3.5 text-xs leading-relaxed space-y-2">
-          ${renderDoctorDiagnosisHtml(v, healthCtx)}
-        </div>
-      </div>
     </div>
     <!-- TOPIC-WISE PLAYLIST ORGANIZER -->
     <div class="bento-card p-4 sm:p-5 space-y-3.5">

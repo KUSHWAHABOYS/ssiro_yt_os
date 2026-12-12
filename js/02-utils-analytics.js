@@ -636,8 +636,9 @@ async function refreshVideoHealthAnalytics({ force = false } = {}) {
 }
 
 let __impactTrackRunning = false;
+// Tracks real numbers only. state.impactTrackLog records exactly what the last run did (so the screen never shows a fake "running" state).
 async function autoTrackFixImpacts({ force = false } = {}) {
-  if (__impactTrackRunning) return { ran: false };
+  if (__impactTrackRunning) return { ran: false, busy: true };
   const recs = Object.values(state.fixHistory || {}).filter(r => r?.liveVerified === true && r.videoId && !/^(vid_|studio_|custom)/.test(r.videoId));
   const active = recs.filter(r => {
     const d = (Date.now() - new Date(r.fixedAt).getTime()) / 86400000;
@@ -646,10 +647,12 @@ async function autoTrackFixImpacts({ force = false } = {}) {
   });
   if (!active.length) return { ran: false, count: 0 };
   if (!force && state.lastImpactTrackAt && Date.now() - state.lastImpactTrackAt < 20 * 3600000) return { ran: false };
-  if (!state.oauth?.accessToken && !state.oauth?.ytApiKey) return { ran: false };
+  if (!state.oauth?.accessToken && !state.oauth?.ytApiKey && !state.oauth?.refreshToken) return { ran: false, noAuth: true };
   __impactTrackRunning = true;
-  let tracked = 0, errors = 0;
+  let tracked = 0, errors = 0, snapOk = 0, lastError = '';
   try {
+    // An expired Google token is renewed first, so Analytics is not skipped silently.
+    if (!analyticsTokenReady() && state.oauth?.refreshToken && typeof ensureFreshToken === 'function') { try { await ensureFreshToken(); } catch (e) {} }
     // 1) Cumulative views/likes snapshot (Data API — cheap, works without Analytics)
     const ids = active.map(r => r.videoId);
     const today = dayStr(Date.now());
@@ -665,23 +668,30 @@ async function autoTrackFixImpacts({ force = false } = {}) {
           const idx = snaps.findIndex(s => s.date === today);
           if (idx >= 0) snaps[idx] = { date: today, views, likes }; else snaps.push({ date: today, views, likes });
           rec.dailySnapshots = snaps.slice(-20);
+          rec.lastCheckedAt = new Date().toISOString();
+          snapOk++;
           const lv = state.videos.find(x => x.id === it.id);
           if (lv) { lv.views = views; lv.likes = likes; }
         });
-      } catch (e) { errors++; }
+      } catch (e) { errors++; lastError = String(e.message || e).slice(0, 140); }
     }
     // 2) Real per-day Analytics: before vs after
-    if (analyticsTokenReady()) {
+    const useAnalytics = analyticsTokenReady();
+    if (useAnalytics) {
       for (const r of active) {
-        try { await trackFixImpact(r, state.videos.find(x => x.id === r.videoId)); tracked++; }
-        catch (e) { if (e.message === 'auth') break; r.impactError = String(e.message || e).slice(0, 140); errors++; }
+        try { const got = await trackFixImpact(r, state.videos.find(x => x.id === r.videoId)); if (got) tracked++; }
+        catch (e) {
+          if (e.message === 'auth') { errors++; lastError = 'Google login expired — दोबारा login करें'; break; }
+          r.impactError = String(e.message || e).slice(0, 140); lastError = r.impactError; errors++;
+        }
       }
     }
-    state.lastImpactTrackAt = Date.now();
+    state.impactTrackLog = { at: Date.now(), mode: useAnalytics && tracked ? 'analytics' : 'snapshot', checked: active.length, tracked, snapOk, errors, lastError };
+    if (snapOk || tracked) state.lastImpactTrackAt = Date.now(); // only a run that really got numbers counts as "updated"
     state.videos = hydrateVideosWithFixHistory(state.videos);
     saveState();
   } finally { __impactTrackRunning = false; }
-  return { ran: true, count: active.length, tracked, errors };
+  return { ran: true, count: active.length, tracked, snapOk, errors, lastError };
 }
 // Background: once a day after the token is ready — never blocks the UI.
 async function runBackgroundTracking({ force = false } = {}) {

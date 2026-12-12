@@ -285,6 +285,7 @@ let state = {
   fixHistory: {},
   videoStats: {},
   lastImpactTrackAt: 0,
+  impactTrackLog: null,
   brandKit: null,
   refNiches: [],
   refDismissed: [],
@@ -839,6 +840,7 @@ function applySavedStateObj(saved) {
   }
   if (saved.videoStats && typeof saved.videoStats === 'object') state.videoStats = saved.videoStats;
   if (saved.lastImpactTrackAt) state.lastImpactTrackAt = Number(saved.lastImpactTrackAt) || 0;
+  if (saved.impactTrackLog && typeof saved.impactTrackLog === 'object') state.impactTrackLog = saved.impactTrackLog;
   if (saved.brandKit && typeof saved.brandKit === 'object') state.brandKit = saved.brandKit;
   if (Array.isArray(saved.refNiches)) state.refNiches = saved.refNiches;
   if (Array.isArray(saved.refDismissed)) state.refDismissed = saved.refDismissed;
@@ -1377,6 +1379,7 @@ function saveState() {
     fixHistory: state.fixHistory || {},
     videoStats: state.videoStats || {},
     lastImpactTrackAt: state.lastImpactTrackAt || 0,
+    impactTrackLog: state.impactTrackLog || null,
     brandKit: state.brandKit || null,
     refNiches: state.refNiches || [],
     refDismissed: (state.refDismissed || []).slice(-600),

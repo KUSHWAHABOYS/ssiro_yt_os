@@ -227,6 +227,7 @@ function bindViewEvents() {
       const [vidId, tabId] = String(el.getAttribute('data-select-vid-tab') || '').split('|');
       if (vidId) state.selectedVideoId = vidId;
       if (tabId) state.activeTab = tabId;
+      if (tabId === 'doctor' && vidId) window.__ssiroOpenDoctorFor = vidId;
       renderAll();
     });
   });
@@ -329,7 +330,7 @@ function bindViewEvents() {
       if (id && state.fixHistory?.[id]) {
         state.fixHistory[id].archived = !state.fixHistory[id].archived;
         saveState();
-        showToast(state.fixHistory[id].archived ? 'Archived to Completed!' : 'Moved back to Active 14d!');
+        showToast(state.fixHistory[id].archived ? 'Archive में रखा' : 'वापस लिस्ट में');
         renderAll();
       }
     });
@@ -338,6 +339,7 @@ function bindViewEvents() {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-impact-delete');
       if (!id || !state.fixHistory?.[id]) return;
+      if (!window.confirm('यह रिकॉर्ड हटाएँ? वीडियो फिर से Fix queue में जाँचा जाएगा।')) return;
       delete state.fixHistory[id];
       const vidObj = state.videos.find(x => x.id === id);
       if (vidObj) vidObj.applied = false;
@@ -345,10 +347,11 @@ function bindViewEvents() {
       const chVid = ch?.videos?.find(x => x.id === id);
       if (chVid) chVid.applied = false;
       saveState();
-      showToast('Record deleted from Impact & Fixed!');
+      showToast('रिकॉर्ड हटाया');
       renderAll();
     });
   });
+  document.getElementById('impactConnectBtn')?.addEventListener('click', () => { if (state.oauth.clientId) triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: true, keepCurrentTab: true }); else openChannelConnectModal(); });
   const impBtn = document.getElementById('impactSyncAndAnalyzeBtn');
   if (impBtn) impBtn.addEventListener('click', () => withButtonLoading(impBtn, 'Updating...', runImpactLedgerAnalysis));
   document.querySelectorAll('.impact-recheck-btn').forEach(btn => {
@@ -467,19 +470,15 @@ function bindViewEvents() {
   document.querySelectorAll('.video-select-card').forEach(card => {
     card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); card.click(); } });
     card.addEventListener('click', () => {
-      const vidId = card.getAttribute('data-select-vid');
-      state.selectedVideoId = vidId;
-      const picked = state.videos.find(x => x.id === vidId) || v;
-      const y = window.scrollY;
-      renderAll();
-      window.scrollTo(0, y);
-      if (state.activeTab === 'doctor' && window.innerWidth < 1024) document.getElementById('doctorDeepXrayCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); // on PC the X-Ray panel stays beside the list
-      openVideoStatusModal(picked);
+      const picked = state.videos.find(x => x.id === card.getAttribute('data-select-vid'));
+      if (picked) openDoctorVideoModal(picked);
     });
   });
-  if (document.getElementById('doctorRetentionCanvas')) {
-    renderRetentionChart('doctorRetentionCanvas', v);
-    ensureVideoRealRetentionCurve(v, 'doctorRetentionCanvas');
+  // Coming from another screen with a chosen video (e.g. Command Home → Doctor): open its X-Ray sheet once.
+  if (state.activeTab === 'doctor' && window.__ssiroOpenDoctorFor) {
+    const want = state.videos.find(x => x.id === window.__ssiroOpenDoctorFor);
+    window.__ssiroOpenDoctorFor = '';
+    if (want) setTimeout(() => openDoctorVideoModal(want), 60);
   }
 
   const parseCsvRow = (line) => {
@@ -539,27 +538,6 @@ function bindViewEvents() {
     };
     reader.readAsText(file);
   });
-
-  const docAiBtn = document.getElementById('runDoctorAiBtn');
-  if (docAiBtn) docAiBtn.addEventListener('click', () => withButtonLoading(docAiBtn, 'Analyzing...', async () => {
-    const h = v.health || {};
-    const res = await runMasterAI({
-      taskType: 'reasoning',
-      maxTokens: 700,
-      systemPrompt: 'You are a YouTube growth doctor for a Hindi history/research channel. Use ONLY the real metrics given — never invent numbers. In Hindi, give 3 short bullets: (1) where the video loses (discovery/impressions, click/CTR, or watch/retention) with the number, (2) the single best fix, (3) what NOT to change. If the video is growing or stable, say clearly that it should not be touched. No markdown asterisks.',
-      userPrompt: `Title: ${v.title}\nType: ${v.type}, published ${String(v.publishedAt || '').slice(0, 10)}\nStatus: ${h.label || '-'}\nMetrics: ${doctorMetricsLine(v)}\nChannel medians: ${JSON.stringify(buildHealthContext(state.videos)[healthGroup(v)] || {})}\nRule findings: ${(h.reasons || []).join(' | ')}`,
-      demoFallbackFn: () => (h.reasons || ['पर्याप्त data नहीं']).map(r => `• ${r}`).join('\n')
-    });
-    const out = document.getElementById('doctorAiOutput');
-    if (!aiOk(res)) {
-      const why = getActiveProviders().length ? 'AI अभी व्यस्त था — थोड़ी देर बाद दोबारा दबाएँ (ऊपर नियम वाली जाँच सही है)' : 'No AI key — add in AI Pool';
-      if (out) out.innerHTML = `${renderDoctorDiagnosisHtml(v)}<div class="mt-2 text-[10px] text-muted">${why}</div>`;
-      out?.querySelectorAll('.dash-fix-now-btn').forEach(b => b.addEventListener('click', () => openFixReviewModal(b.getAttribute('data-dash-fix-now'))));
-      return;
-    }
-    if (out) out.innerHTML = `${renderDoctorDiagnosisHtml(v)}<div class="mt-2 pt-2 border-t border-warmborder"><div class="text-[10px] font-bold text-crimson mb-1">${escapeHtml(res.providerUsed)}</div><div class="text-ink">${formatAiRichHtml(res.text)}</div></div>`;
-    out?.querySelectorAll('.dash-fix-now-btn').forEach(b => b.addEventListener('click', () => openFixReviewModal(b.getAttribute('data-dash-fix-now'))));
-  }));
 
   const genPlBtn = document.getElementById('genPlaylistClustersBtn');
   if (genPlBtn) genPlBtn.addEventListener('click', () => withButtonLoading(genPlBtn, 'Grouping...', async () => {
