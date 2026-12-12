@@ -257,6 +257,8 @@ function cmxHoldReason(t, mode) {
   if (CMX_AI_Q.test(txt) || t.asksBot) return 'पूछ रहे हैं कि जवाब AI/ऑटो है: यह जवाब आप खुद दें';
   if (t.category === 'abuse' || t.kind === 'abuse' || LIVE_ABUSE.test(txt)) return 'गाली या अपमान: आप देखें';
   if (CMX_LINK.test(txt) || CMX_LINK.test(reply)) return 'लिंक वाली बात: आप देखें';
+  const normR = reply.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  if (normR.length > 12 && (cb().recentReplies || []).some(r => r.t === normR && Date.now() - r.at < 3 * 86400000)) return 'यही जवाब हाल में दिया जा चुका (दोहराव स्पैम लगता है): आप देखें';
   if (CMX_LEGAL.test(txt)) return 'कानूनी, रिपोर्ट या धमकी की बात';
   if (CMX_PERSONAL.test(txt)) return 'निजी जानकारी या संपर्क की बात';
   if (CMX_MONEY.test(txt) || CMX_MONEY.test(reply)) return 'पैसे की बात';
@@ -297,6 +299,7 @@ async function cmxQueueTick() {
     if (res) {
       t.autoReplied = { at: Date.now(), replyId: typeof res === 'string' ? res : '', text: t.lastCreatorReply };
       b.postTimes = [...(b.postTimes || []), Date.now()].slice(-60);
+      b.recentReplies = [...(b.recentReplies || []).filter(r => Date.now() - r.at < 3 * 86400000), { t: String(job.text || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim(), at: Date.now() }].slice(-200);
       saveState(); cmxSave(job.chId);
       if (job.chId === cmxActiveCh() && state.activeTab === 'comments') cmxRefresh();
     } else { t.hold = 'पोस्ट नहीं हो पाया: आप देखें'; cmxSave(job.chId); }

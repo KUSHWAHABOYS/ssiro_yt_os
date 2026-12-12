@@ -929,6 +929,24 @@ function channelKitFor(chId = state.selectedChannel) {
   if (saved && saved.confirmed) return saved;
   return discoverChannelKit(chId);
 }
+// Weekly: a link that newly shows up on the channel itself (About, or repeated in its own videos) is added to
+// the saved kit, so later footers carry it. Links he deleted are never added back. Returns the lines added.
+function refreshChannelKitLinks(chId, { force = false } = {}) {
+  const saved = state.channelKits?.[chId];
+  if (!saved || !saved.confirmed) return [];
+  if (!force && saved.checkedAt && Date.now() - saved.checkedAt < 7 * 86400000) return [];
+  saved.checkedAt = Date.now();
+  const keyOf = (l) => formatChannelLinkLine(l, 'social')?.key;
+  const have = new Set(String(saved.socialLinks || '').split('\n').map(keyOf).filter(Boolean));
+  const removed = new Set(saved.removedKeys || []);
+  const fresh = String(discoverChannelKit(chId).socialLinks || '').split('\n').filter(l => { const k = keyOf(l); return k && !have.has(k) && !removed.has(k); });
+  if (!fresh.length) return [];
+  saved.socialLinks = normalizeKitBlock([saved.socialLinks, ...fresh].filter(Boolean).join('\n'), 'social', 10);
+  saved.added = [...(saved.added || []).filter(a => Date.now() - a.at < 30 * 86400000), ...fresh.map(line => ({ line, at: Date.now() }))].slice(-10);
+  if (typeof addLog === 'function') addLog('Channel Kit', `नया लिंक जुड़ा: ${fresh.join(', ').slice(0, 120)}`, 'emerald');
+  return fresh;
+}
+
 // Kept for older callers: the selected channel's kit.
 function extractChannelDescriptionKit(chId = state.selectedChannel) { return channelKitFor(chId); }
 
@@ -943,6 +961,52 @@ function metaLockTake(videoId, by) {
 }
 function metaLockFree(videoId) { delete META_LOCKS[videoId]; }
 
+// Policy check before any title/description/tags write (YouTube spam, deceptive practices and metadata policy).
+// Returns { ok, issues }. A write that fails is not sent.
+const POLICY_STOP = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'you', 'your', 'what', 'why', 'how', 'who', 'are', 'was', 'full', 'video', 'part', 'live', 'debate', 'truth', 'real', 'big', 'new', 'हैं', 'है', 'का', 'की', 'के', 'में', 'से', 'को', 'पर', 'और', 'यह', 'वह', 'ये', 'वो', 'नहीं', 'क्या', 'कैसे', 'क्यों', 'कौन', 'किस', 'इस', 'उस', 'एक', 'भी', 'तो', 'था', 'थे', 'थी', 'सच', 'पूरा', 'पूरी', 'सबसे', 'बड़ा', 'बड़ी', 'असली', 'नकली', 'बहस', 'डिबेट', 'लाइव', 'वीडियो', 'जवाब', 'सवाल', 'खुलासा', 'होगा', 'गया', 'गई', 'दिया', 'किया', 'करो', 'देखो', 'अब', 'आज']);
+function metaPolicyCheck({ title = '', description = '', tags = [], oldTitle = '', oldDesc = '', transcript = '', otherTitles = [] } = {}) {
+  const issues = [];
+  const t = String(title || '').trim();
+  const words = (x) => String(x || '').toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu) || [];
+  if (!t) issues.push('टाइटल खाली है');
+  if (t.length > 100) issues.push('टाइटल 100 अक्षर से लंबा');
+  const latin = t.replace(/[^A-Za-z]/g, '');
+  if (latin.length >= 12 && latin.replace(/[^A-Z]/g, '').length / latin.length > 0.7) issues.push('टाइटल में ज़्यादातर CAPITAL अक्षर (क्लिकबेट जैसा)');
+  if (/[!?]{3,}/.test(t)) issues.push('टाइटल में !!! या ??? जैसे निशान');
+  if ((t.match(/\p{Extended_Pictographic}/gu) || []).length > 2) issues.push('टाइटल में बहुत इमोजी');
+  const src = new Set(words(`${oldTitle} ${oldDesc} ${transcript}`));
+  if (src.size > 25) {
+    const isLat = (w) => /^[a-z0-9]+$/.test(w);
+    const latN = [...src].filter(isLat).length, devN = src.size - latN;
+    // compare only words in a script the source itself uses (a Hindi transcript can't confirm an English word)
+    const tw = [...new Set(words(t))].filter(w => !POLICY_STOP.has(w) && !/^\d+$/.test(w) && (isLat(w) ? latN >= 15 : devN >= 15));
+    const miss = tw.filter(w => ![...src].some(s => s === w || (w.length >= 5 && (s.startsWith(w.slice(0, -1)) || w.startsWith(s.slice(0, -1)) && s.length >= 4))));
+    if (tw.length >= 3 && miss.length / tw.length > 0.6) issues.push(`टाइटल की बातें वीडियो में नहीं मिलीं (भ्रामक हो सकता है): ${miss.slice(0, 4).join(', ')}`);
+  }
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  if (t && norm(t) !== norm(oldTitle) && (otherTitles || []).some(x => norm(x) === norm(t))) issues.push('यही टाइटल चैनल के दूसरे वीडियो पर भी है');
+  const tg = (tags || []).map(x => String(x || '').trim()).filter(Boolean);
+  const tagLen = tg.reduce((a, x) => a + x.length + (x.includes(' ') ? 2 : 0), 0) + Math.max(0, tg.length - 1);
+  if (tagLen > 500) issues.push('टैग 500 अक्षर से ज़्यादा');
+  if (new Set(tg.map(x => x.toLowerCase())).size < tg.length) issues.push('एक ही टैग दो बार');
+  if (tg.length >= 8) {
+    const wc = new Map(); tg.forEach(x => new Set(words(x)).forEach(w => { if (!POLICY_STOP.has(w)) wc.set(w, (wc.get(w) || 0) + 1); }));
+    const top = Math.max(0, ...wc.values());
+    if (top >= 8 && top / tg.length > 0.75) issues.push('लगभग हर टैग में एक ही शब्द (टैग स्टफ़िंग)');
+  }
+  const d = String(description || '');
+  if (d.length > 5000) issues.push('डिस्क्रिप्शन 5000 अक्षर से लंबा');
+  const hashCount = (d.match(/(^|\s)#[\p{L}\p{M}\p{N}_]+/gu) || []).length;
+  if (hashCount > 15) issues.push(`डिस्क्रिप्शन में ${hashCount} हैशटैग (15 से ज़्यादा हों तो YouTube सब हटा देता है)`);
+  const lineSeen = new Map();
+  d.split('\n').map(l => l.trim()).filter(l => l.length >= 25 && !/https?:\/\//.test(l)).forEach(l => lineSeen.set(l, (lineSeen.get(l) || 0) + 1));
+  if ([...lineSeen.values()].some(n => n >= 2)) issues.push('डिस्क्रिप्शन में एक ही लाइन दोहराई गई');
+  if (d.split('\n').some(l => (l.match(/,/g) || []).length >= 15 && l.length < 400)) issues.push('डिस्क्रिप्शन में कीवर्ड की लंबी सूची (कीवर्ड भराव)');
+  const dw = words(d).filter(w => !POLICY_STOP.has(w));
+  if (dw.length > 60) { const c = new Map(); dw.forEach(w => c.set(w, (c.get(w) || 0) + 1)); const [w, n] = [...c.entries()].sort((a, b) => b[1] - a[1])[0]; if (n > 18 && n / dw.length > 0.07) issues.push(`डिस्क्रिप्शन में "${w}" ${n} बार (कीवर्ड भराव)`); }
+  return { ok: !issues.length, issues };
+}
+
 // One Channel Kit editor for every screen (SEO, Upload Autopilot): saves per channel.
 function channelKitEditorHtml(chId = state.selectedChannel) {
   const kit = channelKitFor(chId);
@@ -956,6 +1020,10 @@ function channelKitEditorHtml(chId = state.selectedChannel) {
       <div class="text-[10px] text-muted">सिर्फ़ यही चैनल दिखेंगे। कोई और चैनल दिखाना हो तो एक लाइन में नाम: लिंक लिखें।</div></div>
     <div><label class="text-[10px] font-bold uppercase text-muted block mb-1">वेबसाइट, सोशल, सपोर्ट</label>
       <textarea data-kit-field="socialLinks" rows="3" placeholder="Instagram: https://...&#10;Website: https://..." class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${e(kit.socialLinks)}</textarea></div>
+    ${(kit.added || []).filter(a => Date.now() - a.at < 14 * 86400000).length ? `<div class="text-[10px] text-emerald-800 font-semibold">🆕 चैनल पर नया लिंक मिला और जोड़ा: ${kit.added.filter(a => Date.now() - a.at < 14 * 86400000).map(a => e(a.line)).join(' · ')} (ग़लत हो तो मिटाकर सेव करें)</div>` : ''}
+    <div><label class="text-[10px] font-bold uppercase text-muted block mb-1">प्रमोशन (वैकल्पिक)</label>
+      <textarea data-kit-field="promoText" rows="2" placeholder="जैसे: हमारा नया चैनल देखें — Name: https://www.youtube.com/@handle" class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${e(kit.promoText)}</textarea>
+      <label class="flex items-center gap-1.5 text-[10px] mt-1"><input type="checkbox" data-kit-field="promoOn" ${kit.promoOn ? 'checked' : ''}> हर वीडियो में जोड़ें <span class="text-muted">(बंद हो तो सिर्फ़ उन वीडियो में जहाँ आप टिक करें)</span></label></div>
     <div><label class="text-[10px] font-bold uppercase text-muted block mb-1">Disclaimer</label>
       <textarea data-kit-field="disclaimer" rows="2" class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${e(kit.disclaimer)}</textarea></div>
     <div class="flex gap-1.5"><button type="button" data-kit-save="${e(chId)}" class="px-3.5 py-1.5 rounded-full bg-crimson text-white text-[11px] font-bold">सेव</button>
@@ -971,7 +1039,17 @@ if (typeof document !== 'undefined' && !window.__kitBound) {
     const chId = sv.getAttribute('data-kit-save'), box = sv.closest('[data-kit-box]');
     const val = (k) => box?.querySelector(`[data-kit-field="${k}"]`)?.value || '';
     if (!state.channelKits || typeof state.channelKits !== 'object') state.channelKits = {};
-    state.channelKits[chId] = { socialLinks: normalizeKitBlock(val('socialLinks'), 'social', 10), otherChannels: normalizeKitBlock(val('otherChannels'), 'channel', 6), disclaimer: val('disclaimer').trim(), confirmed: true, at: Date.now() };
+    const prev = state.channelKits[chId] || {};
+    const socialLinks = normalizeKitBlock(val('socialLinks'), 'social', 10);
+    // links found on the channel that he deleted stay out of the weekly re-check
+    const keyOf = (l) => formatChannelLinkLine(l, 'social')?.key;
+    const keep = new Set(socialLinks.split('\n').map(keyOf).filter(Boolean));
+    const removed = new Set(prev.removedKeys || []);
+    String(discoverChannelKit(chId).socialLinks || '').split('\n').map(keyOf).filter(k => k && !keep.has(k)).forEach(k => removed.add(k));
+    keep.forEach(k => removed.delete(k));
+    state.channelKits[chId] = { socialLinks, otherChannels: normalizeKitBlock(val('otherChannels'), 'channel', 6), disclaimer: val('disclaimer').trim(),
+      promoText: val('promoText').trim().slice(0, 600), promoOn: Boolean(box?.querySelector('[data-kit-field="promoOn"]')?.checked),
+      removedKeys: [...removed].slice(0, 40), checkedAt: Date.now(), confirmed: true, at: Date.now() };
     saveState(); renderAll(); showToast('✅ इस चैनल के लिंक सेव हुए');
   });
 }
@@ -983,7 +1061,7 @@ Copyright Disclaimer under Section 107 of the Copyright Act 1976: Allowance is m
 const SUPPORT_LINK_RE = /paypal\.(me|com)|ko-fi\.com|buymeacoffee\.com|razorpay\.(me|com)|instamojo\.com|upi:\/\//i;
 const SOCIAL_HOST_RE = /(instagram\.com|facebook\.com|fb\.com|x\.com|twitter\.com|t\.me|telegram\.|whatsapp\.com|wa\.me|threads\.net|linkedin\.com|patreon\.com)/i;
 
-function getChannelLinkBlocks(chId = state.selectedChannel) {
+function getChannelLinkBlocks(chId = state.selectedChannel, { promo } = {}) {
   const kit = channelKitFor(chId);
   const seen = new Set();
   const take = (rawLines, kind) => {
@@ -1003,7 +1081,11 @@ function getChannelLinkBlocks(chId = state.selectedChannel) {
   const socials = take(userSocial.filter(l => !SUPPORT_LINK_RE.test(l)), 'social');
   const disclaimer = String(kit.disclaimer || '').trim() || DEFAULT_DESC_DISCLAIMER;
   const hasSite = socials.some(x => !SOCIAL_HOST_RE.test(x.url));
+  const promoOn = (promo === undefined || promo === null) ? Boolean(kit.promoOn) : Boolean(promo);
+  const promoText = promoOn ? String(kit.promoText || '').trim() : '';
+  if (promoText) (promoText.match(/https?:\/\/[^\s)>\]]+/gi) || []).forEach(u => seen.add(canonicalizeUrlKey(u.replace(/[.,;!?]+$/, ''))));
   const blocks = [
+    promoText && `📣 Also Watch:\n${promoText}`,
     channels.length && `📺 Subscribe to Our Official Channel${channels.length > 1 ? 's' : ''}:\n${channels.map(x => x.line).join('\n')}`,
     socials.length && `🌐 ${hasSite ? 'Official Website & Social Media' : 'Social Media'}:\n${socials.map(x => x.line).join('\n')}`,
     support.length && `🤝 Support Our Independent Research:\n${support.map(x => x.line).join('\n')}`
@@ -1013,11 +1095,11 @@ function getChannelLinkBlocks(chId = state.selectedChannel) {
 
 // Puts the channel link blocks in exactly once (replacing whatever the AI wrote for them),
 // keeps genuine source links from the old description, and keeps hashtags at the very bottom.
-function mergeChannelKitIntoDescription(aiDesc, origDesc = '', chId = state.selectedChannel) {
+function mergeChannelKitIntoDescription(aiDesc, origDesc = '', chId = state.selectedChannel, { promo } = {}) {
   let out = String(aiDesc || '').replace(/\*{2,}/g, '').replace(/\r\n/g, '\n').trim();
   if (!out) return out;
-  const kb = getChannelLinkBlocks(chId);
-  const blockHead = /^(📺\s*Subscribe to Our Official Channels?:|🌐\s*(Official Website & )?Social Media:|🤝\s*Support Our Independent Research:|📌\s*Referenced Links:)/i;
+  const kb = getChannelLinkBlocks(chId, { promo });
+  const blockHead = /^(📣\s*Also Watch:|📺\s*Subscribe to Our Official Channels?:|🌐\s*(Official Website & )?Social Media:|🤝\s*Support Our Independent Research:|📌\s*Referenced Links:)/i;
   const urlKey = (ln) => { const m = ln.match(/https?:\/\/[^\s)>\]]+/i); return m ? canonicalizeUrlKey(m[0].replace(/[.,;!?]+$/, '')) : ''; };
   // 1. drop AI-written link blocks and stray copies of channel links
   const kept = [];

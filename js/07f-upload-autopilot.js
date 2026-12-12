@@ -328,7 +328,7 @@ function uapFullDescription(chId, it) {
   const tagsLine = (d.hashtags || []).slice(0, 3).join(' ');
   const raw = [d.body, tagsLine].filter(x => String(x || '').trim()).join('\n\n');
   let out = '';
-  try { out = typeof mergeChannelKitIntoDescription === 'function' ? mergeChannelKitIntoDescription(raw, it.description || '', chId) : ''; } catch (e) { out = ''; }
+  try { out = typeof mergeChannelKitIntoDescription === 'function' ? mergeChannelKitIntoDescription(raw, it.description || '', chId, { promo: it.promo }) : ''; } catch (e) { out = ''; }
   if (!out) out = [d.body, uapFooter(chId), tagsLine].filter(x => String(x || '').trim()).join('\n\n');
   return uapNoAngle(out).slice(0, 4900);
 }
@@ -507,6 +507,12 @@ async function uapApplyMetaInner(chId, it, { auto = false, allowPublic = false }
   if (v.status?.privacyStatus === 'public' && auto && !(allowPublic && it.isFix)) throw new Error('पब्लिक वीडियो — अपने-आप नहीं बदलेंगे');
   const before = { title: v.snippet.title, description: v.snippet.description || '', tags: v.snippet.tags || [], categoryId: v.snippet.categoryId, defaultLanguage: v.snippet.defaultLanguage || '', defaultAudioLanguage: v.snippet.defaultAudioLanguage || '' };
   const snip = { title: uapNoAngle(d.title).slice(0, 100), description: uapFullDescription(chId, it), tags: d.tags || [], categoryId: v.snippet.categoryId || '27' };
+  if (typeof metaPolicyCheck === 'function') {
+    const ch = uapChannel(chId);
+    const pc = metaPolicyCheck({ title: snip.title, description: snip.description, tags: snip.tags, oldTitle: before.title, oldDesc: before.description, transcript: it.transcript || it.trSnippet || '', otherTitles: (ch?.videos || []).filter(x => x.id !== it.id).map(x => x.title) });
+    it.policy = pc.issues;
+    if (!pc.ok) { if (it.isFix) it.fixState = 'review'; throw Object.assign(new Error(`YouTube पॉलिसी जाँच में रुका: ${pc.issues.join(' · ')}`), { code: 'policy' }); }
+  }
   snip.defaultLanguage = v.snippet.defaultLanguage || 'hi';
   snip.defaultAudioLanguage = v.snippet.defaultAudioLanguage || 'hi';
   const res = await uapApi(chId, 'PUT', 'videos', { params: { part: 'snippet' }, body: { id: it.id, snippet: snip }, cost: UAP_COST.update, auto });
@@ -535,6 +541,9 @@ async function uapSetThumb(chId, it, { auto = false } = {}) {
 }
 function uapAfterFix(chId, it, before) {
   it.fixState = 'done'; it.fixedAt = Date.now();
+  const cc = uapCh(chId), today = uapIstDay();
+  if (!cc.fixDay || cc.fixDay.day !== today) cc.fixDay = { day: today, n: 0 };
+  cc.fixDay.n++;
   const lists = [chId === state.selectedChannel ? state.videos : null, uapChannel(chId)?.videos].filter(Array.isArray);
   lists.forEach(list => {
     const v = list.find(x => x.id === it.id); if (!v) return;
@@ -633,8 +642,22 @@ function uapFixCandidates(chId) {
   const recent = new Set(c.log.filter(e => e.kind === 'meta' && Date.now() - e.at < 45 * 86400000).map(e => e.videoId)); // no title churn
   const rank = { dead: 0, slowing: 1 };
   const vpd = (v) => (Number(v.views) || 0) / Math.max(1, (Date.now() - new Date(v.publishedAt || Date.now()).getTime()) / 86400000);
-  return q.filter(v => v.id && !c.items[v.id] && !c.fixItems[v.id] && !recent.has(v.id) && v.health?.code !== 'growing' && v.health?.code !== 'new')
+  const ok = c.okMarks || {};
+  return q.filter(v => v.id && !c.items[v.id] && !c.fixItems[v.id] && !recent.has(v.id) && !(ok[v.id] && Date.now() - ok[v.id] < 60 * 86400000) && v.health?.code !== 'growing' && v.health?.code !== 'new')
     .sort((a, b) => ((rank[a.health?.code] ?? 2) - (rank[b.health?.code] ?? 2)) || (vpd(a) - vpd(b)));
+}
+// Is anything actually weak? Title, description, tags, footer links and (for long videos) the thumbnail.
+function uapFixGaps(chId, it) {
+  const aud = typeof auditSeoMetadata === 'function' ? auditSeoMetadata(it.title, it.description, it.tags) : { titleScore: 0, descPassed: false, tagsScore: 0 };
+  const gaps = [];
+  if (aud.titleScore < 80) gaps.push('टाइटल');
+  if (!aud.descPassed) gaps.push('डिस्क्रिप्शन');
+  if (aud.tagsScore < 80 || (it.tags || []).length < 8) gaps.push('टैग');
+  if (uapKitOk(chId) && typeof mergeChannelKitIntoDescription === 'function') {
+    const n = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+    try { if (n(mergeChannelKitIntoDescription(it.description, it.description, chId)) !== n(it.description)) gaps.push('लिंक/फ़ुटर'); } catch (e) {}
+  }
+  return { aud, gaps };
 }
 async function uapFixOne(chId, v, { auto = false } = {}) {
   const c = uapCh(chId);
@@ -647,43 +670,110 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
     thumbUrl: v.thumbUrl || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, thumbHi: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`
   };
   it.fixState = 'run';
-  let tr = '';
-  try { if (uapCanSpend(260, auto)) tr = await uapTranscript(chId, it, { auto }); } catch (e) { if (e.code === 'nologin') throw e; }
-  it.transcript = tr || `(No transcript.) Title: ${it.title}\nDescription: ${it.description}`;
-  await uapWriteSeo(chId, it, { fix: true });
-  it.transcript = '';
-  if (typeof auditSeoMetadata === 'function' && it.draft) {
-    const aud = auditSeoMetadata(it.title, it.description, it.tags);
-    if (aud.titleScore >= 80) { it.draft.title = it.title.slice(0, 100); it.draft.keepTitle = true; }
-    if (aud.tagsScore >= 80 && (it.tags || []).length >= 8) it.draft.tags = [...it.tags];
-    if (aud.descPassed) it.draft.body = String(it.description || '').replace(/(\n\s*#[^\s#]+(\s+#[^\s#]+)*\s*)+$/, '').trim(); // keep his text; only the link block is rebuilt
-    it.draft.weak = [aud.titleScore < 80 && 'टाइटल', !aud.descPassed && 'डिस्क्रिप्शन', (aud.tagsScore < 80 || (it.tags || []).length < 8) && 'टैग'].filter(Boolean);
+  const PG = window.SSIRO_Progress;
+  const job = PG ? PG.begin(`वीडियो फ़िक्स: ${String(it.title).slice(0, 34)}`) : null;
+  try {
+    // 1. audit first: a video that is fine on every angle is left alone
+    job?.step('जाँच रहा है कि वीडियो में कहाँ कमी है', 0, 20);
+    const { aud, gaps } = uapFixGaps(chId, it);
+    if (it.kind !== 'short') {
+      job?.step('थंबनेल देख रहा है', 20, 35);
+      try { it.thumbCheck = await uapCheckThumb(it); it.st.thumb = it.thumbCheck?.designed ? 'set' : (it.thumbCheck && !it.thumbCheck.unchecked ? 'pending' : ''); } catch (e) {}
+    } else it.st.thumb = 'na';
+    const thumbOk = it.kind === 'short' || !it.thumbCheck || it.thumbCheck.unchecked || it.thumbCheck.verdict === 'good';
+    if (!gaps.length) {
+      it.fixState = 'ok'; it.fixedAt = Date.now();
+      if (!c.okMarks) c.okMarks = {};
+      c.okMarks[it.id] = Date.now();
+      job?.done(thumbOk ? 'हर तरफ़ से ठीक है, कोई बदलाव नहीं' : 'टेक्स्ट ठीक है; थंबनेल की कमियाँ सूची में');
+      return thumbOk ? 'ok' : 'thumb';
+    }
+    // 2. only now spend quota on the transcript and AI
+    job?.step('वीडियो की बातें (ट्रांसक्रिप्ट) पढ़ रहा है', 35, 50);
+    let tr = '';
+    try { if (uapCanSpend(260, auto)) tr = await uapTranscript(chId, it, { auto }); } catch (e) { if (e.code === 'nologin') throw e; }
+    it.trSnippet = String(tr || '').slice(0, 8000);
+    it.transcript = tr || `(No transcript.) Title: ${it.title}\nDescription: ${it.description}`;
+    job?.step(`कमज़ोर हिस्सा लिख रहा है: ${gaps.join(', ')}`, 50, 85);
+    await uapWriteSeo(chId, it, { fix: true });
+    it.transcript = '';
+    if (it.draft) {
+      if (aud.titleScore >= 80) { it.draft.title = it.title.slice(0, 100); it.draft.keepTitle = true; }
+      if (aud.tagsScore >= 80 && (it.tags || []).length >= 8) it.draft.tags = [...it.tags];
+      if (aud.descPassed) it.draft.body = String(it.description || '').replace(/(\n\s*#[^\s#]+(\s+#[^\s#]+)*\s*)+$/, '').trim(); // keep his text; only the link block is rebuilt
+      it.draft.weak = gaps;
+    }
+    it.fixState = 'review';
+    if (auto && uapKitOk(chId)) {
+      job?.step('YouTube पॉलिसी जाँच और फिर YouTube पर लगा रहा है', 85, 98);
+      await uapApplyMeta(chId, it, { auto: true, allowPublic: true });
+      job?.done('YouTube पर अपडेट हुआ');
+      return 'fixed';
+    }
+    job?.done('तैयार — आपकी हाँ का इंतज़ार');
+    return 'draft';
+  } catch (e) { job?.fail(String(e.message || e).slice(0, 90)); throw e; }
+}
+// The day's plan: fixes spread over 10 AM–9:30 PM IST in slots 1–3 hours apart, 1–2 videos per slot,
+// so the channel never sees a burst of edits.
+function uapFixPlan(chId) {
+  const c = uapCh(chId), day = uapIstDay(), total = Math.max(0, Math.min(10, Number(c.fixPerDay) || 0));
+  if (c.fixPlan && c.fixPlan.day === day && c.fixPlan.total === total) return c.fixPlan;
+  const p = uapIstParts(new Date());
+  const winStart = uapIstDate(p.y, p.m, p.d, '10:00').getTime(), winEnd = uapIstDate(p.y, p.m, p.d, '21:30').getTime();
+  const kept = c.fixPlan?.day === day ? c.fixPlan.slots.filter(x => x.done) : [];
+  let left = Math.max(0, total - kept.reduce((a, x) => a + (x.got || 0), 0));
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  let t = Math.max(Date.now(), winStart) + rnd(8, 40) * 60000;
+  const slots = [...kept];
+  while (left > 0 && t < winEnd) {
+    const n = Math.min(left, left > 5 || Math.random() >= 0.55 ? 2 : 1);
+    slots.push({ at: Math.round(t), n, done: false });
+    left -= n;
+    t += rnd(60, 180) * 60000;
   }
-  if (it.kind !== 'short') { try { it.thumbCheck = await uapCheckThumb(it); it.st.thumb = it.thumbCheck?.designed ? 'set' : (it.thumbCheck && !it.thumbCheck.unchecked ? 'pending' : ''); } catch (e) {} }
-  else it.st.thumb = 'na';
-  it.fixState = 'review';
-  if (auto && uapKitOk(chId)) await uapApplyMeta(chId, it, { auto: true, allowPublic: true });
+  c.fixPlan = { day, total, slots };
+  return c.fixPlan;
 }
 async function uapFixStep(chId, { manual = false } = {}) {
   const c = uapCh(chId);
   if (!c.fixPerDay) return 0;
   const day = uapIstDay();
   if (!c.fixDay || c.fixDay.day !== day) c.fixDay = { day, n: 0 };
-  Object.values(c.fixItems).forEach(it => { if (it.fixState !== 'review' && Date.now() - (it.fixedAt || it.addedAt || 0) > 3 * 86400000) delete c.fixItems[it.id]; });
-  const left = c.fixPerDay - c.fixDay.n;
-  if (left <= 0) return 0;
+  Object.values(c.fixItems).forEach(it => { if (!['review', 'approved'].includes(it.fixState) && Date.now() - (it.fixedAt || it.addedAt || 0) > 3 * 86400000) delete c.fixItems[it.id]; });
+  if (c.okMarks) Object.keys(c.okMarks).forEach(k => { if (Date.now() - c.okMarks[k] > 60 * 86400000) delete c.okMarks[k]; });
   const auto = c.mode === 'auto' && !manual;
-  const cands = uapFixCandidates(chId).slice(0, Math.min(left, manual ? 5 : 2));
-  let done = 0;
-  for (const v of cands) {
-    uapMsg(chId, `फ़िक्स: ${String(v.title || '').slice(0, 40)}…`);
-    c.fixDay.n++;
-    try { await uapFixOne(chId, v, { auto }); done++; } catch (e) {
+  const writesLeft = () => c.fixPerDay - (c.fixDay.n || 0);
+  let slot = null, budget = 5;
+  if (!manual) {
+    slot = uapFixPlan(chId).slots.find(x => !x.done && x.at <= Date.now());
+    if (!slot) return 0;
+    budget = slot.n;
+  }
+  let done = 0, audited = 0, okN = 0;
+  // 1. videos he approved go on YouTube in the slots, not all at once
+  if (slot) {
+    for (const it of Object.values(c.fixItems).filter(x => x.fixState === 'approved')) {
+      if (done >= budget || writesLeft() <= 0) break;
+      uapMsg(chId, `लगा रहा है: ${String(it.draft?.title || it.title).slice(0, 40)}…`);
+      try { await uapApplyMeta(chId, it); done++; } catch (e) { it.err = e.message; it.fixState = 'review'; if (e.code === 'quota' || e.code === 'nologin') break; }
+      saveState();
+    }
+  }
+  // 2. new candidates: audit, skip the ones already fine, fix only real gaps
+  for (const v of uapFixCandidates(chId)) {
+    if (done >= budget || audited >= 8 || (auto && writesLeft() <= 0)) break;
+    audited++;
+    uapMsg(chId, `जाँच: ${String(v.title || '').slice(0, 40)}…`);
+    try { const r = await uapFixOne(chId, v, { auto }); if (r === 'ok' || r === 'thumb') { okN++; continue; } done++; } catch (e) {
       const it = c.fixItems[v.id]; if (it) { it.err = e.message; if (it.fixState === 'run') it.fixState = it.draft ? 'review' : 'failed'; }
       if (e.code === 'quota' || e.code === 'nologin') break;
+      done++;
     }
     saveState();
   }
+  if (slot) { slot.done = true; slot.doneAt = Date.now(); slot.got = done; slot.ok = okN; }
+  saveState();
   const fixedToday = c.log.filter(e => e.fix && !e.undone && new Date(e.at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === day).length;
   if (done && auto) showToast(`🛠 आज ${fixedToday} वीडियो फ़िक्स हुए — Upload Autopilot में अपडेट देखें`, 'info');
   return done;
@@ -693,6 +783,7 @@ async function uapRun(chId, { manual = false } = {}) {
   if (!uapHasLogin(chId)) { uapMsg(chId, 'इस चैनल पर लॉगिन नहीं है'); return; }
   UAP_UI.busy[chId] = true; uapMsg(chId, 'वीडियो ढूँढ रहा है…');
   const c = uapCh(chId);
+  try { if (typeof refreshChannelKitLinks === 'function') { const added = refreshChannelKitLinks(chId); if (added.length) showToast(`🆕 चैनल पर नया लिंक मिला, फ़ुटर में जुड़ा: ${added[0].slice(0, 60)}`, 'info'); } } catch (e) {}
   try {
     if (manual || !c.lastScanAt || Date.now() - c.lastScanAt > 15 * 60000) await uapScan(chId);
     uapPlan(chId);
@@ -785,6 +876,7 @@ function uapItemCard(chId, it) {
           <textarea data-uap-field="body" data-id="${escapeHtml(it.id)}" rows="7" class="w-full px-3 py-2 rounded-xl border border-warmborder text-[11px] bg-white">${escapeHtml(d.body)}</textarea>
           <input data-uap-field="tags" data-id="${escapeHtml(it.id)}" value="${escapeHtml((d.tags || []).join(', '))}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-[11px] bg-white" />
           <input data-uap-field="hashtags" data-id="${escapeHtml(it.id)}" value="${escapeHtml((d.hashtags || []).join(' '))}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-[11px] bg-white" />
+          ${typeof channelKitFor === "function" && channelKitFor(chId)?.promoText ? `<label class="flex items-center gap-1.5 text-[10px]"><input type="checkbox" data-uap-field="promo" data-id="${escapeHtml(it.id)}" ${(it.promo ?? channelKitFor(chId).promoOn) ? 'checked' : ''}> इस वीडियो में प्रमोशन जोड़ें</label>` : ''}
           <div class="text-[10px] text-muted">चैनल के लिंक (फ़ुटर) और हैशटैग नीचे अपने-आप जुड़ेंगे। ${d.by ? `AI: ${escapeHtml(d.by)}` : ''}</div>
         </div>
       </details>
@@ -844,7 +936,11 @@ function uapFixCard(chId, it) {
     <div class="flex gap-1.5">
       <button data-uap-act="fix-apply" data-id="${escapeHtml(it.id)}" class="px-3 py-1 rounded-lg text-[10px] font-bold bg-crimson text-white">YouTube पर लगाओ</button>
       <button data-uap-act="fix-skip" data-id="${escapeHtml(it.id)}" class="px-3 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">छोड़ो</button>
-    </div>` : it.fixState === 'done' ? '<div class="text-[10px] font-bold text-emerald-700">✓ YouTube पर अपडेट हुआ (रिकॉर्ड में Undo)</div>' : it.fixState === 'run' ? '<div class="text-[10px] text-amber-800 animate-pulse">⏳ AI ठीक कर रहा है…</div>' : ''}
+    </div>` : it.fixState === 'done' ? '<div class="text-[10px] font-bold text-emerald-700">✓ YouTube पर अपडेट हुआ (रिकॉर्ड में Undo)</div>'
+      : it.fixState === 'approved' ? '<div class="text-[10px] font-bold text-ink">🕒 कतार में — अगले स्लॉट में लगेगा</div>'
+      : it.fixState === 'ok' ? '<div class="text-[10px] font-bold text-emerald-700">✓ हर तरफ़ से ठीक — कोई बदलाव नहीं</div>'
+      : it.fixState === 'run' ? '<div class="text-[10px] text-amber-800 animate-pulse">⏳ AI ठीक कर रहा है…</div>' : ''}
+    ${it.policy?.length && it.fixState === 'review' ? `<div class="text-[10px] text-crimson">⛔ पॉलिसी जाँच: ${it.policy.map(escapeHtml).join(' · ')} — ठीक करके फिर लगाएँ</div>` : ''}
   </div>`;
 }
 const fmtViewsUap = (n) => { n = Number(n) || 0; return n >= 100000 ? (n / 100000).toFixed(1) + 'L' : n >= 1000 ? (n / 1000).toFixed(1) + 'K' : String(n); };
@@ -854,16 +950,25 @@ function uapFixSection(chId) {
   const fixedToday = c.log.map((e, i) => ({ e, i })).filter(x => x.e.fix && x.e.kind === 'meta' && !x.e.undone && isToday(x.e.at));
   const review = Object.values(c.fixItems).filter(it => it.fixState === 'review');
   const running = Object.values(c.fixItems).filter(it => it.fixState === 'run');
+  const approved = Object.values(c.fixItems).filter(it => it.fixState === 'approved');
+  const okToday = Object.values(c.fixItems).filter(it => it.fixState === 'ok' && isToday(it.fixedAt || 0));
   const cands = uapFixCandidates(chId).length;
+  const plan = c.fixPerDay ? uapFixPlan(chId) : null;
+  const hm = (t) => new Date(t).toLocaleTimeString('hi-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
+  const slotsHtml = plan?.slots?.length ? `<div class="flex flex-wrap gap-1.5">${plan.slots.map(x => `<span class="px-2 py-0.5 rounded-full text-[10px] border ${x.done ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : x.at <= Date.now() ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-white border-warmborder text-muted'}">${hm(x.at)} · ${x.done ? `${x.got || 0} फ़िक्स${x.ok ? `, ${x.ok} ठीक मिले` : ''}` : `${x.n} वीडियो`}</span>`).join('')}</div>` : (c.fixPerDay ? '<div class="text-[10px] text-muted">आज के स्लॉट खत्म — कल सुबह 10 बजे से फिर</div>' : '');
   return `<div class="bento-card p-4 space-y-2.5">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="text-sm font-bold text-ink">🛠 रोज़ का फ़िक्स (कमज़ोर पुराने वीडियो)</h2>
-      <button data-uap-act="fix-now" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-ink text-white ${UAP_UI.busy[chId] ? 'opacity-60 pointer-events-none' : ''}">अभी फ़िक्स करो</button>
+      <button data-uap-act="fix-now" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-ink text-white ${UAP_UI.busy[chId] ? 'opacity-60 pointer-events-none' : ''}">अभी जाँचो</button>
     </div>
     <div class="text-xs font-bold ${fixedToday.length ? 'text-emerald-700' : 'text-ink'}">${fixedToday.length ? `✅ आज ${fixedToday.length} वीडियो फ़िक्स हुए — नीचे अपडेट देख लें` : 'आज अभी कोई वीडियो फ़िक्स नहीं हुआ'}${review.length ? ` · <span class="text-crimson">${review.length} आपकी हाँ का इंतज़ार</span>` : ''}${running.length ? ` · ${running.length} चल रहे` : ''}</div>
-    <div class="text-[10px] text-muted">Home की "Videos Needing Fix" सूची से रोज़ ${c.fixPerDay || 0} वीडियो (सबसे कमज़ोर पहले, बढ़ रहे वीडियो कभी नहीं)। टाइटल, डिस्क्रिप्शन, टैग, हैशटैग ठीक होते हैं; थंबनेल सिर्फ़ जाँचा जाता है, बदला नहीं जाता। एक वीडियो 45 दिन में एक बार ही। ${c.mode === 'auto' ? 'ऑटोमैटिक मोड: अपने-आप लगेगा।' : 'पूछो मोड: हर बदलाव आपकी हाँ के बाद।'} बाकी कतार में: ${cands}</div>
+    <div class="text-[10px] text-muted">Home की "Videos Needing Fix" सूची से रोज़ ${c.fixPerDay || 0} वीडियो (सबसे कमज़ोर पहले, बढ़ रहे वीडियो कभी नहीं)। टाइटल, डिस्क्रिप्शन, टैग, हैशटैग ठीक होते हैं; पहले हर वीडियो जाँचा जाता है; जो हर तरफ़ से ठीक है उसे छेड़ा नहीं जाता। थंबनेल सिर्फ़ जाँचा जाता है, बदला नहीं जाता। हर बदलाव से पहले YouTube पॉलिसी जाँच। एक वीडियो 45 दिन में एक बार ही। ${c.mode === 'auto' ? 'ऑटोमैटिक मोड: अपने-आप लगेगा।' : 'पूछो मोड: हर बदलाव आपकी हाँ के बाद।'} बाकी कतार में: ${cands}</div>
+    <div class="text-[10px] font-bold text-ink">आज का प्लान (हर स्लॉट 1-3 घंटे के फ़ासले पर, ताकि बदलाव इंसानी रफ़्तार से हों)</div>
+    ${slotsHtml}
+    ${okToday.length ? `<div class="text-[10px] text-emerald-700">✓ आज ${okToday.length} वीडियो जाँचे जो हर तरफ़ से ठीक थे — उन्हें छेड़ा नहीं</div>` : ''}
+    ${approved.length ? `<div class="text-[10px] text-ink">🕒 ${approved.length} वीडियो आपकी हाँ के बाद कतार में</div>` : ''}
     ${review.length > 1 ? `<button data-uap-act="fix-apply-all" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white">सभी ${review.length} YouTube पर लगाओ</button>` : ''}
-    <div class="space-y-2">${[...running, ...review, ...Object.values(c.fixItems).filter(it => it.fixState === 'done' && isToday(it.fixedAt || 0))].map(it => uapFixCard(chId, it)).join('')}</div>
+    <div class="space-y-2">${[...running, ...review, ...approved, ...Object.values(c.fixItems).filter(it => it.fixState === 'done' && isToday(it.fixedAt || 0))].map(it => uapFixCard(chId, it)).join('')}</div>
     <label class="flex items-center gap-1.5 text-[11px]">रोज़ कितने वीडियो <input type="number" min="0" max="10" data-uap-set="fixPerDay" value="${c.fixPerDay || 0}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"> <span class="text-muted">(0 = बंद)</span></label>
   </div>`;
 }
@@ -1009,11 +1114,12 @@ if (!window.__uapBound) {
     else if (act === 'add-ch') triggerGoogleOAuthConnect({ addChannel: true, keepCurrentTab: true });
     else if (act === 'ch') { UAP_UI.ch = b.getAttribute('data-ch'); renderAll(); }
     else if (act === 'run') uapRun(chId, { manual: true });
-    else if (act === 'fix-now') { UAP_UI.fixNow = true; uapCh(chId).fixDay = { day: uapIstDay(), n: 0 }; uapRun(chId, { manual: true }); }
+    else if (act === 'fix-now') { UAP_UI.fixNow = true; uapRun(chId, { manual: true }); } // drafts only; writes still go in the day's slots
     else if (act === 'fix-apply-all') {
       const rv = Object.values(uapCh(chId).fixItems).filter(x => x.fixState === 'review' && x.draft?.title);
-      if (!rv.length || !confirm(`${rv.length} पब्लिक वीडियो का टाइटल, डिस्क्रिप्शन और टैग YouTube पर बदलें? हर एक रिकॉर्ड से Undo हो सकता है।`)) return;
-      busy('लगा रहा है…', async () => { let n = 0; for (const x of rv) { try { await uapApplyMeta(chId, x); n++; } catch (err) { x.err = err.message; if (err.code === 'quota') break; } } showToast(`✅ ${n} वीडियो फ़िक्स हुए`); });
+      if (!rv.length || !confirm(`${rv.length} पब्लिक वीडियो का टाइटल, डिस्क्रिप्शन और टैग YouTube पर बदलें?\n\nये एक साथ नहीं, दिन भर के स्लॉट में 1-2 करके लगेंगे (रोज़ की सीमा तक)। हर एक रिकॉर्ड से Undo हो सकता है।`)) return;
+      rv.forEach(x => { x.fixState = 'approved'; x.err = ''; }); saveState(); renderAll();
+      showToast(`✅ ${rv.length} वीडियो कतार में — दिन भर के स्लॉट में लगेंगे`, 'info');
     }
     else if (act === 'tog-log') { UAP_UI.openLog = !UAP_UI.openLog; }
     else if (act === 'tog-settings') { UAP_UI.openSettings = !UAP_UI.openSettings; }
@@ -1058,6 +1164,7 @@ if (!window.__uapBound) {
     if (f) {
       const it = itemOf(f.getAttribute('data-id')); if (!it?.draft) return;
       const k = f.getAttribute('data-uap-field'), v = f.value;
+      if (k === 'promo') { it.promo = Boolean(f.checked); it.st.applied = ''; saveState(); return; }
       if (k === 'title') it.draft.title = uapNoAngle(v).trim().slice(0, 100);
       else if (k === 'body') it.draft.body = uapNoAngle(v).slice(0, 4000);
       else if (k === 'tags') it.draft.tags = v.split(',').map(x => uapNoAngle(x).trim()).filter(Boolean).slice(0, 30);
