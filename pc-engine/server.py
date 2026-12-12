@@ -62,6 +62,125 @@ def get_ollama_status():
     }
 
 
+ENGINE_VERSION = "4.5"
+_SYSINFO_CACHE = {"at": 0.0, "static": None}
+
+
+def _total_ram_bytes():
+    """Total RAM in bytes, best effort, never raises. psutil if present, else OS fallbacks."""
+    try:
+        import psutil  # optional
+        return int(psutil.virtual_memory().total)
+    except Exception:
+        pass
+    try:
+        if sys.platform.startswith("linux") and os.path.exists("/proc/meminfo"):
+            with open("/proc/meminfo", encoding="utf-8") as f:
+                for ln in f:
+                    if ln.startswith("MemTotal:"):
+                        return int(ln.split()[1]) * 1024
+        elif os.name == "nt":
+            import ctypes
+
+            class _MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            ms = _MS()
+            ms.dwLength = ctypes.sizeof(_MS)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+                return int(ms.ullTotalPhys)
+        elif sys.platform == "darwin":
+            out = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, timeout=3)
+            if out.returncode == 0 and out.stdout.strip().isdigit():
+                return int(out.stdout.strip())
+    except Exception:
+        pass
+    return 0
+
+
+def _gpu_name():
+    """GPU name, best effort: nvidia-smi if on PATH, else Windows video controller name, else ''."""
+    try:
+        smi = shutil.which("nvidia-smi")
+        if smi:
+            out = subprocess.run([smi, "--query-gpu=name,memory.total", "--format=csv,noheader"],
+                                 capture_output=True, text=True, timeout=5, creationflags=NO_WIN)
+            line = (out.stdout or "").strip().splitlines()
+            if out.returncode == 0 and line:
+                return line[0].strip()[:120]
+        if os.name == "nt":
+            ps = shutil.which("powershell")
+            if ps:
+                out = subprocess.run([ps, "-NoProfile", "-Command",
+                                      "(Get-CimInstance Win32_VideoController | Select-Object -First 1 -ExpandProperty Name)"],
+                                     capture_output=True, text=True, timeout=8, creationflags=NO_WIN)
+                if out.returncode == 0 and out.stdout.strip():
+                    return out.stdout.strip().splitlines()[0][:120]
+    except Exception:
+        pass
+    return ""
+
+
+def _free_disk(path):
+    """Free space (bytes) of the drive holding path, or its nearest existing parent."""
+    try:
+        p = Path(path)
+        for _ in range(20):
+            if p.exists():
+                break
+            if p.parent == p:
+                break
+            p = p.parent
+        return int(shutil.disk_usage(str(p)).free)
+    except Exception:
+        return 0
+
+
+def get_sysinfo():
+    """Small, secret-free PC report for the app's device check and setup guide."""
+    import platform
+    now = time.time()
+    st = _SYSINFO_CACHE.get("static")
+    if not st or now - _SYSINFO_CACHE.get("at", 0) > 600:  # RAM/GPU rarely change: cache 10 min
+        try:
+            os_name = f"{platform.system()} {platform.release()}".strip()
+        except Exception:
+            os_name = sys.platform
+        st = {
+            "os": os_name,
+            "platform": sys.platform,
+            "arch": (platform.machine() or "")[:20],
+            "cpu_count": os.cpu_count() or 0,
+            "ram_total": _total_ram_bytes(),
+            "gpu": _gpu_name(),
+            "python": platform.python_version(),
+        }
+        _SYSINFO_CACHE.update({"at": now, "static": st})
+    try:
+        out_dir = str(clipstudio.default_output_dir())
+    except Exception:
+        out_dir = ""
+    ram = st.get("ram_total") or 0
+    try:
+        oll = get_ollama_status()
+    except Exception:
+        oll = {"installed": False, "running": False, "models": []}
+    return {
+        **st,
+        "ram_gb": round(ram / (1024 ** 3), 1) if ram else 0,
+        "ffmpeg": bool(shutil.which("ffmpeg")),
+        "ffprobe": bool(shutil.which("ffprobe")),
+        "yt_dlp": bool(shutil.which("yt-dlp")),
+        "ollama": {"installed": bool(oll.get("installed")), "running": bool(oll.get("running")),
+                   "models": list(oll.get("models") or [])[:30]},
+        "output_dir": out_dir,
+        "disk_free": _free_disk(out_dir) if out_dir else 0,
+        "engine_version": ENGINE_VERSION,
+    }
+
 def _ollama_install_worker(model_name="qwen2.5:3b"):
     OLLAMA_STATE.update({"installing": True, "step": "Checking Ollama...", "error": ""})
     try:
@@ -950,11 +1069,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "has_gemini_key": bool(CFG.get("gemini_api_key")),
                 "scout_enabled": bool(CFG.get("scout_enabled")),
                 "cached_gems": CACHED_GEMS,
-                "version": "4.5",
+                "version": ENGINE_VERSION,
                 "ota_mode": "Full Auto-Update (UI + Engine)",
             })
         elif parsed.path == "/api/ollama/status":
             self._json(get_ollama_status())
+        elif parsed.path == "/api/sysinfo":
+            try:
+                self._json(get_sysinfo())
+            except Exception as ex:
+                self._json({"error": f"sysinfo failed: {ex}"}, 500)
         elif parsed.path == "/api/skills":
             self._json({"skills": load_skills()})
         elif parsed.path == "/api/load_drive_plan":
