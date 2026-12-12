@@ -543,8 +543,9 @@ Return STRICT JSON only:
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="text-sm font-bold text-ink">Smart Clip Studio</div>
           <div class="flex items-center gap-2"><span class="inline-flex items-center gap-1.5 text-[11px] font-semibold ${connected ? 'text-emerald-700' : 'text-muted'}"><span class="w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-500' : 'bg-stone-300'}"></span>PC Engine ${connected ? 'connected' : 'off'}</span>
-          ${connected ? '' : `<button data-cs="engine" ${CS.engineBusy ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white disabled:opacity-60">${CS.engineBusy ? 'Starting…' : '▶ Start'}</button>`}</div>
+          ${connected || (window.SSIRO_Device && SSIRO_Device.kind() !== 'desktop') ? '' : `<button data-cs="engine" ${CS.engineBusy ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white disabled:opacity-60">${CS.engineBusy ? 'Starting…' : '▶ Start'}</button>`}</div>
         </div>
+        ${!connected && window.SSIRO_Device && SSIRO_Device.needsPc('clip') ? SSIRO_Device.pcOnlyNotice('क्लिप का प्रीव्यू और सेव (काटना)', 'Clip preview and saving (cutting)') : ''}
         <div class="flex flex-col sm:flex-row gap-2">
           <input data-cs="url" value="${esc(CS.url)}" placeholder="https://www.youtube.com/watch?v=… (finished live / video)" class="flex-1 px-3.5 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
           <button data-cs="analyze" ${CS.status === 'analyzing' ? 'disabled' : ''} class="px-5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 disabled:opacity-60 shrink-0">${CS.status === 'analyzing' ? 'AI is working…' : '✨ Analyze with AI'}</button>

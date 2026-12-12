@@ -24,6 +24,8 @@ function pickProviderChain(taskType = 'general', preferredId = 'auto') {
 }
 
 async function detectOllamaOnStartup() {
+  // Phone/tablet without a reachable PC Engine: no localhost Ollama there, so don't probe (cloud AI is used)
+  if (window.SSIRO_Device && SSIRO_Device.skipLocalProbe()) { window.__SSIRO_OLLAMA_LIVE = false; return false; }
   let models = [];
   try {
     const res = await fetchWithTimeout('http://127.0.0.1:11434/api/tags', { method: 'GET' }, 1800);
@@ -51,6 +53,7 @@ async function detectOllamaOnStartup() {
     if (models.length) {
       const fastPref = ['qwen2.5:7b', 'qwen2.5:3b', 'llama3.2:3b', 'gemma3:4b', 'llama3.1:8b', 'phi3:mini'];
       prov.model = fastPref.find(x => models.includes(x)) || models[0];
+      if (window.SSIRO_Device) prov.model = SSIRO_Device.pickOllamaModel(models, prov.model);
       prov.status = 'ok';
     } else {
       prov.status = 'idle';

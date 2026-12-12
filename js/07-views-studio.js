@@ -3024,6 +3024,7 @@ function renderAutopilotView() {
   return `
     ${moduleHeader('autopilot')}
 
+    ${window.SSIRO_Device ? SSIRO_Device.cardHtml() : ''}
     ${renderAiKeysCard()}
     ${window.SSIRO_24x7 ? SSIRO_24x7.cardHtml() : ''}
 

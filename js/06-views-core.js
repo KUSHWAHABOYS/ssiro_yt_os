@@ -1539,6 +1539,7 @@ function renderClipperView() {
         </div>
         <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${state.pcEngine.connected ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-muted'}">${state.pcEngine.connected ? `Connected v${escapeHtml(state.pcEngine.status?.version || '4.5')}` : 'Not Connected'}</span>
       </div>
+      ${window.SSIRO_Device && SSIRO_Device.needsPc('clip') ? SSIRO_Device.pcOnlyNotice('वीडियो काटना, सबटाइटल और डाउनलोड', 'Cutting, subtitles and downloads') : ''}
       <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
         <input id="pcEngineUrlIn" type="url" value="${escapeHtml(state.pcEngine.url)}" placeholder="http://127.0.0.1:5050" class="sm:col-span-6 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
         <input id="pcEnginePinIn" type="password" value="${escapeHtml(state.pcEngine.pin)}" placeholder="6-Digit PIN (studio_config.json)" class="sm:col-span-4 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />

@@ -23,6 +23,11 @@ function lightenInlineImages(html) {
 
 // Start PC Engine from the app (ssiro-engine:// launcher, installed once by Install_One_Click.bat)
 async function pcStartEngine(btn) {
+  // Phone/tablet: the engine can't be started from here; connect if it's reachable, else explain (no endless retries)
+  if (window.SSIRO_Device && SSIRO_Device.kind() !== 'desktop') {
+    if (await pcQuickConnect()) { try { renderAll(); } catch (e) {} return true; }
+    SSIRO_Device.showPcOnly('PC Engine'); return false;
+  }
   if (!/^\d{6}$/.test(state.pcEngine.pin || '')) {
     state.pcEngine.pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
     try { sessionStorage.setItem('ssiro_pc_pin', state.pcEngine.pin); localStorage.setItem('ssiro_pc_pin_e', venc(state.pcEngine.pin, 'pcpin')); } catch (e) {}
@@ -1022,6 +1027,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   }));
   const pcAnalyzeBtn = document.getElementById('pcEngineAnalyzeBtn');
   if (pcAnalyzeBtn) pcAnalyzeBtn.addEventListener('click', () => withButtonLoading(pcAnalyzeBtn, 'Fetching...', async () => {
+    if (window.SSIRO_Device?.blockIfNoPc('असली सबटाइटल लाना', 'subtitles', 'Fetching subtitles')) return;
     const srcUrl = (document.getElementById('clipYoutubeUrlIn')?.value || state.clipperLab.sourceUrl || '').trim();
     if (!srcUrl) { showToast('Paste YouTube URL first!', 'error'); return; }
     try {
@@ -1049,6 +1055,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   }));
   const pcExtractBtn = document.getElementById('pcEngineExtractBtn');
   if (pcExtractBtn) pcExtractBtn.addEventListener('click', () => withButtonLoading(pcExtractBtn, 'Cutting...', async () => {
+    if (window.SSIRO_Device?.blockIfNoPc('वीडियो काटना', 'clip', 'Cutting video')) return;
     const srcUrl = (document.getElementById('clipYoutubeUrlIn')?.value || state.clipperLab.sourceUrl || '').trim();
     const tsRaw = (document.getElementById('clipStudioTsIn')?.value || state.clipperLab.studioTimestamps || '').trim()
       || v.clips.filter(c => c.kind !== 'cut').map(c => `${c.start}-${c.end} | ${c.label}`).join('\n');
@@ -3318,6 +3325,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const stEl = document.getElementById('ollamaInstallStatus');
     const liveNow = await detectOllamaOnStartup();
     if (liveNow) { showToast('✅ Local PC AI (Ollama) is live!'); renderAll(); return; }
+    if (window.SSIRO_Device?.blockIfNoPc('लोकल AI (Ollama)', 'ollama', 'Local AI (Ollama)')) return;
     const pcUrl = String(state.pcEngine?.url || 'http://127.0.0.1:5050').trim().replace(/\/+$/, '');
     const pcPin = String(state.pcEngine?.pin || '').trim();
     if (!state.pcEngine?.connected || !pcPin) {
