@@ -139,7 +139,7 @@ function renderDashboardView() {
             const chLive = normVids.filter(x => x.type === 'Live' || x.type === 'Live Stream').length;
             const avgHp = normVids.length ? Math.round(normVids.reduce((acc, x) => acc + (x.healthScore || 0), 0) / normVids.length) : 0;
             const isSel = ch.id === state.selectedChannel;
-            const isLiveAuth = Boolean(ch.accessToken);
+            const isLiveAuth = Boolean(ch.accessToken || ch.refreshToken);
             return `
               <div class="p-2.5 rounded-2xl border ${isSel ? 'border-crimson bg-red-50/30 ring-1 ring-crimson/30' : 'border-warmborder bg-[#F7F6F2]'} flex flex-col justify-between gap-2 min-w-0">
                 <div class="flex items-start justify-between gap-2 min-w-0">

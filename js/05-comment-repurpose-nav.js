@@ -1088,6 +1088,8 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
 async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
   const token = (rawToken || state.oauth.accessToken || '').trim();
   if (!token) { showToast('Paste your Google OAuth Access Token first', 'error'); return false; }
+  const selAtStart = state.selectedChannel;
+  const loginRt = window.__ssiroLoginRt; // set only right after a Google login (undefined otherwise)
   state.oauth.accessToken = token;
   state.oauth.connected = true;
   try {
@@ -1173,8 +1175,13 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
       channelBrain: prevOauthCh?.channelBrain || null,
       auditHistory: prevOauthCh?.auditHistory || [],
       videos: state.videos,
-      accessToken: token
+      accessToken: token,
+      tokenExpiresAt: state.oauth.tokenExpiresAt || (Date.now() + 3500 * 1000),
+      // Each channel keeps its own refresh token, so two channels on one Google ID never overwrite each other.
+      refreshToken: (loginRt || '') || prevOauthCh?.refreshToken || (loginRt === undefined && selAtStart === chId ? state.oauth.refreshToken : '') || ''
     };
+    window.__ssiroLoginRt = undefined;
+    state.oauth.refreshToken = chEntry.refreshToken;
     chEntry.channelBrain = analyzeChannelDnaAndSkill(chEntry, state.videos);
     if (existingIdx >= 0) state.savedChannels[existingIdx] = chEntry;
     else state.savedChannels.push(chEntry);
@@ -1304,11 +1311,20 @@ async function syncSearchConsoleData(token) {
 }
 
 let __unifiedSyncRunning = false;
-async function runUnifiedPostLoginSync(token, { keepCurrentTab = false, silent = false } = {}) {
+async function runUnifiedPostLoginSync(token, { keepCurrentTab = false, silent = false, channelOnly = false } = {}) {
   const tok = (token || state.oauth.accessToken || '').trim();
   if (!tok || __unifiedSyncRunning) return false;
   __unifiedSyncRunning = true;
   if (!state.googleServices) state.googleServices = {};
+  if (channelOnly) { // an extra channel (brand / managed): only its YouTube data, never Drive sync or the app's sign-in account
+    try {
+      if (!silent) showToast('🔄 Adding channel…');
+      const ok = await syncChannelWithToken(tok, { keepCurrentTab });
+      if (ok && !silent) showToast('✅ Channel added — switch channels from the top bar');
+      try { closeModal(); renderAll(); } catch (e) {}
+      return ok;
+    } finally { __unifiedSyncRunning = false; }
+  }
   try {
     if (!silent) showToast('🔄 Syncing YouTube, Analytics, Drive & Search Console…');
     await fetchGoogleUserProfile(tok);
@@ -1359,11 +1375,17 @@ function refreshAccessTokenNow() {
       if (r.ok && j.access_token) {
         const wasOff = !state.oauth.connected;
         applyFreshAccessToken(j.access_token, j.expires_in);
-        if (j.refresh_token) { state.oauth.refreshToken = j.refresh_token; saveState(); }
+        if (j.refresh_token) {
+          state.oauth.refreshToken = j.refresh_token;
+          const rc = state.savedChannels.find(x => x.id === state.selectedChannel); if (rc) rc.refreshToken = j.refresh_token;
+          saveState();
+        }
         if (wasOff) { try { renderHeaderAndPoolStatus(); } catch (e) {} }
         return true;
       }
       if (j.error === 'invalid_grant') { // revoked or expired by Google — ask once to log in again
+        const bad = o.refreshToken;
+        (state.savedChannels || []).forEach(c => { if (c.refreshToken === bad) c.refreshToken = ''; });
         state.oauth.refreshToken = ''; state.oauth.connected = false; saveState();
         showToast('Sign in to Google again', 'info');
         try { renderAll(); } catch (e) {}
@@ -1433,12 +1455,18 @@ window.fetch = async function (input, init) {
   if (res.status === 401 && await ensureFreshToken(true)) res = await __origFetch(input, { ...init, headers: setAuth(init.headers, `Bearer ${state.oauth.accessToken}`) });
   return res;
 };
-function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false, retried = false } = {}) {
+function stashActiveChannelToken() {
+  const cur = (state.savedChannels || []).find(x => x.id === state.selectedChannel);
+  if (!cur) return;
+  if (state.oauth.accessToken) { cur.accessToken = state.oauth.accessToken; cur.tokenExpiresAt = state.oauth.tokenExpiresAt || cur.tokenExpiresAt || 0; }
+  if (state.oauth.refreshToken) cur.refreshToken = state.oauth.refreshToken;
+}
+function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false, retried = false, addChannel = false } = {}) {
   const o = state.oauth;
   const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
   const client = google.accounts.oauth2.initCodeClient({
     client_id: o.clientId, scope: YT_OAUTH_SCOPES, ux_mode: 'popup', select_account: true,
-    ...(curCh?.email ? { login_hint: curCh.email } : {}),
+    ...(curCh?.email && !addChannel ? { login_hint: curCh.email } : {}),
     error_callback: (err) => {
       if (err?.type === 'popup_failed_to_open') showToast('Popup blocked — tap Connect again', 'error');
     },
@@ -1451,16 +1479,20 @@ function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false, retried =
         });
         const j = await r.json();
         if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
-        if (j.refresh_token) state.oauth.refreshToken = j.refresh_token;
-        if (!state.oauth.refreshToken && !retried) {
+        if (!j.refresh_token && !retried) {
           // Google sends a refresh token only on fresh consent: drop the old grant and ask once more.
-          try { google.accounts.oauth2.revoke(j.access_token, () => startCodeFlowLogin({ autoSync, keepCurrentTab, retried: true })); return; } catch {}
+          try { google.accounts.oauth2.revoke(j.access_token, () => startCodeFlowLogin({ autoSync, keepCurrentTab, retried: true, addChannel })); return; } catch {}
         }
+        stashActiveChannelToken(); // the channel open now keeps its own login
+        window.__ssiroLoginRt = j.refresh_token || '';
+        state.oauth.refreshToken = j.refresh_token || '';
         state.oauth.authMethod = 'google';
-        applyFreshAccessToken(j.access_token, j.expires_in);
-        if (!state.oauth.refreshToken) showToast('Signed in (session active)');
+        state.oauth.accessToken = j.access_token;
+        state.oauth.tokenExpiresAt = Date.now() + (Math.max(300, Number(j.expires_in) || 3500) * 1000);
+        state.oauth.loggedIn = true; state.oauth.connected = true;
+        if (!j.refresh_token) showToast('Signed in (session active)');
         else showToast('✅ Signed in permanently');
-        await runUnifiedPostLoginSync(j.access_token, { keepCurrentTab });
+        await runUnifiedPostLoginSync(j.access_token, { keepCurrentTab, channelOnly: addChannel && state.savedChannels.length > 0 });
       } catch (e) {
         showToast(`❌ Login: ${e.message || e} — check Client Secret`, 'error');
       }
@@ -1468,7 +1500,7 @@ function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false, retried =
   });
   client.requestCode();
 }
-function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, clientIdOverride = '', keepCurrentTab = false } = {}) {
+function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, clientIdOverride = '', keepCurrentTab = false, addChannel = false } = {}) {
   const cid = (clientIdOverride || state.oauth.clientId || '').trim();
   if (!cid) {
     showToast('Add Google OAuth Client ID first', 'info');
@@ -1481,7 +1513,21 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
     showToast('Google Sign-In loading — try again', 'info');
     return false;
   }
-  if (state.oauth.clientSecret) { startCodeFlowLogin({ autoSync, keepCurrentTab }); return true; }
+  if (state.oauth.clientSecret) { startCodeFlowLogin({ autoSync, keepCurrentTab, addChannel }); return true; }
+  if (addChannel) { // no Client Secret: 1-hour session for the new channel, the open channel keeps its login
+    const cl = google.accounts.oauth2.initTokenClient({
+      client_id: cid, scope: GOOGLE_UNIFIED_SCOPES, prompt: 'select_account consent',
+      callback: async (resp) => {
+        if (!resp?.access_token) { showToast('Google sign-in cancelled', 'error'); return; }
+        stashActiveChannelToken();
+        window.__ssiroLoginRt = '';
+        Object.assign(state.oauth, { refreshToken: '', accessToken: resp.access_token, tokenExpiresAt: Date.now() + (Math.max(300, Number(resp.expires_in) || 3500) * 1000), loggedIn: true, connected: true, authMethod: 'google' });
+        await runUnifiedPostLoginSync(resp.access_token, { keepCurrentTab, channelOnly: state.savedChannels.length > 0 });
+      }
+    });
+    cl.requestAccessToken();
+    return true;
+  }
   const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
   const needsAccurateResync = !curCh?.typeVerified || curCh.typeVerified < 3;
   const clientConfig = {
@@ -1539,7 +1585,10 @@ function logoutYouTubeAccount() {
   state.oauth.connected = false;
   state.oauth.loggedIn = false;
   state.oauth.authMethod = '';
-  (state.savedChannels || []).forEach(ch => { ch.accessToken = ''; ch.tokenExpiresAt = 0; });
+  (state.savedChannels || []).forEach(ch => {
+    if (ch.refreshToken) { try { __origFetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(ch.refreshToken)}`, { method: 'POST' }).catch(() => {}); } catch (e) {} }
+    ch.accessToken = ''; ch.tokenExpiresAt = 0; ch.refreshToken = '';
+  });
   try { if (typeof SYNC_AUTH_KEY === 'string') localStorage.removeItem(SYNC_AUTH_KEY); } catch (e) {}
   try { if (typeof SYNC_TOK === 'object') { SYNC_TOK.at = ''; SYNC_TOK.exp = 0; } } catch (e) {}
   saveState();
@@ -1581,11 +1630,16 @@ function attemptSilentOAuthRefresh() {
 function switchToSavedChannel(cid, { closeDialog = false, showSwitchToast = false } = {}) {
   const ch = state.savedChannels.find(x => x.id === cid);
   if (!ch) return false;
+  if (state.selectedChannel !== ch.id) stashActiveChannelToken();
   state.selectedChannel = ch.id;
   state.videos = normalizeCachedVideos(ch.videos || [], ch.typeVerified || 0);
   state.selectedVideoId = state.videos[0]?.id || null;
-  state.oauth.accessToken = ch.accessToken || '';
-  state.oauth.connected = Boolean(ch.accessToken);
+  const tokOk = Boolean(ch.accessToken && Date.now() < (ch.tokenExpiresAt || 0) - 60000);
+  state.oauth.accessToken = tokOk ? ch.accessToken : '';
+  state.oauth.tokenExpiresAt = tokOk ? ch.tokenExpiresAt : 0;
+  if (ch.refreshToken || state.savedChannels.some(c => c.refreshToken)) state.oauth.refreshToken = ch.refreshToken || '';
+  state.oauth.connected = tokOk || Boolean(ch.refreshToken);
+  if (!tokOk && ch.refreshToken) ensureFreshToken(true).then(ok => { if (ok) { try { renderHeaderAndPoolStatus(); } catch (e) {} } });
   state.oauth.channelTitle = ch.title;
   state.comments = [];
   state.abTitles = [];
@@ -1648,7 +1702,7 @@ function openChannelConnectModal() {
                   ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" class="w-8 h-8 rounded-full object-cover shrink-0 border border-warmborder" />` : `<div class="w-8 h-8 rounded-full bg-crimson text-white text-xs font-bold flex items-center justify-center shrink-0">${escapeHtml(ch.title[0] || 'Y')}</div>`}
                   <div class="min-w-0">
                     <div class="text-xs font-bold text-ink truncate">${escapeHtml(ch.title)}</div>
-                    <div class="text-[10px] text-emerald-700 font-semibold truncate">${ch.accessToken ? '● OAuth Live' : '● Cached'}${ch.subs ? ` • ${ch.subs} subs` : ''}</div>
+                    <div class="text-[10px] text-emerald-700 font-semibold truncate">${(ch.accessToken || ch.refreshToken) ? '● OAuth Live' : '● Cached'}${ch.subs ? ` • ${ch.subs} subs` : ''}</div>
                   </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
@@ -1658,6 +1712,8 @@ function openChannelConnectModal() {
               </div>
             `).join('')}
           </div>
+          ${state.oauth.clientId && state.savedChannels.length < MAX_CONNECTED_CHANNELS ? `<button id="modalAddChannelBtn" class="w-full py-2 rounded-xl text-[11px] font-bold bg-white border border-dashed border-ink text-ink hover:bg-ink hover:text-white transition">＋ Add another channel (same or other Google ID)</button>
+          <div class="text-[10px] text-muted px-0.5">Google's screen lists your own channel and every Brand channel you manage — pick the one to add. Each channel keeps its own login.</div>` : ''}
         </div>
       ` : ''}
 
@@ -1701,6 +1757,7 @@ function openChannelConnectModal() {
   document.getElementById('modalOauthGuideBtn')?.addEventListener('click', showOAuthSetupGuideModal);
   document.getElementById('modalLogoutBtn')?.addEventListener('click', () => { closeModal(); logoutYouTubeAccount(); });
   document.getElementById('modalFastReconnectBtn')?.addEventListener('click', () => triggerGoogleOAuthConnect({ fastReconnect: true, autoSync: false }));
+  document.getElementById('modalAddChannelBtn')?.addEventListener('click', () => triggerGoogleOAuthConnect({ addChannel: true, keepCurrentTab: true }));
   document.getElementById('modalGoogleSignInBtn')?.addEventListener('click', () => {
     const cid = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
     state.oauth.clientSecret = (document.getElementById('modalOauthSecretIn')?.value || '').trim();

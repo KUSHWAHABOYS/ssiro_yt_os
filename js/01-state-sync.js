@@ -49,6 +49,7 @@ const AGENT_MODULES = [
   { id: 'clipper', label: 'Live Clipper', sub: 'Cut & FFmpeg', icon: 'scissors', status: 'Live', hindi: 'लंबी लाइव स्ट्रीम से बेकार/बोरिंग हिस्से हटाने और बेस्ट वायरल शॉर्ट्स काटने के सटीक टाइमस्टैम्प + PC FFmpeg स्क्रिप्ट देता है।' },
   { id: 'thumbnail', label: 'Thumbnail Lab', sub: 'Vision A/B Test', icon: 'image', status: 'Vision', hindi: 'थंबनेल की कमियाँ (टेक्स्ट, रंग, चेहरा) पकड़ता है और हाई-CTR नए थंबनेल कॉन्सेप्ट व AI प्रॉम्प्ट बनाता है।' },
   { id: 'planner', label: 'Planner', sub: 'Calendar & Pipeline', icon: 'calendar-days', status: 'New', hindi: 'हर वीडियो का विषय, तारीख़ और स्टेज (Idea से Live तक) एक जगह।' },
+  { id: 'uploads', label: 'Upload Autopilot', sub: 'Unlisted → Publish', icon: 'rocket', status: 'New', hindi: 'अनलिस्टेड/प्राइवेट वीडियो का ट्रांसक्रिप्ट पढ़कर टाइटल, डिस्क्रिप्शन, टैग, हैशटैग और थंबनेल तैयार करता है, सही समय बताता है और शेड्यूल करता है — हर जुड़े चैनल पर अलग-अलग।' },
   { id: 'research', label: 'Research', sub: 'Evidence & Debate', icon: 'library', status: 'New', hindi: 'अपने प्रमाणों का Vault, बहस की तैयारी और स्क्रिप्ट के दावों की जाँच।' },
   { id: 'radar', label: 'Trend Radar', sub: 'Competitor Spy', icon: 'radar', status: 'AI', hindi: 'आपके निश में ट्रेंडिंग टॉपिक्स, कॉम्पिटिटर गैप और हाई-सर्च वीडियो आइडिया ढूँढ़ता है।' },
   { id: 'script', label: 'Script Architect', sub: 'Hooks & Outline', icon: 'file-text', status: 'AI', hindi: '30-सेकंड का दमदार हुक, हिंदी/हिंग्लिश स्टोरीलाइन, पैटर्न इंटरप्ट्स और B-Roll क्यूज़ तैयार करता है।' },
@@ -808,6 +809,7 @@ function applySavedStateObj(saved) {
   if (Array.isArray(saved.evidence)) state.evidence = saved.evidence.slice(0, 3000);
   if (Array.isArray(saved.evidenceScanned)) state.evidenceScanned = saved.evidenceScanned.slice(-3000);
   if (Array.isArray(saved.planner)) state.planner = saved.planner.slice(0, 300);
+  if (saved.uploadPilot && typeof saved.uploadPilot === 'object') state.uploadPilot = saved.uploadPilot;
   if (Array.isArray(saved.ideaBank)) state.ideaBank = saved.ideaBank.slice(0, 300);
   if (Array.isArray(saved.compVideos)) state.compVideos = saved.compVideos.slice(0, 60);
   if (saved.compScannedAt) state.compScannedAt = saved.compScannedAt;
@@ -866,11 +868,14 @@ function applySavedStateObj(saved) {
       const decChTok = vaultDecryptStr(ch.accessToken || '');
       const chExp = Number(ch.tokenExpiresAt || 0);
       const chTokValid = Boolean(decChTok && (!chExp || Date.now() < chExp - 20000));
-      return { ...ch, accessToken: chTokValid ? decChTok : '', tokenExpiresAt: chTokValid ? chExp : 0 };
+      return { ...ch, accessToken: chTokValid ? decChTok : '', tokenExpiresAt: chTokValid ? chExp : 0, refreshToken: vdec(ch.refreshToken || '', `ch_rt_${ch.id}`) };
     });
     state.selectedChannel = saved.selectedChannel || saved.savedChannels[0].id;
     const activeCh = state.savedChannels.find(x => x.id === state.selectedChannel) || state.savedChannels[0];
     if (activeCh) {
+      // Each channel keeps its own Google login. Older saves had one login for the active channel only.
+      if (activeCh.refreshToken) state.oauth.refreshToken = activeCh.refreshToken;
+      else if (state.oauth.refreshToken && !state.savedChannels.some(c => c.refreshToken === state.oauth.refreshToken)) activeCh.refreshToken = state.oauth.refreshToken;
       state.videos = hydrateVideosWithFixHistory(normalizeCachedVideos(activeCh.videos || [], activeCh.typeVerified || 0));
       state.selectedVideoId = state.videos[0]?.id || null;
       state.oauth.channelTitle = activeCh.title || '';
@@ -1439,6 +1444,7 @@ function saveState() {
     typeVerified: ch.typeVerified || 0,
     accessToken: vaultEncryptStr(ch.accessToken || ''),
     tokenExpiresAt: Number(ch.tokenExpiresAt || 0),
+    refreshToken: venc(ch.refreshToken || '', `ch_rt_${ch.id}`),
     realAnalytics: ch.realAnalytics || null,
     channelBrain: ch.channelBrain || null,
     auditHistory: (ch.auditHistory || []).slice(-14),
@@ -1459,6 +1465,7 @@ function saveState() {
     evidence: state.evidence || [],
     evidenceScanned: state.evidenceScanned || [],
     posterHistory: state.posterHistory || [],
+    uploadPilot: state.uploadPilot || null,
     thumbConceptLog: (state.thumbConceptLog || []).slice(-150),
     ideaBank: state.ideaBank || [],
     compVideos: (state.compVideos || []).slice(0, 60),
