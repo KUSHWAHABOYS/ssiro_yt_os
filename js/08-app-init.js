@@ -33,6 +33,8 @@ async function pcStartEngine(btn) {
   for (let i = 0; i < 20; i++) {
     await new Promise(r => setTimeout(r, 2000));
     if (await pcQuickConnect()) { showToast('✓ PC Engine started & connected'); try { renderAll(); } catch (e) {} return true; }
+    // Engine is up but rejects our PIN: stop retrying (5 wrong tries lock it for 5 min)
+    if ([403, 429].includes(pcQuickConnect.lastCode)) { if (btn) { btn.textContent = '▶ Start PC Engine'; btn.disabled = false; } pcEngineFixPopup(new Error('PIN ' + pcQuickConnect.lastCode)); return false; }
   }
   if (btn) { btn.textContent = '▶ Start PC Engine'; btn.disabled = false; }
   openModal('One-time setup needed', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1"><li>In your PC folder open <b>pc-engine</b></li><li>Double-click <b>Install_One_Click.bat</b> (only once)</li><li>Press Connect PC again: it starts by itself. After this the engine also starts with Windows.</li></ol><div class="text-[10px] text-muted">If Chrome asks "Open?", tick Always allow.</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
@@ -42,11 +44,13 @@ async function pcStartEngine(btn) {
 async function pcQuickConnect() {
   const base = String(state.pcEngine?.url || 'http://127.0.0.1:5050').replace(/\/+$/, ''), pin = (state.pcEngine?.pin || '').trim();
   if (!pin) return false;
+  pcQuickConnect.lastCode = 0;
   try {
     let r = await fetch(base + '/api/status', { headers: { 'X-SSIRO-PIN': pin } });
+    pcQuickConnect.lastCode = r.status;
     if (r.status === 401) { // fresh engine: pair our PIN once, then retry
       const pr = await fetch(base + '/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
-      if (!pr.ok) return false;
+      if (!pr.ok) { pcQuickConnect.lastCode = pr.status; return false; }
       r = await fetch(base + '/api/status', { headers: { 'X-SSIRO-PIN': pin } });
     }
     if (!r.ok) return false;

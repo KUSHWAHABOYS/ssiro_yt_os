@@ -129,12 +129,15 @@ function startStaticServer() {
         return res.end(JSON.stringify({ isElectron: true, exeVersion: app.getVersion(), liveOverlay: fs.existsSync(path.join(getLiveDir(), 'index.html')) }));
       }
       if (urlPath === '/__ssiro_desktop/update' && req.method === 'POST') {
+        // Only the app itself may trigger a code update (blocks other web pages / local network)
+        const org = req.headers.origin || '';
+        if (org && !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(org)) { res.writeHead(403); return res.end(); }
         let body = '';
         req.on('data', c => { body += c; });
         req.on('end', () => {
           try {
             const parsed = body ? JSON.parse(body) : {};
-            const result = applyLocalCodeUpdate(parsed.sourceDir || '');
+            const result = applyLocalCodeUpdate(''); // source folder comes only from the saved config, never from the request
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify(result));
             setTimeout(() => { try { mainWindow?.webContents.reloadIgnoringCache(); } catch (e) {} }, 400);
