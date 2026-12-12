@@ -982,7 +982,7 @@ async function applyFixToYouTube(videoId, opts = {}) {
   }
 
   if (hasSeoChange && typeof metaPolicyCheck === 'function') {
-    const pc = metaPolicyCheck({ title: safeTitle, description: safeDesc, tags: safeTags, oldTitle: v.title, oldDesc: v.description, transcript: v.transcript || '', otherTitles: (state.videos || []).filter(x => x.id !== v.id).map(x => x.title) });
+    const pc = metaPolicyCheck({ title: safeTitle, description: safeDesc, tags: safeTags, oldTitle: v.title, oldDesc: v.description, transcript: v.transcript || '', otherTitles: (state.videos || []).filter(x => x.id !== v.id).map(x => x.title), chId: state.selectedChannel });
     if (!pc.ok) { showToast(`⛔ YouTube पॉलिसी जाँच में रुका: ${pc.issues[0]}`, 'error'); addLog('Policy check', `${v.title.slice(0, 50)}: ${pc.issues.join('; ')}`, 'crimson'); return false; }
   }
   if (typeof metaLockTake === 'function' && !metaLockTake(v.id, 'SEO')) { showToast('यह वीडियो अभी Upload Autopilot बदल रहा है — थोड़ी देर बाद', 'info'); return false; }

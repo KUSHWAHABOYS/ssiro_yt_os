@@ -925,7 +925,9 @@ function discoverChannelKit(chId = state.selectedChannel) {
   scan(about, true);
   descs.forEach(d => scan(d, false));
   const minN = Math.max(2, Math.ceil(descs.length * 0.15));
-  const social = [...counts.values()].filter(e => e.inAbout || e.n >= minN).sort((a, b) => (b.inAbout - a.inAbout) || (b.n - a.n)).slice(0, 8).map(e => e.line);
+  const ocK = otherChannelLinkKeys(chId);
+  const social = [...counts.values()].filter(e => !ocK.has((e.line.match(/https?:\/\/[^\s)>\]]+/i) || [''])[0]))
+    .filter(e => e.inAbout || e.n >= minN).sort((a, b) => (b.inAbout - a.inAbout) || (b.n - a.n)).slice(0, 8).map(e => e.line);
   let disclaimer = '';
   const dc = new Map();
   descs.forEach(d => { const m = d.match(/(^|\n)((⚖️\s*)?(Disclaimer|Copyright Disclaimer|अस्वीकरण)[\s\S]{20,900}?)(\n\s*\n|\n#|$)/i); if (m) { const k = m[2].trim(); dc.set(k, (dc.get(k) || 0) + 1); } });
@@ -951,7 +953,8 @@ function refreshChannelKitLinks(chId, { force = false } = {}) {
   const keyOf = (l) => formatChannelLinkLine(l, 'social')?.key;
   const have = new Set(String(saved.socialLinks || '').split('\n').map(keyOf).filter(Boolean));
   const removed = new Set(saved.removedKeys || []);
-  const fresh = String(discoverChannelKit(chId).socialLinks || '').split('\n').filter(l => { const k = keyOf(l); return k && !have.has(k) && !removed.has(k); });
+  const ocR = otherChannelLinkKeys(chId);
+  const fresh = String(discoverChannelKit(chId).socialLinks || '').split('\n').filter(l => { const k = keyOf(l); const u = (l.match(/https?:\/\/[^\s)>\]]+/i) || [''])[0]; return k && !have.has(k) && !removed.has(k) && !ocR.has(u); });
   if (!fresh.length) return [];
   saved.socialLinks = normalizeKitBlock([saved.socialLinks, ...fresh].filter(Boolean).join('\n'), 'social', 10);
   saved.added = [...(saved.added || []).filter(a => Date.now() - a.at < 30 * 86400000), ...fresh.map(line => ({ line, at: Date.now() }))].slice(-10);
@@ -976,8 +979,55 @@ function metaLockFree(videoId) { delete META_LOCKS[videoId]; }
 // Policy check before any title/description/tags write (YouTube spam, deceptive practices and metadata policy).
 // Returns { ok, issues }. A write that fails is not sent.
 const POLICY_STOP = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'you', 'your', 'what', 'why', 'how', 'who', 'are', 'was', 'full', 'video', 'part', 'live', 'debate', 'truth', 'real', 'big', 'new', 'हैं', 'है', 'का', 'की', 'के', 'में', 'से', 'को', 'पर', 'और', 'यह', 'वह', 'ये', 'वो', 'नहीं', 'क्या', 'कैसे', 'क्यों', 'कौन', 'किस', 'इस', 'उस', 'एक', 'भी', 'तो', 'था', 'थे', 'थी', 'सच', 'पूरा', 'पूरी', 'सबसे', 'बड़ा', 'बड़ी', 'असली', 'नकली', 'बहस', 'डिबेट', 'लाइव', 'वीडियो', 'जवाब', 'सवाल', 'खुलासा', 'होगा', 'गया', 'गई', 'दिया', 'किया', 'करो', 'देखो', 'अब', 'आज']);
-function metaPolicyCheck({ title = '', description = '', tags = [], oldTitle = '', oldDesc = '', transcript = '', otherTitles = [] } = {}) {
+// AI output that is really the prompt / JSON template / a placeholder must never reach YouTube.
+const META_ECHO_RE = /(same language|language\s*\/\s*style|max\.?\s*\d+\s*(chars?|characters|words)|or empty if|empty if no|if no fix (is )?needed|strict json|return (only )?json|json only|corrected best title|your (new )?title here|title goes here|write the title|lorem ipsum|as an ai\b|i cannot|i can't help|\{\s*"(best|fixed|why|title|titles|description|tags|hashtags)"\s*:|^\s*"?(best|fixed|why|titles?|description|tags|hashtags)"?\s*:\s|^\s*title\s*\(|<\s*\/?\s*(title|description)\s*>|\[(title|description|keyword)\]|\{\{.*\}\}|यहाँ (टाइटल|डिस्क्रिप्शन) लिखें)/i;
+const META_PLACEHOLDER_TITLES = /^\s*(title|new title|untitled|new video|video title|best title|fixed|none|null|undefined|n\/a|empty|-+|\.+)\s*$/i;
+function metaEchoIssues(title = '', description = '') {
   const issues = [];
+  const t = String(title || '').trim();
+  if (t && (META_PLACEHOLDER_TITLES.test(t) || t.replace(/[^\p{L}\p{N}]/gu, '').length < 6)) issues.push('टाइटल खाली या नकली (placeholder) है');
+  if (META_ECHO_RE.test(t)) issues.push('टाइटल में AI का निर्देश लिखा है, असली टाइटल नहीं');
+  const d = String(description || '');
+  if (d && META_ECHO_RE.test(d.slice(0, 1500).split('\n').filter(l => !/https?:\/\//.test(l)).join('\n'))) issues.push('डिस्क्रिप्शन में AI का निर्देश लिखा है');
+  return issues;
+}
+// Links that belong to ANOTHER saved channel (its saved kit, its About, or a URL with its name/handle).
+// Channels stay independent: these never go into this channel's footer or description.
+const vowelFold = (x) => String(x || '').replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u');
+function otherChannelLinkKeys(chId = state.selectedChannel) {
+  const me = (state.savedChannels || []).find(c => c.id === chId);
+  const own = new Set();
+  const myKit = state.channelKits?.[chId];
+  const keyOf = (u) => canonicalizeUrlKey(String(u).replace(/[.,;!?]+$/, ''));
+  const urls = (txt) => String(txt || '').match(/https?:\/\/[^\s)>\]]+/gi) || [];
+  if (myKit?.confirmed) [myKit.socialLinks, myKit.otherChannels, myKit.promoText].forEach(x => urls(x).forEach(u => own.add(keyOf(u))));
+  urls(me?.about).forEach(u => own.add(keyOf(u)));
+  const keys = new Set(), names = [];
+  (state.savedChannels || []).filter(c => c.id !== chId).forEach(c => {
+    const k = state.channelKits?.[c.id];
+    if (k?.confirmed) [k.socialLinks, k.otherChannels, k.promoText].forEach(x => urls(x).forEach(u => keys.add(keyOf(u))));
+    urls(c.about).forEach(u => keys.add(keyOf(u)));
+    keys.add(`youtube.com/channel/${String(c.id).toLowerCase()}`);
+    const nm = vowelFold(String(c.title || '').toLowerCase().replace(/[^a-z0-9]/g, ''));
+    if (nm.length >= 6) names.push(nm);
+    const h = vowelFold(String(c.handle || '').toLowerCase().replace(/^@/, '').replace(/[^a-z0-9]/g, ''));
+    if (h.length >= 5) names.push(h);
+  });
+  const meName = vowelFold(String(me?.title || '').toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const nameHit = (k) => names.some(n => vowelFold(k.replace(/[^a-z0-9]/g, '')).includes(n) && !(meName && meName.includes(n)));
+  return { has: (u) => { const k = keyOf(u); if (!k) return false; if (nameHit(k)) return true; return keys.has(k) && !own.has(k); } };
+}
+function stripOtherChannelLinks(text, chId = state.selectedChannel) {
+  const oc = otherChannelLinkKeys(chId);
+  return String(text || '').split('\n').filter(l => { const us = l.match(/https?:\/\/[^\s)>\]]+/gi) || []; return !us.some(u => oc.has(u)); }).join('\n').replace(/\n{3,}/g, '\n\n');
+}
+function metaPolicyCheck({ title = '', description = '', tags = [], oldTitle = '', oldDesc = '', transcript = '', otherTitles = [], chId = '' } = {}) {
+  const issues = [...metaEchoIssues(title, description)];
+  if (chId) {
+    const oc = otherChannelLinkKeys(chId);
+    const bad = (String(description || '').match(/https?:\/\/[^\s)>\]]+/gi) || []).filter(u => oc.has(u));
+    if (bad.length) issues.push(`डिस्क्रिप्शन में दूसरे चैनल के लिंक: ${bad.slice(0, 2).join(', ')}`);
+  }
   const t = String(title || '').trim();
   const words = (x) => String(x || '').toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu) || [];
   if (!t) issues.push('टाइटल खाली है');
@@ -1087,7 +1137,9 @@ function getChannelLinkBlocks(chId = state.selectedChannel, { promo } = {}) {
     return out;
   };
   const lines = (txt) => String(txt || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const userSocial = lines(kit.socialLinks), userChan = lines(kit.otherChannels);
+  const ocB = otherChannelLinkKeys(chId);
+  const notOther = (l) => !(l.match(/https?:\/\/[^\s)>\]]+/gi) || []).some(u => ocB.has(u));
+  const userSocial = lines(kit.socialLinks).filter(notOther), userChan = lines(kit.otherChannels).filter(notOther);
   const support = take(userSocial.filter(l => SUPPORT_LINK_RE.test(l)), 'social');
   const channels = take(userChan, 'channel');
   const socials = take(userSocial.filter(l => !SUPPORT_LINK_RE.test(l)), 'social');
@@ -1108,7 +1160,8 @@ function getChannelLinkBlocks(chId = state.selectedChannel, { promo } = {}) {
 // Puts the channel link blocks in exactly once (replacing whatever the AI wrote for them),
 // keeps genuine source links from the old description, and keeps hashtags at the very bottom.
 function mergeChannelKitIntoDescription(aiDesc, origDesc = '', chId = state.selectedChannel, { promo } = {}) {
-  let out = String(aiDesc || '').replace(/\*{2,}/g, '').replace(/\r\n/g, '\n').trim();
+  let out = stripOtherChannelLinks(String(aiDesc || '').replace(/\*{2,}/g, '').replace(/\r\n/g, '\n'), chId).trim();
+  origDesc = stripOtherChannelLinks(origDesc, chId);
   if (!out) return out;
   const kb = getChannelLinkBlocks(chId, { promo });
   const blockHead = /^(📣\s*Also Watch:|📺\s*Subscribe to Our Official Channels?:|🌐\s*(Official Website & )?Social Media:|🤝\s*Support Our Independent Research:|📌\s*Referenced Links:)/i;

@@ -529,7 +529,7 @@ async function uapApplyMetaInner(chId, it, { auto = false, allowPublic = false }
   const snip = { title: uapNoAngle(d.title).slice(0, 100), description: uapFullDescription(chId, it), tags: d.tags || [], categoryId: v.snippet.categoryId || '27' };
   if (typeof metaPolicyCheck === 'function') {
     const ch = uapChannel(chId);
-    const pc = metaPolicyCheck({ title: snip.title, description: snip.description, tags: snip.tags, oldTitle: before.title, oldDesc: before.description, transcript: it.transcript || it.trSnippet || '', otherTitles: (ch?.videos || []).filter(x => x.id !== it.id).map(x => x.title) });
+    const pc = metaPolicyCheck({ title: snip.title, description: snip.description, tags: snip.tags, oldTitle: before.title, oldDesc: before.description, transcript: it.transcript || it.trSnippet || '', otherTitles: (ch?.videos || []).filter(x => x.id !== it.id).map(x => x.title), chId });
     it.policy = pc.issues;
     if (!pc.ok) { if (it.isFix) it.fixState = 'review'; throw Object.assign(new Error(`YouTube पॉलिसी जाँच में रुका: ${pc.issues.join(' · ')}`), { code: 'policy' }); }
   }
@@ -1256,6 +1256,46 @@ function uapMemorySection(chId) {
     ${helpToggle('uap_mem', '<ul class="fa-bullets"><li>हर कमज़ोर वीडियो की जाँच में मिली कमी यहाँ जमा होती है</li><li>जो कमी सबसे ज़्यादा वीडियो में, वो सबसे ऊपर</li><li>Channel Full Audit का Growth Plan भी इसे पढ़ता है</li></ul>', 'What is this?')}
   </div>`;
 }
+// Videos on any connected channel whose title/description looks broken: AI instruction text, a placeholder,
+// or another channel's links. Shown for his review; nothing is changed on YouTube from here by itself.
+function uapSuspectVideos() {
+  const out = [];
+  (state.savedChannels || []).forEach(ch => {
+    const list = ch.id === state.selectedChannel && state.videos?.length ? state.videos : (ch.videos || []);
+    const c = uapRoot().channels[ch.id];
+    const oc = typeof otherChannelLinkKeys === 'function' ? otherChannelLinkKeys(ch.id) : { has: () => false };
+    list.forEach(v => {
+      if (!v || !v.id || /^(vid_|studio_|custom)/.test(String(v.id))) return;
+      const issues = typeof metaEchoIssues === 'function' ? metaEchoIssues(v.title, v.description) : [];
+      const bad = (String(v.description || '').match(/https?:\/\/[^\s)>\]]+/gi) || []).filter(u => oc.has(u));
+      if (bad.length) issues.push(`दूसरे चैनल के ${bad.length} लिंक`);
+      if (!issues.length) return;
+      const logI = c ? c.log.map((e, i) => ({ e, i })).filter(x => x.e.kind === 'meta' && x.e.videoId === v.id && !x.e.undone && x.e.before).pop() : null;
+      out.push({ ch, v, issues, byApp: Boolean(logI || state.fixHistory?.[v.id]), logI: logI ? logI.i : -1 });
+    });
+  });
+  return out.sort((a, b) => (b.byApp - a.byApp));
+}
+function uapReviewSection() {
+  const list = uapSuspectVideos();
+  if (!list.length) return '';
+  return `<div class="bento-card p-4 space-y-2.5 border-2 border-red-200">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-sm font-bold text-crimson">⚠ Needs Review · ${list.length}</h2>
+      <span class="text-[10px] text-muted">Both channels</span>
+    </div>
+    ${helpToggle('uap_review', '<ul class="fa-bullets"><li>इन वीडियो के टाइटल या डिस्क्रिप्शन में गड़बड़ दिखी</li><li>AI का निर्देश, खाली टाइटल, या दूसरे चैनल के लिंक</li><li>अब ऐसा कुछ YouTube पर नहीं जाएगा, ऐप पहले ही रोक देगा</li><li>Undo से ऐप का बदलाव वापस होता है, या Studio में खुद ठीक करें</li></ul>', 'What is this?')}
+    <div class="space-y-2">${list.slice(0, 30).map(x => `<div class="p-3 rounded-xl border border-warmborder bg-white space-y-1 text-[11px]">
+      <div class="flex flex-wrap items-center gap-1.5"><span class="fa-tag">${escapeHtml(x.ch.title)}</span>${x.byApp ? '<span class="fa-tag" style="border-color:rgba(220,38,38,.35)">Changed by app</span>' : ''}</div>
+      <div class="font-bold text-ink break-words">${escapeHtml(x.v.title || '(no title)')}</div>
+      <div class="text-crimson">${x.issues.map(escapeHtml).join(' · ')}</div>
+      <div class="flex flex-wrap gap-1.5 pt-0.5">
+        <a href="https://studio.youtube.com/video/${encodeURIComponent(x.v.id)}/edit" target="_blank" rel="noopener" class="px-3 py-1 rounded-lg text-[10px] font-bold bg-ink text-white">Open in Studio</a>
+        ${x.logI >= 0 ? `<button data-uap-act="undo-ch" data-ch="${escapeHtml(x.ch.id)}" data-i="${x.logI}" class="px-3 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">↶ Undo app change</button>` : ''}
+      </div>
+    </div>`).join('')}</div>
+  </div>`;
+}
 function uapLocalInput(iso) { const p = uapIstParts(new Date(iso)); return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}T${String(p.h).padStart(2, '0')}:${String(p.min).padStart(2, '0')}`; }
 function uapFromLocalInput(v) { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); return m ? uapIstDate(+m[1], +m[2], +m[3], `${m[4]}:${m[5]}`).toISOString() : ''; }
 
@@ -1276,6 +1316,7 @@ function renderUploadAutopilotView() {
   const titleOf = (id) => { const it = c.items[id]; return it ? (it.draft?.title || it.title) : ''; };
   return `<div id="uapRoot" class="space-y-3">
     ${moduleHeader('uploads')}
+    ${uapReviewSection()}
     <div class="flex flex-wrap gap-1.5">${chans.map(x => `<button data-uap-act="ch" data-ch="${escapeHtml(x.id)}" class="px-3 py-1.5 rounded-xl text-[11px] font-bold ${x.id === chId ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">${escapeHtml(x.title)}${Object.values(uapCh(x.id).items).filter(it => !it.done && !it.ignored).length ? ` · ${Object.values(uapCh(x.id).items).filter(it => !it.done && !it.ignored).length}` : ''}</button>`).join('')}
       ${state.oauth.clientId && chans.length < MAX_CONNECTED_CHANNELS ? '<button data-uap-act="add-ch" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-dashed border-ink text-ink">＋ Add channel</button>' : ''}
     </div>
@@ -1441,9 +1482,9 @@ if (!window.__uapBound) {
     else if (act === 'publish') { if (confirm(`"${(it.draft?.title || it.title).slice(0, 80)}" अभी सबके लिए पब्लिक करें?`)) busy('पब्लिक कर रहा है…', () => uapPublishNow(chId, it)); }
   });
   document.addEventListener('click', (e) => {
-    const b = e.target.closest?.('[data-uap-act="undo"]'); if (!b) return;
+    const b = e.target.closest?.('[data-uap-act="undo"],[data-uap-act="undo-ch"]'); if (!b) return;
     if (!confirm('यह बदलाव वापस करें? (YouTube पर पुराना लौटेगा)')) return;
-    const chId = UAP_UI.ch;
+    const chId = b.getAttribute('data-ch') || UAP_UI.ch;
     uapUndo(chId, +b.getAttribute('data-i')).then(() => { saveState(); renderAll(); showToast('↶ वापस कर दिया'); }).catch(err => showToast(err.message, 'error'));
   });
   document.addEventListener('change', (e) => {
