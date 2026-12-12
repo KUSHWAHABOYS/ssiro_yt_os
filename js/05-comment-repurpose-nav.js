@@ -1417,6 +1417,8 @@ window.fetch = async function (input, init) {
   const getAuth = (h) => (h instanceof Headers ? h.get('Authorization') : (h.Authorization || h.authorization)) || '';
   const setAuth = (h, v) => { if (h instanceof Headers) { const n = new Headers(h); n.set('Authorization', v); return n; } const n = { ...h }; delete n.authorization; n.Authorization = v; return n; };
   if (!/^Bearer ya29\./.test(getAuth(init.headers))) return __origFetch(input, init);
+  // Moderator bot token must stay as-is (never swapped for the channel token).
+  if (state?.ssiroSmart?.botToken && getAuth(init.headers) === `Bearer ${state.ssiroSmart.botToken}`) return __origFetch(input, init);
   await ensureFreshToken();
   let res = await __origFetch(input, { ...init, headers: setAuth(init.headers, `Bearer ${state.oauth.accessToken}`) });
   if (res.status === 401 && await ensureFreshToken(true)) res = await __origFetch(input, { ...init, headers: setAuth(init.headers, `Bearer ${state.oauth.accessToken}`) });

@@ -2092,6 +2092,7 @@ async function smPostChat(text) {
   }).catch(() => null);
   smQuotaAdd(50);
   sm.lastReplyAt = Date.now();
+  if (r && r.status === 401 && sm.botToken) showToast('Moderator login expired — reconnect bot', 'error');
   return Boolean(r && r.ok);
 }
 async function smTimeout(channelId, seconds = 300) {
@@ -2175,7 +2176,8 @@ ${vid ? `Relevant channel video: "${vid.title}" https://youtu.be/${vid.id}` : ''
   if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('reply', reply); } else queue({ kind: 'reply', reply });
 }
 async function smPollOnce() {
-  const sm = state.ssiroSmart; const tok = smToken();
+  // Reading chat uses the channel login (auto-refreshed); only posting uses the moderator token.
+  const sm = state.ssiroSmart; const tok = state.oauth.accessToken || smToken();
   if (!tok || !sm.liveChatId) { showToast('Detect live first', 'info'); return 0; }
   if ((sm.quotaUsed || 0) >= (sm.quotaBudget || 5000)) { smStop(); showToast('Live quota budget reached — assistant stopped', 'error'); return 0; }
   const url = `https://www.googleapis.com/youtube/v3/liveChat/messages?liveChatId=${encodeURIComponent(sm.liveChatId)}&part=snippet,authorDetails&maxResults=200${sm.nextPageToken ? `&pageToken=${encodeURIComponent(sm.nextPageToken)}` : ''}`;
