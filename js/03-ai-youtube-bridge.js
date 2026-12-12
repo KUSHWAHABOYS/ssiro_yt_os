@@ -182,7 +182,7 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
   const validImgs = (Array.isArray(images) ? images : []).filter(im => im && (im.dataUrl || im.url));
   if (prov.id === 'gemini') {
     const modelsToTry = Array.from(new Set([prov.model || 'gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest', 'gemini-2.5-flash']));
-    let lastErr = '';
+    let lastErr = '', lastStatus = 404;
     for (const mName of modelsToTry) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${mName}:generateContent?key=${encodeURIComponent(key)}`;
       const contents = [];
@@ -215,15 +215,17 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
       if (res.ok) {
         const data = await res.json();
         const txt = (data?.candidates?.[0]?.content?.parts || []).map(pt => pt.text || '').join('');
-        if (txt) return txt;
+        if (txt) { if (prov.model !== mName) { prov.model = mName; try { saveState(); } catch (e) {} } return txt; } // remember the model that works
         lastErr = `Gemini ${mName} empty response (${data?.candidates?.[0]?.finishReason || 'no candidates'})`;
       } else {
         const errBody = await res.text().catch(() => '');
         lastErr = `Gemini ${mName} HTTP ${res.status} ${errBody.slice(0, 120)}`;
+        // 429: each Gemini model has its own free quota, so try the next one before giving up
+        if (res.status === 429) { lastStatus = 429; continue; }
         if (res.status !== 404 && res.status !== 410) throw providerHttpError(lastErr, res.status);
       }
     }
-    throw providerHttpError(lastErr || 'Gemini call failed', 404);
+    throw providerHttpError(lastErr || 'Gemini call failed', lastStatus);
   }
 
   // OpenAI-compatible providers (Groq, OpenRouter, OpenAI, NVIDIA, GitHub)

@@ -726,7 +726,7 @@ function applySavedStateObj(saved) {
   if (saved.providers && Array.isArray(saved.providers)) {
     state.providers = AI_PROVIDERS_CATALOG.map(cat => {
       const match = saved.providers.find(x => x.id === cat.id);
-      const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash'];
+      const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash']; // a working discovered model is kept across reloads
       const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model;
       const decKey = vdec(match?.apiKey || '', `prov_${cat.id}`);
       return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? (match.status === 'ok' || match.status === 'warn' ? match.status : 'ready') : 'idle' } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
