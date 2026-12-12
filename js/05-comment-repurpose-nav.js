@@ -2117,6 +2117,25 @@ function renderLiveLog() {
   `).join('');
 }
 
+// Collapsible "कैसे इस्तेमाल करें" help: hidden by default, remembers open/closed per section on this device.
+function ssiroKeepOpenState(key) {
+  try { return (JSON.parse(localStorage.getItem('ssiro_open_v1') || '{}'))[key] === 1; } catch (e) { return false; }
+}
+function keepOpen(key) {
+  return `data-keep-open="${escapeHtml(key)}"${ssiroKeepOpenState(key) ? ' open' : ''}`;
+}
+function helpToggle(key, html, label = 'कैसे इस्तेमाल करें') {
+  return `<details class="ssiro-help" ${keepOpen('help_' + key)}><summary><span class="ssiro-help-ico">?</span><span>${label}</span><span class="ssiro-help-chev" aria-hidden="true">▾</span></summary><div class="ssiro-help-body">${html}</div></details>`;
+}
+if (!window.__ssiroKeepOpenBound) {
+  window.__ssiroKeepOpenBound = true;
+  document.addEventListener('toggle', (e) => {
+    const d = e.target; const key = d && d.getAttribute && d.getAttribute('data-keep-open');
+    if (!key) return;
+    try { const m = JSON.parse(localStorage.getItem('ssiro_open_v1') || '{}'); if (d.open) m[key] = 1; else delete m[key]; localStorage.setItem('ssiro_open_v1', JSON.stringify(m)); } catch (err) {}
+  }, true);
+}
+
 function moduleHeader(modId, extraRightHtml = '') {
   const m = AGENT_MODULES.find(x => x.id === modId);
   return `

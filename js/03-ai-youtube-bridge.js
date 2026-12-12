@@ -882,10 +882,10 @@ function aiSendButtons(cls, attr, disabled = false) {
   const b = [['claude', 'Claude', 'bg-[#D97757] text-white border-[#D97757]'], ['chatgpt', 'ChatGPT', 'bg-white text-ink border-warmborder'], ['gemini', 'Gemini', 'bg-white text-ink border-warmborder'], ['copy', 'Copy', 'bg-ink text-white border-ink']];
   return `<div class="grid grid-cols-4 gap-1.5">${b.map(([id, l, c]) => `<button type="button" ${attr}="${id}" class="${cls} flex flex-col sm:flex-row items-center justify-center gap-1 py-2 rounded-xl border text-[11px] font-bold ${c} ${disabled ? 'opacity-40 pointer-events-none' : ''}">${AI_ICONS[id]}<span>${l}</span></button>`).join('')}</div>`;
 }
-function infoToggle(html, label = 'Help') {
-  return '';
-  // eslint-disable-next-line no-unreachable
-  return `<details class="text-[11px] text-muted"><summary class="cursor-pointer select-none font-semibold text-muted">ℹ️ ${label}</summary><div class="mt-1.5 leading-relaxed">${html}</div></details>`;
+function infoToggle(html, label = 'कैसे इस्तेमाल करें') {
+  const key = 'info_' + String(html).replace(/<[^>]+>/g, '').slice(0, 24).replace(/[^\w\u0900-\u097F]+/g, '_');
+  return (typeof helpToggle === 'function') ? helpToggle(key, html, label === 'Help' ? 'कैसे इस्तेमाल करें' : label)
+    : `<details class="ssiro-help"><summary><span class="ssiro-help-ico">?</span><span>${label}</span></summary><div class="ssiro-help-body">${html}</div></details>`;
 }
 
 function launchPaidBridge(target, video = getSelectedVideo(), purpose = 'Full Diagnosis & SEO Fix') {

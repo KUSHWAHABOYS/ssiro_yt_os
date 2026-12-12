@@ -2545,104 +2545,144 @@ async function smStart() {
 
 function renderSsiroSmartView() {
   const sm = state.ssiroSmart;
+  const botOk = !!(sm.botToken || sm.botRefreshToken);
+  const liveOk = !!sm.liveChatId;
+  const aiOk = (typeof getActiveProviders === 'function' ? getActiveProviders().length : 0) > 0;
+  const facts = (state.evidence || []).length;
+  const pend = (sm.pending || []).length;
+  const step = (n, done, title, sub) => `
+    <div class="flex items-start gap-2.5">
+      <span class="sm-step-dot ${done ? 'is-done' : ''}">${done ? '✓' : n}</span>
+      <div class="min-w-0"><div class="text-[13px] font-bold text-ink">${title}</div><div class="text-[11px] text-muted leading-snug">${sub}</div></div>
+    </div>`;
+  const chip = (ok, okTxt, noTxt) => `<span class="sm-chip ${ok ? 'is-ok' : 'is-wait'}">${ok ? '●' : '○'} ${ok ? okTxt : noTxt}</span>`;
+  const help = `
+    <ol class="list-decimal pl-4 space-y-1">
+      <li><b>Bot Login</b> दबाकर अपनी <b>दूसरी (मॉडरेटर) Google ID</b> से लॉगिन करें। मुख्य चैनल की ID से न करें, ताकि बैन/वार्निंग बॉट के नाम से जाएँ।</li>
+      <li>YouTube पर उस ID को अपने चैनल का <b>मॉडरेटर</b> बनाएँ (Studio → Settings → Community → Moderators)।</li>
+      <li>लाइव शुरू होने के बाद <b>लाइव ढूँढें</b> दबाएँ, या लाइव का लिंक पेस्ट करें।</li>
+      <li><b>✋ पूछकर</b> मोड में हर जवाब पहले आपके पास आता है, आप ✓ भेजें दबाएँ। <b>⚡ अपने-आप</b> मोड में बॉट ख़ुद जवाब भेजता है।</li>
+      <li><b>▶ लाइव बॉट चालू करें</b> दबाएँ। लाइव ख़त्म होने पर ⏹ बंद करें।</li>
+    </ol>
+    <div class="mt-2 space-y-1">
+      <div>• <b>तथ्य कहाँ से:</b> Research Vault में जितने प्रमाण होंगे, बॉट उतने सही स्रोत बताएगा (अभी ${facts})।</div>
+      <div>• <b>पहले जाँचें:</b> नीचे "दर्शक का मैसेज आज़माएँ" में कोई सवाल लिखकर देखें कि बॉट क्या जवाब देगा। यह लाइव चैट में नहीं जाता।</div>
+      <div>• <b>फ़ोन पर:</b> ऐप खुला रखें और स्क्रीन बंद न होने दें। फ़ोन ब्राउज़र पीछे गए टैब को रोक देता है, तब बॉट रुक जाता है। लंबे लाइव के लिए PC पर चलाना बेहतर है।</div>
+      <div>• <b>आवाज़ सुनना:</b> चालू हो तो आप लाइव में किसी वीडियो का नाम बोलें, बॉट उसका लिंक चैट में डाल देगा (Chrome में माइक की अनुमति चाहिए)।</div>
+      <div>• <b>YouTube कोटा:</b> रोज़ 10,000 यूनिट मिलती हैं। "Live quota budget" बताता है कि लाइव के लिए कितनी रखनी हैं।</div>
+    </div>`;
   return `
     ${moduleHeader('ssiro_smart', `
       <div class="flex items-center gap-2">
-        <span class="text-[11px] font-bold px-2.5 py-1 rounded-full ${sm.running ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-stone-100 text-muted'}">${sm.running ? '● LIVE ACTIVE' : 'STANDBY'}</span>
-        <span class="text-[11px] font-mono font-bold ${(sm.quotaUsed || 0) > 7000 ? 'text-crimson' : 'text-muted'}" title="YouTube daily quota">${sm.quotaUsed || 0}/10000</span>
+        <span class="text-[11px] font-bold px-2.5 py-1 rounded-full ${sm.running ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-stone-100 text-muted'}">${sm.running ? '● लाइव चालू' : 'बंद'}</span>
+        <span class="text-[11px] font-bold ${(sm.quotaUsed || 0) > 7000 ? 'text-crimson' : 'text-muted'}" title="आज का YouTube कोटा">${sm.quotaUsed || 0}/10000</span>
       </div>
     `)}
 
-    <!-- BOT ACCOUNT & LIVE STREAM CONNECTION -->
+    <div class="bento-card p-3 sm:p-4 space-y-2.5">
+      <div class="flex flex-wrap gap-1.5">
+        ${chip(botOk, 'बॉट जुड़ा', 'बॉट नहीं जुड़ा')}
+        ${chip(liveOk, 'लाइव मिला', 'लाइव नहीं मिला')}
+        ${chip(aiOk, 'AI तैयार', 'AI key नहीं')}
+        <span class="sm-chip ${facts ? 'is-ok' : 'is-wait'}">📚 ${facts} तथ्य</span>
+        ${pend ? `<span class="sm-chip is-warn">✋ ${pend} मंज़ूरी बाकी</span>` : ''}
+      </div>
+      ${helpToggle('ssiro_smart', help)}
+    </div>
+
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <div class="lg:col-span-5 bento-card p-4 sm:p-5 space-y-3">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-bold text-ink">1. Separate Moderator Bot Setup</h2>
-          <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">Main Channel Safe</span>
-        </div>
-        <div class="space-y-2">
-          <div>
-            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Bot Display Name</label>
-            <input id="smBotNameIn" type="text" value="${escapeHtml(sm.botName)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-bold" />
-          </div>
+      <div class="lg:col-span-5 space-y-4">
+        <div class="bento-card p-4 sm:p-5 space-y-4">
+          ${step(1, botOk, 'मॉडरेटर बॉट जोड़ें', 'दूसरी Google ID से, ताकि मुख्य चैनल सुरक्षित रहे')}
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button id="smConnectBotBtn" class="py-2 px-3 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600">${(sm.botToken || sm.botRefreshToken) ? '✓ Bot' : 'Bot Login'}</button>
-            <button id="smDetectLiveBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink">Detect Live</button>
+            <input id="smBotNameIn" type="text" value="${escapeHtml(sm.botName)}" aria-label="बॉट का नाम" placeholder="बॉट का नाम" class="w-full px-3 py-2.5 rounded-xl border border-warmborder text-xs font-bold" />
+            <button id="smConnectBotBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold ${botOk ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-crimson text-white hover:bg-red-600'}">${botOk ? '✓ बॉट जुड़ा है (बदलें)' : '🔑 Bot Login'}</button>
           </div>
-          <div>
-            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Live URL or ID</label>
-            <input id="smLiveVideoIn" type="text" value="${escapeHtml(sm.liveVideoInput)}" placeholder="Paste Live Video URL or ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
+
+          ${step(2, liveOk, 'लाइव जोड़ें', 'लाइव शुरू होने के बाद ढूँढें, या लिंक पेस्ट करें')}
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="smLiveVideoIn" type="text" value="${escapeHtml(sm.liveVideoInput)}" placeholder="लाइव का लिंक या ID" class="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-warmborder text-xs" />
+            <button id="smDetectLiveBtn" class="shrink-0 py-2.5 px-3 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink">🔍 लाइव ढूँढें</button>
           </div>
-          <select id="smBudgetSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[3000, 5000, 7000].map(m => `<option value="${m}" ${Number(sm.quotaBudget) === m ? 'selected' : ''}>Live quota budget ${m}</option>`).join('')}</select>
-          ${window.SSIRO_Quota ? SSIRO_Quota.meterHtml() : ''}
-          <select id="smAutoEndSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[[0, 'Auto end: Off'], [90, 'Live length 1.5h'], [120, 'Live length 2h'], [150, 'Live length 2.5h'], [180, 'Live length 3h']].map(([m, l]) => `<option value="${m}" ${Number(sm.autoEndMins || 0) === m ? 'selected' : ''}>${l}</option>`).join('')}</select>
-          <div>
-            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Promo Lines (rotate ~25 min)</label>
-            <textarea id="smPromoIn" rows="2" placeholder="WhatsApp channel: https://...&#10;Our 2nd channel: https://..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.promoText || '')}</textarea>
+
+          ${step(3, sm.running, 'जवाब का तरीका चुनें और चालू करें', sm.mode === 'auto' ? 'बॉट ख़ुद जवाब भेजेगा' : 'हर जवाब पहले आपकी मंज़ूरी के लिए आएगा')}
+          <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-100 border border-warmborder text-[12px] font-bold" role="group" aria-label="जवाब का तरीका">
+            <button type="button" data-sm-mode="suggest" class="sm-mode-btn py-2 rounded-lg ${sm.mode !== 'auto' ? 'bg-crimson text-white' : 'text-muted'}" aria-pressed="${sm.mode !== 'auto'}">✋ पूछकर</button>
+            <button type="button" data-sm-mode="auto" class="sm-mode-btn py-2 rounded-lg ${sm.mode === 'auto' ? 'bg-crimson text-white' : 'text-muted'}" aria-pressed="${sm.mode === 'auto'}">⚡ अपने-आप</button>
           </div>
-          <div>
-            <label class="text-[10px] font-bold uppercase text-muted block mb-1">Fixed Answers</label>
-            <textarea id="smQuickIn" rows="3" placeholder="upi, payment, donate => UPI: name@bank&#10;telegram => t.me/yourchannel" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.quickText || '')}</textarea>
-          </div>
-          <div class="text-[11px] text-muted">Facts: <b class="text-ink">${(state.evidence || []).length}</b> in Research Vault</div>
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <label class="flex items-center gap-1.5 text-[11px] font-bold text-ink cursor-pointer">
-              <input id="smAutoBanCb" type="checkbox" ${sm.autoBanOnRepeat ? 'checked' : ''} class="rounded" /> Auto 5-min timeout (Auto mode)
-            </label>
-            <label class="flex items-center gap-1.5 text-[11px] font-bold text-crimson cursor-pointer">
-              <input id="smVoiceListenCb" type="checkbox" ${sm.voiceListen ? 'checked' : ''} class="rounded" /> Listen My Live Voice
-            </label>
-          </div>
-          <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] font-bold">
-            <button type="button" data-sm-mode="suggest" class="sm-mode-btn py-1.5 rounded-full ${sm.mode !== 'auto' ? 'bg-crimson text-white' : 'text-muted'}">✋ Approve</button>
-            <button type="button" data-sm-mode="auto" class="sm-mode-btn py-1.5 rounded-lg ${sm.mode === 'auto' ? 'bg-crimson text-white' : 'text-muted'}">⚡ Auto</button>
-          </div>
-          <button id="smToggleRunBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold ${sm.running ? 'bg-zinc-800 text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">
-            ${sm.running ? '⏹ Stop Live Bot' : '▶ Start Live Bot'}
+          <button id="smToggleRunBtn" class="w-full py-3 px-4 rounded-xl text-sm font-bold ${sm.running ? 'bg-zinc-800 text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">
+            ${sm.running ? '⏹ लाइव बॉट बंद करें' : '▶ लाइव बॉट चालू करें'}
           </button>
-          ${sm.running ? `<button id="smEndNowBtn" class="w-full py-2 rounded-xl text-xs font-bold ${sm.endAt ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-white border border-warmborder text-ink'}">${sm.endAt ? '🏁 Ending mode on' : '🏁 Live ending now'}</button>` : ''}
+          ${sm.running ? `<button id="smEndNowBtn" class="w-full py-2.5 rounded-xl text-xs font-bold ${sm.endAt ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-white border border-warmborder text-ink'}">${sm.endAt ? '🏁 लाइव ख़त्म होने वाला मोड चालू' : '🏁 लाइव अब ख़त्म हो रहा है'}</button>` : ''}
+          ${(!botOk || !liveOk) && !sm.running ? `<div class="text-[11px] text-muted">चालू करने से पहले ऊपर के ${!botOk && !liveOk ? 'दोनों कदम' : 'बाकी कदम'} पूरे करें।</div>` : ''}
         </div>
+
+        <details class="bento-card sm-settings" ${keepOpen('sm_settings')}>
+          <summary class="px-4 sm:px-5 py-3 cursor-pointer select-none flex items-center justify-between gap-2">
+            <span class="text-[13px] font-bold text-ink">⚙️ बॉट की सेटिंग</span>
+            <span class="text-[11px] text-muted">कोटा, समय, प्रचार, तय जवाब</span>
+          </summary>
+          <div class="px-4 sm:px-5 pb-4 space-y-3">
+            <div>
+              <label for="smBudgetSel" class="text-[11px] font-bold text-muted block mb-1">लाइव के लिए YouTube कोटा</label>
+              <select id="smBudgetSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[3000, 5000, 7000].map(m => `<option value="${m}" ${Number(sm.quotaBudget) === m ? 'selected' : ''}>Live quota budget ${m}</option>`).join('')}</select>
+              ${window.SSIRO_Quota ? SSIRO_Quota.meterHtml() : ''}
+            </div>
+            <div>
+              <label for="smAutoEndSel" class="text-[11px] font-bold text-muted block mb-1">लाइव कितनी देर का है</label>
+              <select id="smAutoEndSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[[0, 'अपने-आप बंद: नहीं'], [90, '1.5 घंटे'], [120, '2 घंटे'], [150, '2.5 घंटे'], [180, '3 घंटे']].map(([m, l]) => `<option value="${m}" ${Number(sm.autoEndMins || 0) === m ? 'selected' : ''}>${l}</option>`).join('')}</select>
+            </div>
+            <div>
+              <label for="smPromoIn" class="text-[11px] font-bold text-muted block mb-1">प्रचार की लाइनें (हर ~25 मिनट में एक)</label>
+              <textarea id="smPromoIn" rows="2" placeholder="WhatsApp channel: https://...&#10;Our 2nd channel: https://..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.promoText || '')}</textarea>
+            </div>
+            <div>
+              <label for="smQuickIn" class="text-[11px] font-bold text-muted block mb-1">तय जवाब (शब्द => जवाब)</label>
+              <textarea id="smQuickIn" rows="3" placeholder="upi, payment, donate => UPI: name@bank&#10;telegram => t.me/yourchannel" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.quickText || '')}</textarea>
+            </div>
+            <label class="flex items-start gap-2 text-[12px] font-bold text-ink cursor-pointer">
+              <input id="smAutoBanCb" type="checkbox" ${sm.autoBanOnRepeat ? 'checked' : ''} class="rounded mt-0.5" /> <span>बार-बार स्पैम पर 5 मिनट का टाइमआउट <span class="font-normal text-muted">(सिर्फ़ ⚡ अपने-आप मोड में)</span></span>
+            </label>
+            <label class="flex items-start gap-2 text-[12px] font-bold text-ink cursor-pointer">
+              <input id="smVoiceListenCb" type="checkbox" ${sm.voiceListen ? 'checked' : ''} class="rounded mt-0.5" /> <span>मेरी लाइव आवाज़ सुनें <span class="font-normal text-muted">(बोले गए वीडियो का लिंक चैट में)</span></span>
+            </label>
+          </div>
+        </details>
       </div>
 
-      <!-- RIGHT: LIVE CHAT MONITOR + SIMULATE/TEST VIEWER COMMENT -->
-      <div class="lg:col-span-7 bento-card p-4 sm:p-5 flex flex-col justify-between gap-3">
-        <div class="space-y-3">
-          <div class="flex items-center justify-between">
-            <h2 class="text-sm font-bold text-ink">2. Live Chat</h2>
-            <button id="smPollNowBtn" ${sm.running ? 'disabled' : ''} class="shrink-0 disabled:opacity-40 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">↻ Poll</button>
-          </div>
-
-          <!-- Test / Simulate Viewer Message -->
-          <div class="flex flex-col sm:flex-row gap-2">
-            <input id="smTestCommentIn" type="text" placeholder="Test a viewer message…" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs" />
-            <button id="smTestReplyBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600 shrink-0">Test Bot</button>
-          </div>
-
-          ${(sm.pending || []).length ? `
-          <div class="space-y-2">
-            <div class="flex items-center justify-between"><span class="text-[11px] font-bold text-ink">✋ Pending (${sm.pending.length})</span><button type="button" id="smClearPendingBtn" class="text-[10px] font-bold text-muted">Clear all</button></div>
-            ${sm.pending.slice(0, 15).map(pd => `
-              <div class="p-2.5 rounded-xl border ${pd.kind === 'ban' || pd.kind === 'warn' ? 'border-red-200 bg-red-50/50' : 'border-warmborder bg-white'} text-xs space-y-1.5">
-                <div class="text-muted"><b class="text-ink">${escapeHtml(pd.viewer)}</b>: ${escapeHtml(pd.comment)}</div>
-                ${pd.kind === 'ban' ? '' : `<textarea data-sm-edit="${pd.id}" rows="2" class="w-full p-2 rounded-lg border border-warmborder text-xs">${escapeHtml(pd.reply)}</textarea>`}
-                <div class="flex gap-1.5 justify-end">
-                  <button type="button" data-sm-skip="${pd.id}" class="sm-skip-btn px-2.5 py-1 rounded-lg bg-stone-100 text-[11px] font-bold text-ink">✕</button>
-                  <button type="button" data-sm-ok="${pd.id}" class="sm-ok-btn px-3 py-1 rounded-lg ${pd.kind === 'ban' ? 'bg-crimson' : 'bg-emeraldpro'} text-white text-[11px] font-bold">${pd.kind === 'ban' ? escapeHtml(pd.reply) : '✓ Send'}</button>
-                </div>
-              </div>`).join('')}
-          </div>` : ''}
-          <div id="smLogFeed" class="space-y-2 max-h-80 overflow-y-auto scrollbar-thin pr-1">
-            ${sm.modLogs.length ? sm.modLogs.map(lg => `
-              <div class="p-3 rounded-xl border ${lg.kind === 'ban' ? 'bg-red-50/60 border-red-200' : lg.kind === 'link' ? 'bg-emerald-50/60 border-emerald-200' : 'bg-[#F7F6F2] border-warmborder'} text-xs space-y-1">
-                <div class="flex items-center justify-between">
-                  <span class="font-bold text-ink">${escapeHtml(lg.viewer)}</span>
-                  <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white border border-warmborder">${escapeHtml(lg.kind)}</span>
-                </div>
-                <div class="text-muted">${escapeHtml(lg.comment)}</div>
-                <div class="font-semibold text-ink pt-1 border-t border-warmborder">🤖 ${escapeHtml(sm.botName)}: ${escapeHtml(lg.reply)}</div>
+      <div class="lg:col-span-7 bento-card p-4 sm:p-5 flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-ink">💬 लाइव चैट</h2>
+          <button id="smPollNowBtn" ${sm.running ? 'disabled' : ''} class="shrink-0 disabled:opacity-40 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink" title="एक बार चैट पढ़ें">↻ अभी पढ़ें</button>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="smTestCommentIn" type="text" placeholder="दर्शक का मैसेज आज़माएँ (चैट में नहीं जाएगा)" class="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-warmborder text-xs" />
+          <button id="smTestReplyBtn" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600 shrink-0">बॉट को आज़माएँ</button>
+        </div>
+        ${pend ? `
+        <div class="space-y-2">
+          <div class="flex items-center justify-between"><span class="text-[12px] font-bold text-ink">✋ मंज़ूरी बाकी (${pend})</span><button type="button" id="smClearPendingBtn" class="text-[11px] font-bold text-muted">सब हटाएँ</button></div>
+          ${sm.pending.slice(0, 15).map(pd => `
+            <div class="p-2.5 rounded-xl border ${pd.kind === 'ban' || pd.kind === 'warn' ? 'border-red-200 bg-red-50/50' : 'border-warmborder bg-white'} text-xs space-y-1.5">
+              <div class="text-muted"><b class="text-ink">${escapeHtml(pd.viewer)}</b>: ${escapeHtml(pd.comment)}</div>
+              ${pd.kind === 'ban' ? '' : `<textarea data-sm-edit="${pd.id}" rows="2" class="w-full p-2 rounded-lg border border-warmborder text-xs">${escapeHtml(pd.reply)}</textarea>`}
+              <div class="flex gap-1.5 justify-end">
+                <button type="button" data-sm-skip="${pd.id}" class="sm-skip-btn px-3 py-1.5 rounded-lg bg-stone-100 text-[11px] font-bold text-ink" aria-label="छोड़ें">✕ छोड़ें</button>
+                <button type="button" data-sm-ok="${pd.id}" class="sm-ok-btn px-3 py-1.5 rounded-lg ${pd.kind === 'ban' ? 'bg-crimson' : 'bg-emeraldpro'} text-white text-[11px] font-bold">${pd.kind === 'ban' ? escapeHtml(pd.reply) : '✓ भेजें'}</button>
               </div>
-            `).join('') : `<div class="text-xs text-muted text-center py-10">Nothing yet</div>`}
-          </div>
+            </div>`).join('')}
+        </div>` : ''}
+        <div id="smLogFeed" class="space-y-2 max-h-[28rem] overflow-y-auto scrollbar-thin pr-1">
+          ${sm.modLogs.length ? sm.modLogs.map(lg => `
+            <div class="p-3 rounded-xl border ${lg.kind === 'ban' ? 'bg-red-50/60 border-red-200' : lg.kind === 'link' ? 'bg-emerald-50/60 border-emerald-200' : 'bg-stone-50 border-warmborder'} text-xs space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-ink truncate">${escapeHtml(lg.viewer)}</span>
+                <span class="shrink-0 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white border border-warmborder text-muted">${escapeHtml(lg.kind)}</span>
+              </div>
+              <div class="text-muted">${escapeHtml(lg.comment)}</div>
+              <div class="font-semibold text-ink pt-1 border-t border-warmborder">🤖 ${escapeHtml(sm.botName)}: ${escapeHtml(lg.reply)}</div>
+            </div>
+          `).join('') : `<div class="text-xs text-muted text-center py-10">${sm.running ? 'चैट का इंतज़ार है…' : 'अभी कुछ नहीं। बॉट चालू करें या ऊपर एक मैसेज आज़माएँ।'}</div>`}
         </div>
       </div>
     </div>
