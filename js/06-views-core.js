@@ -1300,29 +1300,6 @@ function renderDoctorView() {
           ${filteredDocVideos.length > docShow ? `<button id="docShowMoreBtn" class="w-full py-2.5 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink">Show more (${filteredDocVideos.length - docShow} left)</button>` : ''}
         `}
     </div>
-    <!-- TOPIC-WISE PLAYLIST ORGANIZER -->
-    <div class="bento-card p-4 sm:p-5 space-y-3.5">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-sm font-bold text-ink">Smart Topic Playlist Organizer</h2>
-        <button id="genPlaylistClustersBtn" class="px-3.5 py-2 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 transition shrink-0">Auto-Group Playlists</button>
-      </div>
-      ${(state.playlistClusters && state.playlistClusters.length) ? `
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          ${state.playlistClusters.map((pl, idx) => `
-            <div class="p-3.5 rounded-2xl bg-[#F7F6F2] border border-warmborder flex flex-col justify-between gap-2.5">
-              <div class="space-y-1.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-bold text-ink truncate">${escapeHtml(pl.name)}</span>
-                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-warmborder text-muted shrink-0">${pl.videoIds.length} Videos</span>
-                </div>
-                <p class="text-[11px] text-muted line-clamp-2">${escapeHtml(pl.sampleTitles.join(' • '))}</p>
-              </div>
-              <button data-create-pl-idx="${idx}" class="create-yt-pl-btn w-full py-1.5 px-3 rounded-xl text-[11px] font-bold ${pl.createdId ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-crimson text-white hover:bg-red-600'} transition">${pl.createdId ? '✓ Created on YouTube' : '+ Create on YouTube'}</button>
-            </div>
-          `).join('')}
-        </div>
-      ` : `<div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted">Click <strong>Auto-Group Playlists</strong> to organize channel series.</div>`}
-    </div>
   `;
 }
 

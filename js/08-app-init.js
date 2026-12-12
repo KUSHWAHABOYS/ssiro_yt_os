@@ -69,7 +69,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v123';
+const APP_VERSION = 'v184';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -98,7 +98,8 @@ function renderAll() {
     repurpose: renderRepurposeView,
     chat: renderChatView,
     autopilot: renderAutopilotView,
-    uploads: renderUploadAutopilotView
+    uploads: renderUploadAutopilotView,
+    playlists: typeof renderPlaylistView === 'function' ? renderPlaylistView : renderDashboardView
   };
   main.innerHTML = lightenInlineImages((views[state.activeTab] || renderDashboardView)());
   document.querySelectorAll('input, textarea').forEach(el => el.setAttribute('autocomplete', 'off'));
@@ -106,6 +107,7 @@ function renderAll() {
   bindViewEvents();
   try { if (window.SSIRO_Layout) SSIRO_Layout.bind(main); } catch (e) {}
   try { if (state.activeTab === 'revenue' && typeof bindRevenueView === 'function') bindRevenueView(main); } catch (e) { console.warn('revenue view', e); }
+  try { if (state.activeTab === 'playlists' && typeof bindPlaylistView === 'function') bindPlaylistView(main); } catch (e) { console.warn('playlist view', e); }
   upgradeNativeSelectsToPremium(main);
   closeSsiroSelectPortal();
   main.querySelectorAll('.clean-open-btn').forEach(b => b.addEventListener('click', () => openCleanConfirm(b.getAttribute('data-clean-scope'))));
@@ -509,64 +511,6 @@ function bindViewEvents() {
       renderAll();
     };
     reader.readAsText(file);
-  });
-
-  const genPlBtn = document.getElementById('genPlaylistClustersBtn');
-  if (genPlBtn) genPlBtn.addEventListener('click', () => withButtonLoading(genPlBtn, 'Grouping...', async () => {
-    const stopWords = new Set(['with', 'from', 'that', 'this', 'what', 'when', 'where', 'part', 'full', 'video', 'hindi', 'latest', 'truth', 'shorts', 'short', 'live', '2025', '2026']);
-    const clusters = {};
-    state.videos.filter(x => x.type !== 'Short').forEach(vid => {
-      const words = (vid.title || '').toLowerCase().replace(/[^a-z0-9\u0900-\u097f\s]/gi, ' ').split(/\s+/).filter(w => w.length >= 3 && !stopWords.has(w));
-      const tagKey = (vid.tags && vid.tags[0]) ? vid.tags[0] : (words[0] || 'Featured Series');
-      const normKey = tagKey.slice(0, 26);
-      if (!clusters[normKey]) clusters[normKey] = { name: `${normKey.replace(/\b\w/g, c => c.toUpperCase())} Series`, videoIds: [], sampleTitles: [] };
-      clusters[normKey].videoIds.push(vid.id);
-      if (clusters[normKey].sampleTitles.length < 3) clusters[normKey].sampleTitles.push(vid.title);
-    });
-    state.playlistClusters = Object.values(clusters).filter(c => c.videoIds.length >= 2).sort((a, b) => b.videoIds.length - a.videoIds.length).slice(0, 6);
-    if (!state.playlistClusters.length && state.videos.length) {
-      state.playlistClusters = [{ name: `${state.oauth.channelTitle || 'Channel'} Best Uploads`, videoIds: state.videos.slice(0, 10).map(x => x.id), sampleTitles: state.videos.slice(0, 3).map(x => x.title) }];
-    }
-    showToast(`${state.playlistClusters.length} playlist groups`);
-    renderAll();
-  }));
-
-  document.querySelectorAll('.create-yt-pl-btn').forEach(btn => {
-    btn.addEventListener('click', () => withButtonLoading(btn, 'Creating...', async () => {
-      const idx = Number(btn.getAttribute('data-create-pl-idx'));
-      const pl = state.playlistClusters[idx];
-      if (!pl) return;
-      if (!state.oauth.connected || !state.oauth.accessToken) {
-        showToast('Reconnect YouTube to create playlists', 'info');
-        openChannelConnectModal();
-        return;
-      }
-      try {
-        const res = await fetch('https://www.googleapis.com/youtube/v3/playlists?part=snippet,status', {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ snippet: { title: pl.name.slice(0, 140), description: `Auto-organized by SSIRO YT OS (${pl.videoIds.length} videos)` }, status: { privacyStatus: 'public' } })
-        });
-        if (res.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth expired (401)'); }
-        if (!res.ok) throw new Error(`Playlist API HTTP ${res.status}`);
-        const created = await res.json();
-        pl.createdId = created.id;
-        let added = 0, failedAdd = 0;
-        for (const vidId of pl.videoIds.slice(0, 15)) {
-          const r = await fetch('https://www.googleapis.com/youtube/v3/playlistItems?part=snippet', {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ snippet: { playlistId: created.id, resourceId: { kind: 'youtube#video', videoId: vidId } } })
-          }).catch(() => null);
-          if (r && r.ok) added++; else failedAdd++;
-        }
-        addLog('Playlist Organizer', `Created YouTube Playlist "${pl.name}" (${added} videos added${failedAdd ? `, ${failedAdd} failed` : ''})`, failedAdd ? 'amber' : 'emerald');
-        showToast(failedAdd ? `"${pl.name}" बनी — ${added} वीडियो जुड़े, ${failedAdd} नहीं जुड़े (quota/permission)` : `Created "${pl.name}" on YouTube! (${added} videos)`, failedAdd ? 'info' : undefined);
-        renderAll();
-      } catch (err) {
-        showToast(`Playlist create failed: ${err.message}`, 'error');
-      }
-    }));
   });
 
   // SEO Surgeon events
