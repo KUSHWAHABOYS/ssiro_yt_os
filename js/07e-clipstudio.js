@@ -296,6 +296,7 @@ Return STRICT JSON only:
   async function analyze() {
     const url = (CS.url || '').trim();
     if (!/^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(url)) { showToast('Paste a YouTube video link', 'error'); return; }
+    const run = CS.run = (CS.run || 0) + 1; const stopped = () => CS.run !== run;
     CS.status = 'analyzing'; CS.err = ''; CS.via = ''; CS.note = CS.model === 'nvidia' ? 'Checking video & fetching transcript…' : 'Checking video length & preparing AI…'; render();
     const trCache = {};
     try {
@@ -318,6 +319,7 @@ Return STRICT JSON only:
       if (total > 1800) {
         const step = 1500, ov = 60;
         for (let a = 0, n = 1; a < total; a += step, n++) {
+          if (stopped()) break;
           const b = Math.min(total, a + step + ov);
           CS.note = `AI is analyzing part ${n} of ${Math.ceil(total / step)}…`; render();
           try {
@@ -328,8 +330,9 @@ Return STRICT JSON only:
             failedParts.push(`part ${n}: ${String(ce.message).slice(0, 160)}`);
             if (n === 1 && a + step >= total) throw ce;
           }
-          if (a + step < total) await new Promise(r => setTimeout(r, 2500));
+          if (a + step < total && !stopped()) await new Promise(r => setTimeout(r, 2500));
         }
+        if (stopped() && !segs.length) return;
         if (failedParts.length && !segs.length) throw new Error(failedParts.join(' | '));
         if (failedParts.length) showToast(`${failedParts.length} part(s) failed — showing clips from the rest. Press Analyze again to retry.`, 'error');
         // drop duplicates created by the overlap
@@ -338,7 +341,7 @@ Return STRICT JSON only:
         for (const s of segs) if (!keep.some(k => Math.min(k.end, s.end) - Math.max(k.start, s.start) > 0.5 * Math.min(k.end - k.start, s.end - s.start))) keep.push(s);
         segs = keep;
       } else {
-        const raw = await smartCall(url, 0, 0, total, trCache); meta = raw; segs = normalize(raw, 0, 0, 0);
+        const raw = await smartCall(url, 0, 0, total, trCache); if (stopped()) return; meta = raw; segs = normalize(raw, 0, 0, 0);
       }
       segs.sort((x, y) => x.start - y.start);
       segs.forEach((s, i) => { s.id = 'c' + (i + 1); });
@@ -348,6 +351,7 @@ Return STRICT JSON only:
       CS.status = 'ready'; CS.note = ''; save(); render();
       showToast(`✓ ${segs.filter(s => s.kind === 'long').length} long + ${segs.filter(s => s.kind === 'short').length} short clips found${CS.via ? ' (' + CS.via + ')' : ''}`);
     } catch (e) {
+      if (stopped()) return;
       CS.status = CS.analysis ? 'ready' : 'idle'; CS.note = '';
       CS.err = e.message || String(e);
       if (e.status && /Gemini HTTP/i.test(e.message || '') && typeof showProviderFix === 'function') { try { showProviderFix(state.providers.find(p => p.id === 'gemini'), e); } catch (x) {} }
@@ -462,7 +466,7 @@ Return STRICT JSON only:
       </div>
       ${pv.err ? `<div class="pl-7 text-[11px] text-crimson">${esc(pv.err)}</div>` : ''}
       ${pv.token ? `<div class="pl-7"><video controls preload="metadata" src="${base}/pv/${pv.token}.mp4" class="w-full max-w-xl rounded-xl bg-black"></video>
-        <div class="text-[10px] text-muted mt-1">${pv.mode === 'edges' ? 'First 20s and last 20s joined: checks that the cut starts and ends cleanly.' : 'Full clip'} · plays from your PC, nothing opens on YouTube.</div></div>` : ''}
+        </div>` : ''}
       ${open ? `<div class="pl-7 space-y-2.5 border-t border-warmborder pt-2.5">
         <div class="grid grid-cols-2 gap-2 max-w-sm">
           ${[['start', 'Start'], ['end', 'End']].map(([f, n]) => `<label class="text-[10px] font-bold uppercase text-muted">${n}
@@ -510,8 +514,7 @@ Return STRICT JSON only:
       ${CS.busy === 'export' ? `<pre class="p-2.5 rounded-xl bg-zinc-900 text-emerald-300 text-[10px] font-mono max-h-28 overflow-y-auto">${esc(CS.logs.join('\n'))}</pre>` : ''}
       ${CS.results.length ? `<div class="space-y-1">
         <div class="text-[11px] font-bold text-emerald-700">Saved in: <span class="font-mono">${esc(CS.outFolder || '')}</span></div>
-        ${CS.results.map(r => `<div class="flex items-center justify-between gap-2 text-[11px] p-2 rounded-lg bg-emerald-50"><span class="truncate font-semibold">${esc(r.name)}</span><span class="shrink-0 text-muted">${r.minutes} min · ${r.mb} MB</span></div>`).join('')}
-        <div class="text-[10px] text-muted">Each video also has a .txt with its title, description and tags.</div></div>` : ''}
+        ${CS.results.map(r => `<div class="flex items-center justify-between gap-2 text-[11px] p-2 rounded-lg bg-emerald-50"><span class="truncate font-semibold">${esc(r.name)}</span><span class="shrink-0 text-muted">${r.minutes} min · ${r.mb} MB</span></div>`).join('')}</div>` : ''}
     </div>`;
   }
   function html() {
@@ -521,9 +524,9 @@ Return STRICT JSON only:
     return `<div class="space-y-3">
       <div class="bento-card p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div><div class="text-sm font-bold text-ink">Smart Clip Studio</div>
-            <div class="text-[11px] text-muted">1 Paste link · 2 AI finds clips · 3 Check · 4 Cut &amp; save</div></div>
-          <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold ${connected ? 'text-emerald-700' : 'text-muted'}"><span class="w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-500' : 'bg-stone-300'}"></span>PC Engine ${connected ? 'connected' : 'off'}</span>
+          <div class="text-sm font-bold text-ink">Smart Clip Studio</div>
+          <div class="flex items-center gap-2"><span class="inline-flex items-center gap-1.5 text-[11px] font-semibold ${connected ? 'text-emerald-700' : 'text-muted'}"><span class="w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-500' : 'bg-stone-300'}"></span>PC Engine ${connected ? 'connected' : 'off'}</span>
+          ${connected ? '' : `<button data-cs="engine" ${CS.engineBusy ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white disabled:opacity-60">${CS.engineBusy ? 'Starting…' : '▶ Start'}</button>`}</div>
         </div>
         <div class="flex flex-col sm:flex-row gap-2">
           <input data-cs="url" value="${esc(CS.url)}" placeholder="https://www.youtube.com/watch?v=… (finished live / video)" class="flex-1 px-3.5 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
@@ -534,7 +537,7 @@ Return STRICT JSON only:
             <button data-cs="model" data-v="fast" class="px-2.5 py-1 rounded-md font-bold ${CS.model !== 'deep' && CS.model !== 'nvidia' ? 'bg-white shadow-sm text-ink' : 'text-muted'}">Fast</button>
             <button data-cs="model" data-v="deep" class="px-2.5 py-1 rounded-md font-bold ${CS.model === 'deep' ? 'bg-white shadow-sm text-ink' : 'text-muted'}">Deep (Pro)</button>
             <button data-cs="model" data-v="nvidia" class="px-2.5 py-1 rounded-md font-bold ${CS.model === 'nvidia' ? 'bg-white shadow-sm text-emerald-700' : 'text-muted'}">NVIDIA / Multi-AI</button></div>
-          <label class="flex items-center gap-1 text-muted">Video length <input data-cs="length" value="${esc(CS.length)}" placeholder="min" class="w-14 px-2 py-1 rounded-lg border border-warmborder text-xs" /> <span class="text-[10px]">(only for 1h+ videos)</span></label>
+          <label class="flex items-center gap-1 text-muted">Video length <input data-cs="length" value="${esc(CS.length)}" placeholder="min" class="w-14 px-2 py-1 rounded-lg border border-warmborder text-xs" /></label>
         </div>
         <div class="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
           <span class="text-[11px] font-bold text-ink shrink-0">📁 Save to</span>
@@ -543,7 +546,7 @@ Return STRICT JSON only:
           <button data-cs="browse" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder">Browse…</button>
         </div>
         ${settingsHtml()}
-        ${CS.status === 'analyzing' ? `<div class="flex items-center gap-2 text-[11px] text-ink p-2.5 rounded-xl bg-amber-50"><span class="w-3 h-3 rounded-full border-2 border-amber-500 border-t-transparent animate-spin"></span>${esc(CS.note)}</div>` : ''}
+        ${CS.status === 'analyzing' ? `<div class="flex items-center gap-2 text-[11px] text-ink p-2.5 rounded-xl bg-amber-50"><span class="w-3 h-3 rounded-full border-2 border-amber-500 border-t-transparent animate-spin shrink-0"></span><span class="flex-1">${esc(CS.note)}</span><button data-cs="stop" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-crimson shrink-0">■ Stop</button></div>` : ''}
         ${CS.err ? `<div class="text-[11px] p-2.5 rounded-xl bg-red-50 text-crimson break-words">${esc(CS.err)}</div>` : ''}
       </div>
       ${A ? summaryHtml() + segs.map(segHtml).join('') + exportHtml() : ''}
@@ -566,6 +569,8 @@ Return STRICT JSON only:
     const t = e.target.closest('[data-cs]'); if (!t || !t.closest('#clipStudioRoot')) return;
     const a = t.dataset.cs, id = t.dataset.id;
     if (a === 'analyze') analyze();
+    else if (a === 'stop') { CS.run = (CS.run || 0) + 1; CS.status = CS.analysis ? 'ready' : 'idle'; CS.note = ''; render(); showToast('Analysis stopped'); }
+    else if (a === 'engine') { CS.engineBusy = true; render(); try { await ensureEngine(); } catch (x) { showToast(String(x.message || x).slice(0, 90), 'error'); } CS.engineBusy = false; render(); }
     else if (a === 'model') { CS.model = t.dataset.v; save(); render(); }
     else if (a === 'filter') { CS.filter = t.dataset.v; save(); render(); }
     else if (a === 'selall') { const v = t.dataset.v; CS.analysis.segments.forEach(s => { CS.sel[s.id] = v === 'all' ? true : v === 'good' ? s.score >= 7 : false; }); save(); render(); }
@@ -573,7 +578,7 @@ Return STRICT JSON only:
     else if (a === 'prev') preview(id, t.dataset.mode);
     else if (a === 'export') exportAll();
     else if (a === 'set') { cl()[t.dataset.k] = t.dataset.k === 'compressTargetMb' ? parseInt(t.dataset.v) : t.dataset.v; saveState(); render(); }
-    else if (a === 'nudge') { const g = seg(id), f = t.dataset.f; g[f] = Math.max(0, g[f] + parseInt(t.dataset.d)); if (f === 'start') g.ranges[0][0] = g.start; else g.ranges[g.ranges.length - 1][1] = g.end; CS.prev[id] = {}; save(); render(); }
+    else if (a === 'nudge') { const g = seg(id), f = t.dataset.f, nv = Math.max(0, g[f] + parseInt(t.dataset.d)); if (f === 'start' ? nv > g.end - 3 : nv < g.start + 3) { showToast('End must be after start', 'error'); return; } g[f] = nv; if (f === 'start') g.ranges[0][0] = g.start; else g.ranges[g.ranges.length - 1][1] = g.end; CS.prev[id] = {}; save(); render(); }
     else if (a === 'copy') { const g = seg(id), f = t.dataset.f; copyText(f === 'tags' ? (g.tags || []).join(', ') : g[f] || ''); }
     else if (a === 'outsave') { const v = document.querySelector('[data-cs="outdir"]').value.trim(); try { if (await ensureEngine()) { const d = await pc('/api/set_output', { path: v }); CS.outDir = d.output_dir; state.pcEngine.status = { ...(state.pcEngine.status || {}), output_dir: d.output_dir }; cl().outputDir = d.output_dir; saveState(); save(); showToast('Folder set: ' + d.output_dir); render(); } } catch (x) { showToast(x.message.slice(0, 90), 'error'); } }
     else if (a === 'browse') { try { if (await ensureEngine()) { showToast('Choose the folder in the window that opened on your PC'); const d = await pc('/api/pick_folder', {}, 190000); if (d.output_dir) { CS.outDir = d.output_dir; cl().outputDir = d.output_dir; state.pcEngine.status = { ...(state.pcEngine.status || {}), output_dir: d.output_dir }; saveState(); save(); render(); } } } catch (x) { showToast(x.message.slice(0, 90), 'error'); } }
@@ -585,7 +590,7 @@ Return STRICT JSON only:
     else if (a === 'part') { CS.partMin[id] = parseInt(t.value) || 0; save(); render(); }
     else if (a === 'chk') { cl()[t.dataset.k] = t.checked; saveState(); }
     else if (a === 'wm') { cl().watermarkText = t.value; saveState(); }
-    else if (a === 'time') { const g = seg(id), f = t.dataset.f, v = parseTc(t.value); if (isFinite(v) && v >= 0) { g[f] = v; if (f === 'start') g.ranges[0][0] = v; else g.ranges[g.ranges.length - 1][1] = v; CS.prev[id] = {}; save(); } render(); }
+    else if (a === 'time') { const g = seg(id), f = t.dataset.f, v = parseTc(t.value); if (isFinite(v) && v >= 0 && (f === 'start' ? v <= g.end - 3 : v >= g.start + 3)) { g[f] = v; if (f === 'start') g.ranges[0][0] = v; else g.ranges[g.ranges.length - 1][1] = v; CS.prev[id] = {}; save(); } render(); }
   });
   document.addEventListener('input', (e) => {
     const t = e.target.closest('[data-cs]'); if (!t || !t.closest('#clipStudioRoot')) return;
