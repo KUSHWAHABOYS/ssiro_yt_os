@@ -1920,9 +1920,11 @@ function isMobileDevice() {
 }
 
 function renderSidebarNav() {
+  // Dots show real state only: red = videos waiting for a fix, green = live bot running.
+  let fixN = 0; try { fixN = getAutoFixQueueVideos(state.videos).length; } catch (e) {}
   const html = AGENT_MODULES.map(m => {
     const isActive = state.activeTab === m.id;
-    const dotColor = m.status === 'Live' ? 'bg-emeraldpro' : m.status.includes('Ready') || m.status.includes('New') ? 'bg-crimson' : 'bg-amberpro';
+    const dotColor = (m.id === 'seo' || m.id === 'dashboard') && fixN ? 'bg-crimson' : m.id === 'ssiro_smart' && state.ssiroSmart?.running ? 'bg-emeraldpro' : 'bg-transparent';
     return `
       <button data-nav-id="${m.id}" class="nav-item ${isActive ? 'active' : 'text-muted hover:bg-stone-100 hover:text-ink'} w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left">
         <div class="flex items-center gap-2.5 min-w-0">
