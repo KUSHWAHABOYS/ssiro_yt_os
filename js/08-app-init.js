@@ -1995,7 +1995,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const fm = fmts.find(f => f.id === plan.format);
     if (fm) { tl.formatId = fm.id; tl.subStyleId = fm.subStyles?.[0]?.id || tl.subStyleId; }
     if (['exposing', 'shock', 'tribute', 'debate', 'documentary'].includes(plan.intent)) tl.intent = plan.intent;
-    if (plan.expression && THUMB_BANK_TAGS[plan.expression]) { tl.expressionOverride = plan.expression; tl.pinnedKey = ''; tl.repick = 0; }
+    // auto-setup only gives a soft hint; each layout concept still picks the face that fits it (the user's own pick always wins)
+    if (plan.expression && THUMB_BANK_TAGS[plan.expression]) tl.expressionAuto = plan.expression;
     saveState();
     // 3 + 4. design reference search and internet photos run IN PARALLEL (faster)
     tl.selectedWikiUrls = (tl.selectedWikiUrls || []).filter(u => String(u).startsWith('data:image/') && tl.wikiImages?.some(w => w.url === u && w.source === 'My photo'));
@@ -2244,7 +2245,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '');
     const fontPng = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line');
     const wikiDataUrls = await Promise.all((tl.selectedWikiUrls || []).slice(0, 3).map(u => urlToCompressedDataUrl(u, 900)));
-    const hp = getThumbHostPick(tl);
+    const hp = getThumbHostPick(tl, null, vr);
     return [hp.photo, hp.chart, (tl.textMode || 'ai') === 'overlay' ? null : fontPng, tl.opponentPhoto, activeRefImage(tl), ...wikiDataUrls].filter(s => s && String(s).startsWith('data:image/')).slice(0, 7);
   };
 
@@ -2457,7 +2458,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
 
       // Use pre-cached DataURLs so images are ready SYNCHRONOUSLY before opening ChatGPT/Gemini
       const wikiCached = (tl.selectedWikiUrls || []).slice(0, 3).map(u => tl.wikiDataUrlCache?.[u]).filter(Boolean);
-      const hpNow = getThumbHostPick(tl);
+      const hpNow = getThumbHostPick(tl, null, vr);
       const imgs = [hpNow.photo, hpNow.chart, (tl.textMode || 'ai') === 'overlay' ? null : fontPngNow, tl.opponentPhoto, activeRefImage(tl), ...wikiCached].filter(s => s && String(s).startsWith('data:image/'));
       const fontFilesNow = target === 'chatgpt' && (tl.textMode || 'ai') !== 'overlay' ? brandFontDataUrlsSync() : [];
 

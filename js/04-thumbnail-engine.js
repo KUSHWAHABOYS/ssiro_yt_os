@@ -875,13 +875,32 @@ const THUMB_BANK_TAGS = { shock: '😲 चौंका हुआ', confident: '�
 const THUMB_INTENT_TO_TAG = { shock: 'shock', exposing: 'confident', debate: 'confident', tribute: 'smile', documentary: 'curious' };
 // Picks the creator photo whose expression fits the topic; also returns the full photo chart (identity reference) if uploaded
 const thumbBankKey = (b) => String((b.dataUrl || '').length) + ':' + String(b.dataUrl || '').slice(-48);
-function getThumbHostPick(tl, intentId = null) {
+// Which face expression fits a layout concept (reaction → shock, face-off → confident, evidence/discovery → curious…)
+function conceptFaceTag(concept, intentId = '') {
+  if (!concept) return '';
+  const tagOf = (t) => {
+    if (/react|shock|reveal|mystery|secret|hidden|gasp/.test(t)) return 'shock';
+    if (/point|slam|exhibit|court|checkmate|reply|duel|face-off|corner|alone|one vs|podium|arena|split|caller|then.?now|vs\b/.test(t)) return 'confident';
+    if (/lean-in|silhouette|grave|serious|army/.test(t)) return 'serious';
+    if (/discover|lean toward|curious|question|map|timeline|evidence|artifact|inscription|manuscript|book|scale|monument|ruler|portrait|coin|era/.test(t)) return 'curious';
+    return '';
+  };
+  // the concept's own name decides first; its long layout text only when the name says nothing
+  let tag = tagOf(`${concept.id} ${concept.fam} ${concept.name}`.toLowerCase()) || tagOf(String(concept.layout || '').toLowerCase());
+  if (intentId === 'tribute' && (tag === 'shock' || tag === 'confident')) tag = 'smile';
+  if (intentId === 'shock' && tag === 'curious') tag = 'shock';
+  return tag;
+}
+function getThumbHostPick(tl, intentId = null, vr = null) {
   const bank = Array.isArray(tl.hostBank) ? tl.hostBank : [];
   if (!intentId) {
     const ctx = tl._lastPromptCtx || {};
     intentId = getEffectiveThumbIntent(ctx.title || tl.manualTitle || '', ctx.facts || tl.docText || '', tl).id;
   }
-  const wantKey = (tl.expressionOverride && tl.expressionOverride !== 'auto') ? tl.expressionOverride : intentId;
+  // user's pick > this variant's layout concept > auto-setup's guess > topic intent
+  const userKey = (tl.expressionOverride && tl.expressionOverride !== 'auto') ? tl.expressionOverride : '';
+  const conceptKey = vr && typeof findThumbConcept === 'function' ? conceptFaceTag(findThumbConcept(vr.layoutId), intentId) : '';
+  const wantKey = userKey || conceptKey || (tl.expressionAuto && THUMB_BANK_TAGS[tl.expressionAuto] ? tl.expressionAuto : '') || intentId;
   const want = THUMB_INTENT_TO_TAG[wantKey] || wantKey;
   const singles = bank.filter(b => b.tag !== 'chart');
   const order = [want, 'confident', 'curious', 'serious', 'smile', 'shock', 'auto'];
@@ -893,7 +912,7 @@ function getThumbHostPick(tl, intentId = null) {
   else for (const t of order) { best = singles.find(b => b.tag === t); if (best) break; }
   const chart = bank.find(b => b.tag === 'chart')?.dataUrl || null;
   const photo = best?.dataUrl || tl.hostPhoto || null;
-  return { photo, chart, matched: Boolean(best && best.tag === want), tag: best?.tag || null, pinned: Boolean(pinned), total: singles.length };
+  return { photo, chart, matched: Boolean(best && best.tag === want), tag: best?.tag || null, want, pinned: Boolean(pinned), total: singles.length };
 }
 
 const THUMB_SENSITIVITY_RULES = 'Respect every community, religion, caste, region and person: no mocking or caricature of real people, no insulting depiction of deities or sacred symbols, no gore or violence, no party flags or political logos unless they are in the attached evidence, no fake quotes.';
@@ -925,7 +944,7 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const palettes = conceptPal && !(tl.patternOverride && tl.patternOverride !== 'auto') ? [conceptPal, ...basePalettes.filter(x => x !== conceptPal)].slice(0, 3) : basePalettes;
   const overlayText = (tl.textMode || 'ai') === 'overlay';
   const isVertical = Number(pxH) > Number(pxW);
-  const hostPick = getThumbHostPick(tl, intent.id);
+  const hostPick = getThumbHostPick(tl, intent.id, vr);
   const hasHost = Boolean(hostPick.photo || hostPick.chart);
   const hasOpp = Boolean(tl.opponentPhoto);
   const wantAiOpp = !hasOpp && tl.debatePhotoMode !== 'symbolic' && (fmtObj.id === 'debate' || intent.id === 'debate' || tl.personSceneContext?.mode === 'reply_two_person');
@@ -939,7 +958,7 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const designRef = tl.refId && tl.refId !== 'none' ? getActiveRef(tl) : null;
   const bkP = getBrandKit();
   const typo = bkP.enabled ? brandTypographyLine() : `${fontName} Bold`;
-  if (hostPick.chart) imgLines.push(`- ${hostPick.photo ? 'One attached image' : 'The FIRST attached image'} is a PHOTO CHART of the same creator from many angles and expressions. Use it to keep his identity exact${hostPick.photo ? '' : ', and take from it the head angle and expression that best fit the emotion below'}. Never place the chart grid itself in the thumbnail.`);
+  if (hostPick.chart) imgLines.push(`- ${hostPick.photo ? 'One attached image' : 'The FIRST attached image'} is a PHOTO CHART of the same creator from many angles and expressions. Use it to keep his identity exact${hostPick.photo ? '' : `, and take from it the head angle and expression that best fit this layout (${THUMB_EXPRESSION_BY_INTENT[{ confident: 'debate', curious: 'documentary', smile: 'tribute', shock: 'shock' }[hostPick.want] || ''] || hostPick.want || 'confident'})`}. Never place the chart grid itself in the thumbnail.`);
   if (hostPick.photo) imgLines.push('- The FIRST attached image is the CREATOR (channel host). STRICT FACE & POSE LOCK (NON-NEGOTIABLE): place this exact photo AS-IS. Keep 100% identical eyes, lips, mouth, nose, jawline, skin tone, hair, expression, head angle, and hand/body pose. Do NOT thicken lips, do NOT alter eyes, do NOT change pose or expression, do NOT beautify or redraw him. ONLY apply colour grading, rim light, and clean background blending.');
   if (!overlayText) imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (no outline). Never place the sheet itself in the thumbnail.${bkP.enabled && bkP.sendFontFile ? ` If the font files (${[...new Set([bkP.hindiFont, bkP.englishFont])].map(f => fontMeta(f).file.split('/').pop()).join(', ')}) are attached, render the headline with those exact fonts.` : ''}`);
   if (wantAiOpp) imgLines.push(`- No second-person photo is attached: GENERATE an original, photorealistic, AI-created face for the OPPOSING debater — a fictional person, NOT a real or identifiable individual and not resembling any public figure. Look: ${String(tl.opponentAiPrompt || tl.personSceneContext?.poseGuidance || 'mature Indian scholar-type, serious sceptical expression').slice(0, 160)}. Place him on the opposite side facing the creator, matched light, scale and colour grade, sharp natural skin, clean edges.`);

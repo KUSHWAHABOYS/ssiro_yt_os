@@ -505,7 +505,7 @@ function collectThumbSendPack(vr, buildPrompt) {
   const fullP = buildPrompt(vr);
   const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '');
   const aiText = (tl.textMode || 'ai') === 'ai';
-  const hp = getThumbHostPick(tl);
+  const hp = getThumbHostPick(tl, null, vr);
   const wiki = (tl.selectedWikiUrls || []).slice(0, 3).map(u => tl.wikiDataUrlCache?.[u]).filter(Boolean);
   const items = [
     [hp.photo, 'ssiro_1_my_face'],
