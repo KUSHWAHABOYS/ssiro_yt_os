@@ -414,9 +414,8 @@ function sendToChromeBridgeExtension(target, prompt, images = []) {
   try {
     // 1. Existing yt-seo Chrome Bridge protocol (SSIRO_CHATGPT_SEND / SSIRO_GEMINI_SEND)
     const legacyType = target === 'gemini' ? 'SSIRO_GEMINI_SEND' : 'SSIRO_CHATGPT_SEND';
+    // One message only: a second (SSIRO_DISPATCH_AI) copy made the extension send the prompt twice.
     window.postMessage({ type: legacyType, prompt, images }, '*');
-    // 2. SSIRO YT OS native bridge protocol
-    window.postMessage({ source: 'SSIRO_YT_OS', type: 'SSIRO_DISPATCH_AI', target, prompt, images }, '*');
   } catch (e) { /* safe fallback */ }
 }
 

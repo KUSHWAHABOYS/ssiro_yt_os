@@ -2447,9 +2447,10 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const imgs = [hpNow.photo, hpNow.chart, (tl.textMode || 'ai') === 'overlay' ? null : fontPngNow, tl.opponentPhoto, activeRefImage(tl), ...wikiCached].filter(s => s && String(s).startsWith('data:image/'));
       const fontFilesNow = target === 'chatgpt' && (tl.textMode || 'ai') !== 'overlay' ? brandFontDataUrlsSync() : [];
 
+      // With the bridge, the extension types the prompt + photos; ?q= would trigger a second, photo-less generation.
       const targetUrl = target === 'gemini'
         ? 'https://gemini.google.com/app'
-        : `https://chatgpt.com/?q=${encodeURIComponent(fullP.slice(0, 3200))}`;
+        : (document.documentElement.dataset.ssiroBridge === '1' ? 'https://chatgpt.com/' : `https://chatgpt.com/?q=${encodeURIComponent(fullP.slice(0, 3200))}`);
 
       const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.matchMedia?.('(pointer: coarse)').matches && window.innerWidth < 900);
       if (isMobile && document.documentElement.dataset.ssiroBridge !== '1') {
