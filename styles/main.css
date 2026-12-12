@@ -1212,3 +1212,9 @@ body.dark-mode .fa-ok { color: #6EE7B7; }
 .fa-tag { font-size: 10px; padding: 1px 6px; border-radius: 6px; background: var(--bg-surface); border: 1px solid var(--border-warm); color: var(--text-ink); }
 .fa-hrow { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 8px 10px; border-radius: 10px; background: var(--bg-subtle); border: 1px solid var(--border-warm); font-size: 11px; color: var(--text-muted); }
 .fa-hrow b { color: var(--text-ink); }
+
+/* Upload Autopilot: Creator Memory rows */
+.uap-mem { border: 1px solid var(--border-warm, #E7E2D8); border-radius: 12px; padding: 10px 12px; background: var(--bg-subtle, #F7F6F2); }
+.uap-mem > summary { list-style: none; display: block; }
+.uap-mem > summary::-webkit-details-marker { display: none; }
+body.dark-mode .uap-mem { background: var(--bg-subtle); border-color: var(--border-warm); }

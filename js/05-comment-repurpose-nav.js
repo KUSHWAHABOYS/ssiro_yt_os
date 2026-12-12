@@ -424,7 +424,8 @@ async function runChannelFullAudit(curAuditCh, opts = {}) {
     (sum ? `Real 28d channel analytics: ${sum.views} views, ${sum.watchHours} watch hours, avg viewed ${sum.avgRetentionPct}%, +${sum.subsGained}/-${sum.subsLost} subs.\n` : 'No channel analytics (approx only).\n') +
     (wk ? `Last 7 days: ${Math.round(wk.views.cur)} views (${wk.views.pct ?? 'n/a'}% vs previous 7), ${Math.round(wk.watch.cur)} watch hours (${wk.watch.pct ?? 'n/a'}%), ${Math.round(wk.subs.cur)} new subs.\n` : '') +
     `Video status counts: growing ${dg.by.growing.length}, stable ${dg.by.stable.length}, slowing ${dg.by.slowing.length}, dead ${dg.by.dead.length}, new ${dg.by.new.length}. Channel CTR ${dg.ctr ?? 'n/a'}%. Fixed videos under 14-day tracking: ${dg.tracking}.\n` +
-    `Top videos:\n${topVids || '-'}\nWeak videos needing fix:\n${weakVids || 'NONE — channel is healthy'}\nRetention-only problems: ${dg.contentOnly.length}`;
+    `Top videos:\n${topVids || '-'}\nWeak videos needing fix:\n${weakVids || 'NONE — channel is healthy'}\nRetention-only problems: ${dg.contentOnly.length}` +
+    ((() => { const t = typeof uapCreatorWeakText === 'function' ? uapCreatorWeakText(curAuditCh.id, 5) : ''; return t ? `\nCreator's recurring weak points (found by Upload Autopilot in real videos):\n${t}` : ''; })());
   const res = await runMasterAI({
     taskType: 'reasoning',
     json: true,
