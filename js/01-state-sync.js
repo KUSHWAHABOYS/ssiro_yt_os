@@ -49,7 +49,7 @@ const AGENT_MODULES = [
   { id: 'seo', label: 'SEO Surgeon', sub: 'Title, Desc, Tags', icon: 'wand-2', status: '3 Ready', hindi: 'कमज़ोर टाइटल, डिस्क्रिप्शन, टैग्स, हैशटैग और चैप्टर्स को Before vs After दिखाकर 1-क्लिक में YouTube पर ठीक करता है।' },
   { id: 'clipper', label: 'Live Clipper', sub: 'Cut & FFmpeg', icon: 'scissors', status: 'Live', hindi: 'लंबी लाइव स्ट्रीम से बेकार/बोरिंग हिस्से हटाने और बेस्ट वायरल शॉर्ट्स काटने के सटीक टाइमस्टैम्प + PC FFmpeg स्क्रिप्ट देता है।' },
   { id: 'thumbnail', label: 'Thumbnail Lab', sub: 'Vision A/B Test', icon: 'image', status: 'Vision', hindi: 'थंबनेल की कमियाँ (टेक्स्ट, रंग, चेहरा) पकड़ता है और हाई-CTR नए थंबनेल कॉन्सेप्ट व AI प्रॉम्प्ट बनाता है।' },
-  { id: 'planner', label: 'Planner', sub: 'Calendar & Pipeline', icon: 'calendar-days', status: 'New', hindi: 'हर वीडियो का विषय, तारीख़ और स्टेज (Idea से Live तक) एक जगह।' },
+  { id: 'planner', label: 'Planner', sub: 'वीडियो/लाइव कैलेंडर', icon: 'calendar-days', status: 'New', hindi: 'आने वाले वीडियो, Shorts और लाइव की लिस्ट — क्या बनाना है, किस दिन, और काम कहाँ तक पहुँचा।' },
   { id: 'uploads', label: 'Upload Autopilot', sub: 'Unlisted → Publish', icon: 'rocket', status: 'New', hindi: 'अनलिस्टेड/प्राइवेट वीडियो का ट्रांसक्रिप्ट पढ़कर टाइटल, डिस्क्रिप्शन, टैग, हैशटैग और थंबनेल तैयार करता है, सही समय बताता है और शेड्यूल करता है — हर जुड़े चैनल पर अलग-अलग।' },
   { id: 'research', label: 'Research', sub: 'Evidence & Debate', icon: 'library', status: 'New', hindi: 'अपने प्रमाणों का Vault, बहस की तैयारी और स्क्रिप्ट के दावों की जाँच।' },
   { id: 'radar', label: 'Trend Radar', sub: 'Competitor Spy', icon: 'radar', status: 'AI', hindi: 'आपके निश में ट्रेंडिंग टॉपिक्स, कॉम्पिटिटर गैप और हाई-सर्च वीडियो आइडिया ढूँढ़ता है।' },
