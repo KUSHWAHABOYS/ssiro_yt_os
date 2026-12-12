@@ -1,6 +1,9 @@
 // ===== Research: Evidence Vault (own-channel evidence) + Debate Prep + Fact-check =====
 const RS = { tab: 'vault', q: '', topic: '', script: '', busy: false, debate: null, facts: null, auto: null, autoTried: false };
 const rsScanned = () => (state.evidenceScanned = Array.isArray(state.evidenceScanned) ? state.evidenceScanned : []);
+const RS_MAX = 3000; // whole Vault, ~0.6 KB per entry → about 2 MB at most
+const rsKb = () => Math.round(new Blob([JSON.stringify(rsList())]).size / 1024);
+const rsVidTitle = (e) => e.videoTitle || (state.videos || []).find(v => v.id === e.videoId)?.title || 'Video';
 const rsSecs = (d) => String(d || '').split(':').reduce((a, n) => a * 60 + (parseInt(n, 10) || 0), 0);
 // Own long videos and lives that haven't been read yet, newest first (Shorts skipped)
 const rsAutoQueue = () => { const done = new Set(rsScanned()); return (state.videos || []).filter(v => /^[\w-]{11}$/.test(v.id || '') && !done.has(v.id) && v.type !== 'Short' && rsSecs(v.duration) >= 300)
@@ -19,6 +22,7 @@ const rsCite = (e) => `${e.title} — ${e.source}${e.ref ? ', ' + e.ref : ''}${e
 
 async function rsAutoFill(max = 10, quiet = false) {
   if (RS.auto?.running) return;
+  if (rsList().length >= RS_MAX) { if (!quiet) showToast(`Vault is full (${RS_MAX})`, 'error'); return; }
   const queue = rsAutoQueue().slice(0, max);
   if (!queue.length) { if (!quiet) showToast('All videos already read', 'info'); return; }
   if (typeof window.csEnsureEngine !== 'function' || !(await window.csEnsureEngine())) { if (!quiet) showToast('Start PC Engine to read transcripts', 'error'); return; }
@@ -37,20 +41,24 @@ async function rsAutoFill(max = 10, quiet = false) {
     let items = null;
     try {
       const res = await runMasterAI({ taskType: 'reasoning', json: true, maxTokens: 3000, demoFallbackFn: () => '',
-        systemPrompt: 'You read the timestamped transcript of a Hindi history video by the channel owner. List the pieces of evidence he cites: a claim together with a concrete named source (inscription, text/book with chapter or page, archaeological site/report, scholar, museum object). Skip anything without a named source. Never invent sources, pages or dates. Return STRICT JSON: {"items":[{"claim":"the claim in short Hindi","source":"source as named","ref":"page/line/verse/location if said, else empty","tc":"timestamp from the transcript where it is said"}]}. At most 12 items.',
+        systemPrompt: 'You read the timestamped transcript of a Hindi history video by the channel owner. List the pieces of evidence he cites: a claim together with a concrete named source (inscription, text/book with chapter or page, archaeological site/report, scholar, museum object). Skip anything without a named source. Never invent sources, pages or dates. Return STRICT JSON: {"items":[{"claim":"the claim in short Hindi","source":"source as named","ref":"page/line/verse/location if said, else empty","tc":"timestamp from the transcript where it is said"}]}. At most 8 items, the strongest ones. Keep each claim under 25 words.',
         userPrompt: `VIDEO: ${v.title || ''}\nTRANSCRIPT:\n${text}` });
       if (!res.text || /^Demo Mode/i.test(res.providerUsed || '')) { run.err = 'Add an AI key in 24/7 Kit'; break; }
       items = extractJsonFromAI(res.text)?.items;
     } catch (e) { run.err = String(e.message || e).slice(0, 120); break; }
     if (!Array.isArray(items)) { run.err = 'AI reply could not be read'; break; }
     const have = new Set(rsList().filter(x => x.videoId === v.id).map(x => x.title));
-    for (const it of items.slice(0, 12)) {
-      const title = String(it.claim || '').trim().slice(0, 400), source = String(it.source || '').trim().slice(0, 200);
+    for (const it of items.slice(0, 8)) {
+      if (rsList().length >= RS_MAX) { run.err = `Vault is full (${RS_MAX})`; break; }
+      const title = String(it.claim || '').trim().slice(0, 300), source = String(it.source || '').trim().slice(0, 150);
       if (!title || !source || have.has(title)) continue;
-      rsList().push({ id: rsId(), title, source, ref: String(it.ref || '').trim().slice(0, 120), note: '', videoId: v.id, videoTitle: v.title || '', t: rsSecs(it.tc), auto: true });
+      const ref = String(it.ref || '').trim().slice(0, 100), e = { id: rsId(), title, source, videoId: v.id, auto: true }, t = rsSecs(it.tc);
+      if (ref) e.ref = ref; if (t > 0) e.t = t;
+      rsList().push(e);
       have.add(title); run.added++;
     }
     rsScanned().push(v.id); saveState(); rerender();
+    if (run.err) break;
   }
   run.running = false; run.cur = '';
   if (!quiet || run.added) showToast(run.err ? run.err : `Vault: ${run.added} new entries`, run.err ? 'error' : 'success');
@@ -84,6 +92,7 @@ function renderResearchView() {
           <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-base font-extrabold text-ink">${left}</div><div class="text-[10px] text-muted">Left</div></div>
           <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-base font-extrabold text-ink">${autoN}</div><div class="text-[10px] text-muted">Auto entries</div></div>
         </div>
+        <div class="text-[10px] text-muted text-right">${rsList().length} / ${RS_MAX} entries · ${rsKb()} KB</div>
         ${au?.running ? `<div class="flex items-center gap-2 text-[11px] text-ink p-2 rounded-xl bg-amber-50"><span class="w-3 h-3 rounded-full border-2 border-amber-500 border-t-transparent animate-spin shrink-0"></span><span class="truncate">${au.i}/${au.n} · ${escapeHtml(au.cur)} · +${au.added}</span></div>` : ''}
         ${au && !au.running && au.err ? `<div class="text-[11px] p-2 rounded-xl bg-red-50 text-crimson">${escapeHtml(au.err)}</div>` : ''}
       </div>
@@ -103,7 +112,7 @@ function renderResearchView() {
           <button data-rs="del" data-id="${e.id}" class="text-muted hover:text-crimson text-xs shrink-0">✕</button></div>
         <div class="text-[11px] text-ink/80">${escapeHtml(e.source)}${e.ref ? ' · ' + escapeHtml(e.ref) : ''}</div>
         ${e.note ? `<div class="text-[11px] text-muted">${escapeHtml(e.note)}</div>` : ''}
-        ${e.videoId ? `<a href="${escapeHtml(rsVidUrl(e))}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-crimson font-semibold">▶ ${escapeHtml(e.videoTitle || 'Video')}${e.t > 0 ? ' · ' + Math.floor(e.t / 60) + ':' + String(Math.round(e.t % 60)).padStart(2, '0') : ''}</a>` : ''}
+        ${e.videoId ? `<a href="${escapeHtml(rsVidUrl(e))}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-crimson font-semibold">▶ ${escapeHtml(rsVidTitle(e))}${e.t > 0 ? ' · ' + Math.floor(e.t / 60) + ':' + String(Math.round(e.t % 60)).padStart(2, '0') : ''}</a>` : ''}
       </div>`).join('') || '<div class="bento-card p-5 text-center text-xs text-muted">Empty</div>'}`;
   } else if (RS.tab === 'debate') {
     const d = RS.debate, ev = RS.topic ? rsMatch(RS.topic, 5) : [];
@@ -168,6 +177,7 @@ if (!window.__rsBound) {
     else if (a === 'add') {
       const g = (i) => (document.getElementById(i)?.value || '').trim(), title = g('rsTitle'), source = g('rsSource');
       if (!title || !source) { showToast('Claim + source needed', 'error'); return; }
+      if (rsList().length >= RS_MAX) { showToast(`Vault is full (${RS_MAX})`, 'error'); return; }
       const videoId = g('rsVid'), v = (state.videos || []).find(x => x.id === videoId);
       rsList().unshift({ id: rsId(), title, source, ref: g('rsRef'), note: g('rsNote'), videoId, videoTitle: v?.title || '' });
       saveState(); renderAll(); showToast('Saved');
