@@ -24,6 +24,8 @@ function uapCh(chId) {
   if (!c.liveTime) c.liveTime = '20:45';
   if (!c.longPerWeek) c.longPerWeek = 3;
   if (!c.shortsPerDay) c.shortsPerDay = 1;
+  if (c.fixPerDay == null) c.fixPerDay = 5;
+  if (!c.fixItems || typeof c.fixItems !== 'object') c.fixItems = {};
   return c;
 }
 const uapChannel = (chId) => (state.savedChannels || []).find(x => x.id === chId) || null;
@@ -202,7 +204,8 @@ async function uapScan(chId) {
       categoryId: v.snippet?.categoryId || '27', defaultLanguage: v.snippet?.defaultLanguage || '', defaultAudioLanguage: v.snippet?.defaultAudioLanguage || '',
       privacy: priv, publishAt: v.status?.publishAt || '', uploadStatus: v.status?.uploadStatus || '',
       uploadedAt: v.snippet?.publishedAt || '', durationSec: parseIsoDurSec(v.contentDetails?.duration),
-      thumbUrl: v.snippet?.thumbnails?.medium?.url || v.snippet?.thumbnails?.default?.url || ''
+      thumbUrl: v.snippet?.thumbnails?.medium?.url || v.snippet?.thumbnails?.default?.url || '',
+      thumbHi: v.snippet?.thumbnails?.maxres?.url || v.snippet?.thumbnails?.standard?.url || v.snippet?.thumbnails?.high?.url || ''
     });
     it.kind = uapKind(it);
     if (it.publishAt && new Date(it.publishAt).getTime() > Date.now()) it.st.scheduled = 'done';
@@ -229,10 +232,10 @@ async function uapTranscript(chId, it, { auto = false } = {}) {
       txt = uapSrtToText(srt);
     }
   } catch (e) { if (e.code === 'quota' || e.code === 'nologin') throw e; }
-  if (txt.length < 150 && it.privacy === 'unlisted' && typeof fetchLinkTranscriptViaPc === 'function' && state.pcEngine?.pin) {
+  if (txt.length < 150 && it.privacy !== 'private' && typeof fetchLinkTranscriptViaPc === 'function' && state.pcEngine?.pin) {
     try { txt = await fetchLinkTranscriptViaPc(`https://www.youtube.com/watch?v=${it.id}`); } catch (e) {}
   }
-  if (txt.length < 150 && it.privacy === 'unlisted' && typeof window.SSIRO_geminiVideoJson === 'function') {
+  if (txt.length < 150 && it.privacy !== 'private' && typeof window.SSIRO_geminiVideoJson === 'function') {
     try {
       const w = await window.SSIRO_geminiVideoJson(`https://www.youtube.com/watch?v=${it.id}`, 'Watch this video and return STRICT JSON: {"summaryHindi":"8-10 Hindi sentences: topic, who speaks, every claim and counter-claim with who made it, evidence shown","quotes":["3-5 short exact spoken lines with [mm:ss]"]}. Only what is really in the video.');
       if (w?.summaryHindi) txt = `${w.summaryHindi}\n${(w.quotes || []).join('\n')}`;
@@ -270,54 +273,81 @@ function uapParseJson(t) {
   try { return JSON.parse(String(t).replace(/```(?:json)?/gi, '').trim()); } catch (e) {}
   return typeof repairJsonText === 'function' ? repairJsonText(t) : null;
 }
-async function uapWriteSeo(chId, it) {
+async function uapWriteSeo(chId, it, { fix = false } = {}) {
   const ch = uapChannel(chId);
   const short = it.kind === 'short';
   const sys = `You write YouTube metadata for the Hindi YouTube channel "${ch?.title || ''}" (Indian history, archaeology, inscriptions, live debates).
 VOICE: a sharp human YouTuber talking to his audience — NOT a professor, NOT a press release. Simple spoken Hindi in Devanagari, with the English words people really search (e.g. Debate, Buddhism, Ashoka, Ramayana, Proof). Punchy, a little spicy, curiosity-driven, click-worthy — but every word must be TRUE to the transcript. No fake promises, no invented facts, no "100% सच", no ALL CAPS, no "shocking" unless something really is. Title: at most one emoji, usually none.
 DEBATES: if people argue (host vs caller/guest), make the clash visible: who claimed what, who countered. Use names only if spoken in the video. Match the channel's own debate style, e.g. "<Topic> Debate | <Hindi hook>".
 ${short ? 'This is a YouTube SHORT: title 35-60 characters, one hook line, description 2-4 lines, include #shorts.' : 'This is a long video: title 45-70 characters with the main search keyword in the first 40 characters.'}
-DESCRIPTION: first 2 lines = the hook that shows above "more" (main keyword inside). Then 3-6 short lines: the topic, the claim, the counter-claim / evidence, what the viewer will learn. ${short ? '' : 'Then "⏱️ Chapters:" with 4-8 lines "mm:ss Title" taken from real [timestamps] in the transcript, first one 00:00 (skip chapters if there are no timestamps).'} Do NOT add social links or subscribe blocks (added later). No < or > characters.
+Follow YouTube's own metadata guidance and its spam / deceptive-practices policy:
+TITLE: main search keyword in the first 40 characters, max 100 characters, describes what really happens in the video, no hashtags in the title, no misleading claim.
+DESCRIPTION (each thing in its own place): first 2 lines (~150 characters) = the hook with the main keyword — this shows above "more" and in search. Then 3-6 short lines: topic, claim, counter-claim / evidence, what the viewer learns; use the main keyword and 2-3 related phrases naturally, no keyword stuffing, no list of tags inside the description. ${short ? '' : 'Then "⏱️ Chapters:" with 4-8 lines "mm:ss Title" from real [timestamps] in the transcript: first one 00:00, at least 3, each at least 10 seconds apart, in order (skip chapters if there are no timestamps).'} If the current description names sources, books, inscriptions or credits, keep them under "📚 Sources:". Do NOT add social links, subscribe blocks or hashtags (added later). No < or > characters.
+TAGS: first tag = the exact main keyword; then spelling variants (Hindi Devanagari + Hinglish/English), topic names, people/places really discussed. All must be relevant to this video. Never other channels' or creators' names, never unrelated trending words (YouTube spam policy).
+HASHTAGS: exactly 3, relevant, most important first (YouTube shows the first 3 above the title).
 Return STRICT JSON only:
-{"kind":"debate|lecture|explainer|short|clip|other","topic":"one line","claim":"main claim and who made it","counter":"counter-claim and who made it, or empty","titles":["best title","alternative","alternative"],"description":"...","tags":["12-18 search phrases, Hindi and English, 2-4 words each, no #"],"hashtags":["3-5 hashtags"],"thumb_text":"2-4 punchy Hindi words for the thumbnail","thumb_scene":"English: what the thumbnail image should show — concrete subjects, objects, places, the clash","pinned_comment":"one Hindi question to start discussion"}`;
-  const usr = `Channel's best titles (their style):\n${uapStyleTitles(chId) || '-'}\n\nCurrent title: ${it.title || '-'}\nCurrent description: ${String(it.description || '').slice(0, 600) || '-'}\nLength: ${secToTs(it.durationSec || 0)}\n\nTRANSCRIPT:\n${uapFitTranscript(it.transcript || '', short ? 8000 : 30000)}`;
+{"kind":"debate|lecture|explainer|short|clip|other","topic":"one line","claim":"main claim and who made it","counter":"counter-claim and who made it, or empty","titles":["best title","alternative","alternative"],"description":"...","tags":["12-18 search phrases, Hindi and English, 1-4 words each, no #"],"hashtags":["3 hashtags"],"thumb_text":"2-4 punchy Hindi words for the thumbnail","thumb_scene":"English: what the thumbnail image should show — concrete subjects, objects, places, the clash","pinned_comment":"one Hindi question to start discussion"}`;
+  const usr = `Channel's best titles (their style):\n${uapStyleTitles(chId) || '-'}\n\nCurrent title: ${it.title || '-'}\nCurrent description: ${String(it.description || '').slice(0, fix ? 2500 : 600) || '-'}${fix ? `\nCurrent tags: ${(it.tags || []).join(', ') || '-'}\nThis is an already PUBLIC video that is under-performing: improve its search packaging, keep its real topic, keep any sources.` : ''}\nLength: ${secToTs(it.durationSec || 0)}\n\nTRANSCRIPT:\n${uapFitTranscript(it.transcript || '', short ? 8000 : 30000)}`;
   const res = await runMasterAI({ taskType: 'seo', json: true, maxTokens: 3000, temperature: 0.75, systemPrompt: sys, userPrompt: usr });
   if (!aiOk(res)) throw new Error('AI उपलब्ध नहीं — 24/7 Kit में AI key जोड़ें');
   const p = uapParseJson(res.text);
   if (!p || !Array.isArray(p.titles) || !p.titles[0] || !p.description) throw new Error('AI का जवाब अधूरा — फिर से चलाएँ');
+  const cur0 = String(it.title || '').trim();
   const titles = p.titles.map(t => uapNoAngle(String(t).replace(/\*+/g, '').replace(/^["'“”]+|["'“”]+$/g, '').replace(/\s+/g, ' ').trim()).slice(0, 100)).filter(t => t.length >= 12);
   if (!titles.length) throw new Error('AI ने टाइटल नहीं दिया — फिर से चलाएँ');
   // second AI: checks honesty + pull of the titles (different provider when available)
-  let best = 0, why = '';
+  let best = 0, why = '', keepTitle = false;
   try {
     const rv = await runMasterAI({
       taskType: 'reasoning', json: true, maxTokens: 500, temperature: 0.2,
       systemPrompt: 'You review YouTube titles for a Hindi history channel. Pick the one a real viewer would click most WITHOUT it being false or misleading versus the facts. If the best one overclaims, fix it lightly. Return STRICT JSON: {"best":0,"fixed":"title (same language/style, max 70 chars, or empty if no fix needed)","why":"Hindi, max 12 words"}',
-      userPrompt: `Facts: ${p.topic || ''} | Claim: ${p.claim || ''} | Counter: ${p.counter || ''}\nTitles:\n${titles.map((t, i) => `${i}. ${t}`).join('\n')}`
+      userPrompt: `Facts: ${p.topic || ''} | Claim: ${p.claim || ''} | Counter: ${p.counter || ''}\nTitles:\n${titles.map((t, i) => `${i}. ${t}`).join('\n')}${fix && cur0 ? `\nCURRENT live title (pick "best": -1 if it is already as good — changing a title too often hurts): ${cur0}` : ''}`
     });
     const q = aiOk(rv) ? uapParseJson(rv.text) : null;
+    if (fix && q && q.best === -1) keepTitle = true;
     if (q && Number.isInteger(q.best) && titles[q.best]) best = q.best;
     if (q?.fixed && String(q.fixed).trim().length >= 12) titles[best] = uapNoAngle(String(q.fixed).trim()).slice(0, 100);
     why = String(q?.why || '').slice(0, 80);
   } catch (e) {}
-  const ordered = [titles[best], ...titles.filter((_, i) => i !== best)];
+  const ordered = keepTitle ? [cur0.slice(0, 100), ...titles] : [titles[best], ...titles.filter((_, i) => i !== best)];
   let hashtags = (p.hashtags || []).map(h => `#${String(h).replace(/^#+/, '').replace(/\s+/g, '')}`).filter(h => h.length > 2);
   if (short && !hashtags.some(h => /^#shorts$/i.test(h))) hashtags.unshift('#Shorts');
-  hashtags = [...new Set(hashtags)].slice(0, 5);
-  const tags = typeof trimTagsForYouTube === 'function' ? trimTagsForYouTube((p.tags || []).map(t => uapNoAngle(String(t).replace(/^#/, '').trim())).filter(Boolean), 450, 18) : (p.tags || []).slice(0, 15);
+  hashtags = [...new Set(hashtags.map(h => h.toLowerCase()))].map(l => hashtags.find(h => h.toLowerCase() === l)).slice(0, 3); // YouTube shows 3; more than 15 = all ignored
+  const seenT = new Set();
+  const rawTags = (p.tags || []).map(t => uapNoAngle(String(t).replace(/^#/, '').replace(/[,"]/g, ' ').replace(/\s+/g, ' ').trim())).filter(t => t && t.length <= 60 && !seenT.has(t.toLowerCase()) && seenT.add(t.toLowerCase()));
+  const tags = typeof trimTagsForYouTube === 'function' ? trimTagsForYouTube(rawTags, 450, 18) : rawTags.slice(0, 15); // YouTube limit 500 chars incl. quotes
   it.draft = {
     title: ordered[0], alts: ordered.slice(1, 3), why,
-    body: uapNoAngle(String(p.description).replace(/\*{2,}/g, '').replace(/\r\n/g, '\n').trim()).slice(0, 4000),
+    body: uapCleanChapters(uapNoAngle(String(p.description).replace(/\*{2,}/g, '').replace(/\r\n/g, '\n').replace(/(^|\n)(\s*#[^\s#]+)+\s*(?=\n|$)/g, '$1').trim()).slice(0, 4000), it.durationSec),
+    keepTitle,
     tags, hashtags, kind: p.kind || '', topic: String(p.topic || '').slice(0, 200), claim: String(p.claim || '').slice(0, 300), counter: String(p.counter || '').slice(0, 300),
     thumbText: String(p.thumb_text || '').slice(0, 40), thumbScene: String(p.thumb_scene || '').slice(0, 600), comment: String(p.pinned_comment || '').slice(0, 300),
     by: res.providerUsed || '', at: Date.now()
   };
   it.st.seo = 'done';
 }
+// YouTube shows chapters only if: first 00:00, at least 3, each >= 10 s, ascending. Otherwise drop the block.
+function uapCleanChapters(body, dur = 0) {
+  const lines = String(body || '').split('\n');
+  const rx = /^\s*(\d{1,2}:)?\d{1,2}:\d{2}\s+\S/;
+  const idx = lines.map((l, i) => rx.test(l) ? i : -1).filter(i => i >= 0);
+  if (!idx.length) return body;
+  const sec = (l) => l.trim().split(/\s+/)[0].split(':').map(Number).reduce((a, b) => a * 60 + b, 0);
+  const ts = idx.map(i => sec(lines[i]));
+  const ok = ts.length >= 3 && ts[0] === 0 && ts.every((t, i) => i === 0 || t - ts[i - 1] >= 10) && (!dur || ts[ts.length - 1] < dur);
+  if (ok) return body;
+  const drop = new Set(idx);
+  return lines.filter((l, i) => !drop.has(i) && !/^\s*⏱️?\s*chapters?:?\s*$/i.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 function uapFullDescription(chId, it) {
   const d = it.draft || {};
   const footer = uapFooter(chId);
-  return uapNoAngle([d.body, footer, (d.hashtags || []).join(' ')].filter(x => String(x || '').trim()).join('\n\n')).slice(0, 4900);
+  let body = String(d.body || '');
+  // channel links only once: drop link lines from the AI body that the footer already has
+  if (footer) { const fl = new Set(footer.split('\n').map(x => x.trim()).filter(x => /https?:\/\//.test(x))); body = body.split('\n').filter(x => !fl.has(x.trim())).join('\n'); }
+  const tagsLine = (d.hashtags || []).slice(0, 3).join(' ');
+  const room = 4900 - footer.length - tagsLine.length - 4;
+  return uapNoAngle([body.slice(0, Math.max(800, room)), footer, tagsLine].filter(x => String(x || '').trim()).join('\n\n')).slice(0, 4900);
 }
 
 // ---------- 4. thumbnail ----------
@@ -365,9 +395,34 @@ async function uapGenImage(prompt) {
   if (typeof generateWithLocalGpu === 'function') { try { const u = await generateWithLocalGpu(prompt, '16:9'); if (u) return u; } catch (e) {} }
   return '';
 }
+// Looks at the thumbnail already on YouTube: his own designed one -> final (or a short list of flaws); a raw video frame -> we make one.
+async function uapCheckThumb(it) {
+  const url = it.thumbHi || it.thumbUrl;
+  if (!url || typeof resolveThumbForVision !== 'function') return null;
+  const img = await resolveThumbForVision(url, 'Current thumbnail');
+  if (!img.pixelReadable) return null;
+  const res = await runMasterAI({
+    taskType: 'vision', json: true, maxTokens: 400, temperature: 0.1, quiet: true, images: [img],
+    systemPrompt: 'Return STRICT JSON only. Judge only what is visible.',
+    userPrompt: `This is the current thumbnail of a Hindi YouTube video titled "${it.draft?.title || it.title}".
+1) "designed": true if a person made it as a thumbnail (added headline text, graphics, cut-outs, arrows, frames, composed layout). false if it is just a plain frame grabbed from the video (no added text/graphics).
+2) If designed, judge it like YouTube's mobile feed: text readable at small size (max ~4 words), one clear focal point, contrast/colour separation, face or subject clarity, clutter, matches the title.
+Return {"designed":true|false,"score":0-100,"verdict":"good"|"weak","issues":["max 3 short Hindi points, empty if good"]}. Score >= 70 = good.`
+  });
+  if (!aiOk(res)) return { unchecked: true };
+  const q = uapParseJson(res.text);
+  if (!q || typeof q.designed !== 'boolean') return { unchecked: true };
+  return { designed: q.designed, score: Math.max(0, Math.min(100, Number(q.score) || 0)), verdict: q.verdict === 'weak' || Number(q.score) < 70 ? 'weak' : 'good', issues: (q.issues || []).map(x => String(x).slice(0, 90)).slice(0, 3), at: Date.now(), by: res.providerUsed || '' };
+}
 async function uapMakeThumb(chId, it) {
   if (it.kind === 'short') { it.st.thumb = 'na'; return; }
   if (UAP_IMG[it.id]) { if (it.st.thumb !== 'set') it.st.thumb = 'ready'; return; }
+  if (!it.thumbCheck || it.thumbCheck.unchecked && Date.now() - (it.thumbCheck.at || 0) > 6 * 3600000) {
+    it.thumbCheck = (await uapCheckThumb(it)) || { unchecked: true, at: Date.now() };
+    if (!it.thumbCheck.at) it.thumbCheck.at = Date.now();
+  }
+  if (it.thumbCheck.designed) { it.st.thumb = 'set'; it.ownThumb = true; return; } // his own thumbnail stays; flaws are only listed
+  if (it.privacy === 'public') { it.st.thumb = it.thumbCheck.unchecked ? '' : 'pending'; return; } // daily fix: never replace a public thumbnail
   const img = await uapGenImage(uapThumbPrompt(chId, it));
   if (img) { await uapImgPut(it.id, img); it.hasImg = true; it.st.thumb = 'ready'; }
   else it.st.thumb = 'pending';
@@ -455,12 +510,12 @@ async function uapLiveVideo(chId, id, auto) {
   if (!v) throw new Error('वीडियो YouTube पर नहीं मिला');
   return v;
 }
-async function uapApplyMeta(chId, it, { auto = false } = {}) {
+async function uapApplyMeta(chId, it, { auto = false, allowPublic = false } = {}) {
   const c = uapCh(chId);
   const d = it.draft;
   if (!d?.title) throw new Error('पहले टाइटल बनने दें');
   const v = await uapLiveVideo(chId, it.id, auto);
-  if (v.status?.privacyStatus === 'public' && auto) throw new Error('पब्लिक वीडियो — अपने-आप नहीं बदलेंगे');
+  if (v.status?.privacyStatus === 'public' && auto && !(allowPublic && it.isFix)) throw new Error('पब्लिक वीडियो — अपने-आप नहीं बदलेंगे');
   const before = { title: v.snippet.title, description: v.snippet.description || '', tags: v.snippet.tags || [], categoryId: v.snippet.categoryId, defaultLanguage: v.snippet.defaultLanguage || '', defaultAudioLanguage: v.snippet.defaultAudioLanguage || '' };
   const snip = { title: uapNoAngle(d.title).slice(0, 100), description: uapFullDescription(chId, it), tags: d.tags || [], categoryId: v.snippet.categoryId || '27' };
   snip.defaultLanguage = v.snippet.defaultLanguage || 'hi';
@@ -468,7 +523,8 @@ async function uapApplyMeta(chId, it, { auto = false } = {}) {
   const res = await uapApi(chId, 'PUT', 'videos', { params: { part: 'snippet' }, body: { id: it.id, snippet: snip }, cost: UAP_COST.update, auto });
   it.title = res?.snippet?.title || snip.title; it.description = snip.description; it.tags = snip.tags;
   it.st.applied = 'done';
-  uapLog(c, { kind: 'meta', videoId: it.id, title: snip.title, auto, before });
+  uapLog(c, { kind: 'meta', videoId: it.id, title: snip.title, auto, before, fix: Boolean(it.isFix) });
+  if (it.isFix) uapAfterFix(chId, it, before);
   addLog('Upload Autopilot', `${auto ? 'Auto' : 'Applied'}: title/description/tags → ${snip.title.slice(0, 60)}`, 'emerald');
 }
 async function uapSetThumb(chId, it, { auto = false } = {}) {
@@ -487,6 +543,19 @@ async function uapSetThumb(chId, it, { auto = false } = {}) {
   }
   it.st.thumb = 'set';
   uapLog(c, { kind: 'thumb', videoId: it.id, title: it.title, auto });
+}
+function uapAfterFix(chId, it, before) {
+  it.fixState = 'done'; it.fixedAt = Date.now();
+  const lists = [chId === state.selectedChannel ? state.videos : null, uapChannel(chId)?.videos].filter(Array.isArray);
+  lists.forEach(list => {
+    const v = list.find(x => x.id === it.id); if (!v) return;
+    const snap = { title: before.title, views: v.views, ctr: v.ctr, avgRetention: v.avgRetention, healthScore: v.healthScore };
+    v.title = it.title; v.description = it.description; v.tags = [...(it.tags || [])];
+    v.optimizedTitle = v.title; v.optimizedDescription = v.description; v.optimizedTags = [...v.tags];
+    if (list === state.videos && typeof recordVideoFixInHistory === 'function') {
+      try { recordVideoFixInHistory(v, 'SEO', snap, { liveVerified: true, seoFixed: true, thumbFixed: it.thumbCheck?.verdict === 'good' }); v.applied = true; v.status = 'healthy'; v.lastEditedAt = new Date().toISOString(); } catch (e) {}
+    }
+  });
 }
 function uapStatusBody(v, privacyStatus, publishAt) {
   const s = v.status || {};
@@ -521,7 +590,8 @@ async function uapUndo(chId, idx) {
   if (e.kind === 'meta' && e.before) {
     const snip = { ...e.before }; if (!snip.defaultLanguage) delete snip.defaultLanguage; if (!snip.defaultAudioLanguage) delete snip.defaultAudioLanguage;
     await uapApi(chId, 'PUT', 'videos', { params: { part: 'snippet' }, body: { id: e.videoId, snippet: snip }, cost: UAP_COST.update });
-    const it = c.items[e.videoId]; if (it) { it.title = snip.title; it.description = snip.description; it.st.applied = ''; }
+    const it = c.items[e.videoId] || c.fixItems[e.videoId]; if (it) { it.title = snip.title; it.description = snip.description; it.tags = snip.tags || []; it.st.applied = ''; if (it.isFix) it.fixState = 'undone'; }
+    [state.videos, uapChannel(chId)?.videos].filter(Array.isArray).forEach(list => { const v = list.find(x => x.id === e.videoId); if (v) { v.title = snip.title; v.description = snip.description; v.tags = [...(snip.tags || [])]; v.optimizedTitle = v.title; v.optimizedDescription = v.description; v.optimizedTags = [...v.tags]; } });
   } else if (e.kind === 'schedule') {
     const v = await uapLiveVideo(chId, e.videoId, false);
     if (v.status?.privacyStatus === 'public') throw new Error('वीडियो पब्लिक हो चुका है');
@@ -564,6 +634,63 @@ async function uapProcessItem(chId, it, { manual = false } = {}) {
   const thumbOk = it.kind === 'short' || it.st.thumb === 'set';
   if (!it.st.scheduled && (it.st.applied || own) && thumbOk && it.slot) await uapSchedule(chId, it, it.slot, { auto: true });
 }
+// ---------- 7b. daily fix of under-performing public videos (Home "Videos Needing Fix") ----------
+const uapIstDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+function uapFixCandidates(chId) {
+  const c = uapCh(chId), ch = uapChannel(chId);
+  const list = chId === state.selectedChannel && state.videos?.length ? state.videos : (ch?.videos || []);
+  const q = typeof getAutoFixQueueVideos === 'function' ? getAutoFixQueueVideos(list) : [];
+  const recent = new Set(c.log.filter(e => e.kind === 'meta' && Date.now() - e.at < 45 * 86400000).map(e => e.videoId)); // no title churn
+  const rank = { dead: 0, slowing: 1 };
+  const vpd = (v) => (Number(v.views) || 0) / Math.max(1, (Date.now() - new Date(v.publishedAt || Date.now()).getTime()) / 86400000);
+  return q.filter(v => v.id && !c.items[v.id] && !c.fixItems[v.id] && !recent.has(v.id) && v.health?.code !== 'growing' && v.health?.code !== 'new')
+    .sort((a, b) => ((rank[a.health?.code] ?? 2) - (rank[b.health?.code] ?? 2)) || (vpd(a) - vpd(b)));
+}
+async function uapFixOne(chId, v, { auto = false } = {}) {
+  const c = uapCh(chId);
+  const durSec = Number(v.durationSec) || String(v.duration || '').split(':').map(Number).reduce((a, b) => a * 60 + (b || 0), 0);
+  const it = c.fixItems[v.id] = {
+    id: v.id, isFix: true, addedAt: Date.now(), st: {}, privacy: 'public',
+    title: v.title || '', description: v.description || '', tags: v.tags || [], categoryId: v.categoryId || '27',
+    kind: v.type === 'Short' ? 'short' : 'long', durationSec: durSec, views: Number(v.views) || 0,
+    reasons: (v.health?.reasons || v.issues || []).slice(0, 3).map(x => String(x).slice(0, 120)),
+    thumbUrl: v.thumbUrl || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, thumbHi: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`
+  };
+  it.fixState = 'run';
+  let tr = '';
+  try { if (uapCanSpend(260, auto)) tr = await uapTranscript(chId, it, { auto }); } catch (e) { if (e.code === 'nologin') throw e; }
+  it.transcript = tr || `(No transcript.) Title: ${it.title}\nDescription: ${it.description}`;
+  await uapWriteSeo(chId, it, { fix: true });
+  it.transcript = '';
+  if (it.kind !== 'short') { try { it.thumbCheck = await uapCheckThumb(it); it.st.thumb = it.thumbCheck?.designed ? 'set' : (it.thumbCheck && !it.thumbCheck.unchecked ? 'pending' : ''); } catch (e) {} }
+  else it.st.thumb = 'na';
+  it.fixState = 'review';
+  if (auto) await uapApplyMeta(chId, it, { auto: true, allowPublic: true });
+}
+async function uapFixStep(chId, { manual = false } = {}) {
+  const c = uapCh(chId);
+  if (!c.fixPerDay) return 0;
+  const day = uapIstDay();
+  if (!c.fixDay || c.fixDay.day !== day) c.fixDay = { day, n: 0 };
+  Object.values(c.fixItems).forEach(it => { if (it.fixState !== 'review' && Date.now() - (it.fixedAt || it.addedAt || 0) > 3 * 86400000) delete c.fixItems[it.id]; });
+  const left = c.fixPerDay - c.fixDay.n;
+  if (left <= 0) return 0;
+  const auto = c.mode === 'auto' && !manual;
+  const cands = uapFixCandidates(chId).slice(0, Math.min(left, manual ? 5 : 2));
+  let done = 0;
+  for (const v of cands) {
+    uapMsg(chId, `फ़िक्स: ${String(v.title || '').slice(0, 40)}…`);
+    c.fixDay.n++;
+    try { await uapFixOne(chId, v, { auto }); done++; } catch (e) {
+      const it = c.fixItems[v.id]; if (it) { it.err = e.message; if (it.fixState === 'run') it.fixState = it.draft ? 'review' : 'failed'; }
+      if (e.code === 'quota' || e.code === 'nologin') break;
+    }
+    saveState();
+  }
+  const fixedToday = c.log.filter(e => e.fix && !e.undone && new Date(e.at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === day).length;
+  if (done && auto) showToast(`🛠 आज ${fixedToday} वीडियो फ़िक्स हुए — Upload Autopilot में अपडेट देखें`, 'info');
+  return done;
+}
 async function uapRun(chId, { manual = false } = {}) {
   if (UAP_UI.busy[chId]) return;
   if (!uapHasLogin(chId)) { uapMsg(chId, 'इस चैनल पर लॉगिन नहीं है'); return; }
@@ -589,6 +716,7 @@ async function uapRun(chId, { manual = false } = {}) {
       saveState();
     }
     uapPlan(chId);
+    if (!manual || UAP_UI.fixNow) { UAP_UI.fixNow = false; await uapFixStep(chId, { manual }); }
     UAP_UI.msg[chId] = '';
   } catch (e) {
     UAP_UI.msg[chId] = `⚠ ${e.message}`;
@@ -621,7 +749,8 @@ function uapStepChip(label, s) {
 function uapItemCard(chId, it) {
   const c = uapCh(chId), d = it.draft;
   const img = UAP_IMG[it.id];
-  const thumbLabel = it.st.thumb === 'set' ? 'थंबनेल लगा' : it.st.thumb === 'ready' ? 'थंबनेल तैयार' : it.st.thumb === 'pending' ? 'थंबनेल बाकी' : it.st.thumb === 'na' ? 'Short' : 'थंबनेल';
+  const tc = it.thumbCheck;
+  const thumbLabel = it.ownThumb && tc?.verdict === 'good' ? 'आपका थंबनेल ✓ फ़ाइनल' : it.ownThumb ? 'आपका थंबनेल (कमियाँ)' : it.st.thumb === 'set' ? 'थंबनेल लगा' : it.st.thumb === 'ready' ? 'थंबनेल तैयार' : it.st.thumb === 'pending' ? 'थंबनेल बाकी' : it.st.thumb === 'na' ? 'Short' : 'थंबनेल';
   const sched = it.publishAt && new Date(it.publishAt).getTime() > Date.now();
   const left = [];
   if (!d) left.push(it.st.transcript === 'wait' ? 'YouTube के कैप्शन का इंतज़ार (हर 30 मिनट में फिर देखेगा)' : 'टाइटल बनना बाकी');
@@ -647,6 +776,7 @@ function uapItemCard(chId, it) {
     </div>
     ${left.length ? `<div class="text-[11px] font-semibold ${left.some(x => x.includes('थंबनेल बनाना')) ? 'text-crimson' : 'text-amber-800'}">बाकी: ${left.map(escapeHtml).join(' · ')}</div>` : '<div class="text-[11px] font-bold text-emerald-700">✓ सब तैयार</div>'}
     ${it.err ? `<div class="text-[11px] text-crimson">⚠ ${escapeHtml(it.err)}</div>` : ''}
+    ${uapThumbNote(it)}
     ${d ? `
     <div class="space-y-2">
       <input data-uap-field="title" data-id="${escapeHtml(it.id)}" value="${escapeHtml(d.title)}" maxlength="100" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-semibold bg-white" />
@@ -661,7 +791,7 @@ function uapItemCard(chId, it) {
           <div class="text-[10px] text-muted">चैनल के लिंक (फ़ुटर) और हैशटैग नीचे अपने-आप जुड़ेंगे। ${d.by ? `AI: ${escapeHtml(d.by)}` : ''}</div>
         </div>
       </details>
-      ${it.kind !== 'short' ? `
+      ${it.kind !== 'short' && !it.ownThumb ? `
       <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
         <div class="text-[11px] font-bold text-ink">🖼 थंबनेल ${d.thumbText ? `· "${escapeHtml(d.thumbText)}"` : ''}</div>
         <div class="flex flex-wrap gap-1.5">
@@ -682,6 +812,60 @@ function uapItemCard(chId, it) {
         <button data-uap-act="redo" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">↻ टाइटल फिर से</button>
       </div>
     </div>` : `<button data-uap-act="process" data-id="${escapeHtml(it.id)}" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white">अभी पढ़कर टाइटल बनाओ</button>`}
+  </div>`;
+}
+function uapThumbNote(it) {
+  const tc = it.thumbCheck;
+  if (!tc || it.kind === 'short') return '';
+  if (tc.unchecked) return `<div class="text-[10px] text-muted">लगा हुआ थंबनेल AI से जाँचा नहीं जा सका (Gemini/OpenRouter key चाहिए या वीडियो प्राइवेट है) <button data-uap-act="rethumb" data-id="${escapeHtml(it.id)}" class="underline font-bold">फिर जाँचो</button></div>`;
+  if (!tc.designed) return it.isFix ? '<div class="text-[10px] text-crimson font-semibold">थंबनेल वीडियो का सादा फ़्रेम है — नया थंबनेल बनाना बेहतर होगा (Thumbnail Lab)।</div>' : '';
+  return `<div class="text-[11px] ${tc.verdict === 'good' ? 'text-emerald-700' : 'text-amber-800'} font-semibold">🖼 ${tc.verdict === 'good' ? `आपका थंबनेल ठीक है (${tc.score}/100) — फ़ाइनल` : `आपका थंबनेल ${tc.score}/100, कमियाँ: ${tc.issues.map(escapeHtml).join(' · ') || '—'}`} <button data-uap-act="rethumb" data-id="${escapeHtml(it.id)}" class="underline text-muted font-normal">फिर जाँचो</button></div>`;
+}
+function uapFixCard(chId, it) {
+  const d = it.draft || {};
+  const changed = d.title && d.title !== it.title && it.fixState === 'review';
+  return `<div class="p-3 rounded-xl border border-warmborder bg-white space-y-1.5" data-uap-item="${escapeHtml(it.id)}">
+    <div class="flex gap-2.5">
+      <img src="${escapeHtml(it.thumbUrl)}" class="w-24 h-14 rounded-lg object-cover shrink-0 border border-warmborder" alt="">
+      <div class="min-w-0 flex-1 text-[11px] space-y-0.5">
+        ${changed ? `<div class="text-muted line-through truncate">${escapeHtml(it.title)}</div>` : ''}
+        <div class="font-bold text-ink leading-snug">${escapeHtml(it.fixState === 'review' ? (d.title || it.title) : it.title)}</div>
+        <div class="text-muted">${fmtViewsUap(it.views)} व्यू · ${escapeHtml((it.reasons || [])[0] || '')}</div>
+      </div>
+    </div>
+    ${it.err ? `<div class="text-[10px] text-crimson">⚠ ${escapeHtml(it.err)}</div>` : ''}
+    ${uapThumbNote(it)}
+    ${it.fixState === 'review' && d.title ? `
+    <input data-uap-field="title" data-id="${escapeHtml(it.id)}" value="${escapeHtml(d.title)}" maxlength="100" class="w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] font-semibold bg-white" />
+    <details class="text-[11px]"><summary class="cursor-pointer font-bold text-ink">डिस्क्रिप्शन, टैग, हैशटैग</summary>
+      <textarea data-uap-field="body" data-id="${escapeHtml(it.id)}" rows="6" class="mt-1.5 w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white">${escapeHtml(d.body || '')}</textarea>
+      <input data-uap-field="tags" data-id="${escapeHtml(it.id)}" value="${escapeHtml((d.tags || []).join(', '))}" class="w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white" />
+      <input data-uap-field="hashtags" data-id="${escapeHtml(it.id)}" value="${escapeHtml((d.hashtags || []).join(' '))}" class="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white" />
+    </details>
+    <div class="flex gap-1.5">
+      <button data-uap-act="fix-apply" data-id="${escapeHtml(it.id)}" class="px-3 py-1 rounded-lg text-[10px] font-bold bg-crimson text-white">YouTube पर लगाओ</button>
+      <button data-uap-act="fix-skip" data-id="${escapeHtml(it.id)}" class="px-3 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">छोड़ो</button>
+    </div>` : it.fixState === 'done' ? '<div class="text-[10px] font-bold text-emerald-700">✓ YouTube पर अपडेट हुआ (रिकॉर्ड में Undo)</div>' : it.fixState === 'run' ? '<div class="text-[10px] text-amber-800 animate-pulse">⏳ AI ठीक कर रहा है…</div>' : ''}
+  </div>`;
+}
+const fmtViewsUap = (n) => { n = Number(n) || 0; return n >= 100000 ? (n / 100000).toFixed(1) + 'L' : n >= 1000 ? (n / 1000).toFixed(1) + 'K' : String(n); };
+function uapFixSection(chId) {
+  const c = uapCh(chId), day = uapIstDay();
+  const isToday = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === day;
+  const fixedToday = c.log.map((e, i) => ({ e, i })).filter(x => x.e.fix && x.e.kind === 'meta' && !x.e.undone && isToday(x.e.at));
+  const review = Object.values(c.fixItems).filter(it => it.fixState === 'review');
+  const running = Object.values(c.fixItems).filter(it => it.fixState === 'run');
+  const cands = uapFixCandidates(chId).length;
+  return `<div class="bento-card p-4 space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-sm font-bold text-ink">🛠 रोज़ का फ़िक्स (कमज़ोर पुराने वीडियो)</h2>
+      <button data-uap-act="fix-now" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-ink text-white ${UAP_UI.busy[chId] ? 'opacity-60 pointer-events-none' : ''}">अभी फ़िक्स करो</button>
+    </div>
+    <div class="text-xs font-bold ${fixedToday.length ? 'text-emerald-700' : 'text-ink'}">${fixedToday.length ? `✅ आज ${fixedToday.length} वीडियो फ़िक्स हुए — नीचे अपडेट देख लें` : 'आज अभी कोई वीडियो फ़िक्स नहीं हुआ'}${review.length ? ` · <span class="text-crimson">${review.length} आपकी हाँ का इंतज़ार</span>` : ''}${running.length ? ` · ${running.length} चल रहे` : ''}</div>
+    <div class="text-[10px] text-muted">Home की "Videos Needing Fix" सूची से रोज़ ${c.fixPerDay || 0} वीडियो (सबसे कमज़ोर पहले, बढ़ रहे वीडियो कभी नहीं)। टाइटल, डिस्क्रिप्शन, टैग, हैशटैग ठीक होते हैं; थंबनेल सिर्फ़ जाँचा जाता है, बदला नहीं जाता। एक वीडियो 45 दिन में एक बार ही। ${c.mode === 'auto' ? 'ऑटोमैटिक मोड: अपने-आप लगेगा।' : 'पूछो मोड: हर बदलाव आपकी हाँ के बाद।'} बाकी कतार में: ${cands}</div>
+    ${review.length > 1 ? `<button data-uap-act="fix-apply-all" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white">सभी ${review.length} YouTube पर लगाओ</button>` : ''}
+    <div class="space-y-2">${[...running, ...review, ...Object.values(c.fixItems).filter(it => it.fixState === 'done' && isToday(it.fixedAt || 0))].map(it => uapFixCard(chId, it)).join('')}</div>
+    <label class="flex items-center gap-1.5 text-[11px]">रोज़ कितने वीडियो <input type="number" min="0" max="10" data-uap-set="fixPerDay" value="${c.fixPerDay || 0}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"> <span class="text-muted">(0 = बंद)</span></label>
   </div>`;
 }
 function uapLocalInput(iso) { const p = uapIstParts(new Date(iso)); return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}T${String(p.h).padStart(2, '0')}:${String(p.min).padStart(2, '0')}`; }
@@ -751,6 +935,8 @@ function renderUploadAutopilotView() {
       </div>
     </div>
 
+    ${uapFixSection(chId)}
+
     <details class="bento-card p-4 text-[11px]" ${UAP_UI.openSettings ? 'open' : ''}>
       <summary class="cursor-pointer text-sm font-bold text-ink" data-uap-act="tog-settings">⚙ डिस्क्रिप्शन फ़ुटर (इस चैनल के लिंक)</summary>
       <textarea data-uap-set="footer" rows="6" class="mt-2 w-full px-3 py-2 rounded-xl border border-warmborder text-[11px] bg-white">${escapeHtml(uapFooter(chId))}</textarea>
@@ -763,7 +949,7 @@ function renderUploadAutopilotView() {
       <div class="mt-2 space-y-1">${c.log.length ? c.log.slice(0, 40).map((e, i) => `
         <div class="flex items-center gap-2 text-[11px] p-1.5 rounded-lg ${e.undone ? 'opacity-50' : ''}">
           <span class="shrink-0 text-muted">${new Date(e.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>
-          <span class="shrink-0 font-bold ${e.auto ? 'text-emerald-700' : 'text-ink'}">${({ meta: 'टाइटल/टैग', thumb: 'थंबनेल', schedule: 'शेड्यूल', publish: 'पब्लिक', undo: 'वापस' })[e.kind] || e.kind}${e.auto ? ' (ऑटो)' : ''}</span>
+          <span class="shrink-0 font-bold ${e.auto ? 'text-emerald-700' : 'text-ink'}">${({ meta: e.fix ? 'फ़िक्स' : 'टाइटल/टैग', thumb: 'थंबनेल', schedule: 'शेड्यूल', publish: 'पब्लिक', undo: 'वापस' })[e.kind] || e.kind}${e.auto ? ' (ऑटो)' : ''}</span>
           <span class="flex-1 min-w-0 truncate">${escapeHtml(e.title || e.videoId)}${e.at && e.kind === 'schedule' && e.at ? '' : ''}</span>
           ${!e.undone && ((e.kind === 'meta' && e.before) || e.kind === 'schedule') ? `<button data-uap-act="undo" data-i="${i}" class="shrink-0 px-2 py-0.5 rounded-md bg-white border border-warmborder font-bold">↶ Undo</button>` : ''}
         </div>`).join('') : '<div class="text-[11px] text-muted">अभी कोई बदलाव नहीं</div>'}</div>
@@ -811,7 +997,7 @@ function uapReviewModal(chId, it) {
 
 if (!window.__uapBound) {
   window.__uapBound = true;
-  const itemOf = (id) => uapCh(UAP_UI.ch).items[id];
+  const itemOf = (id) => uapCh(UAP_UI.ch).items[id] || uapCh(UAP_UI.ch).fixItems[id];
   document.addEventListener('click', (e) => {
     const b = e.target.closest?.('[data-uap-act]'); if (!b || !document.getElementById('uapRoot') && !['connect'].includes(b.getAttribute('data-uap-act'))) return;
     const act = b.getAttribute('data-uap-act'), id = b.getAttribute('data-id'), chId = UAP_UI.ch;
@@ -825,6 +1011,12 @@ if (!window.__uapBound) {
     else if (act === 'add-ch') triggerGoogleOAuthConnect({ addChannel: true, keepCurrentTab: true });
     else if (act === 'ch') { UAP_UI.ch = b.getAttribute('data-ch'); renderAll(); }
     else if (act === 'run') uapRun(chId, { manual: true });
+    else if (act === 'fix-now') { UAP_UI.fixNow = true; uapCh(chId).fixDay = { day: uapIstDay(), n: 0 }; uapRun(chId, { manual: true }); }
+    else if (act === 'fix-apply-all') {
+      const rv = Object.values(uapCh(chId).fixItems).filter(x => x.fixState === 'review' && x.draft?.title);
+      if (!rv.length || !confirm(`${rv.length} पब्लिक वीडियो का टाइटल, डिस्क्रिप्शन और टैग YouTube पर बदलें? हर एक रिकॉर्ड से Undo हो सकता है।`)) return;
+      busy('लगा रहा है…', async () => { let n = 0; for (const x of rv) { try { await uapApplyMeta(chId, x); n++; } catch (err) { x.err = err.message; if (err.code === 'quota') break; } } showToast(`✅ ${n} वीडियो फ़िक्स हुए`); });
+    }
     else if (act === 'tog-log') { UAP_UI.openLog = !UAP_UI.openLog; }
     else if (act === 'tog-settings') { UAP_UI.openSettings = !UAP_UI.openSettings; }
     else if (act === 'mode') {
@@ -834,6 +1026,9 @@ if (!window.__uapBound) {
       if (m === 'auto') uapRun(chId);
     }
     else if (!it) return;
+    else if (act === 'fix-apply') { if (confirm(`"${(it.draft?.title || it.title).slice(0, 80)}"\n\nयह पब्लिक वीडियो है। नया टाइटल, डिस्क्रिप्शन और टैग YouTube पर लगाएँ? (रिकॉर्ड से Undo हो सकता है)`)) busy('लगा रहा है…', async () => { await uapApplyMeta(chId, it); showToast('✅ फ़िक्स लग गया'); }); }
+    else if (act === 'fix-skip') { it.fixState = 'skipped'; it.fixedAt = Date.now(); saveState(); renderAll(); }
+    else if (act === 'rethumb') busy('जाँच रहा है…', async () => { it.thumbCheck = (await uapCheckThumb(it)) || { unchecked: true, at: Date.now() }; if (it.thumbCheck.designed) { it.ownThumb = true; it.st.thumb = 'set'; } else if (!it.isFix && it.ownThumb) { it.ownThumb = false; it.st.thumb = ''; } });
     else if (act === 'ignore') { if (confirm('यह वीडियो ऑटो-पायलट से हटाएँ? (YouTube पर कुछ नहीं बदलेगा)')) { it.ignored = true; saveState(); renderAll(); } }
     else if (act === 'alt') { const i = +b.getAttribute('data-i'); const a = it.draft.alts[i]; it.draft.alts[i] = it.draft.title; it.draft.title = a; it.st.applied = ''; saveState(); renderAll(); }
     else if (act === 'process') busy('पढ़ रहा है…', () => uapProcessItem(chId, it, { manual: true }));
@@ -879,6 +1074,7 @@ if (!window.__uapBound) {
       if (k === 'liveTime' && /^\d{2}:\d{2}$/.test(s.value)) c.liveTime = s.value;
       else if (k === 'longPerWeek') c.longPerWeek = Math.max(1, Math.min(7, parseInt(s.value) || 3));
       else if (k === 'shortsPerDay') c.shortsPerDay = Math.max(0, Math.min(3, parseInt(s.value) || 0));
+      else if (k === 'fixPerDay') c.fixPerDay = Math.max(0, Math.min(10, parseInt(s.value) || 0));
       else if (k === 'footer') c.footer = uapNoAngle(s.value).slice(0, 2000);
       else if (k === 'paused') c.paused = s.checked;
       saveState(); renderAll(); return;
