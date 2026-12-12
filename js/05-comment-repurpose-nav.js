@@ -1380,7 +1380,14 @@ function silentGoogleReauth() {
   if (!window.google?.accounts?.oauth2 || !o.clientId) return Promise.resolve(false);
   __silentBusy = new Promise((resolve) => {
     let done = false;
-    const fin = (ok) => { if (done) return; done = true; if (!ok) __silentFailAt = Date.now(); resolve(ok); };
+    const fin = (ok) => {
+      if (done) return; done = true;
+      if (!ok) {
+        __silentFailAt = Date.now();
+        if (Date.now() > (state.oauth.tokenExpiresAt || 0)) { state.oauth.connected = false; showToast('Google session ended — tap Connect', 'info'); try { renderHeaderAndPoolStatus(); } catch (e) {} }
+      }
+      resolve(ok);
+    };
     try {
       const curCh = (state.savedChannels || []).find(x => x.id === state.selectedChannel);
       const hint = curCh?.email || o.userEmail || '';
@@ -1424,12 +1431,15 @@ window.fetch = async function (input, init) {
   if (res.status === 401 && await ensureFreshToken(true)) res = await __origFetch(input, { ...init, headers: setAuth(init.headers, `Bearer ${state.oauth.accessToken}`) });
   return res;
 };
-function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false } = {}) {
+function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false, retried = false } = {}) {
   const o = state.oauth;
   const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
   const client = google.accounts.oauth2.initCodeClient({
     client_id: o.clientId, scope: YT_OAUTH_SCOPES, ux_mode: 'popup', select_account: true,
     ...(curCh?.email ? { login_hint: curCh.email } : {}),
+    error_callback: (err) => {
+      if (err?.type === 'popup_failed_to_open') showToast('Popup blocked — tap Connect again', 'error');
+    },
     callback: async (resp) => {
       if (!resp?.code) { showToast('Google sign-in cancelled', 'error'); return; }
       try {
@@ -1440,6 +1450,10 @@ function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false } = {}) {
         const j = await r.json();
         if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
         if (j.refresh_token) state.oauth.refreshToken = j.refresh_token;
+        if (!state.oauth.refreshToken && !retried) {
+          // Google sends a refresh token only on fresh consent: drop the old grant and ask once more.
+          try { google.accounts.oauth2.revoke(j.access_token, () => startCodeFlowLogin({ autoSync, keepCurrentTab, retried: true })); return; } catch {}
+        }
         state.oauth.authMethod = 'google';
         applyFreshAccessToken(j.access_token, j.expires_in);
         if (!state.oauth.refreshToken) showToast('Signed in (session active)');
