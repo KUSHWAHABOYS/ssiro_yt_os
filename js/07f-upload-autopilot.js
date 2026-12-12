@@ -35,8 +35,9 @@ function uapQuota() {
   if (!r.quota || r.quota.day !== day) r.quota = { day, used: 0 };
   return r.quota;
 }
-function uapSpend(n) { uapQuota().used += n; }
-const uapCanSpend = (n, auto) => uapQuota().used + n <= (auto ? 7000 : 9600); // auto leaves room for the rest of the app
+function uapSpend(n) { if (!window.SSIRO_Quota) uapQuota().used += n; } // the shared quota manager counts every real call itself
+let UAP_LANE = ''; // 'upload' while new uploads are processed, else daily fix / scans run as 'background'
+const uapCanSpend = (n, auto) => window.SSIRO_Quota ? SSIRO_Quota.canSpend(n, auto ? (UAP_LANE || 'background') : 'manual') : uapQuota().used + n <= (auto ? 7000 : 9600); // auto leaves room for live and your own clicks
 
 // ---------- Google token per channel (never mixes two channels) ----------
 async function uapToken(chId) {
@@ -71,13 +72,13 @@ const uapHasLogin = (chId) => { const ch = uapChannel(chId); return Boolean(ch &
 async function uapApi(chId, method, path, { params = null, body = null, raw = null, contentType = '', cost = 1, upload = false, auto = false, text = false } = {}) {
   const tok = await uapToken(chId);
   if (!tok) throw Object.assign(new Error('इस चैनल पर लॉगिन नहीं है — Connect → Add another channel'), { code: 'nologin' });
-  if (!uapCanSpend(cost, auto)) throw Object.assign(new Error('आज का YouTube API कोटा लगभग खत्म — दोपहर 1:30 IST के बाद'), { code: 'quota' });
+  if (!uapCanSpend(cost, auto)) throw Object.assign(new Error(window.SSIRO_Quota ? `आज का बैकग्राउंड YouTube कोटा पूरा — लाइव और आपके काम के लिए बचा रखा है (${SSIRO_Quota.resetText()} पर रीसेट)` : 'आज का YouTube API कोटा लगभग खत्म — दोपहर 1:30 IST के बाद'), { code: 'quota' });
   const url = `https://www.googleapis.com/${upload ? 'upload/' : ''}youtube/v3/${path}${params ? '?' + new URLSearchParams(params) : ''}`;
   const headers = { Authorization: `Bearer ${tok}` };
   let payload;
   if (raw) { payload = raw; headers['Content-Type'] = contentType || raw.type || 'application/octet-stream'; }
   else if (body) { payload = JSON.stringify(body); headers['Content-Type'] = 'application/json'; }
-  const r = await fetchWithTimeout(url, { method, headers, body: payload }, upload ? 90000 : 30000);
+  const r = await fetchWithTimeout(url, { method, headers, body: payload, ssiroLane: auto ? (UAP_LANE || 'background') : 'manual' }, upload ? 90000 : 30000);
   uapSpend(cost);
   if (!r.ok) {
     const t = await r.text().catch(() => '');
@@ -795,11 +796,11 @@ async function uapRun(chId, { manual = false } = {}) {
       if (!needs) continue;
       n++;
       uapMsg(chId, `${n}/${Math.min(todo.length, manual ? 6 : 3)}: ${String(it.draft?.title || it.title).slice(0, 40)}…`);
-      try { it.err = ''; await uapProcessItem(chId, it, { manual }); } catch (e) {
+      try { it.err = ''; UAP_LANE = 'upload'; await uapProcessItem(chId, it, { manual }); } catch (e) {
         it.err = e.message;
         if (it.st.seo === 'run') it.st.seo = '';
         if (e.code === 'quota' || e.code === 'nologin') break;
-      }
+      } finally { UAP_LANE = ''; }
       uapPlan(chId);
       saveState();
     }
@@ -1011,11 +1012,11 @@ function renderUploadAutopilotView() {
       </div>
       <div class="text-[10px] text-muted">${c.mode === 'auto' ? 'ऑटोमैटिक: तैयार होते ही टाइटल/डिस्क्रिप्शन/टैग लगेंगे (सिर्फ़ तब जब टाइटल तारीख़/फ़ाइल-नाम जैसा हो या डिस्क्रिप्शन खाली हो), थंबनेल लगेगा और सुझाए समय पर शेड्यूल होगा। पब्लिक वीडियो कभी नहीं छुए जाएँगे।' : 'हर बदलाव YouTube पर जाने से पहले आपको दिखेगा। AI पढ़ना, टाइटल और थंबनेल बनाना अपने-आप होता रहेगा।'}</div>
       ${c.verified === false ? '<div class="text-[11px] font-semibold text-crimson">⚠ यह चैनल फ़ोन-वेरिफ़ाइड नहीं है, YouTube कस्टम थंबनेल नहीं लगाने देगा: youtube.com/verify पर एक बार वेरिफ़ाई करें।</div>' : ''}
-      <div>
+      ${window.SSIRO_Quota ? `${SSIRO_Quota.meterHtml()}<div class="text-[10px] text-muted">टाइटल लगाना/शेड्यूल/थंबनेल ≈ 50 यूनिट, कैप्शन पढ़ना ≈ 250। डेली फ़िक्स काली लकीर पर अपने-आप रुक जाता है, ताकि लाइव और आपके काम के लिए कोटा बचा रहे।</div>` : `<div>
         <div class="flex justify-between text-[10px] text-muted"><span>आज का YouTube API कोटा (इस सेक्शन का)</span><span>${q.used.toLocaleString()} / ${UAP_QUOTA_DAY.toLocaleString()}</span></div>
         <div class="h-1.5 rounded-full bg-stone-100 overflow-hidden"><div class="h-full ${q.used > 7000 ? 'bg-crimson' : 'bg-emerald-600'}" style="width:${Math.min(100, q.used / UAP_QUOTA_DAY * 100)}%"></div></div>
         <div class="text-[10px] text-muted mt-0.5">टाइटल लगाना/शेड्यूल/थंबनेल ≈ 50 यूनिट, कैप्शन पढ़ना ≈ 250। कोटा रोज़ दोपहर 1:30 IST पर नया होता है। ऑटो मोड 7,000 पर रुक जाता है।</div>
-      </div>
+      </div>`}
     </div>
 
     <div class="bento-card p-3.5 ${items.length ? '' : 'text-center'}">

@@ -2149,8 +2149,11 @@ async function smPollOnce() {
   if (!r.ok) throw new Error(`LiveChat ${r.status}`);
   const data = await r.json();
   sm.nextPageToken = data.nextPageToken || sm.nextPageToken;
-  sm.pollMs = Math.max(smPhase() === 'mid' ? 25000 : 10000, Number(data.pollingIntervalMillis) || 10000);
   const items = data.items || [];
+  // quiet chat → poll less often (each poll costs 5 units): +40% per empty poll, up to 30 s; any message brings it back
+  sm.idlePolls = items.some(i => !sm.seenMsgIds.includes(i.id)) ? 0 : Math.min(5, (sm.idlePolls || 0) + 1);
+  const basePoll = Math.max(smPhase() === 'mid' ? 25000 : 10000, Number(data.pollingIntervalMillis) || 10000);
+  sm.pollMs = Math.min(Math.max(basePoll, 30000), Math.round(basePoll * (1 + 0.4 * sm.idlePolls)));
   if (sm.skipBacklog) { // first poll after start: ignore old messages
     sm.skipBacklog = false;
     sm.seenMsgIds = items.map(i => i.id).slice(-300);
@@ -2239,6 +2242,7 @@ function renderSsiroSmartView() {
             <input id="smLiveVideoIn" type="text" value="${escapeHtml(sm.liveVideoInput)}" placeholder="Paste Live Video URL or ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           </div>
           <select id="smBudgetSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[3000, 5000, 7000].map(m => `<option value="${m}" ${Number(sm.quotaBudget) === m ? 'selected' : ''}>Live quota budget ${m}</option>`).join('')}</select>
+          ${window.SSIRO_Quota ? SSIRO_Quota.meterHtml() : ''}
           <select id="smAutoEndSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[[0, 'Auto end: Off'], [90, 'Live length 1.5h'], [120, 'Live length 2h'], [150, 'Live length 2.5h'], [180, 'Live length 3h']].map(([m, l]) => `<option value="${m}" ${Number(sm.autoEndMins || 0) === m ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <div>
             <label class="text-[10px] font-bold uppercase text-muted block mb-1">Promo Lines (rotate ~25 min)</label>
@@ -2684,6 +2688,7 @@ function renderAutopilotView() {
           </div>
         ` : ''}
 
+        ${window.SSIRO_Quota ? SSIRO_Quota.meterHtml() : ''}
         <div class="space-y-2">
           <input id="oauthClientIdInput" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
           <input id="oauthSecretInput" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (stay signed in)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />

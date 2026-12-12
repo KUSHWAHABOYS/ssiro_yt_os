@@ -386,8 +386,12 @@ setInterval(() => {
     const now = Date.now(), open = state.activeTab === 'comments' && !document.hidden;
     for (const chId of cmxChannels()) {
       if (!cmxHasLogin(chId)) continue;
-      const gap = (open && chId === cmxActiveCh()) ? CMX_FG_MS : CMX_BG_MS;
-      if (now - (CMX.lastPollAt[chId] || 0) >= gap) cmxPoll(chId).catch(() => {});
+      const fg = open && chId === cmxActiveCh();
+      // background polls slow down when nothing new comes (10 → 20 → 30 → 40 min) and pause when the shared quota is kept for live/manual work
+      const quiet = (CMX.quiet || {})[chId] || 0;
+      const gap = fg ? CMX_FG_MS : CMX_BG_MS * (1 + quiet);
+      if (!fg && window.SSIRO_Quota && !SSIRO_Quota.canSpend(5, 'background')) continue;
+      if (now - (CMX.lastPollAt[chId] || 0) >= gap) cmxPoll(chId).then(n => { CMX.quiet = CMX.quiet || {}; CMX.quiet[chId] = n ? 0 : Math.min(3, quiet + 1); }).catch(() => {});
     }
     const b = cb();
     if (b.auto !== 'off' && now - (b.lastRunAt || 0) >= Math.max(10, b.everyMin) * 60000) cmxAutoCycle();
