@@ -170,3 +170,81 @@ function conceptPromptLines(concept) {
   if (!concept) return '';
   return `Layout concept "${concept.name}": ${concept.layout} Camera: ${concept.camera}. Light: ${concept.light}.`;
 }
+
+// ---------- Topic understanding: YouTube link -> real material ----------
+// Only real links count (a bare 11-letter word in a title is NOT a video id).
+function thumbLinkVideoId(text) {
+  const m = String(text || '').match(/(?:youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/i);
+  return m ? m[1] : '';
+}
+
+// Long transcripts: keep the opening plus evenly spaced windows from the rest,
+// so the most gripping part is not lost just because it comes late in the video.
+function sampleThumbSource(text, max = 6000) {
+  const s = String(text || '');
+  if (s.length <= max) return s;
+  const head = Math.floor(max * 0.3);
+  const rest = s.slice(head);
+  const windows = 6;
+  const win = Math.floor((max - head) / windows) - 8;
+  const step = Math.floor((rest.length - win) / (windows - 1));
+  const parts = [s.slice(0, head)];
+  for (let i = 0; i < windows; i++) parts.push(rest.slice(i * step, i * step + win));
+  return parts.join('\n…\n');
+}
+
+async function fetchLinkTranscriptViaPc(url) {
+  if (typeof pcQuickConnect !== 'function' || !(await pcQuickConnect())) return '';
+  const base = String(state.pcEngine?.url || 'http://127.0.0.1:5050').replace(/\/+$/, '');
+  const groqKey = (state.providers.find(p => p.id === 'groq')?.apiKey || '').trim();
+  const r = await fetchWithTimeout(`${base}/api/yt_transcript`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-SSIRO-PIN': (state.pcEngine.pin || '').trim() },
+    body: JSON.stringify({ url, groq_key: groqKey, start_sec: 0, end_sec: 0 })
+  }, 300000);
+  if (!r.ok) return '';
+  const d = await r.json().catch(() => ({}));
+  return (d.items || []).map(x => `[${x.tc}] ${x.text}`).join('\n');
+}
+
+// Resolves a YouTube link typed in the title box into title + description + transcript.
+// Order: own synced video -> YouTube API -> own captions -> PC Engine transcript -> Gemini watches the video.
+async function prepareThumbLinkSource(tl, { onStatus = () => {} } = {}) {
+  if (!tl || tl.inputMode === 'video') return null;
+  const id = thumbLinkVideoId(tl.manualTitle);
+  if (!id) { tl.linkSource = null; return null; }
+  if (tl.linkSource?.id === id && tl.linkSource.facts) return tl.linkSource;
+  const url = `https://www.youtube.com/watch?v=${id}`;
+  const own = allVideoLists().flat().find(v => v.id === id);
+  let title = own?.title || '', desc = own?.description || '', transcript = own?.transcript || '';
+  onStatus('Reading video details…');
+  if ((!title || !desc) && typeof hasYtAccess === 'function' && hasYtAccess()) {
+    try {
+      const d = await ytApiGet('videos', { part: 'snippet', id });
+      const sn = d.items?.[0]?.snippet;
+      if (sn) { title = title || sn.title || ''; desc = desc || sn.description || ''; }
+    } catch (e) {}
+  }
+  if (!transcript && own && typeof fetchOwnTimedTranscript === 'function') {
+    try { transcript = await fetchOwnTimedTranscript(own); } catch (e) {}
+  }
+  if (!transcript) {
+    onStatus('Getting transcript…');
+    try { transcript = await fetchLinkTranscriptViaPc(url); } catch (e) {}
+  }
+  let watched = null;
+  if (!transcript && typeof window.SSIRO_geminiVideoJson === 'function') {
+    onStatus('Gemini is watching the video…');
+    try {
+      watched = await window.SSIRO_geminiVideoJson(url, 'Watch this video and return STRICT JSON: {"title":"video title","summaryHindi":"5-7 Hindi sentences: what the video is about, who speaks, what is claimed and shown","mostEngagingHindi":"2-3 Hindi sentences: the single most gripping moment (claim, clash, evidence or reveal) with its timestamp","keyVisuals":"English: the concrete objects, documents, places and people seen on screen"}. Only what is really in the video.');
+    } catch (e) {}
+  }
+  if (watched) {
+    title = title || watched.title || '';
+    transcript = [watched.summaryHindi, watched.mostEngagingHindi && `Most gripping moment: ${watched.mostEngagingHindi}`, watched.keyVisuals && `On screen: ${watched.keyVisuals}`].filter(Boolean).join('\n');
+  }
+  const facts = [desc && `Description:\n${desc.slice(0, 1500)}`, transcript && `Transcript:\n${transcript}`].filter(Boolean).join('\n\n');
+  if (!title && !facts) { tl.linkSource = null; return null; }
+  tl.linkSource = { id, url, title: title || tl.manualTitle, facts: facts || title, hasTranscript: Boolean(transcript) };
+  return tl.linkSource;
+}

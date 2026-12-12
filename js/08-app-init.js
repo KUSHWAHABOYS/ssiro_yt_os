@@ -1574,11 +1574,23 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   // Agentic 6-System / 6-Concept Thumbnail Lab events
   const getActiveThumbContext = () => {
     const tl = state.thumbLab;
-    const topicTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || 'Your Topic');
-    const sourceFacts = tl.inputMode === 'video' ? v.transcript : (tl.docText || tl.manualTitle || '');
+    // A YouTube link typed in the title box is replaced by that video's real title + material
+    const link = tl.inputMode !== 'video' && tl.linkSource && tl.linkSource.id === thumbLinkVideoId(tl.manualTitle) ? tl.linkSource : null;
+    const topicTitle = tl.inputMode === 'video' ? (v?.title || '') : link ? link.title : (tl.manualTitle || tl.docName || 'Your Topic');
+    const sourceFacts = tl.inputMode === 'video'
+      ? [v?.description && `Description:\n${String(v.description).slice(0, 1500)}`, v?.transcript && `Transcript:\n${v.transcript}`].filter(Boolean).join('\n\n') || (v?.title || '')
+      : link ? link.facts : (tl.docText || tl.manualTitle || '');
     const fmtFlag = tl.formatId === 'debate' ? 'debate' : tl.overrideFormat;
     const cls = autoClassifyTopicClient(`${topicTitle} ${sourceFacts.slice(0, 500)}`, fmtFlag, tl.selectedFont);
     return { tl, topicTitle, sourceFacts, cls };
+  };
+  const getActiveThumbContextAsync = async () => {
+    const tl = state.thumbLab;
+    if (tl.inputMode !== 'video' && thumbLinkVideoId(tl.manualTitle)) {
+      const src = await prepareThumbLinkSource(tl, { onStatus: (m) => showToast(m, 'info') });
+      if (!src) showToast('Could not read this video link. Connect YouTube, PC Engine or add a Gemini key.', 'error');
+    }
+    return getActiveThumbContext();
   };
   const rebuildThumbVariantsIfReady = () => {
     const { tl, topicTitle, sourceFacts, cls } = getActiveThumbContext();
@@ -1932,6 +1944,10 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       renderAll();
     });
   });
+  document.querySelectorAll('.tl-copy-title').forEach(btn => btn.addEventListener('click', () => {
+    const t = state.thumbLab.titleCheck?.betterTitles?.[Number(btn.getAttribute('data-tl-title-idx'))];
+    if (t) copyText(t, 'Title copied');
+  }));
   document.getElementById('regenConceptsVariantsBtn')?.addEventListener('click', () => {
     state.thumbLab.regenCount = (state.thumbLab.regenCount || 0) + 1;
     state.thumbLab.selectedConceptIdx = (state.thumbLab.selectedConceptIdx + 1) % Math.max(1, (state.thumbLab.concepts || []).length);
@@ -1957,7 +1973,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   // ===== AI Auto-Setup: summary -> format -> design ref search -> face pose -> internet photos -> concepts/hooks =====
   const autoSetupBtn = document.getElementById('thumbAutoSetupBtn');
   if (autoSetupBtn) autoSetupBtn.addEventListener('click', () => withButtonLoading(autoSetupBtn, 'AI सेटअप चल रहा है...', async () => {
-    let ctx = getActiveThumbContext();
+    let ctx = await getActiveThumbContextAsync();
     const tl = ctx.tl;
     if (!ctx.topicTitle && !ctx.sourceFacts) { showToast('पहले Title / PDF / Video चुनें', 'error'); return; }
     const fmts = Object.values(YT_THUMB_FORMATS_DB);
@@ -1966,7 +1982,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const res = await runMasterAI({
         taskType: 'reasoning',
         systemPrompt: 'Return STRICT JSON ONLY: {"summary":"2-3 sentence Hindi description of what this video is about (only facts present in the title/material)","format":"<one id from the list>","intent":"exposing|shock|tribute|debate|documentary","expression":"shock|confident|curious|smile|serious","photoQueries":["2-3 DIFFERENT English Wikimedia-Commons-style search queries using the exact proper nouns of the subject (e.g. \"Ashoka Rock Edict Girnar\", \"Gautama Buddha statue Sarnath\", \"Brahmi inscription Sanchi\"); most specific first"],"bookQuery":"English book title/author if a book is central else empty","secondPerson":"English name of the opposing/other historical or public figure if the video is a reply/debate, else empty","sceneMode":"reply_two_person|support_two_person|mahapurush_tribute|single_host_evidence","refQuery":"short Hindi or English YouTube search keywords to find high-performing thumbnails on this exact topic"}. Formats: ' + fmts.map(f => `${f.id} = ${f.name} (${f.shortDesc || ''})`).join('; '),
-        userPrompt: `Title: ${ctx.topicTitle}\nMaterial: ${String(ctx.sourceFacts || '').slice(0, 1500)}`,
+        userPrompt: `Title: ${ctx.topicTitle}\nMaterial: ${sampleThumbSource(ctx.sourceFacts, 3500)}`,
         demoFallbackFn: () => '{}'
       });
       const p = extractJsonFromAI(res.text);
@@ -1975,7 +1991,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     // 1. summary / description
     if (plan.summary) {
       tl.aiSummary = String(plan.summary).trim();
-      if (tl.inputMode !== 'doc' || !tl.docText) tl.docText = tl.aiSummary;
+      if ((tl.inputMode !== 'doc' || !tl.docText) && !ctx.tl.linkSource) tl.docText = tl.aiSummary;
     }
     // 2. format + intent + face expression
     const fm = fmts.find(f => f.id === plan.format);
@@ -2020,7 +2036,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   // Main Agentic 6-Concept + Cliché-Free Hook + Wikimedia Pipeline
   const runTlBtn = document.getElementById('runAgentThumbPipelineBtn');
   if (runTlBtn) runTlBtn.addEventListener('click', () => withButtonLoading(runTlBtn, 'Building 6 Concepts...', async () => {
-    const { tl, topicTitle, sourceFacts, cls } = getActiveThumbContext();
+    const { tl, topicTitle, sourceFacts, cls } = await getActiveThumbContextAsync();
     if (!topicTitle && !sourceFacts) {
       showToast('Enter a title or add a document', 'error');
       return;
@@ -2053,7 +2069,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   // Auto-Pilot (Research + Auto-Lock Best Hook + Smart Non-Copyright Photos + Variants)
   const autoPilotBtn = document.getElementById('runThumbAutoPilotBtn');
   if (autoPilotBtn) autoPilotBtn.addEventListener('click', () => withButtonLoading(autoPilotBtn, 'Auto-Pilot...', async () => {
-    const { tl, topicTitle, sourceFacts, cls } = getActiveThumbContext();
+    const { tl, topicTitle, sourceFacts, cls } = await getActiveThumbContextAsync();
     if (!topicTitle && !sourceFacts) {
       showToast('Enter a title or add a document', 'error');
       return;

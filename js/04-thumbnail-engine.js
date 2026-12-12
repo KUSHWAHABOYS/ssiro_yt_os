@@ -920,8 +920,24 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
       : 'Use light, not graphics, to guide the eye: one soft spotlight or glow on the key detail.';
   const heritage = cls?.heritageLock ? '\n- Sacred / historical subjects (deities, temples, sculptures, scriptures) must look respectful and authentic, like museum or National Geographic photography.' : '';
 
+  // Deep brief + weak-title help (only when they belong to this title)
+  const sameTitle = (t) => String(t || '').trim() === String(title || '').trim();
+  const brief = tl.deepBrief && sameTitle(tl.deepBrief.title) ? tl.deepBrief : null;
+  const tCheck = tl.titleCheck && sameTitle(tl.titleCheck.title) ? tl.titleCheck : null;
+  const weakTitle = Boolean(tCheck && tCheck.score && tCheck.score < 7);
+  const briefLines = brief ? [
+    brief.mostEngaging && `- Most gripping moment (the thumbnail must show this): ${brief.mostEngaging}`,
+    brief.keyEvidence && `- Key evidence to show: ${brief.keyEvidence}`,
+    brief.conflict && `- Conflict: ${brief.conflict}`
+  ].filter(Boolean).map(l => '\n' + l).join('') : '';
+  const afterImage = weakTitle ? `
+
+=== AFTER THE IMAGE ===
+8. TITLE HELP (text, after the image)
+- The current title scored ${tCheck.score}/10${tCheck.problem ? ` (${tCheck.problem})` : ''}. After the image, write 3 better Hindi YouTube titles for this exact thumbnail: under 70 characters, main search phrase early, same real facts, no false claims. Plain numbered list, nothing else.${tCheck.betterTitles?.length ? `\n- Ideas so far (improve on them): ${tCheck.betterTitles.join(' | ')}` : ''}` : '';
+
   return `SSIRO THUMBNAIL SPEC v3 — follow every rule exactly.
-OUTPUT: generate exactly ONE finished thumbnail image now. Do not ask questions, do not offer options, do not reply with text.
+OUTPUT: generate exactly ONE finished thumbnail image now. Do not ask questions, do not offer options${weakTitle ? '; the only text you write is section 8, after the image' : ', do not reply with text'}.
 
 1. CANVAS
 - ${sz.ratio} ${isVertical ? 'vertical' : 'horizontal'} image, ${pxW}x${pxH} px, for ${sz.platform}.
@@ -932,7 +948,7 @@ OUTPUT: generate exactly ONE finished thumbnail image now. Do not ask questions,
 - Context: "${String(facts || title || '').replace(/\s+/g, ' ').slice(0, 300)}"
 - Emotion: ${intent.label} — ${intent.rule}
 - Format: ${fmtObj.name} — ${formatRule}
-- Scene for this video: ${concept?.whatIsShown || vr.angle || 'creator reacting to the key proof'}
+- Scene for this video: ${concept?.whatIsShown || vr.angle || 'creator reacting to the key proof'}${briefLines}
 - ${layoutConcept ? `${conceptPromptLines(layoutConcept)} Follow this layout for where each element stands (people, evidence, headline); colours follow section 4.` : `Suggested layout (adapt freely, colours follow section 4): ${getThumbPosePatternSpec(sc, fmtObj.id, cls, intent.id, tl.patternOverride)}`}
 - Originality: this channel uploads often and YouTube flags look-alike thumbnails. Do not fall back on the usual "face on one side, gold text on the other, blue background" template unless the layout above asks for it.
 - Mood: ${moodDir}
@@ -968,7 +984,7 @@ ${h2 ? `- Line 1: "${h1}" — ${bkP.enabled ? `brand colour ${bkP.line1Color}` :
 7. AVOID
 - Extra people, fake symbols, invented scripts or numbers, unreadable small text, busy backgrounds, neon outline boxes, emoji, stock-photo look, distorted hands or faces.
 
-FINAL CHECK before output: ${overlayText ? 'no text anywhere • headline area clean' : 'text spelled exactly as given'} • faces identical to attached photos • corner/safe zones clear • readable at phone size. Then output the single image.`;
+FINAL CHECK before output: ${overlayText ? 'no text anywhere • headline area clean' : 'text spelled exactly as given'} • faces identical to attached photos • corner/safe zones clear • readable at phone size. Then output the single image${weakTitle ? ', then section 8' : ''}.${afterImage}`;
 }
 
 // Puts the exact headline on a generated image using the REAL font (no AI letter-guessing).
@@ -1028,6 +1044,9 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
 function stripPromptGatesForDirectApi(fullPrompt = '') {
   return String(fullPrompt || '')
     .replace(/=== STEP 0 — CTR TITLE RANKING GATE ===[\s\S]*?(?==== STEP 1)/i, '')
+    .replace(/\n*=== AFTER THE IMAGE ===[\s\S]*$/, '')
+    .replace(/; the only text you write is section 8, after the image/, ', do not reply with text')
+    .replace(/, then section 8\./, '.')
     .replace(/• Check if Creator Portrait[^\n]+/i, '• GENERATE THE FINAL 8K THUMBNAIL IMAGE DIRECTLY NOW using all attached images and rules below.');
 }
 
@@ -1492,10 +1511,12 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
     runMasterAI({
       taskType: 'reasoning',
       json: true,
-      maxTokens: 3200,
+      maxTokens: 3800,
       systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
 {
   "topicBrief": "3 crisp Hindi/Hinglish sentences explaining what this video covers, key facts/figures, and visual mood",
+  "deepBrief": {"subject":"1 Hindi sentence: what the video is really about","mostEngaging":"1-2 Hindi sentences: the single most gripping claim, clash, evidence or reveal in the material (the thumbnail must show THIS)","keyEvidence":"English: the one concrete object, document, place or person that proves it","conflict":"English: who vs who or claim vs proof, empty if none","viewerQuestion":"1 Hindi question that is in the viewer's mind"},
+  "titleCheck": {"score":7,"problemHindi":"1 short Hindi line on what is weak in the title, empty if strong","betterTitles":["3 Hindi titles under 70 characters, same facts, stronger curiosity"]},
   "recommendedFormat": "documentary | debate | podcast | explainer | news | mystery_rev",
   "recommendedIntent": "exposing | shock | tribute | debate | documentary",
   "curiosityQuestion": "sharp viewer hook question",
@@ -1514,7 +1535,9 @@ STRICT RULES:
 1. USER SELECTION LOCK: Strictly respect the user's chosen Format, Sub-Style, Design Reference, Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected!
 2. "concepts" MUST have EXACTLY 6 items and each MUST use a DIFFERENT layoutId from the LAYOUT MENU (the menu is ordered fresh-first for this channel; prefer the top ones that truly fit this topic). Never describe a generic "face on one side, text on the other" scene: place THIS video's real subject, evidence and people exactly as that layout says. YouTube penalises channels whose thumbnails all look alike, so the 6 must look clearly different from each other.
 3. HOOKS (this decides the click): write like a real Hindi YouTuber speaking, NOT like an AI. Each hook = 2 short lines "Line 1 | Line 2", 3-6 words TOTAL, every line a COMPLETE phrase (never cut a sentence in the middle, never end on का/की/के/में/क्या-alone). Line 1 = the bold claim or the surprising concrete thing; Line 2 = the twist / the question / the contrast. It MUST contain at least one CONCRETE anchor taken from the Title/Context (a name, place, object, inscription, number that really appears there). All 6 concept hooks MUST use 6 DIFFERENT angles and DIFFERENT opening words: (1) bold claim, (2) sharp question, (3) number or date contrast, (4) clash / "they say vs proof", (5) challenge to the viewer or opponent, (6) reversal / hidden-fact. BANNED filler (never use): सच, असली सच, पूरा सच, पूरी पड़ताल, सबूत क्या, प्रमाण देखिए, स्रोत बोलते, नज़र, रहस्य, खुलासा, 99% लोग, पूरा विश्लेषण, अंतिम निष्कर्ष. Good style examples (pattern only, use the real facts): "इस पत्थर पर लिखा है | जो छुपाया गया", "दावा 2000 साल का | पर लेख 300 साल का", "इतिहासकार चुप क्यों? | यह शिलालेख देखो".
-4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.`,
+4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.
+5. DEEP BRIEF FIRST: read the whole material, decide deepBrief.mostEngaging, then build EVERY concept and hook around that moment and its keyEvidence (not around generic channel visuals).
+6. TITLE CHECK: score the given title 1-10 for search clarity + curiosity. betterTitles must keep the real names/facts from the material, put the main search phrase early, never lie or overpromise.`,
       userPrompt: `Title: ${topicTitle}
 Size Ratio: ${tl.sizeRatio || '16:9'} | Line Mode: ${tl.lineMode || '2line'}
 Format: ${fmtObj.name}
@@ -1525,7 +1548,7 @@ Niche: ${cls.niche}
 Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (tl.debatePhotoMode === 'my_plus_ai' && tl.opponentAiPrompt ? `AI (${tl.opponentAiPrompt})` : 'NO')}, attached_internet_photos=${(tl.selectedWikiUrls || []).length}${wikiTitles.length ? ` [${wikiTitles.slice(0, 5).join(', ')}]` : ''}.
 LAYOUT MENU (id — name — layout):
 ${layoutMenu.map(c => `${c.id} — ${c.name} — ${c.layout}`).join('\n')}
-${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sourceFacts.slice(0, 2800)}`,
+${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sampleThumbSource(sourceFacts, 6000)}`,
       demoFallbackFn: () => JSON.stringify({
         curiosityQuestion: `${topicTitle} का असली प्रमाण क्या है?`,
         bestVisualAnchor: activeSub.blueprint,
@@ -1584,6 +1607,18 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
         score: h.score || 9.0
       };
     });
+    const db = parsed.deepBrief && typeof parsed.deepBrief === 'object' ? parsed.deepBrief : null;
+    tl.deepBrief = db ? {
+      title: topicTitle, subject: String(db.subject || '').slice(0, 300), mostEngaging: String(db.mostEngaging || '').slice(0, 400),
+      keyEvidence: String(db.keyEvidence || '').slice(0, 200), conflict: String(db.conflict || '').slice(0, 200),
+      viewerQuestion: String(db.viewerQuestion || '').slice(0, 200)
+    } : null;
+    const tc = parsed.titleCheck && typeof parsed.titleCheck === 'object' ? parsed.titleCheck : null;
+    tl.titleCheck = tc ? {
+      title: topicTitle, score: Math.max(1, Math.min(10, Number(tc.score) || 0)) || null,
+      problem: String(tc.problemHindi || '').slice(0, 200),
+      betterTitles: (Array.isArray(tc.betterTitles) ? tc.betterTitles : []).map(t => String(t || '').trim()).filter(Boolean).slice(0, 3)
+    } : null;
     tl.researchInsights = { curiosityQuestion: parsed.curiosityQuestion || '', bestVisualAnchor: parsed.bestVisualAnchor || activeSub.blueprint };
     tl.detected = { ...cls, aiGenerated: !String(aiRes.providerUsed || '').includes('Demo'), summary: aiRes.providerUsed };
     tl.hookWarn = String(aiRes.providerUsed || '').includes('Demo') ? 'AI key सक्रिय नहीं — ये टेम्पलेट हुक हैं। AI Manager में Gemini/OpenAI key जोड़ें।' : '';

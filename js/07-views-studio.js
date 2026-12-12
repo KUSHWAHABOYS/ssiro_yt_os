@@ -893,6 +893,18 @@ function renderThumbnailView() {
         <button type="button" id="thumbAutoSetupBtn" class="px-4 py-2 rounded-full text-xs font-bold bg-crimson hover:bg-red-600 text-white shadow-sm">🤖 AI Auto-Setup</button>
       </div>
       ${tl.aiSummary ? `<div class="text-[11px] text-ink bg-[#F7F6F2] border border-warmborder rounded-xl p-2.5 leading-relaxed">📝 ${escapeHtml(tl.aiSummary)}</div>` : ''}
+      ${tl.linkSource ? `<div class="text-[10px] text-muted">Link read: ${escapeHtml(tl.linkSource.title || '')} · ${tl.linkSource.hasTranscript ? 'transcript' : 'details only'}</div>` : ''}
+      ${tl.deepBrief?.mostEngaging ? `<div class="text-[11px] text-ink bg-white border border-warmborder rounded-xl p-2.5 leading-relaxed space-y-0.5">
+        <div class="text-[10px] font-semibold text-muted">Topic brief</div>
+        ${tl.deepBrief.subject ? `<div>${escapeHtml(tl.deepBrief.subject)}</div>` : ''}
+        <div>🎯 ${escapeHtml(tl.deepBrief.mostEngaging)}</div>
+        ${tl.deepBrief.viewerQuestion ? `<div class="text-muted">❓ ${escapeHtml(tl.deepBrief.viewerQuestion)}</div>` : ''}
+      </div>` : ''}
+      ${tl.titleCheck?.score ? `<div class="text-[11px] text-ink bg-white border ${tl.titleCheck.score < 7 ? 'border-amber-300' : 'border-warmborder'} rounded-xl p-2.5 space-y-1">
+        <div class="text-[10px] font-semibold text-muted">Title score ${tl.titleCheck.score}/10${tl.titleCheck.score < 7 ? ' · prompt asks for better titles' : ''}</div>
+        ${tl.titleCheck.problem ? `<div class="text-muted">${escapeHtml(tl.titleCheck.problem)}</div>` : ''}
+        ${(tl.titleCheck.betterTitles || []).map((t, i) => `<div class="flex items-center gap-2"><span class="flex-1">${escapeHtml(t)}</span><button type="button" class="tl-copy-title px-2 py-0.5 rounded-lg border border-warmborder text-[10px]" data-tl-title-idx="${i}">Copy</button></div>`).join('')}
+      </div>` : ''}
     </div>
 
     <!-- STEP 2: FORMAT, SUB-STYLE & INTENT (ALWAYS OPEN BELOW TOPIC) -->

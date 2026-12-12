@@ -1360,6 +1360,8 @@ function saveState() {
       strictPhotoLock: state.thumbLab.strictPhotoLock,
       lastWorkAt: state.thumbLab.lastWorkAt || 0,
       doneAt: state.thumbLab.doneAt || 0,
+      deepBrief: state.thumbLab.deepBrief || null,
+      titleCheck: state.thumbLab.titleCheck || null,
       pixabayKey: vaultEncryptStr(state.thumbLab.pixabayKey || ''),
       pexelsKey: vaultEncryptStr(state.thumbLab.pexelsKey || '')
     },

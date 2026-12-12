@@ -136,6 +136,9 @@ Return STRICT JSON only:
     throw Object.assign(new Error(`Gemini failed on all models. ${errs.slice(0, 3).join(' | ')}`), { status: first?.status || 0, details: errs });
   }
 
+  // Shared with Thumbnail Lab (topic from a video link) so there is one Gemini video reader
+  window.SSIRO_geminiVideoJson = (url, prompt) => geminiGenerate([{ fileData: { fileUri: url } }, { text: prompt }], { video: true });
+
   async function geminiCall(url, a, b, total) {
     const id = vid(url);
     const canonUrl = id ? `https://www.youtube.com/watch?v=${id}` : url;
