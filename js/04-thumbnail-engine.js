@@ -214,6 +214,32 @@ function isValidPhotoMimeOrExt(url = '', mime = '') {
   return !m || m.startsWith('image/');
 }
 
+// ---- photo relevance helpers (0 tokens) ----
+const PHOTO_JUNK_RE = /\b(logo|map|maps|locator|flag|icon|coat of arms|emblem|signature|diagram|chart|graph|infographic|banner|screenshot|clipart|seal of|wordmark|svg|pictogram|qr)\b/i;
+const PHOTO_STOP = new Set('the of and in on at to a an for with from by is was are old ancient image photo picture statue sculpture temple museum india indian hindi video full real true story history'.split(' '));
+function photoTokens(text = '') {
+  return [...new Set(String(text || '').toLowerCase().split(/[^a-z0-9\u0900-\u097f]+/).filter(w => w.length > 2 && !PHOTO_STOP.has(w)))];
+}
+function photoRelScore(title = '', coreTok = [], extraTok = []) {
+  const t = String(title || '').toLowerCase();
+  const core = coreTok.reduce((n, w) => n + (t.includes(w) ? 1 : 0), 0);
+  const extra = extraTok.reduce((n, w) => n + (t.includes(w) ? 1 : 0), 0);
+  return { core, score: core * 2 + extra };
+}
+// Main image of the exact Wikipedia article for each subject (person, book, site, inscription) — most reliable source
+async function fetchWikiArticleLeadImages(names = [], lang = 'en') {
+  const list = [...new Set(names.map(n => String(n || '').trim()).filter(Boolean))].slice(0, 5);
+  if (!list.length) return [];
+  try {
+    const r = await fetch(`https://${lang}.wikipedia.org/w/api.php?origin=*&action=query&redirects=1&titles=${encodeURIComponent(list.join('|'))}&prop=pageimages|pageprops&piprop=thumbnail&pithumbsize=960&format=json`);
+    if (!r.ok) return [];
+    const d = await r.json();
+    return Object.values(d?.query?.pages || {})
+      .filter(p => p?.thumbnail?.source && !(p.pageprops && 'disambiguation' in p.pageprops) && (p.thumbnail.width || 0) >= 240)
+      .map(p => ({ url: p.thumbnail.source, title: p.title, source: lang === 'hi' ? 'Hindi Wiki article' : 'Wikipedia article' }));
+  } catch (e) { return []; }
+}
+
 async function resolveVisualSearchQueries(rawQuery, category = 'all', allowAi = true) {
   const raw = String(rawQuery || '').trim();
   const hasNonAscii = /[^\x00-\x7F]/.test(raw);
@@ -472,6 +498,14 @@ async function fetchFreeInternetPhotos(query, options = {}) {
     round++;
   }
 
+  // relevance: drop junk (maps, logos, flags…) and put photos whose title matches the topic first
+  {
+    const coreT = photoTokens(enQ), extraT = photoTokens(rawQ).filter(w => !coreT.includes(w));
+    for (let i = combined.length - 1; i >= 0; i--) if (PHOTO_JUNK_RE.test(combined[i].title || '')) combined.splice(i, 1);
+    combined.forEach((c, i) => { c._rel = photoRelScore(c.title, coreT, extraT).score; c._i = i; });
+    if (combined.filter(c => c._rel > 0).length >= 4) for (let i = combined.length - 1; i >= 0; i--) if (!combined[i]._rel) combined.splice(i, 1);
+    combined.sort((a, b) => (b._rel - a._rel) || (a._i - b._i));
+  }
   state.thumbLab.photoSearchStatus = `${enQ} • ${combined.length} photos (${Array.from(new Set(combined.map(x => x.source))).slice(0, 4).join(', ') || 'No match'})`;
   return combined;
 }
@@ -912,6 +946,12 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   if (wantAiOpp) imgLines.push(`- No second-person photo is attached: GENERATE an original, photorealistic, AI-created face for the OPPOSING debater — a fictional person, NOT a real or identifiable individual and not resembling any public figure. Look: ${String(tl.opponentAiPrompt || tl.personSceneContext?.poseGuidance || 'mature Indian scholar-type, serious sceptical expression').slice(0, 160)}. Place him on the opposite side facing the creator, matched light, scale and colour grade, sharp natural skin, clean edges.`);
   if (hasOpp) imgLines.push('- One attached image is a SECOND PERSON portrait. Keep 100% identical face, eyes, lips, and pose AS-IS; place on the opposite side.');
   if (evidenceCount) imgLines.push(`- The other attached image(s) are REAL EVIDENCE / REFERENCE photos (${evidenceCount} photo(s)). MANDATORY ASSET LOCK: you MUST use every attached evidence/reference photo directly in the thumbnail — NEVER skip, ignore, or replace them with AI-invented objects. Only colour-grade, light-match, and composite them cleanly AS-IS.`);
+  if (evidenceCount) {
+    // say what each evidence photo is and where it goes, so it is placed with intent (not pasted at random)
+    const evNames = (tl.selectedWikiUrls || []).slice(0, 3).map(u => String((tl.wikiImages || []).find(w => w.url === u)?.title || '').replace(/\.[a-z]{3,4}$/i, '').replace(/[_]+/g, ' ').trim());
+    const roles = ['HERO EVIDENCE: large and pin-sharp in the main subject area of the layout, lit by the key light', 'SUPPORTING: smaller, set beside or behind the hero as a framed inset or soft background layer', 'SUPPORTING: small inset or faded background texture, never competing with the hero'];
+    imgLines.push(`- Evidence placement (in the order attached): ${evNames.map((n, i) => `photo ${i + 1}${n ? ` = "${n.slice(0, 60)}"` : ''} → ${roles[i]}`).join('; ')}. Keep every evidence photo clear of the headline area and of faces; one hero only, so the eye lands on it first.`);
+  }
   if (!hasHost) imgLines.push('- No creator photo is attached: do NOT invent a presenter. Make the evidence or the historical subject the hero.');
   if (tl.personSceneContext?.secondPersonName) imgLines.push(`- Context: second subject = ${tl.personSceneContext.secondPersonName} (${tl.personSceneContext.mode}).`);
 
@@ -1295,13 +1335,18 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
 
   let queries = [];
   let bookQuery = '';
+  let subjects = []; // [{name, kind}] exact English Wikipedia titles of what the topic is about
   tl.personSceneContext = null;
+  const cleanSubjects = (arr) => (Array.isArray(arr) ? arr : []).map(x => (typeof x === 'string' ? { name: x, kind: '' } : { name: String(x?.name || '').trim(), kind: String(x?.kind || '').trim() })).filter(x => x.name && x.name.length < 80).slice(0, 4);
+  const sameT = (t) => String(t || '').trim() === titleStr;
+  const brief = tl.deepBrief && sameT(tl.deepBrief.title) ? tl.deepBrief : null;
 
   const pre = (explicitQuery && typeof explicitQuery === 'object') ? explicitQuery : null;
   if (pre) explicitQuery = '';
   if (pre && Array.isArray(pre.queries) && pre.queries.filter(Boolean).length) {
     queries = pre.queries.map(q => String(q || '').trim()).filter(Boolean).slice(0, 3);
     bookQuery = String(pre.bookQuery || '').trim();
+    subjects = cleanSubjects(pre.subjects);
     tl.personSceneContext = { mode: pre.sceneMode || 'single_host_evidence', secondPersonName: String(pre.secondPerson || '').trim(), secondPersonRole: '', poseGuidance: '' };
   } else if (explicitQuery && explicitQuery.trim() && explicitQuery.trim() !== titleStr) {
     queries = [explicitQuery.trim()];
@@ -1309,14 +1354,15 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
     try {
       const res = await runMasterAI({
         taskType: 'reasoning',
-        systemPrompt: 'Analyze the Hindi/English YouTube video topic and return STRICT JSON ONLY: {"scene_mode":"reply_two_person | support_two_person | mahapurush_tribute | single_host_evidence","second_person_name":"","second_person_role":"modern_critic | supporting_creator | mahapurush_sage | historical_king | deity_sculpture | none","pose_guidance":"1 crisp sentence describing pose & framing","queries":["exact English Wikipedia/Commons photo query 1","query 2","query 3"],"book_query":"specific ancient book or manuscript if mentioned"}. If second_person_name exists, Query 1 MUST be their exact English name (e.g. "Emperor Ashoka", "Devdutt Pattanaik", "Adi Shankaracharya statue").',
-        userPrompt: `Video Title: "${titleStr}"\nMaterial: "${fullMat}"`,
+        systemPrompt: 'Analyze the Hindi/English YouTube video topic and return STRICT JSON ONLY: {"scene_mode":"reply_two_person | support_two_person | mahapurush_tribute | single_host_evidence","second_person_name":"","second_person_role":"modern_critic | supporting_creator | mahapurush_sage | historical_king | deity_sculpture | none","pose_guidance":"1 crisp sentence describing pose & framing","subjects":[{"name":"exact English Wikipedia article title","kind":"person|book|inscription|site|artifact|deity"}],"queries":["exact English Wikipedia/Commons photo query 1","query 2","query 3"],"book_query":"specific ancient book or manuscript if mentioned"}. subjects = the 1-3 real things the video is actually about (the book, the historical person/mahapurush, the inscription, the site), using exact article titles (e.g. "Ashoka", "Sanchi", "Rummindei pillar inscription", "Tripitaka"). Queries use those exact proper nouns plus what to show (statue, inscription, manuscript, stupa), never generic words alone. If second_person_name exists, Query 1 MUST be their exact English name (e.g. "Emperor Ashoka", "Devdutt Pattanaik", "Adi Shankaracharya statue").',
+        userPrompt: `Video Title: "${titleStr}"\nMaterial: "${fullMat}"${brief ? `\nCore subject: ${brief.subject || ''}\nKey evidence: ${brief.keyEvidence || ''}` : ''}`,
         demoFallbackFn: () => '{}'
       });
       const kwRes = extractJsonFromAI(res.text);
       if (kwRes && typeof kwRes === 'object') {
         if (Array.isArray(kwRes.queries)) queries = kwRes.queries.map(q => String(q || '').trim()).filter(Boolean).slice(0, 3);
         if (kwRes.book_query) bookQuery = String(kwRes.book_query).trim();
+        subjects = cleanSubjects(kwRes.subjects);
         const spName = String(kwRes.second_person_name || '').trim();
         tl.personSceneContext = {
           mode: kwRes.scene_mode || 'single_host_evidence',
@@ -1332,23 +1378,31 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   }
 
   if (!queries.length) {
-    queries = [extractWikiSearchKeywords(`${titleStr} ${fullMat.slice(0, 220)}`, tl.photoCategory || 'all')];
+    queries = [extractWikiSearchKeywords(`${brief?.keyEvidence || ''} ${titleStr} ${fullMat.slice(0, 220)}`, tl.photoCategory || 'all')];
   }
+  if (tl.personSceneContext?.secondPersonName && !subjects.some(x => x.name.toLowerCase() === tl.personSceneContext.secondPersonName.toLowerCase())) subjects.push({ name: tl.personSceneContext.secondPersonName, kind: 'person' });
+  if (bookQuery && !subjects.some(x => x.kind === 'book')) subjects.push({ name: bookQuery, kind: 'book' });
+  tl.photoSubjects = subjects;
   tl.wikiQuery = queries[0];
 
   const candidates = [];
   const seenUrls = new Set();
-  const addCand = (url, title, source) => {
+  const addCand = (url, title, source, exact = false) => {
     if (!url || seenUrls.has(url)) return;
     if (!isValidPhotoMimeOrExt(url)) return;
+    if (!exact && PHOTO_JUNK_RE.test(String(title || ''))) return;
     seenUrls.add(url);
-    candidates.push({ url, thumb: url, title: String(title || '').slice(0, 48), source });
+    candidates.push({ url, thumb: url, title: String(title || '').slice(0, 48), source, exact });
   };
 
   await Promise.all([
+    (async () => {
+      const lead = await fetchWikiArticleLeadImages(subjects.map(x => x.name));
+      lead.forEach(x => addCand(x.url, x.title, x.source, true));
+    })(),
     ...queries.map(async (q) => {
       try {
-        const wmUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q)}&gsrlimit=6&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiextmetadatafilter=LicenseShortName|Artist&iiurlwidth=800&format=json&origin=*`;
+        const wmUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(`${q} filetype:bitmap -logo -map -flag -icon`)}&gsrlimit=6&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiextmetadatafilter=LicenseShortName|Artist&iiurlwidth=800&format=json&origin=*`;
         const r = await fetch(wmUrl);
         if (r.ok) {
           const d = await r.json();
@@ -1372,7 +1426,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
           });
         }
       } catch (e) {}
-      try {
+      if (/[\u0900-\u097f]/.test(q)) try {
         const hwpUrl = `https://hi.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=3&prop=pageimages&pithumbsize=800&format=json&origin=*`;
         const r3 = await fetch(hwpUrl);
         if (r3.ok) {
@@ -1384,7 +1438,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
       } catch (e) {}
     }),
     (async () => {
-      const bq = bookQuery || queries[0];
+      const bq = bookQuery; // only when a book is really central (else random covers)
       if (!bq) return;
       try {
         const r4 = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(bq)}&limit=4`);
@@ -1399,10 +1453,13 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   ]);
 
   // Relevance ranking (0 tokens): prefer candidates whose title shares words with the search queries
-  const qTok = [...new Set(queries.join(' ').toLowerCase().split(/[^a-z0-9\u0900-\u097f]+/).filter(w => w.length > 2))];
-  candidates.forEach(c => { const t = String(c.title || '').toLowerCase(); c.rel = qTok.reduce((n, w) => n + (t.includes(w) ? 1 : 0), 0); });
-  candidates.sort((a, b) => b.rel - a.rel);
-  if (candidates.filter(c => c.rel > 0).length >= 3) { for (let i = candidates.length - 1; i >= 0; i--) if (!candidates[i].rel) candidates.splice(i, 1); }
+  // core = the subject's proper nouns; exact article images rank first; photos matching no subject word are dropped
+  const coreTok = photoTokens(subjects.map(x => x.name).join(' ') || queries[0]);
+  const extraTok = photoTokens(queries.join(' ')).filter(w => !coreTok.includes(w));
+  candidates.forEach((c, i) => { const r = photoRelScore(c.title, coreTok, extraTok); c.rel = r.score + (c.exact ? 10 : 0); c.core = r.core + (c.exact ? 1 : 0); c._i = i; });
+  candidates.sort((a, b) => (b.rel - a.rel) || (a._i - b._i));
+  if (candidates.filter(c => c.core > 0).length >= 2) { for (let i = candidates.length - 1; i >= 0; i--) if (!candidates[i].core) candidates.splice(i, 1); }
+  else if (candidates.filter(c => c.rel > 0).length >= 3) { for (let i = candidates.length - 1; i >= 0; i--) if (!candidates[i].rel) candidates.splice(i, 1); }
 
   if (!candidates.length) {
     const fallbackRes = await fetchFreeInternetPhotos(queries[0], { category: tl.photoCategory || 'all', allowAi: false }).catch(() => []);
@@ -1457,10 +1514,11 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
       const spHint = tl.personSceneContext?.secondPersonName
         ? `Prioritize a clear portrait/statue of "${tl.personSceneContext.secondPersonName}" (${tl.personSceneContext.mode}) first, plus an authentic book/monument.`
         : 'Pick ONLY sharp, authentic statues, historical portraits, temples, artifacts, inscriptions or book covers.';
+      const subjHint = subjects.length ? ` Each picked photo must clearly show one of these: ${subjects.map(x => `${x.name}${x.kind ? ` (${x.kind})` : ''}`).join(', ')}. Reject anything that shows a different subject, a map, a logo or a generic stock scene.` : '';
       const vres = await runMasterAI({
         taskType: 'vision', json: true, maxTokens: 300, timeoutMs: 30000,
         systemPrompt: 'You select reference photos for a YouTube thumbnail. Return STRICT JSON ONLY: {"pick":[numbers]}',
-        userPrompt: `Video topic: "${titleStr}". The contact sheet shows numbered photos 1-${withImg.length}. ${spHint} Reject blurry, watermarked, text-heavy, modern-unrelated or duplicate photos. Return up to 3 numbers, best first.`,
+        userPrompt: `Video topic: "${titleStr}". The contact sheet shows numbered photos 1-${withImg.length}. ${spHint}${subjHint} Reject blurry, watermarked, text-heavy, modern-unrelated or duplicate photos. Return up to 3 numbers, best first.`,
         images: [{ dataUrl: sheet.toDataURL('image/jpeg', 0.82), label: 'Numbered contact sheet' }],
         demoFallbackFn: () => '{}'
       });
