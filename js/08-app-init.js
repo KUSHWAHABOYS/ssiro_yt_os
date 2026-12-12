@@ -1831,6 +1831,11 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         const buf = await file.arrayBuffer();
         const res = await mammoth.extractRawText({ arrayBuffer: buf });
         extracted = res.value || '';
+      } else if (['pdf', 'pptx', 'ppsx', 'docx'].includes(ext)) {
+        // reader library not available (PPTX reader is not bundled; PDF/Word reader failed to load, e.g. offline): reading the binary as text gave garbage
+        throw new Error(ext === 'pdf' || ext === 'docx'
+          ? 'reader लोड नहीं हुआ — इंटरनेट चालू करके फिर से चुनें, या text कॉपी करके Video brief box में पेस्ट करें'
+          : 'PPTX सीधे नहीं पढ़ सकते — इसे PDF में Save/Export करके डालें, या text कॉपी करके Video brief box में पेस्ट करें');
       } else {
         extracted = await file.text();
       }
@@ -1862,6 +1867,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     } catch (err) {
       showToast(`File read error: ${err.message}`, 'error');
     }
+    e.target.value = ''; // same file can be picked again
   });
 
   // Debate photo modes & uploads
@@ -2418,7 +2424,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
 
     const renderImgsInModal = async () => {
       const imgs = await imgsPromise;
-      sendToChromeBridgeExtension(target, fullP, [...imgs, ...fontFilesNow]);
+      sendToChromeBridgeExtension(target, fullP, [...imgs]);
       const grid = document.getElementById('bdPhotosGrid');
       const sheetBtn = document.getElementById('bdCopySheetImgBtn');
       if (sheetBtn) {
