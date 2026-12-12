@@ -1007,6 +1007,13 @@ const syncMeta = () => { try { return JSON.parse(localStorage.getItem(SYNC_META_
 const setSyncMeta = (m) => { try { localStorage.setItem(SYNC_META_KEY, JSON.stringify({ ...syncMeta(), ...m })); } catch (e) {} };
 function syncPayload() {
   const o = {}; SYNC_KEYS.forEach(k => { if (state[k] !== undefined) o[k] = state[k]; });
+  // Same limits as the device copy, so the Drive file never grows without end.
+  if (o.repliedComments) o.repliedComments = Object.fromEntries(Object.entries(o.repliedComments).slice(-250));
+  if (o.videoXray) o.videoXray = Object.fromEntries(Object.entries(o.videoXray).slice(-15));
+  if (Array.isArray(o.thumbConceptLog)) o.thumbConceptLog = o.thumbConceptLog.slice(-150);
+  if (Array.isArray(o.posterHistory)) o.posterHistory = o.posterHistory.slice(-60);
+  if (Array.isArray(o.compVideos)) o.compVideos = o.compVideos.slice(0, 60);
+  if (Array.isArray(o.radarResults)) o.radarResults = o.radarResults.slice(0, 15);
   // Secrets travel only inside the password-encrypted blob (never plain in Drive).
   o._sec = {
     providers: (state.providers || []).filter(p => p.apiKey).map(p => ({ id: p.id, apiKey: p.apiKey, model: p.model, enabled: p.enabled })),
@@ -1174,6 +1181,12 @@ async function driveSetAside(id, name) {
   try {
     await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.replace('.json', `_unreadable_${Date.now()}.json`) }) });
     addLog?.('Cloud Sync', 'Old cloud copy could not be read — kept as backup, fresh copy written', 'amber');
+    try { // keep only the 2 newest unreadable copies of this file
+      const base = name.replace('.json', '_unreadable_');
+      const q = encodeURIComponent(`name contains '${base}'`);
+      const list = (await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&orderBy=createdTime%20desc&fields=files(id)&pageSize=20`)).json()).files || [];
+      for (const f of list.slice(2)) await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${f.id}`, { method: 'DELETE' }).catch(() => {});
+    } catch (e) {}
     return true;
   } catch (e) { return false; }
 }
@@ -1248,7 +1261,10 @@ async function cloudSyncPullData({ silent = true } = {}) {
         if (keptLocal) { SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
       } else if ((m.at || 0) > (m.pushedAt || 0)) { SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
       if (SYNC.reencrypt) { SYNC.reencrypt = false; setSyncMeta({ at: Date.now(), pushedAt: 0 }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
-    } else { setSyncMeta({ synced: true }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
+    } else { // no cloud copy (first time, or deleted from Drive): this device's copy is uploaded again
+      if (m.synced) addLog?.('Cloud Sync', 'Drive copy was missing — uploaded again from this device', 'amber');
+      setSyncMeta({ synced: true, at: Date.now(), pushedAt: 0 }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush();
+    }
   } catch (e) { SYNC.applying = false; SYNC.err = syncLog('', e); }
   if (!SYNC.err) SYNC.okAt = Date.now();
   SYNC.busy = false; SYNC.ready = true;
@@ -1277,7 +1293,7 @@ async function cloudSyncPush() {
     const payload = syncPayload();
     const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(payload), syncPass()) });
     await driveUploadJson(await driveSyncFileId(), SYNC_FILE, body);
-    setSyncMeta({ pushedAt: m.at, base: syncKeyHashes(payload), remoteMod: '' }); SYNC.okAt = Date.now(); SYNC.err = '';
+    setSyncMeta({ pushedAt: m.at, base: syncKeyHashes(payload), remoteMod: '', bytes: body.length }); SYNC.okAt = Date.now(); SYNC.err = '';
   } catch (e) { SYNC.err = syncLog('', e); }
   SYNC.busy = false; try { paintSyncBtn(); } catch (e) {}
 }
@@ -1315,7 +1331,7 @@ async function cloudMediaPush() {
   try {
     const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(mediaPayload()), syncPass()) });
     await driveUploadJson(await mediaFileId(), SYNC_MEDIA_FILE, body);
-    setMMeta({ pushedAt: m.at, remoteMod: '' });
+    setMMeta({ pushedAt: m.at, remoteMod: '', bytes: body.length });
   } catch (e) { MEDIA_SYNC.err = syncLog('media: ', e); }
   MEDIA_SYNC.busy = false; try { paintSyncBtn(); } catch (e) {}
 }

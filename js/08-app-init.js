@@ -1241,27 +1241,33 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
 
   const expVault = document.getElementById('exportVaultBtn');
   if (expVault) expVault.addEventListener('click', () => {
-    openModal('🔒 Backup', `
-      <p class="text-xs text-muted">Backup password (encrypts your keys):</p>
-      <input id="vaultExportPassIn" type="password" placeholder="Set Backup Encryption Password (min 4 chars)..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-      <div class="flex justify-end gap-2 pt-2">
-        <button id="confirmExportVaultBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-ink text-white">Download Encrypted Backup</button>
-      </div>
+    openModal('🔒 बैकअप फ़ाइल', `
+      <p class="text-xs text-muted">सारा डेटा, keys और फ़ोटो एक फ़ाइल में, आपके पासवर्ड से लॉक। Drive से कुछ मिट जाए तो इसी से वापस आएगा।</p>
+      <input id="vaultExportPassIn" type="password" autocomplete="new-password" placeholder="बैकअप पासवर्ड (कम से कम 6 अक्षर)" class="ak-input" />
+      <input id="vaultExportPass2In" type="password" autocomplete="new-password" placeholder="पासवर्ड दोबारा" class="ak-input mt-2" />
+      <div class="ak-sub mt-2">यह पासवर्ड याद रखें। इसके बिना फ़ाइल नहीं खुलेगी।</div>
+      <button id="confirmExportVaultBtn" class="ak-btn ak-btn-dark w-full mt-3">⬇ बैकअप डाउनलोड करें</button>
     `);
     document.getElementById('confirmExportVaultBtn').addEventListener('click', async () => {
       const pass = (document.getElementById('vaultExportPassIn')?.value || '').trim();
-      if (pass.length < 4) { showToast('Password must be at least 4 characters', 'error'); return; }
+      const pass2 = (document.getElementById('vaultExportPass2In')?.value || '').trim();
+      if (pass.length < 6) { showToast('पासवर्ड कम से कम 6 अक्षर का हो', 'error'); return; }
+      if (pass !== pass2) { showToast('दोनों पासवर्ड एक जैसे नहीं हैं', 'error'); return; }
       try {
         const backup = {
-          providers: state.providers.map(p => ({ id: p.id, apiKey: p.apiKey, model: p.model })),
-          oauth: { clientId: state.oauth.clientId, ytApiKey: state.oauth.ytApiKey },
-          customLogo: state.customLogo,
-          hostPhoto: state.thumbLab.hostPhoto
+          kind: 'ssiro-full', v: 3, at: Date.now(),
+          data: (typeof syncPayload === 'function') ? syncPayload() : {},
+          media: (typeof mediaPayload === 'function') ? mediaPayload() : {},
+          clientId: state.oauth.clientId || '',
+          channels: (state.savedChannels || []).map(c => ({ id: c.id, title: c.title, avatar: c.avatar || '', subs: c.subs || '', email: c.email || '' }))
         };
         const encrypted = await aesEncryptPayload(JSON.stringify(backup), pass);
-        downloadFile('ssiro_yt_os_encrypted_vault.json', JSON.stringify({ version: 2, alg: 'AES-GCM-PBKDF2', encrypted }, null, 2), 'application/json');
+        const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        downloadFile(`ssiro_backup_${day}.json`, JSON.stringify({ version: 3, alg: 'AES-GCM-PBKDF2', encrypted }), 'application/json');
+        try { localStorage.setItem('ssiro_last_backup_at', String(Date.now())); } catch (e) {}
         closeModal();
-      } catch (err) { showToast(`Export error: ${err.message}`, 'error'); }
+        showToast('✅ बैकअप फ़ाइल डाउनलोड हो गई');
+      } catch (err) { showToast(`बैकअप नहीं बना: ${err.message}`, 'error'); }
     });
   });
   const wipeBtn = document.getElementById('wipeAllDataBtn');
@@ -1289,7 +1295,28 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   if (impVault) impVault.addEventListener('change', async e => {
     const f = e.target.files?.[0];
     if (!f) return;
+    e.target.value = '';
     const applyBackupObj = (data) => {
+      if (data && data.kind === 'ssiro-full') { // full backup (v3): every synced section, keys and photos
+        SYNC.applying = true;
+        try {
+          SYNC_KEYS.forEach(k => { if (data.data && k in data.data) state[k] = data.data[k]; });
+          applySyncSecrets(data.data?._sec, true);
+          if (data.clientId && !state.oauth.clientId) state.oauth.clientId = data.clientId;
+          const md = data.media || {};
+          if (Array.isArray(md.hostBank) && md.hostBank.length) state.thumbLab.hostBank = md.hostBank;
+          if (md.hostPhoto) state.thumbLab.hostPhoto = sanitizeImageUrl(md.hostPhoto) || state.thumbLab.hostPhoto;
+          if (md.customLogo) state.customLogo = sanitizeImageUrl(md.customLogo) || state.customLogo;
+          (data.channels || []).forEach(c => {
+            if (c?.id && !(state.savedChannels || []).some(x => x.id === c.id) && state.savedChannels.length < MAX_CONNECTED_CHANNELS) state.savedChannels.push({ ...c, videos: [] });
+          });
+        } finally { SYNC.applying = false; }
+        saveState();
+        try { cloudSyncMarkDirty(); cloudMediaMarkDirty(); } catch (e) {}
+        showToast('✅ बैकअप से सब वापस आ गया');
+        renderAll();
+        return;
+      }
       if (Array.isArray(data.providers)) {
         data.providers.forEach(dp => {
           const m = state.providers.find(x => x.id === dp.id);
@@ -1307,12 +1334,9 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     try {
       const parsed = JSON.parse(await f.text());
       if (parsed.encrypted && String(parsed.encrypted).startsWith('AESv2:')) {
-        openModal('Decrypt Vault Backup', `
-          <p class="text-xs text-muted">Backup password:</p>
-          <input id="vaultImportPassIn" type="password" placeholder="Enter Backup Password..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-          <div class="flex justify-end gap-2 pt-2">
-            <button id="confirmImportVaultBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white">Unlock &amp; Restore</button>
-          </div>
+        openModal('🔓 बैकअप खोलें', `
+          <input id="vaultImportPassIn" type="password" autocomplete="current-password" placeholder="बैकअप पासवर्ड" class="ak-input" />
+          <button id="confirmImportVaultBtn" class="ak-btn ak-btn-dark w-full mt-3">खोलकर वापस लाएँ</button>
         `);
         document.getElementById('confirmImportVaultBtn').addEventListener('click', async () => {
           const pass = (document.getElementById('vaultImportPassIn')?.value || '').trim();
@@ -1320,13 +1344,13 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
             const plain = await aesDecryptPayload(parsed.encrypted, pass);
             applyBackupObj(JSON.parse(plain));
             closeModal();
-          } catch (decErr) { showToast('Wrong password or corrupted backup', 'error'); }
+          } catch (decErr) { showToast('पासवर्ड गलत है या फ़ाइल खराब है', 'error'); }
         });
       } else {
         applyBackupObj(parsed);
       }
     } catch (err) {
-      showToast('Invalid Vault JSON file', 'error');
+      showToast('यह SSIRO बैकअप फ़ाइल नहीं है', 'error');
     }
   });
 
