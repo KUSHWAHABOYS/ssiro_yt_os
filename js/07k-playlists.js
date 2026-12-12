@@ -33,8 +33,16 @@
   function cfg() {
     let c = {};
     try { c = JSON.parse(localStorage.getItem(CFG_LS) || '{}') || {}; } catch (e) {}
-    return Object.assign({ shorts: true, move: true, del: true, resort: false, privacy: 'public', min: 3, ch: '' }, c);
+    return Object.assign({ shorts: true, move: true, del: true, resort: false, privacy: 'public', min: 3, ch: '', budget: 1000, auto: true }, c);
   }
+  // ---------- own small daily YouTube budget (rest of the quota stays for the other tools) ----------
+  const SPEND_LS = 'ssiro_plm_spend';
+  const qDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); // YouTube quota day
+  function spendObj() { let o = null; try { o = JSON.parse(localStorage.getItem(SPEND_LS) || 'null'); } catch (e) {} return (o && o.day === qDay()) ? o : { day: qDay(), units: 0 }; }
+  function addSpend(n) { const o = spendObj(); o.units += Number(n) || 0; try { localStorage.setItem(SPEND_LS, JSON.stringify(o)); } catch (e) {} }
+  const spentToday = () => spendObj().units;
+  const budgetLeft = () => Math.max(0, cfg().budget - spentToday());
+  const resetTxt = () => (window.SSIRO_Quota ? SSIRO_Quota.resetText() : 'कल');
   function setCfg(patch) { const c = Object.assign(cfg(), patch); try { localStorage.setItem(CFG_LS, JSON.stringify(c)); } catch (e) {} return c; }
 
   // ---------- big data (IndexedDB, per channel) ----------
@@ -59,11 +67,11 @@
   const UI = { filter: 'all', busy: {}, msg: {}, open: {}, loading: {} };
   async function mem(chId) {
     if (MEM[chId]?.loaded) return MEM[chId];
-    const [data, cls, plan, queue, backups] = await Promise.all([idbGet('ch:' + chId), idbGet('cls:' + chId), idbGet('plan:' + chId), idbGet('queue:' + chId), idbGet('bk:' + chId)]);
-    MEM[chId] = { data, cls: cls || {}, plan, queue, backups: backups || [], loaded: true };
+    const [data, cls, plan, queue, backups, maint] = await Promise.all([idbGet('ch:' + chId), idbGet('cls:' + chId), idbGet('plan:' + chId), idbGet('queue:' + chId), idbGet('bk:' + chId), idbGet('mt:' + chId)]);
+    MEM[chId] = { data, cls: cls || {}, plan, queue, backups: backups || [], maint: maint || null, loaded: true };
     return MEM[chId];
   }
-  const persist = (chId, part) => { const m = MEM[chId]; if (!m) return; const keyOf = { data: 'ch:', cls: 'cls:', plan: 'plan:', queue: 'queue:', backups: 'bk:' }; return idbPut(keyOf[part] + chId, m[part]); };
+  const persist = (chId, part) => { const m = MEM[chId]; if (!m) return; const keyOf = { data: 'ch:', cls: 'cls:', plan: 'plan:', queue: 'queue:', backups: 'bk:', maint: 'mt:' }; return idbPut(keyOf[part] + chId, m[part]); };
 
   function chans() { return state.savedChannels || []; }
   function curCh() {
@@ -80,7 +88,9 @@
   // ---------- YouTube calls (per-channel token, counted by the quota manager) ----------
   async function yt(chId, method, path, opts = {}) {
     if (typeof uapApi !== 'function') throw new Error('YouTube module not loaded');
-    return uapApi(chId, method, path, opts);
+    const r = await uapApi(chId, method, path, opts);
+    addSpend(opts.cost || 1);
+    return r;
   }
   async function pageAll(chId, path, params, max = 4000) {
     const out = []; let tok = '';
@@ -174,14 +184,14 @@
     return Object.entries(by).map(([m, o]) => `${m}: ${Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 25).map(x => x[0]).join(' | ')}`).join('\n');
   }
   const normSub = (s) => String(s || '').replace(/[^\p{L}\p{N}&:,'’\- ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40).replace(/\b\w/g, c => c.toUpperCase());
-  async function classify(chId, { all = false } = {}) {
+  async function classify(chId, { all = false, manual = true, quiet = false } = {}) {
     const m = await mem(chId);
     if (!m.data) return;
     if (all) m.cls = {};
     const c = cfg();
     const todo = m.data.order.filter(id => m.data.videos[id] && !m.cls[id] && (c.shorts || m.data.videos[id].kind !== 'short'));
     if (!todo.length) return;
-    const job = window.SSIRO_Progress ? SSIRO_Progress.begin({ hi: 'हर वीडियो को समझ रहा है', en: 'Understanding every video' }, { expectMs: todo.length * 900 }) : null;
+    const job = (window.SSIRO_Progress && !quiet) ? SSIRO_Progress.begin({ hi: 'हर वीडियो को समझ रहा है', en: 'Understanding every video' }, { expectMs: todo.length * 900 }) : null;
     const B = 30;
     let fails = 0, done = 0;
     for (let i = 0; i < todo.length; i += B) {
@@ -195,7 +205,7 @@
       let got = null;
       for (let attempt = 0; attempt < 2 && !got; attempt++) {
         const res = await runMasterAI({
-          taskType: 'general', json: true, maxTokens: 2200, manual: true, fresh: attempt > 0,
+          taskType: 'general', json: true, maxTokens: 2200, manual, fresh: attempt > 0,
           systemPrompt: `You sort the videos of a YouTube channel about Indian history, archaeology and religion into sections for playlists.
 For every video return:
 "m" = main section, exactly one of: history, archaeology, debate, rebuttal, religion, language, science, other.
@@ -227,7 +237,7 @@ Use only what the input says. Return STRICT JSON only: {"v":[{"i":0,"m":"history
       if (state.activeTab === 'playlists' && i % (B * 3) === 0) rerender();
     }
     const left = todo.filter(id => !m.cls[id]).length;
-    if (left) { UI.msg[chId] = `⚠ ${left} वीडियो AI समझ नहीं पाया — Scan दोबारा दबाएँ (सिर्फ़ बचे हुए वीडियो चलेंगे)`; job?.fail(`⚠️ ${left} videos left`); }
+    if (left && !quiet) { UI.msg[chId] = `⚠ ${left} वीडियो AI समझ नहीं पाया — Scan दोबारा दबाएँ (सिर्फ़ बचे हुए वीडियो चलेंगे)`; job?.fail(`⚠️ ${left} videos left`); }
     else job?.done({ hi: `${done} वीडियो समझ लिए`, en: `${done} videos understood` });
   }
 
@@ -401,8 +411,7 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
     });
   }
   function unitsText(units) {
-    const lim = window.SSIRO_Quota ? SSIRO_Quota.usage().limit : 10000;
-    const perDay = Math.max(1500, lim - 2500);
+    const perDay = Math.max(UNIT_WRITE, cfg().budget);
     const days = Math.max(1, Math.ceil(units / perDay));
     return { units, days };
   }
@@ -424,12 +433,13 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
           <div><b>${n('add')}</b><span>Videos added</span></div>
           <div><b>${n('remove')}</b><span>Videos moved out</span></div>
           <div class="${dels.length ? 'plm-red' : ''}"><b>${dels.length}</b><span>Playlists deleted</span></div>
-          <div><b>≈ ${nf(est.units)}</b><span>Quota units · ${est.days} day${est.days > 1 ? 's' : ''}</span></div>
+          <div><b>${est.days} day${est.days > 1 ? 's' : ''}</b><span>≈ ${nf(est.units)} units at ${nf(cfg().budget)}/day</span></div>
         </div>
         ${dels.length ? `<div class="plm-conf-del"><b>Deleted:</b> ${dels.slice(0, 8).map(c => esc(c.oldT)).join(', ')}${dels.length > 8 ? ` +${dels.length - 8}` : ''}</div>` : ''}
         <ul class="plm-hi">
           <li>बदलने/हटाने से पहले हर प्लेलिस्ट का बैकअप बनेगा — Backups से वापस ला सकते हैं।</li>
-          <li>कोटा खत्म होने पर काम रुकेगा और रीसेट के बाद अपने-आप आगे चलेगा।</li>
+          <li>रोज़ सिर्फ़ ${nf(cfg().budget)} units तक काम होगा, अगले दिन अपने-आप आगे चलेगा — बाकी कोटा दूसरे टूल्स के लिए बचेगा।</li>
+          <li>पूरा होने के बाद हर नया वीडियो अपने-आप सही प्लेलिस्ट में जुड़ेगा।</li>
         </ul>
         <div class="plm-row">
           <button type="button" class="plm-btn" onclick="closeModal()">Cancel</button>
@@ -450,7 +460,9 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
     });
     m.backups = m.backups.slice(0, 200);
     await persist(chId, 'backups');
-    m.queue = { at: Date.now(), ops, map: {}, paused: false, note: '' };
+    const groups = {};
+    m.plan.cards.forEach(c => { if (!c.kind || !c.main) return; if (c.act === 'edit' || c.act === 'keep') groups[c.key] = c.pid; else if (c.act === 'create' && c.on) groups[c.key] = '@' + c.key; });
+    m.queue = { at: Date.now(), ops, map: {}, paused: false, note: '', groups };
     await persist(chId, 'queue');
     m.plan = null; UI.open = {}; // the plan is used up; a new one is made from a fresh scan
     await persist(chId, 'plan');
@@ -513,9 +525,10 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
       for (const o of q.ops) {
         if (o.st) continue;
         if (q.paused) break;
-        if (window.SSIRO_Quota && !SSIRO_Quota.canSpend(UNIT_WRITE, auto ? 'background' : 'manual')) { q.note = `आज का YouTube कोटा पूरा — ${SSIRO_Quota.resetText()} के बाद अपने-आप आगे चलेगा`; break; }
+        if (budgetLeft() < UNIT_WRITE + (o.op === 'delete' || o.op === 'resort' ? 5 : 0)) { q.note = `आज का हिस्सा पूरा (${nf(spentToday())}/${nf(cfg().budget)} units) — ${resetTxt()} के बाद अपने-आप आगे चलेगा`; break; }
+        if (window.SSIRO_Quota && !SSIRO_Quota.canSpend(UNIT_WRITE, 'background')) { q.note = `आज का YouTube कोटा कम है — ${resetTxt()} के बाद अपने-आप आगे चलेगा`; break; }
         try {
-          await runOp(chId, q, o, auto);
+          await runOp(chId, q, o, true);
           did++; fails = 0;
         } catch (e) {
           if (e.code === 'quota' || /quota/i.test(e.reason || '') || /quota/i.test(e.message || '')) { q.note = `YouTube कोटा पूरा — ${window.SSIRO_Quota ? SSIRO_Quota.resetText() : 'कल'} के बाद आगे चलेगा`; break; }
@@ -535,6 +548,13 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
         const fl = q.ops.filter(o => o.st === 'fail').length;
         q.note = fl ? `पूरा — ${fl} बदलाव नहीं हो पाए` : 'सब बदलाव YouTube पर हो गए ✓';
         q.finishedAt = Date.now();
+        if (q.groups && !q.restore) {
+          const map = {};
+          Object.entries(q.groups).forEach(([k, v]) => { const pid = String(v).startsWith('@') ? q.map[String(v).slice(1)] : v; if (pid) map[k] = pid; });
+          const seen = {}; Object.keys(m.data?.videos || {}).forEach(id => { seen[id] = 1; });
+          m.maint = { ...(m.maint || {}), map, seen, since: Date.now(), log: m.maint?.log || [], lastCheck: 0 };
+          await persist(chId, 'maint');
+        }
         log(`${chTitle(chId)}: playlist changes finished${fl ? ` (${fl} failed)` : ''}`, fl ? 'amber' : 'emerald');
         if (m.data) setTimeout(() => { if (!UI.busy[chId]) scanQuiet(chId); }, 1500);
       }
@@ -576,10 +596,95 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
       <div class="plm-row"><button type="button" class="plm-btn" onclick="closeModal()">Cancel</button><button type="button" class="plm-btn plm-btn-main" id="plmConfirmRestore">Restore</button></div></div>`);
     document.getElementById('plmConfirmRestore')?.addEventListener('click', async () => {
       closeModal();
-      m.queue = { at: Date.now(), ops, map: {}, paused: false, note: '' };
+      m.queue = { at: Date.now(), ops, map: {}, paused: false, note: '', restore: true };
       await persist(chId, 'queue');
       runQueue(chId, { auto: false });
     });
+  }
+
+  // ======================= 4. MAINTENANCE: new uploads go into the right playlist =======================
+  const MAINT_EVERY = 3 * 3600000;
+  function maintTarget(mt, kind, cl) {
+    if (!cl) return '';
+    return mt.map[`${kind}|${cl.m}|${kind === 'short' ? '' : cl.s}`] || mt.map[`${kind}|${cl.m}|`] || '';
+  }
+  async function maintTick(chId, { force = false, auto = true } = {}) {
+    const m = await mem(chId);
+    const mt = m.maint, c = cfg();
+    if (!c.auto || !mt || !Object.keys(mt.map || {}).length || !m.data) return '';
+    if (m.queue && pending(m.queue)) return '';
+    if (!force && Date.now() - (mt.lastCheck || 0) < MAINT_EVERY) return '';
+    if (budgetLeft() < 4) return 'आज का हिस्सा पूरा';
+    mt.lastCheck = Date.now();
+    let added = 0;
+    try {
+      const up = await yt(chId, 'GET', 'playlistItems', { params: { part: 'contentDetails', playlistId: 'UU' + chId.slice(2), maxResults: '15' }, cost: 1 });
+      mt.seen = mt.seen || {};
+      const fresh = (up.items || []).map(x => x.contentDetails?.videoId).filter(id => id && !mt.seen[id]);
+      if (fresh.length) {
+        const r = await yt(chId, 'GET', 'videos', { params: { part: 'snippet,contentDetails,liveStreamingDetails,status', id: fresh.join(',') }, cost: 1 });
+        const ready = [];
+        (r.items || []).forEach(v => {
+          const lbc = v.snippet?.liveBroadcastContent || 'none';
+          if (v.status?.privacyStatus !== 'public' || lbc !== 'none') return; // scheduled / private / live now: checked again later
+          const dur = typeof parseIsoDurSec === 'function' ? parseIsoDurSec(v.contentDetails?.duration) : 0;
+          const live = Boolean(v.liveStreamingDetails?.actualStartTime);
+          m.data.videos[v.id] = { t: v.snippet?.title || '', d: String(v.snippet?.description || '').slice(0, 400), tags: (v.snippet?.tags || []).slice(0, 10), dur, live, lbc, pub: v.snippet?.publishedAt || '', views: 0, priv: 'public', kind: live ? 'stream' : (dur > 0 && dur <= 60) ? 'short' : 'video' };
+          if (!m.data.order.includes(v.id)) m.data.order.unshift(v.id);
+          ready.push(v.id);
+        });
+        for (const id of ready) { // Shorts can run up to 3 min: ask YouTube's own Shorts list (1 unit)
+          const v = m.data.videos[id];
+          if (v.kind !== 'video' || !(v.dur > 0 && v.dur <= 180)) continue;
+          try { const r2 = await yt(chId, 'GET', 'playlistItems', { params: { part: 'id', playlistId: 'UUSH' + chId.slice(2), videoId: id, maxResults: '1' }, cost: 1 }); if ((r2.items || []).length) v.kind = 'short'; } catch (e) {}
+        }
+        if (ready.length) {
+          await persist(chId, 'data');
+          ready.forEach(id => { delete m.cls[id]; }); // judge the final title, not an old draft
+          await classify(chId, { manual: !auto, quiet: true });
+          for (const id of ready) {
+            const v = m.data.videos[id];
+            if (v.kind === 'short' && !c.shorts) { mt.seen[id] = 1; continue; }
+            if (!m.cls[id]) continue; // AI busy: try next time
+            const pid = maintTarget(mt, v.kind, m.cls[id]);
+            const pl = m.data.playlists.find(p => p.id === pid);
+            if (!pid) { mt.seen[id] = 1; mt.log.unshift({ at: Date.now(), vid: id, t: v.t, pid: '', pt: '', note: 'कोई मिलती प्लेलिस्ट नहीं — अगले Plan में आएगा' }); continue; }
+            if (budgetLeft() < UNIT_WRITE) continue; // try again tomorrow
+            try {
+              const ins = await yt(chId, 'POST', 'playlistItems', { params: { part: 'snippet' }, body: { snippet: { playlistId: pid, resourceId: { kind: 'youtube#video', videoId: id } } }, cost: UNIT_WRITE, auto: true });
+              mt.seen[id] = 1;
+              if (pl) pl.items.push({ iid: ins.id, vid: id, pos: pl.items.length, own: true });
+              mt.log.unshift({ at: Date.now(), vid: id, t: v.t, pid, pt: pl ? pl.title : '', iid: ins.id || '' });
+              added++;
+              log(`${chTitle(chId)}: "${v.t.slice(0, 50)}" → ${pl ? pl.title : pid}`);
+            } catch (e) {
+              if (e.status === 404) { mt.seen[id] = 1; Object.keys(mt.map).forEach(k => { if (mt.map[k] === pid) delete mt.map[k]; }); mt.log.unshift({ at: Date.now(), vid: id, t: v.t, pid: '', pt: '', note: 'प्लेलिस्ट नहीं मिली — Rescan + Plan करें' }); }
+              else throw e;
+            }
+          }
+          await persist(chId, 'data');
+        }
+      }
+      mt.err = '';
+    } catch (e) { mt.err = String(e.message || e).slice(0, 140); }
+    mt.log = (mt.log || []).slice(0, 60);
+    await persist(chId, 'maint');
+    rerender();
+    return mt.err ? '⚠ ' + mt.err : added ? `${added} नए वीडियो प्लेलिस्ट में डाले` : 'कोई नया वीडियो नहीं';
+  }
+  async function undoAdd(chId, idx) {
+    const m = await mem(chId);
+    const e = m.maint?.log?.[idx];
+    if (!e || !e.iid || e.undone) return;
+    try {
+      await yt(chId, 'DELETE', 'playlistItems', { params: { id: e.iid }, cost: UNIT_WRITE, text: true });
+    } catch (err) { if (err.status !== 404) { toast('Undo नहीं हुआ: ' + err.message, 'error'); return; } }
+    e.undone = true;
+    const pl = m.data?.playlists.find(p => p.id === e.pid);
+    if (pl) pl.items = pl.items.filter(x => x.iid !== e.iid);
+    await persist(chId, 'maint');
+    toast('हटा दिया');
+    rerender();
   }
 
   // ======================= UI =======================
@@ -650,12 +755,26 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
     return `<div class="bento-card plm-q">
       <div class="plm-q-h"><b>${run ? 'Applying on YouTube…' : left ? 'Changes waiting' : 'Done'}</b><span>${done}/${total}</span></div>
       <div class="plm-bar"><i style="width:${pct}%"></i></div>
-      <div class="plm-muted">${q.note ? esc(q.note) : left ? `${left} left · ≈ ${nf(est.units)} units · ${est.days} day${est.days > 1 ? 's' : ''}` : ''}</div>
+      <div class="plm-muted">${left ? `${done}/${total} done · ${left} left · about ${est.days} day${est.days > 1 ? 's' : ''} at ${nf(cfg().budget)} units/day · today ${nf(spentToday())}/${nf(cfg().budget)}` : ''}</div>
+      ${q.note ? `<div class="plm-muted">${esc(q.note)}</div>` : ''}
       ${fail.length ? `<details class="plm-det"><summary>${fail.length} failed</summary><div class="plm-pre">${fail.slice(0, 20).map(o => esc(`${o.op} ${o.vid || o.title || ''}: ${o.err}`)).join('\n')}</div></details>` : ''}
       ${left ? `<div class="plm-row">
         ${run ? `<button type="button" class="plm-btn" data-plm-act="pause"><i data-lucide="pause" class="plm-ic"></i>Pause</button>` : `<button type="button" class="plm-btn plm-btn-main" data-plm-act="resume"><i data-lucide="play" class="plm-ic"></i>Resume</button>`}
         ${run ? '' : `<button type="button" class="plm-btn" data-plm-act="cancel"><i data-lucide="x" class="plm-ic"></i>Cancel rest</button>`}
       </div>` : `<div class="plm-row"><button type="button" class="plm-btn" data-plm-act="clearq"><i data-lucide="check" class="plm-ic"></i>Close</button></div>`}
+    </div>`;
+  }
+
+  function maintCard(chId, m) {
+    const mt = m.maint, c = cfg();
+    if (!mt || !Object.keys(mt.map || {}).length) return '';
+    const lg = (mt.log || []).slice(0, 10);
+    return `<div class="bento-card plm-q">
+      <div class="plm-q-h"><b>Auto-add new uploads</b><span>${c.auto ? 'On' : 'Off'}</span></div>
+      <div class="plm-muted">${Object.keys(mt.map).length} playlists watched · ${mt.lastCheck ? `last check ${new Date(mt.lastCheck).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : 'not checked yet'} · every 3 h</div>
+      ${mt.err ? `<div class="plm-muted">⚠ ${esc(mt.err)}</div>` : ''}
+      ${lg.length ? `<div class="plm-bk">${lg.map((e, i) => `<div class="plm-bk-row"><div><b>${esc(String(e.t).slice(0, 80))}</b><span>${e.pid ? `→ ${esc(e.pt || 'playlist')}` : esc(e.note || '')} · ${new Date(e.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></div>${e.iid ? (e.undone ? '<span class="plm-muted">Undone</span>' : `<button type="button" class="plm-btn plm-btn-xs" data-plm-undo="${i}"><i data-lucide="undo-2" class="plm-ic"></i>Undo</button>`) : ''}</div>`).join('')}</div>` : ''}
+      <div class="plm-row"><button type="button" class="plm-btn" data-plm-act="maintnow" ${c.auto ? '' : 'disabled'}><i data-lucide="refresh-cw" class="plm-ic"></i>Check now</button></div>
     </div>`;
   }
 
@@ -689,7 +808,7 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
         `<button type="button" class="plm-btn ${d ? '' : 'plm-btn-main'}" data-plm-act="scan" ${busy || !login ? 'disabled' : ''}><i data-lucide="scan-search" class="plm-ic"></i>${d ? 'Rescan' : 'Scan'}</button>`, d ? 'plm-done' : 'plm-now')}
       ${stepCard(2, 'Make plan', busy === 'plan' ? 'AI is grouping videos and writing names…' : plan ? `${onCards.length} changes picked · ${new Date(plan.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : 'Groups every video by topic and type',
         `<button type="button" class="plm-btn ${d && !plan ? 'plm-btn-main' : ''}" data-plm-act="plan" ${busy || !d || qPending ? 'disabled' : ''}><i data-lucide="sparkles" class="plm-ic"></i>${plan ? 'Remake' : 'Plan'}</button>`, plan ? 'plm-done' : d ? 'plm-now' : '')}
-      ${stepCard(3, 'Approve & apply', qPending ? 'Running — see below' : plan ? `${ops.length} YouTube changes · ≈ ${nf(est.units)} units · ${est.days} day${est.days > 1 ? 's' : ''}` : 'Nothing changes until you approve',
+      ${stepCard(3, 'Approve & apply', qPending ? 'Running — see below' : plan ? `${ops.length} YouTube changes · about ${est.days} day${est.days > 1 ? 's' : ''} at ${nf(c.budget)}/day` : 'Nothing changes until you approve',
         `<button type="button" class="plm-btn ${plan && ops.length ? 'plm-btn-main' : ''}" data-plm-act="apply" ${busy || !plan || !ops.length || qPending || !login ? 'disabled' : ''}><i data-lucide="upload" class="plm-ic"></i>Apply</button>`, plan && !qPending ? 'plm-now' : '')}
     </div>`;
 
@@ -700,9 +819,13 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
         <label class="plm-sw"><input type="checkbox" data-plm-cfg="del" ${c.del ? 'checked' : ''}><span>Delete empty / merged playlists</span></label>
         <label class="plm-sw"><input type="checkbox" data-plm-cfg="resort" ${c.resort ? 'checked' : ''}><span>Re-sort old playlists (newest first)</span></label>
         <label class="plm-sel"><span>New playlists</span><select data-plm-cfg="privacy"><option value="public" ${c.privacy === 'public' ? 'selected' : ''}>Public</option><option value="unlisted" ${c.privacy === 'unlisted' ? 'selected' : ''}>Unlisted</option><option value="private" ${c.privacy === 'private' ? 'selected' : ''}>Private</option></select></label>
+        <label class="plm-sw"><input type="checkbox" data-plm-cfg="auto" ${c.auto ? 'checked' : ''}><span>Auto-add new uploads</span></label>
+        <label class="plm-sel"><span>Daily budget</span><select data-plm-cfg="budget">${[300, 500, 1000, 1500, 2500].map(n => `<option value="${n}" ${c.budget === n ? 'selected' : ''}>${nf(n)}/day</option>`).join('')}</select></label>
         <label class="plm-sel"><span>Min videos per section</span><select data-plm-cfg="min">${[2, 3, 4, 5, 6, 8].map(n => `<option value="${n}" ${c.min === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       </div>
-      ${hiList(['Shorts की अलग प्लेलिस्ट बनती हैं (विषय के हिसाब से)।', 'गलत प्लेलिस्ट में पड़े अपने वीडियो सही प्लेलिस्ट में जाते हैं; दूसरे चैनल के वीडियो नहीं छेड़े जाते।', 'Re-sort हर वीडियो पर कोटा लेता है, इसलिए बंद रखा है।', 'Settings बदलने के बाद Remake दबाएँ।'])}
+      ${hiList(['Shorts की अलग प्लेलिस्ट बनती हैं (विषय के हिसाब से)।', 'गलत प्लेलिस्ट में पड़े अपने वीडियो सही प्लेलिस्ट में जाते हैं; दूसरे चैनल के वीडियो नहीं छेड़े जाते।', 'Re-sort हर वीडियो पर कोटा लेता है, इसलिए बंद रखा है।',
+        'Daily budget: यह टैब रोज़ इतने ही YouTube units खर्च करेगा (एक बदलाव = 50 units)। बाकी कोटा लाइव, कमेंट और बाकी टूल्स के लिए बचा रहता है।',
+        'Auto-add: पूरा प्लान लगने के बाद हर नया वीडियो अपने-आप समझकर सही प्लेलिस्ट में जुड़ता है (हर 3 घंटे जाँच)। गलत लगे तो Undo।', 'Settings बदलने के बाद Remake दबाएँ।'])}
     </details>`;
     const help = `<details class="plm-det"><summary>How it works</summary>${hiList([
       'Scan: चैनल के सारे वीडियो, Live और Shorts और सारी पुरानी प्लेलिस्ट पढ़ता है।',
@@ -710,6 +833,8 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
       'Plan: नई प्लेलिस्ट, पुरानी का सुधार, मिलाना (Merge) और खाली को हटाना — हर कार्ड पर पहले/बाद दिखता है।',
       'आप टिक हटाकर कोई भी बदलाव रोक सकते हैं, नाम/डिस्क्रिप्शन खुद बदल सकते हैं, किसी वीडियो को बाहर रख सकते हैं।',
       'Apply दबाने और पक्का करने से पहले YouTube पर कुछ नहीं बदलता। हर बदली/हटाई प्लेलिस्ट का बैकअप बनता है।',
+      'मंज़ूर काम रोज़ थोड़ा-थोड़ा (Daily budget तक) होता है और अगले दिन अपने-आप आगे चलता है — कोई जल्दी नहीं।',
+      'नई प्लेलिस्ट बनाना, नाम बदलना या हटाना हमेशा Plan और आपकी मंज़ूरी से ही होगा।',
       'दोनों चैनल पूरी तरह अलग: हर चैनल का अपना स्कैन, प्लान और बैकअप।'
     ])}</details>`;
 
@@ -735,6 +860,7 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
       ${UI.msg[chId] ? `<div class="bento-card plm-warn">${esc(UI.msg[chId])}</div>` : ''}
       ${steps}
       ${queueCard(chId, m)}
+      ${maintCard(chId, m)}
       ${planHtml}
       ${d ? breakdown(m) : ''}
       ${settings}${help}${bk}`;
@@ -756,6 +882,7 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
       else if (a === 'pause') { if (m.queue) m.queue.paused = true; await persist(chId, 'queue'); rerender(); }
       else if (a === 'resume') { if (m.queue) m.queue.paused = false; runQueue(chId, { auto: false }); }
       else if (a === 'cancel') { if (m.queue) { m.queue.ops.forEach(o => { if (!o.st) { o.st = 'skip'; o.err = 'cancelled'; } }); m.queue.note = 'बाकी काम रद्द किया'; } await persist(chId, 'queue'); rerender(); }
+      else if (a === 'maintnow') { b.disabled = true; const r = await maintTick(chId, { force: true, auto: false }); toast(r || 'कुछ नहीं', 'info'); }
       else if (a === 'clearq') { m.queue = null; await persist(chId, 'queue'); rerender(); }
     }));
     root.querySelectorAll('[data-plm-filter]').forEach(b => b.addEventListener('click', () => { UI.filter = b.getAttribute('data-plm-filter'); rerender(); }));
@@ -771,26 +898,35 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
     root.querySelectorAll('[data-plm-d]').forEach(ta => ta.addEventListener('change', async () => { const x = card(ta.getAttribute('data-plm-d')); if (!x) return; x.newD = ta.value.slice(0, 4900); await savePlan(); }));
     root.querySelectorAll('[data-plm-cfg]').forEach(el => el.addEventListener('change', () => {
       const k = el.getAttribute('data-plm-cfg');
-      const v = el.type === 'checkbox' ? el.checked : (k === 'min' ? Number(el.value) : el.value);
+      const v = el.type === 'checkbox' ? el.checked : (k === 'min' || k === 'budget' ? Number(el.value) : el.value);
       setCfg({ [k]: v });
-      toast('Saved — Remake plan to use it', 'info');
+      toast(k === 'budget' || k === 'auto' ? 'Saved' : 'Saved — Remake plan to use it', 'info');
       rerender();
     }));
+    root.querySelectorAll('[data-plm-undo]').forEach(b => b.addEventListener('click', () => undoAdd(chId, Number(b.getAttribute('data-plm-undo')))));
     root.querySelectorAll('[data-plm-restore]').forEach(b => b.addEventListener('click', () => restore(chId, Number(b.getAttribute('data-plm-restore')))));
   };
 
-  window.SSIRO_PLM = { scan, makePlan, runQueue, buildQueue, mem, MEM, UI };
+  window.SSIRO_PLM = { scan, makePlan, runQueue, buildQueue, startQueue, maintTick, undoAdd, mem, MEM, UI, spentToday };
 
   // ---------- keep approved work going after the daily quota reset (one window only) ----------
   if (window.SSIRO_24x7 && !window.__plmJob) {
     window.__plmJob = true;
     SSIRO_24x7.register('playlists', {
-      label: { hi: 'Playlist Manager (मंज़ूर बदलाव)', en: 'Playlist Manager (approved changes)' },
+      label: { hi: 'Playlist Manager (मंज़ूर बदलाव + नए वीडियो)', en: 'Playlist Manager (approved changes + new uploads)' },
       everyMin: 45, firstDelayMin: 2, ai: false,
-      when: () => chans().some(ch => { const mm = MEM[ch.id]; return mm && mm.queue && pending(mm.queue) && !mm.queue.paused && hasLogin(ch.id); }) || 'कोई मंज़ूर काम बाकी नहीं',
+      when: () => {
+        if (budgetLeft() < 4) return `आज का हिस्सा पूरा (${nf(cfg().budget)} units)`;
+        return chans().some(ch => { const mm = MEM[ch.id]; if (!mm || !hasLogin(ch.id)) return false; return (mm.queue && pending(mm.queue) && !mm.queue.paused) || (cfg().auto && mm.maint && Object.keys(mm.maint.map || {}).length && Date.now() - (mm.maint.lastCheck || 0) >= MAINT_EVERY); }) || 'कोई काम बाकी नहीं';
+      },
       run: async () => {
         const out = [];
-        for (const ch of chans()) { const mm = await mem(ch.id); if (mm.queue && pending(mm.queue) && !mm.queue.paused && hasLogin(ch.id)) out.push(await runQueue(ch.id, { auto: true })); }
+        for (const ch of chans()) {
+          const mm = await mem(ch.id);
+          if (!hasLogin(ch.id)) continue;
+          if (mm.queue && pending(mm.queue)) { if (!mm.queue.paused) out.push(await runQueue(ch.id, { auto: true })); continue; }
+          out.push(await maintTick(ch.id, { auto: true }));
+        }
         return out.filter(Boolean).join(' · ') || 'कुछ नहीं';
       }
     });
