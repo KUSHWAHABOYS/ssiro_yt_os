@@ -126,7 +126,9 @@ function startStaticServer() {
       const urlPath = (req.url || '/').split('?')[0];
       if (urlPath === '/__ssiro_desktop/info') {
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-        return res.end(JSON.stringify({ isElectron: true, exeVersion: app.getVersion(), liveOverlay: fs.existsSync(path.join(getLiveDir(), 'index.html')) }));
+        let sys = {};
+        try { const os = require('os'); sys = { platform: process.platform, arch: process.arch, totalmem: os.totalmem(), cpus: (os.cpus() || []).length }; } catch (e) {}
+        return res.end(JSON.stringify({ isElectron: true, exeVersion: app.getVersion(), liveOverlay: fs.existsSync(path.join(getLiveDir(), 'index.html')), sys }));
       }
       if (urlPath === '/__ssiro_desktop/update' && req.method === 'POST') {
         // Only the app itself may trigger a code update (blocks other web pages / local network)
