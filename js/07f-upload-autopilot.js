@@ -27,6 +27,7 @@ function uapCh(chId) {
   if (c.fixPerDay == null) c.fixPerDay = 5;
   if (!c.fixItems || typeof c.fixItems !== 'object') c.fixItems = {};
   if (!c.checked || typeof c.checked !== 'object') c.checked = {}; // videoId -> last deep check (any result)
+  if (!c.fixedMarks || typeof c.fixedMarks !== 'object') c.fixedMarks = {}; // videoId -> {at, parts, n}: fixed, left alone until it drops again
   if (!c.memory || typeof c.memory !== 'object') c.memory = { areas: {}, analyzed: 0 };
   if (!c.memory.areas || typeof c.memory.areas !== 'object') c.memory.areas = {};
   return c;
@@ -344,6 +345,8 @@ function uapFullDescription(chId, it) {
   let out = '';
   try { out = typeof mergeChannelKitIntoDescription === 'function' ? mergeChannelKitIntoDescription(raw, it.description || '', chId, { promo: it.promo }) : ''; } catch (e) { out = ''; }
   if (!out) out = [d.body, uapFooter(chId), tagsLine].filter(x => String(x || '').trim()).join('\n\n');
+  out = uapStripRelated(out);
+  try { out = uapInsertBeforeTail(out, uapRelatedBlock(chId, it)); } catch (e) {}
   return uapNoAngle(out).slice(0, 4900);
 }
 
@@ -556,6 +559,7 @@ async function uapSetThumb(chId, it, { auto = false } = {}) {
 function uapAfterFix(chId, it, before) {
   it.fixState = 'done'; it.fixedAt = Date.now();
   const cc = uapCh(chId), today = uapIstDay();
+  cc.fixedMarks[it.id] = { at: Date.now(), parts: (it.draft?.weak || []).slice(0, 8), n: (cc.fixedMarks[it.id]?.n || 0) + 1 };
   if (!cc.fixDay || cc.fixDay.day !== today) cc.fixDay = { day: today, n: 0 };
   cc.fixDay.n++;
   const lists = [chId === state.selectedChannel ? state.videos : null, uapChannel(chId)?.videos].filter(Array.isArray);
@@ -665,9 +669,12 @@ function uapFixCandidates(chId) {
   const vpd = (v) => (Number(v.views) || 0) / Math.max(1, (Date.now() - new Date(v.publishedAt || Date.now()).getTime()) / 86400000);
   const ok = c.okMarks || {}, chk = c.checked || {};
   const rank = (v) => weak.has(v.id) ? ({ dead: 0, slowing: 1 }[v.health?.code] ?? 2) : (chk[v.id] ? 4 : 3);
+  const fm = c.fixedMarks || {};
+  const droppedAgain = (v) => fm[v.id] && Date.now() - fm[v.id].at > 45 * 86400000 && (v.health?.code === 'dead' || v.health?.code === 'slowing');
   return list.filter(v => !c.items[v.id] && !c.fixItems[v.id] && !recent.has(v.id)
+      && (!fm[v.id] || droppedAgain(v))
       && !(ok[v.id] && Date.now() - ok[v.id] < 60 * 86400000)
-      && !(chk[v.id] && Date.now() - chk[v.id] < UAP_RECHECK_DAYS * 86400000)
+      && !(chk[v.id] && Date.now() - chk[v.id] < UAP_RECHECK_DAYS * 86400000 && !droppedAgain(v))
       && v.health?.code !== 'growing' && v.health?.code !== 'new'
       && !(typeof getVideoFixLock === 'function' && getVideoFixLock(v).locked))
     .sort((a, b) => (rank(a) - rank(b)) || ((chk[a.id] || 0) - (chk[b.id] || 0)) || (vpd(a) - vpd(b)));
@@ -681,7 +688,7 @@ function uapWatchStats(chId) {
     const k = v.health?.code; if (k && by[k] != null) by[k]++;
     if (chk[v.id] && Date.now() - chk[v.id] < UAP_RECHECK_DAYS * 86400000) checked++;
   }
-  return { total: list.length, checked, by, left: uapFixCandidates(chId).length };
+  return { total: list.length, checked, by, left: uapFixCandidates(chId).length, fixed: Object.keys(c.fixedMarks || {}).length };
 }
 // ---------- creator memory: recurring weak points found while checking videos ----------
 const UAP_AREAS = { hook: 'Hook / Opening', length: 'Video Length', topic: 'Topic Focus', title: 'Title', thumbnail: 'Thumbnail', audio: 'Audio', pacing: 'Pacing', structure: 'Structure', cta: 'Call to Action', visuals: 'Visuals', other: 'Other' };
@@ -714,18 +721,122 @@ function uapCreatorWeakText(chId, n = 5) {
   return uapCreatorWeakList(chId, n).map(x => `${x.label} (${x.n} videos)${x.note ? `: ${x.note}` : ''}`).join('\n');
 }
 window.uapCreatorWeakText = uapCreatorWeakText;
-// Is anything actually weak? Title, description, tags, footer links and (for long videos) the thumbnail.
-function uapFixGaps(chId, it) {
-  const aud = typeof auditSeoMetadata === 'function' ? auditSeoMetadata(it.title, it.description, it.tags) : { titleScore: 0, descPassed: false, tagsScore: 0 };
-  const gaps = [];
-  if (aud.titleScore < 80) gaps.push('टाइटल');
-  if (!aud.descPassed) gaps.push('डिस्क्रिप्शन');
-  if (aud.tagsScore < 80 || (it.tags || []).length < 8) gaps.push('टैग');
-  if (uapKitOk(chId) && typeof mergeChannelKitIntoDescription === 'function') {
-    const n = (x) => String(x || '').replace(/\s+/g, ' ').trim();
-    try { if (n(mergeChannelKitIntoDescription(it.description, it.description, chId)) !== n(it.description)) gaps.push('लिंक/फ़ुटर'); } catch (e) {}
+// ---------- related videos: 3-5 videos of the SAME channel on the same topic ----------
+const UAP_REL_HEAD = '🎬 Related Videos:';
+function uapTok(x) {
+  const stop = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'ka', 'ki', 'ke', 'hai', 'aur', 'mein', 'kya', 'kyon', 'kaise', 'video', 'full', 'part', 'live', 'shorts', 'short', 'debate', 'का', 'की', 'के', 'है', 'और', 'में', 'क्या', 'क्यों', 'कैसे', 'से', 'को', 'पर', 'भी', 'नहीं', 'था', 'थी', 'थे', 'एक', 'ये', 'यह', 'वो', 'वह']);
+  return String(x || '').toLowerCase().replace(/[^\wऀ-ॿ\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !stop.has(w));
+}
+function uapRelatedVideos(chId, it, max = 5) {
+  const pool = uapAllVideos(chId).filter(x => x.id !== it.id && x.title && x.health?.code !== 'new' && (!x.privacy || x.privacy === 'public') && (!x.privacyStatus || x.privacyStatus === 'public'));
+  const want = new Set([...uapTok(it.title), ...uapTok((it.tags || []).join(' ')), ...uapTok(it.draft?.topic || '')]);
+  const isShort = (x) => x.type === 'Short';
+  const scored = pool.map(x => {
+    let hits = 0; new Set(uapTok(`${x.title} ${(x.tags || []).slice(0, 12).join(' ')}`)).forEach(w => { if (want.has(w)) hits++; });
+    return { x, hits, score: hits * 100 + Math.log10((Number(x.views) || 0) + 1) * 8 - (isShort(x) && it.kind !== 'short' ? 40 : 0) };
+  }).sort((a, b) => b.score - a.score);
+  let pick = scored.filter(s => s.hits >= 2).slice(0, max);
+  if (pick.length < 3) pick = [...pick, ...scored.filter(s => s.hits === 1 && !pick.includes(s))].slice(0, max);
+  if (pick.length < 3) pick = [...pick, ...scored.filter(s => !pick.includes(s) && !isShort(s.x))].slice(0, 3); // at least 3: fill with the channel's strongest videos
+  return pick.map(s => ({ id: s.x.id, title: String(s.x.title).replace(/\s+/g, ' ').trim().slice(0, 90) }));
+}
+function uapRelatedBlock(chId, it) {
+  const r = uapRelatedVideos(chId, it);
+  return r.length >= 3 ? `${UAP_REL_HEAD}\n${r.map(x => `▶ ${uapNoAngle(x.title)}: https://youtu.be/${x.id}`).join('\n')}` : '';
+}
+function uapStripRelated(desc) {
+  const out = []; let skip = false;
+  String(desc || '').split('\n').forEach(l => {
+    if (/^\s*🎬\s*Related Videos:/i.test(l)) { skip = true; return; }
+    if (skip) { if (!l.trim()) skip = false; return; }
+    out.push(l);
+  });
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+// Puts the related block after the main text and chapters, before sources / channel links / disclaimer / hashtags
+function uapInsertBeforeTail(desc, block) {
+  if (!block) return desc;
+  const lines = String(desc || '').split('\n');
+  const tail = /^\s*(📚|📌|📣|📺|🌐|🤝|⚖️|Disclaimer|Copyright Disclaimer|अस्वीकरण|#[^\s#]+(\s+#[^\s#]+)*\s*$)/i;
+  let i = lines.findIndex((l, k) => k > 0 && tail.test(l));
+  if (i < 0) i = lines.length;
+  return [...lines.slice(0, i), ...(lines[i - 1]?.trim() ? [''] : []), block, '', ...lines.slice(i)].join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+const uapHasRelated = (d) => (String(d || '').match(/(youtu\.be\/|youtube\.com\/watch\?v=)[\w-]{11}/g) || []).length >= 3 || /🎬\s*Related Videos:/i.test(String(d || ''));
+const uapHashLine = (d) => { const ls = String(d || '').trim().split('\n'); const last = (ls[ls.length - 1] || '').trim(); return /^(#[^\s#]+\s*){1,}$/.test(last) ? last.split(/\s+/).slice(0, 3) : []; };
+const uapChapCount = (d) => (String(d || '').match(/(^|\n)\s*\d{1,2}:\d{2}(:\d{2})?\s+\S/g) || []).length;
+
+// What is really weak or missing? Each part is judged alone; good parts and well-performing videos are left alone.
+function uapFixGaps(chId, it, v = {}) {
+  const aud = typeof auditSeoMetadata === 'function' ? auditSeoMetadata(it.title, it.description, it.tags) : { titleScore: 0, descPassed: false, descScore: 0, descMissing: [], tagsScore: 0, tagCount: 0 };
+  const code = v.health?.code || '';
+  const weakPerf = code === 'dead' || code === 'slowing';
+  const plan = { title: false, tags: false, desc: 'keep', parts: [], local: [] };
+  // title: a near-perfect title, or a video that still performs, keeps its title
+  plan.title = aud.titleScore < 60 || (aud.titleScore < 80 && weakPerf);
+  plan.tags = aud.tagsScore < 70 || (it.tags || []).length < 6;
+  const d = String(it.description || '').trim();
+  if (d.length < 150 || aud.descScore < 35) plan.desc = 'full';
+  else {
+    const miss = aud.descMissing || [];
+    if (miss.includes('Hook')) plan.parts.push('hook');
+    if (miss.includes('Detail')) plan.parts.push('detail');
+    if (it.kind !== 'short' && (it.durationSec || 0) >= 180 && uapChapCount(d) < 3) plan.parts.push('chapters');
+    if (miss.includes('#Tags') || uapHashLine(d).length < 3) plan.local.push('hashtags');
+    if (miss.includes('Disclaimer')) plan.local.push('disclaimer');
+    if (!uapHasRelated(d)) plan.local.push('related');
+    if (uapKitOk(chId) && typeof mergeChannelKitIntoDescription === 'function') {
+      const n = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+      try { if (n(mergeChannelKitIntoDescription(d, d, chId)) !== n(d)) plan.local.push('links'); } catch (e) {}
+    }
+    if (plan.parts.length || plan.local.length) plan.desc = 'patch';
   }
-  return { aud, gaps };
+  if (it.refix && weakPerf) plan.audit = true; // fixed before and still weak: audit why
+  const label = { hook: 'Hook', detail: 'Detail', chapters: 'Timestamps', hashtags: 'Hashtags', disclaimer: 'Disclaimer', related: 'Related videos', links: 'Links' };
+  const gaps = [...(plan.title ? ['Title'] : []), ...(plan.desc === 'full' ? ['Description'] : [...plan.parts, ...plan.local].map(x => label[x])), ...(plan.tags ? ['Tags'] : [])];
+  return { aud, gaps, plan, needAi: plan.title || plan.tags || plan.desc === 'full' || plan.parts.length > 0 || Boolean(plan.audit) };
+}
+// Small AI call: only the missing description parts (hook / detail / chapters). Saves tokens.
+async function uapPatchParts(chId, it, parts, { diagnose = false } = {}) {
+  const ch = uapChannel(chId);
+  const want = {
+    hook: '"hook":"2 lines (~150 chars) in simple spoken Hindi with the main search keyword, true to the transcript"',
+    detail: '"detail":"3-5 short Hindi lines: topic, claim, counter-claim or evidence, what the viewer learns"',
+    chapters: '"chapters":"4-8 lines mm:ss Title from real [timestamps] in the transcript; first 00:00, each at least 10 s apart; empty if no timestamps"'
+  };
+  const fields = parts.filter(x => want[x]).map(x => want[x]);
+  if (diagnose) fields.push('"diagnosis":{"why":"Hindi, max 20 words: likely reason it gets few views","creator":[{"area":"hook|length|topic|title|thumbnail|audio|pacing|structure|cta|visuals|other","note":"Hindi, max 14 words"}]}');
+  if (!fields.length) return {};
+  const res = await runMasterAI({
+    taskType: 'seo', json: true, maxTokens: 900, temperature: 0.5,
+    systemPrompt: `You add ONLY the missing parts to the YouTube description of the Hindi channel "${ch?.title || ''}". Never mention other channels. No < or > characters. Every word true to the transcript. Return STRICT JSON only: {${fields.join(',')}}`,
+    userPrompt: `Title: ${it.title}\nCurrent description (keep it, we only add parts):\n${String(it.description || '').slice(0, 1500)}\nLength: ${secToTs(it.durationSec || 0)}\n\nTRANSCRIPT:\n${uapFitTranscript(it.transcript || '', 12000)}`
+  });
+  if (!aiOk(res)) throw new Error('AI उपलब्ध नहीं — 24/7 Kit में AI key जोड़ें');
+  return uapParseJson(res.text) || {};
+}
+// Builds the new description from his own text: adds only what was missing
+function uapPatchedBody(chId, it, plan, add = {}) {
+  let body = uapStripRelated(String(it.description || '').replace(/\r\n/g, '\n')).replace(/(\n\s*#[^\s#]+(\s+#[^\s#]+)*\s*)+$/, '').trim();
+  const clean = (x) => uapNoAngle(String(x || '').replace(/\*{2,}/g, '').trim());
+  if (plan.parts.includes('detail') && add.detail) {
+    const k = body.indexOf('\n\n');
+    body = k > 0 ? `${body.slice(0, k)}\n\n${clean(add.detail)}${body.slice(k)}` : `${body}\n\n${clean(add.detail)}`;
+  }
+  if (plan.parts.includes('hook') && add.hook) body = `${clean(add.hook)}\n\n${body}`;
+  if (plan.parts.includes('chapters') && add.chapters) {
+    const ch = uapCleanChapters(`⏱️ Chapters:\n${clean(add.chapters).replace(/^(?:⏱️?\s*)?Chapters:\s*/i, '')}`, it.durationSec);
+    if (uapChapCount(ch) >= 3) body = uapInsertBeforeTail(body, ch.trim());
+  }
+  return body;
+}
+function uapAutoHashtags(it) {
+  const have = uapHashLine(it.description);
+  if (have.length >= 3) return have;
+  const fromTags = (it.tags || []).map(t => `#${String(t).replace(/[^\wऀ-ॿ]/g, '')}`).filter(h => h.length > 3 && h.length <= 30);
+  const out = [...new Set([...have, ...fromTags].map(h => h.toLowerCase()))].map(l => [...have, ...fromTags].find(h => h.toLowerCase() === l)).slice(0, 3);
+  if (it.kind === 'short' && !out.some(h => /^#shorts$/i.test(h))) out.splice(2, 1, '#Shorts');
+  return out;
 }
 async function uapFixOne(chId, v, { auto = false } = {}) {
   const c = uapCh(chId);
@@ -735,6 +846,7 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
     title: v.title || '', description: v.description || '', tags: v.tags || [], categoryId: v.categoryId || '27',
     kind: v.type === 'Short' ? 'short' : 'long', durationSec: durSec, views: Number(v.views) || 0,
     reasons: (v.health?.reasons || v.issues || []).slice(0, 3).map(x => String(x).slice(0, 120)),
+    refix: Boolean(c.fixedMarks[v.id]),
     thumbUrl: v.thumbUrl || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, thumbHi: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`
   };
   it.fixState = 'run';
@@ -742,15 +854,15 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
   const PG = window.SSIRO_Progress;
   const job = PG ? PG.begin({ hi: `वीडियो फ़िक्स: ${String(it.title).slice(0, 34)}`, en: `Fixing video: ${String(it.title).slice(0, 34)}` }) : null;
   try {
-    // 1. audit first: a video that is fine on every angle is left alone
+    // 1. audit first: each part judged alone; a video fine on every angle is left alone
     job?.step({ hi: 'AI जाँच रहा है कि वीडियो में कहाँ कमी है', en: 'AI is checking where the video is weak' }, 0, 20);
-    const { aud, gaps } = uapFixGaps(chId, it);
+    const { aud, gaps, plan, needAi } = uapFixGaps(chId, it, v);
     if (it.kind !== 'short') {
       job?.step({ hi: 'AI थंबनेल देख रहा है', en: 'AI is looking at the thumbnail' }, 20, 35);
       try { it.thumbCheck = await uapCheckThumb(it); it.st.thumb = it.thumbCheck?.designed ? 'set' : (it.thumbCheck && !it.thumbCheck.unchecked ? 'pending' : ''); } catch (e) {}
     } else it.st.thumb = 'na';
     const thumbOk = it.kind === 'short' || !it.thumbCheck || it.thumbCheck.unchecked || it.thumbCheck.verdict === 'good';
-    if (!gaps.length) {
+    if (!gaps.length && !plan.audit) {
       it.fixState = 'ok'; it.fixedAt = Date.now();
       if (!c.okMarks) c.okMarks = {};
       c.okMarks[it.id] = Date.now();
@@ -758,21 +870,55 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
       job?.done(thumbOk ? { hi: 'हर तरफ़ से ठीक है, कोई बदलाव नहीं', en: 'Fine on every angle, no change' } : { hi: 'टेक्स्ट ठीक है; थंबनेल की कमियाँ सूची में', en: 'Text is fine; thumbnail notes listed' });
       return thumbOk ? 'ok' : 'thumb';
     }
-    // 2. only now spend quota on the transcript and AI
-    job?.step({ hi: 'AI वीडियो की बातें (ट्रांसक्रिप्ट) पढ़ रहा है', en: 'AI is reading the transcript' }, 35, 50);
-    let tr = '';
-    try { if (uapCanSpend(260, auto)) tr = await uapTranscript(chId, it, { auto }); } catch (e) { if (e.code === 'nologin') throw e; }
-    it.trSnippet = String(tr || '').slice(0, 8000);
-    it.transcript = tr || `(No transcript.) Title: ${it.title}\nDescription: ${it.description}`;
-    job?.step({ hi: `AI कमज़ोर हिस्सा लिख रहा है: ${gaps.join(', ')}`, en: `AI is rewriting the weak parts: ${gaps.map(g => ({ 'टाइटल': 'title', 'डिस्क्रिप्शन': 'description', 'टैग': 'tags', 'लिंक/फ़ुटर': 'links/footer' }[g] || g)).join(', ')}` }, 50, 85);
-    await uapWriteSeo(chId, it, { fix: true });
+    const fullAi = plan.title || plan.tags || plan.desc === 'full' || plan.audit;
+    // 2. only now spend quota on the transcript and AI, and only if a part really needs writing
+    if (needAi) {
+      job?.step({ hi: 'AI वीडियो की बातें (ट्रांसक्रिप्ट) पढ़ रहा है', en: 'AI is reading the transcript' }, 35, 50);
+      let tr = '';
+      try { if (uapCanSpend(260, auto)) tr = await uapTranscript(chId, it, { auto }); } catch (e) { if (e.code === 'nologin') throw e; }
+      it.trSnippet = String(tr || '').slice(0, 8000);
+      it.transcript = tr || `(No transcript.) Title: ${it.title}\nDescription: ${it.description}`;
+    }
+    job?.step({ hi: `सिर्फ़ कमज़ोर हिस्सा ठीक हो रहा है: ${gaps.join(', ')}`, en: `Fixing only the weak parts: ${gaps.join(', ')}` }, 50, 85);
+    if (fullAi) {
+      await uapWriteSeo(chId, it, { fix: true });
+      if (it.draft) {
+        if (!plan.title) { it.draft.title = it.title.slice(0, 100); it.draft.keepTitle = true; }
+        if (!plan.tags) it.draft.tags = [...(it.tags || [])];
+        if (plan.desc !== 'full') {
+          const fromAi = {};
+          if (plan.parts.includes('chapters')) { const m = String(it.draft.body || '').match(/(?:⏱️?\s*)?Chapters:[\s\S]*?(?=\n\s*\n|$)/i); if (m) fromAi.chapters = m[0]; }
+          const paras = String(it.draft.body || '').split(/\n\s*\n/).map(x => x.trim()).filter(x => x && !/Chapters:|^\s*📚/i.test(x));
+          if (plan.parts.includes('hook')) fromAi.hook = String(paras[0] || '').split('\n').slice(0, 2).join('\n');
+          if (plan.parts.includes('detail') && paras[1]) fromAi.detail = paras[1];
+          it.draft.body = uapPatchedBody(chId, it, plan, fromAi);
+          it.draft.hashtags = uapAutoHashtags(it);
+        }
+      }
+    } else {
+      let add = {};
+      if (plan.parts.length) add = await uapPatchParts(chId, it, plan.parts, { diagnose: v.health?.code === 'dead' || v.health?.code === 'slowing' });
+      if (add.diagnosis && typeof add.diagnosis === 'object') it.diagnosis = { why: String(add.diagnosis.why || '').slice(0, 200), creator: (Array.isArray(add.diagnosis.creator) ? add.diagnosis.creator : []).slice(0, 3).map(x => ({ area: String(x?.area || 'other').toLowerCase().slice(0, 20), note: String(x?.note || '').slice(0, 140) })).filter(x => x.note) };
+      it.draft = { title: it.title.slice(0, 100), keepTitle: true, alts: [], tags: [...(it.tags || [])], hashtags: uapAutoHashtags(it), body: uapPatchedBody(chId, it, plan, add), by: needAi ? 'AI (parts only)' : 'No AI', at: Date.now() };
+      it.__noAdd = plan.parts.filter(x => !add[x]).map(x => ({ hook: 'Hook', detail: 'Detail', chapters: 'Timestamps' }[x]));
+      it.st.seo = 'done';
+    }
     it.transcript = '';
     uapRemember(chId, it);
     if (it.draft) {
-      if (aud.titleScore >= 80) { it.draft.title = it.title.slice(0, 100); it.draft.keepTitle = true; }
-      if (aud.tagsScore >= 80 && (it.tags || []).length >= 8) it.draft.tags = [...it.tags];
-      if (aud.descPassed) it.draft.body = String(it.description || '').replace(/(\n\s*#[^\s#]+(\s+#[^\s#]+)*\s*)+$/, '').trim(); // keep his text; only the link block is rebuilt
-      it.draft.weak = gaps;
+      it.draft.weak = gaps.filter(g => !(it.__noAdd || []).includes(g));
+      delete it.__noAdd;
+      // nothing would really change: don't spend quota on an empty update
+      const n = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+      let newDesc = '';
+      try { newDesc = uapFullDescription(chId, it); } catch (e) {}
+      if (n(it.draft.title) === n(it.title) && n((it.draft.tags || []).join(',')) === n((it.tags || []).join(',')) && n(newDesc) === n(it.description)) {
+        it.fixState = 'ok'; it.fixedAt = Date.now();
+        if (!c.okMarks) c.okMarks = {};
+        c.okMarks[it.id] = Date.now();
+        job?.done({ hi: 'कुछ बदलने लायक नहीं मिला', en: 'Nothing worth changing' });
+        return 'ok';
+      }
     }
     it.fixState = 'review';
     if (auto && uapKitOk(chId)) {
@@ -1026,7 +1172,7 @@ function uapFixCard(chId, it) {
         <div class="font-bold text-ink leading-snug">${escapeHtml(it.fixState === 'review' ? (d.title || it.title) : it.title)}</div>
         <div class="text-muted">${fmtViewsUap(it.views)} views · ${escapeHtml((it.reasons || [])[0] || '')}</div>
         ${it.diagnosis?.why ? `<div class="text-amber-800">Why weak: ${escapeHtml(it.diagnosis.why)}</div>` : ''}
-        ${d.weak ? `<div class="text-muted">Will change: ${d.weak.length ? escapeHtml(d.weak.join(', ')) : 'links/hashtags only'}${d.keepTitle ? ' · title already good, kept' : ''}</div>` : ''}
+        ${d.weak ? `<div class="text-muted">Fixing only: ${d.weak.length ? escapeHtml(d.weak.join(', ')) : 'links/hashtags'}${d.keepTitle ? ' · title kept' : ''}${it.refix ? ' · fixed before, re-checked' : ''}</div>` : ''}
       </div>
     </div>
     ${it.err ? `<div class="text-[10px] text-crimson">⚠ ${escapeHtml(it.err)}</div>` : ''}
@@ -1069,7 +1215,7 @@ function uapFixSection(chId) {
     <div class="text-xs font-bold ${fixedToday.length ? 'text-emerald-700' : 'text-ink'}">${fixedToday.length ? `✅ ${fixedToday.length} fixed today` : 'No video fixed today'}${review.length ? ` · <span class="text-crimson">${review.length} waiting for you</span>` : ''}${running.length ? ` · ${running.length} running` : ''}</div>
     <div class="text-[10px] text-muted">${c.fixPerDay || 0}/day · ${c.mode === 'auto' ? 'Automatic' : 'Asks first'} · ${cands} in queue</div>
     ${uapWatchStrip(chId)}
-    ${helpToggle('uap_fix', '<ul class="fa-bullets"><li>चैनल के सभी वीडियो पर नज़र, चाहे 1000 हों या 10,000</li><li>सबसे कमज़ोर वीडियो पहले, फिर बाकी सब बारी-बारी</li><li>ट्रांसक्रिप्ट पढ़कर बताता है कि वीडियो क्यों नहीं चल रहा</li><li>Growing और नए वीडियो को छेड़ा नहीं जाता</li><li>जो पहले से ठीक है, उसे बदला नहीं जाता</li><li>हर बदलाव से पहले YouTube पॉलिसी जाँच</li><li>एक वीडियो 45 दिन में एक बार, बदलाव 1-3 घंटे के फ़ासले पर</li></ul>', 'How does it work?')}
+    ${helpToggle('uap_fix', '<ul class="fa-bullets"><li>चैनल के सभी वीडियो पर नज़र, चाहे 1000 हों या 10,000</li><li>सबसे कमज़ोर वीडियो पहले, फिर बाकी सब बारी-बारी</li><li>ट्रांसक्रिप्ट पढ़कर बताता है कि वीडियो क्यों नहीं चल रहा</li><li>सिर्फ़ जो हिस्सा कमज़ोर या छूटा है, वही ठीक होता है</li><li>अच्छा टाइटल और अच्छे टैग नहीं बदलते</li><li>हर डिस्क्रिप्शन में चैनल के 3-5 Related Videos</li><li>सोशल लिंक तभी, जब इस चैनल के लिए सेव हों</li><li>ठीक हुआ वीडियो दोबारा तभी, जब फिर कमज़ोर हो</li><li>Growing और नए वीडियो को छेड़ा नहीं जाता</li><li>हर बदलाव से पहले YouTube पॉलिसी जाँच</li><li>एक वीडियो 45 दिन में एक बार, बदलाव 1-3 घंटे के फ़ासले पर</li></ul>', 'How does it work?')}
     <div class="text-[10px] font-bold text-ink">Today's plan</div>
     ${slotsHtml}
     ${okToday.length ? `<div class="text-[10px] text-emerald-700">✓ ${okToday.length} checked today, already good — not touched</div>` : ''}
@@ -1084,7 +1230,7 @@ function uapWatchStrip(chId) {
   if (!w.total) return '';
   const pct = Math.round(w.checked * 100 / Math.max(1, w.total - w.by.growing - w.by.new));
   return `<div class="fa-box space-y-1.5">
-    <div class="flex flex-wrap items-center justify-between gap-1 text-[11px]"><span class="font-bold text-ink">👁 Channel Watch · ${w.total} videos</span><span class="text-muted">Deep-checked ${w.checked} · ${w.left} left</span></div>
+    <div class="flex flex-wrap items-center justify-between gap-1 text-[11px]"><span class="font-bold text-ink">👁 Channel Watch · ${w.total} videos</span><span class="text-muted">Checked ${w.checked} · Fixed ${w.fixed} · ${w.left} left</span></div>
     <div class="h-1.5 rounded-full bg-black/10 overflow-hidden"><div class="h-full bg-emerald-500" style="width:${Math.min(100, pct)}%"></div></div>
     <div class="flex flex-wrap gap-1 text-[10px]">
       <span class="fa-tag">Growing ${w.by.growing}</span><span class="fa-tag">Stable ${w.by.stable}</span><span class="fa-tag">Slowing ${w.by.slowing}</span><span class="fa-tag">Dead ${w.by.dead}</span><span class="fa-tag">New ${w.by.new}</span>
