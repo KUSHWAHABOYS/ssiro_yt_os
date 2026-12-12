@@ -2692,10 +2692,12 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   const radarIn = document.getElementById('radarNicheInput');
   if (radarIn) radarIn.addEventListener('input', e => { state.radarQuery = e.target.value; });
   const runRad = document.getElementById('runRadarBtn');
-  if (runRad) runRad.addEventListener('click', () => withButtonLoading(runRad, 'Scanning…', async () => {
-    const out = await scanNicheTrends((radarIn?.value || state.radarQuery || '').trim() || MY_NICHE_DEFAULT);
-    saveState(); renderAll();
-    showToast(`${out.count} ideas (${out.refs} trending refs) • ${out.provider}`);
+  if (runRad) runRad.addEventListener('click', () => withButtonLoading(runRad, rdT('स्कैन हो रहा है…', 'Scanning…'), async () => {
+    try {
+      const out = await scanNicheTrends((radarIn?.value || state.radarQuery || '').trim() || MY_NICHE_DEFAULT);
+      saveState(); renderAll();
+      showToast(rdT(`${out.count} विषय तैयार (${out.refs} ट्रेंड वीडियो से)`, `${out.count} topics ready (from ${out.refs} trend videos)`));
+    } catch (e) { showToast(String(e.message || e).slice(0, 160), 'error'); }
   }));
   const compCard = document.getElementById('compRadarCard');
   const compCompactBar = document.getElementById('compCompactBar');
@@ -2837,69 +2839,17 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   document.querySelectorAll('.idea-script-btn').forEach(btn => btn.addEventListener('click', () => {
     const it = (state.radarResults || [])[Number(btn.getAttribute('data-idea-script'))];
     if (!it) return;
-    state.scriptBp = { ...(state.scriptBp || {}), topic: it.topic, format: it.kind === 'reply' ? 'reply' : (state.scriptBp?.format || 'documentary'), angle: it.angle || '', refVideoId: it.ref?.id || null, refTitle: it.ref?.title || '', refChannel: it.ref?.channel || '', guide: null };
+    const fmt = (typeof SCRIPT_FORMATS !== 'undefined' && SCRIPT_FORMATS[it.format]) ? it.format : (it.kind === 'reply' ? 'reply' : (state.scriptBp?.format || 'documentary'));
+    const isReply = it.kind === 'reply' && it.ref;
+    state.scriptBp = { ...(state.scriptBp || {}), topic: it.topic, format: fmt, minutes: (SCRIPT_FORMATS[fmt] || {}).min || 10, angle: [it.angle, it.evidence ? `प्रमाण: ${it.evidence}` : ''].filter(Boolean).join('\n'), refVideoId: isReply ? it.ref.id : null, refTitle: isReply ? it.ref.title : '', refChannel: isReply ? it.ref.channel : '', guide: null, guideErr: '' };
+    state.scriptTopic = it.topic;
     state.activeTab = 'script';
     saveState(); renderAll();
-    showToast('Sent to Script Blueprint');
+    showToast(rdT('Script Architect में भेजा — "स्क्रिप्ट ढाँचा बनाएँ" दबाएँ', 'Sent to Script Architect — press "Build script structure"'));
   }));
 
-  // Script Blueprint events
-  const bpRead = () => {
-    const bp = state.scriptBp = state.scriptBp || {};
-    const val = (id) => document.getElementById(id)?.value;
-    if (val('bpTopicIn') !== undefined) bp.topic = val('bpTopicIn').trim();
-    if (val('bpFormatSel')) bp.format = val('bpFormatSel');
-    if (val('bpMinutesIn')) bp.minutes = Math.max(1, Math.min(60, Number(val('bpMinutesIn')) || 10));
-    if (val('bpLangSel')) bp.lang = val('bpLangSel');
-    if (val('bpAngleIn') !== undefined) bp.angle = val('bpAngleIn').trim();
-    if (val('bpNotesIn') !== undefined) bp.notes = val('bpNotesIn').trim();
-    state.scriptTopic = bp.topic || '';
-    return bp;
-  };
-  const bpRefreshPrompt = () => { const bp = bpRead(); const pre = document.getElementById('bpPromptPre'); if (pre && bp.topic) pre.textContent = buildScriptMasterPrompt(bp); saveState(); };
-  ['bpTopicIn', 'bpMinutesIn', 'bpAngleIn', 'bpNotesIn'].forEach(id => document.getElementById(id)?.addEventListener('input', bpRefreshPrompt));
-  ['bpFormatSel', 'bpLangSel'].forEach(id => document.getElementById(id)?.addEventListener('change', () => {
-    const bp = bpRead();
-    if (id === 'bpFormatSel') { bp.minutes = (SCRIPT_FORMATS[bp.format] || {}).min || 10; }
-    saveState(); renderAll();
-  }));
-  document.getElementById('bpClearRefBtn')?.addEventListener('click', () => { const bp = bpRead(); bp.refVideoId = null; bp.refTitle = ''; bp.refChannel = ''; saveState(); renderAll(); });
-  const bpGuide = document.getElementById('bpGuideBtn');
-  if (bpGuide) bpGuide.addEventListener('click', () => withButtonLoading(bpGuide, 'Building…', async () => {
-    const bp = bpRead();
-    if (!bp.topic) { showToast('Enter a topic', 'error'); return; }
-    const x = bp.refVideoId ? state.videoXray?.[bp.refVideoId] : null;
-    const fmt = SCRIPT_FORMATS[bp.format] || SCRIPT_FORMATS.documentary;
-    const res = await runMasterAI({
-      taskType: 'reasoning', json: true, maxTokens: 2500,
-      systemPrompt: `You are a senior story editor for an evidence-first Hindi history YouTube channel. Do NOT write the script. Plan it. Return STRICT JSON ONLY:
-{"coreQuestion":"the one question the video answers","audiencePromise":"what the viewer gains by the end","hookOptions":["3 spoken Hindi hook lines, 1-2 sentences each"],"beats":[{"title":"short","whatToSay":"what this part must explain, in plain Hindi","evidenceToShow":"which proof/screenshot/map to show","emotion":"curiosity/surprise/clarity/pride"}],"mustCite":["primary sources to cite"],"avoid":["mistakes, clichés or sensitive framings to avoid"],"ctaIdea":"natural ending + call to action"}
-Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-established facts or the creator's notes; respectful to all communities; if reply context exists, answer claims not people.`,
-      userPrompt: `Topic: ${bp.topic}\nFormat: ${fmt.label}\nAngle: ${bp.angle || '-'}\nNotes: ${bp.notes || '-'}\n${bp.refTitle ? `Reply/inspiration video: "${bp.refTitle}" (${bp.refChannel})\n` : ''}${x?.issues?.length ? `Its weak points: ${x.issues.map(i => i.detailHindi).join(' | ')}` : ''}`,
-      demoFallbackFn: () => '{}'
-    });
-    if (/^(Demo|API Error)/.test(res.providerUsed || '')) { showToast('AI unavailable — Master Prompt is ready to send', 'error'); return; }
-    const j = extractJsonFromAI(res.text) || {};
-    if (!Array.isArray(j.beats) || !j.beats.length) { showToast('Incomplete blueprint — retry', 'error'); return; }
-    bp.guide = j; bp.guideProvider = res.providerUsed;
-    saveState(); renderAll();
-    showToast('Blueprint ready');
-  }));
-  document.querySelectorAll('.send-prompt-btn').forEach(btn => btn.addEventListener('click', async () => {
-    const bp = bpRead();
-    if (!bp.topic) return;
-    const prompt = buildScriptMasterPrompt(bp);
-    const target = btn.getAttribute('data-send-prompt');
-    await copyText(prompt, 'Master Prompt कॉपी हो गया!');
-    if (target === 'copy') return;
-    const short = prompt.length < 6000;
-    let url = '';
-    if (target === 'claude') url = short ? `https://claude.ai/new?q=${encodeURIComponent(prompt)}` : 'https://claude.ai/new';
-    else if (target === 'chatgpt') url = short ? `https://chatgpt.com/?q=${encodeURIComponent(prompt)}` : 'https://chatgpt.com/';
-    else { url = 'https://gemini.google.com/app'; sendToChromeBridgeExtension('gemini', prompt, []); }
-    window.open(url, '_blank', 'noopener,noreferrer');
-    if (!short || target === 'gemini') showToast('Paste with Ctrl+V and send', 'info');
-  }));
+  // Script Architect events → bindScriptViewEvents() in js/07-views-studio.js
+  if (typeof bindScriptViewEvents === 'function') bindScriptViewEvents();
 
   // Comment Monitor (live feed, tabs, replies, auto-reply settings)
   if (state.activeTab === 'comments' && typeof bindCommentsViewEvents === 'function') bindCommentsViewEvents();

@@ -1610,43 +1610,93 @@ async function scanCompetitors() {
   state.compVideos = all.sort((a, b) => (Number(b.isViral) - Number(a.isViral)) || (b.outlier - a.outlier)).slice(0, 60);
   state.compScannedAt = Date.now();
 }
+const RADAR_REF_CACHE = new Map(); // search terms → { at, refs } — repeated scans in 6 h spend no YouTube quota
+const rdT = (hi, en) => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? en : hi;
+// What already works on my own channel (synced state.videos — no API call)
+function radarOwnSignals() {
+  const vids = (state.videos || []).filter(v => v && v.title && v.publishedAt && /^[\w-]{11}$/.test(v.id || ''));
+  const rows = vids.map(v => { const days = Math.max(1, (Date.now() - new Date(v.publishedAt).getTime()) / 86400000); return { v, days, perDay: Number(v.views || 0) / days }; });
+  const sorted = rows.map(r => r.perDay).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] || 0;
+  const top = rows.filter(r => r.days >= 3).sort((a, b) => b.perDay - a.perDay).slice(0, 8)
+    .map(r => ({ id: r.v.id, title: r.v.title, views: Number(r.v.views || 0), perDay: Math.round(r.perDay), x: median ? +(r.perDay / median).toFixed(1) : 0, type: r.v.type || '' }));
+  const recentTitles = [...vids].sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt)).slice(0, 40).map(v => v.title);
+  return { top, median: Math.round(median), count: vids.length, recentTitles };
+}
 async function scanNicheTrends(nicheInput) {
-  const terms = String(nicheInput || MY_NICHE_DEFAULT).split(/[,|]/).map(x => x.trim()).filter(Boolean).slice(0, 4);
-  const found = new Map();
-  if (hasYtAccess()) {
-    const pubAfter = new Date(Date.now() - 30 * 86400000).toISOString();
-    for (const q of terms) {
-      try {
-        const sr = await ytApiGet('search', { part: 'snippet', type: 'video', order: 'viewCount', publishedAfter: pubAfter, maxResults: 20, q, regionCode: 'IN' });
-        const ids = (sr.items || []).map(x => x.id?.videoId).filter(Boolean);
-        (await ytVideosByIds(ids)).forEach(v => found.set(v.id, { ...v, source: 'search' }));
-      } catch (e) { addLog('Trend Reader', e.message, 'amber'); }
+  const terms = String(nicheInput || MY_NICHE_DEFAULT).split(/[,|]/).map(x => x.trim()).filter(Boolean).slice(0, 3);
+  const pj = window.SSIRO_Progress ? SSIRO_Progress.begin({ hi: 'ट्रेंड पढ़ रहा है', en: 'Reading trends' }, { step: { hi: 'अपने चैनल के आँकड़े देख रहा है', en: 'Checking your channel stats' }, to: 10 }) : null;
+  const meta = { at: Date.now(), searched: 0, cached: 0, quotaSkipped: 0, own: 0, refs: 0, comp: 0, provider: '' };
+  try {
+    const own = radarOwnSignals(); meta.own = own.top.length;
+    const found = new Map();
+    if (hasYtAccess()) {
+      pj?.step({ hi: 'YouTube पर पिछले 30 दिन के ट्रेंड खोज रहा है', en: 'Searching YouTube trends (last 30 days)' }, 10, 40);
+      const pubAfter = new Date(Date.now() - 30 * 86400000).toISOString();
+      const pid = state.oauth.accessToken ? 'oauth' : 'key:' + String(state.oauth.ytApiKey || '').trim().slice(-4);
+      for (const q of terms) {
+        const ck = q.toLowerCase(), hit = RADAR_REF_CACHE.get(ck);
+        if (hit && Date.now() - hit.at < 6 * 3600000) { hit.refs.forEach(v => found.set(v.id, v)); meta.cached++; continue; }
+        // search = 100 units + videos = 1; leave the quota for live/uploads if the day's budget is tight
+        if (window.SSIRO_Quota && !SSIRO_Quota.canSpend(101, 'manual', pid)) { meta.quotaSkipped++; continue; }
+        try {
+          const sr = await ytApiGet('search', { part: 'snippet', type: 'video', order: 'viewCount', publishedAfter: pubAfter, maxResults: 20, q, regionCode: 'IN', relevanceLanguage: 'hi' });
+          const ids = (sr.items || []).map(x => x.id?.videoId).filter(Boolean);
+          const vids = ids.length ? (await ytVideosByIds(ids)).map(v => ({ ...v, source: 'search' })) : [];
+          RADAR_REF_CACHE.set(ck, { at: Date.now(), refs: vids });
+          vids.forEach(v => found.set(v.id, v)); meta.searched++;
+        } catch (e) { addLog('Trend Reader', e.message, 'amber'); }
+      }
     }
-  }
-  (state.compVideos || []).filter(v => v.isViral && v.ageDays <= 60).forEach(v => found.set(v.id, { ...v, source: 'competitor' }));
-  const refs = [...found.values()].sort((a, b) => b.vph - a.vph).slice(0, 15);
-  const channelName = state.oauth.channelTitle || 'Sanaatan Samiksha';
-  const res = await runMasterAI({
-    taskType: 'reasoning', json: true, maxTokens: 3500,
-    systemPrompt: `You are the content strategist of the Hindi YouTube channel "${channelName}" (niche: ${terms.join(', ')}; evidence-first, respectful, research based). Return STRICT JSON ONLY:
-{"ideas":[{"ref":0,"kind":"reply|inspired|new","titleHindi":"my video title (max 70 chars, natural Hindi, no clickbait lies)","angle":"1-2 lines: my unique evidence-based angle","why":"why it can perform now"}]}
-Rules: produce 12 to 15 ideas. For each trending reference video (ref = its index) give an idea: "reply" if it makes claims worth answering with evidence, otherwise "inspired". If fewer than 12 references exist, add "new" ideas (ref = -1) from the niche. Never invent facts in titles; no communal or insulting framing.`,
-    userPrompt: `Niche: ${terms.join(', ')}\nTrending reference videos (last 30 days):\n${refs.map((v, i) => `${i}. "${v.title}" — ${v.channel}, ${fmtCount(v.views)} views, ${v.vph} views/hour, ${v.ageDays} days old`).join('\n') || '(no YouTube data available)'}`,
-    demoFallbackFn: () => '{}'
-  });
-  let ideas = [];
-  try { ideas = (extractJsonFromAI(res.text)?.ideas || []).slice(0, 15); } catch (e) {}
-  if (!ideas.length) ideas = refs.map((v, i) => ({ ref: i, kind: 'inspired', titleHindi: v.title, angle: 'इस ट्रेंड पर अपने प्रमाणों के साथ बेहतर वीडियो बनाएँ।', why: `${v.vph} views/hour` }));
-  state.radarResults = ideas.map(it => {
-    const r = refs[Number(it.ref)] || null;
-    return {
-      topic: String(it.titleHindi || r?.title || '').slice(0, 120), kind: ['reply', 'inspired', 'new'].includes(it.kind) ? it.kind : 'inspired',
-      angle: String(it.angle || ''), why: String(it.why || ''),
-      ref: r ? { id: r.id, title: r.title, channel: r.channel, views: r.views, vph: r.vph, ageDays: r.ageDays, source: r.source, desc: r.desc } : null
-    };
-  }).filter(x => x.topic);
-  state.radarQuery = terms.join(', ');
-  return { count: state.radarResults.length, refs: refs.length, provider: res.providerUsed };
+    const ownIds = new Set((state.videos || []).map(v => v.id));
+    (state.compVideos || []).filter(v => (v.isViral || v.outlier >= 1.5) && v.ageDays <= 60).forEach(v => { found.set(v.id, { ...v, source: 'competitor' }); });
+    const refs = [...found.values()].filter(v => !ownIds.has(v.id)).sort((a, b) => b.vph - a.vph).slice(0, 15);
+    meta.refs = refs.length; meta.comp = refs.filter(v => v.source === 'competitor').length;
+    if (!refs.length && !own.top.length) {
+      throw new Error(hasYtAccess() ? rdT('अभी कोई डेटा नहीं मिला — Competitors जोड़कर Scan करें या अपने वीडियो sync करें', 'No data yet — add competitors and Scan, or sync your videos')
+        : rdT('YouTube कनेक्ट करें या API key जोड़ें — ट्रेंड और चैनल के आँकड़े उसी से आते हैं', 'Connect YouTube or add an API key — trends and channel stats come from it'));
+    }
+    pj?.step({ hi: 'AI आपके niche के लिए विषय चुन रहा है', en: 'AI is picking topics for your niche' }, 40, 92);
+    const channelName = state.oauth.channelTitle || 'Sanaatan Samiksha';
+    const res = await runMasterAI({
+      taskType: 'reasoning', json: true, maxTokens: 4000,
+      systemPrompt: `You are the content strategist of the Hindi YouTube channel "${channelName}" (niche: ${terms.join(', ')}; ancient Indian history, archaeology, inscriptions; evidence-first, respectful). Use ONLY the data given. Return STRICT JSON ONLY:
+{"ideas":[{"ref":0,"own":-1,"kind":"reply|inspired|sequel|new","titleHindi":"my video title (max 70 chars, natural Hindi, honest curiosity, no clickbait lies)","angle":"1-2 lines: my unique evidence-based angle","why":"why THIS topic now, quoting the data (e.g. 'R2 को 4 दिन में 1.2 लाख views' or 'आपका O1 वीडियो चैनल औसत से 3× चला')","evidence":"which primary evidence the video should be built on (inscription / text / excavation / scholar) — say 'जाँचें' if unsure","format":"documentary|explainer|reply|short|live","score":8}]}
+Rules: 10 to 14 ideas, best first; score 1-10 = expected performance for THIS channel. ref = index of the trending reference (R#) the idea answers or builds on, else -1. own = index of my own video (O#) the idea follows up, else -1. kind: "reply" if the reference makes claims worth answering with evidence; "inspired" if it shows demand for the topic; "sequel" for a follow-up / deeper part of my own strong video; "new" only when no data row fits. Do not repeat my recent titles. Write titleHindi, angle, why and evidence in Hindi (Devanagari). Never invent facts; no communal or insulting framing.`,
+      userPrompt: [`Niche: ${terms.join(', ')}`,
+        `Trending reference videos (last 30-60 days):\n${refs.map((v, i) => `R${i}. "${v.title}" — ${v.channel}, ${fmtCount(v.views)} views, ${v.vph} views/hour, ${v.ageDays} days old${v.outlier ? `, ${v.outlier}× that channel's median` : ''} [${v.source}]`).join('\n') || '(none)'}`,
+        `My best videos (views per day; my channel median ${fmtCount(own.median)}/day):\n${own.top.map((o, i) => `O${i}. "${o.title}" — ${fmtCount(o.perDay)}/day, ${o.x}× my median, ${fmtCount(o.views)} total`).join('\n') || '(no synced videos)'}`,
+        own.recentTitles.length ? `My recent titles (do not repeat):\n${own.recentTitles.slice(0, 25).map(t => '- ' + t).join('\n')}` : ''].filter(Boolean).join('\n\n'),
+      demoFallbackFn: () => ''
+    });
+    meta.provider = res.providerUsed || '';
+    let ideas = [];
+    if (aiOk(res)) { try { ideas = (extractJsonFromAI(res.text)?.ideas || []).slice(0, 15); } catch (e) {} }
+    if (!ideas.length) {
+      meta.provider = rdT('AI उपलब्ध नहीं — सिर्फ़ डेटा से', 'AI unavailable — data only');
+      ideas = [
+        ...refs.slice(0, 8).map((v, i) => ({ ref: i, own: -1, kind: 'inspired', titleHindi: v.title, angle: rdT('इस ट्रेंड पर अपने प्रमाणों के साथ बेहतर, गहरा वीडियो बनाएँ।', 'Make a deeper, evidence-led video on this trend.'), why: `${fmtCount(v.views)} views · ${v.vph}/hr · ${v.ageDays}d`, score: Math.min(9, 5 + Math.round(Math.log10(Math.max(1, v.vph)))) })),
+        ...own.top.slice(0, 4).map((o, i) => ({ ref: -1, own: i, kind: 'sequel', titleHindi: `${o.title} — भाग 2`, angle: rdT('दर्शकों ने यह विषय पसंद किया — अगला हिस्सा नए प्रमाणों के साथ।', 'Viewers liked this — a follow-up with new evidence.'), why: rdT(`आपके चैनल औसत से ${o.x}× ज़्यादा views/दिन`, `${o.x}× your channel median views/day`), score: o.x >= 2 ? 8 : 6 }))
+      ];
+    }
+    const seen = new Set();
+    state.radarResults = ideas.map(it => {
+      const r = refs[Number(it.ref)] || null, o = own.top[Number(it.own)] || null;
+      const kind = ['reply', 'inspired', 'sequel', 'new'].includes(it.kind) ? it.kind : (o ? 'sequel' : 'inspired');
+      return {
+        topic: String(it.titleHindi || r?.title || '').trim().slice(0, 120), kind,
+        angle: String(it.angle || ''), why: String(it.why || ''), evidence: String(it.evidence || ''),
+        format: SCRIPT_FORMATS[it.format] ? it.format : (kind === 'reply' ? 'reply' : 'documentary'),
+        score: Math.max(1, Math.min(10, Math.round(Number(it.score) || 5))),
+        ref: r ? { id: r.id, title: r.title, channel: r.channel, views: r.views, vph: r.vph, ageDays: r.ageDays, source: r.source, desc: r.desc, thumb: r.thumb } : null,
+        own: o ? { id: o.id, title: o.title, perDay: o.perDay, x: o.x } : null
+      };
+    }).filter(x => x.topic && !seen.has(x.topic) && seen.add(x.topic)).sort((a, b) => b.score - a.score);
+    state.radarQuery = terms.join(', ');
+    state.radarMeta = meta;
+    pj?.done({ hi: `${state.radarResults.length} विषय तैयार`, en: `${state.radarResults.length} topics ready` });
+    return { count: state.radarResults.length, refs: refs.length, provider: meta.provider, meta };
+  } catch (e) { pj?.fail('⚠️ ' + String(e.message || e).slice(0, 90)); throw e; }
 }
 // Gemini can watch & listen to a public YouTube video directly from its URL
 async function xrayVideo(v) {
@@ -1698,7 +1748,8 @@ function renderRadarView() {
   const ideas = state.radarResults || [];
   const comps = state.competitors || [];
   const cvids = state.compVideos || [];
-  const kindBadge = { reply: ['bg-red-50 text-red-700', '↩ Reply'], inspired: ['bg-emerald-50 text-emerald-700', '✨ Inspired'], new: ['bg-sky-50 text-sky-700', '🆕 New'] };
+  const kindBadge = { reply: ['bg-red-50 text-red-700', rdT('↩ जवाब', '↩ Reply')], inspired: ['bg-emerald-50 text-emerald-700', rdT('✨ ट्रेंड से प्रेरित', '✨ Inspired')], sequel: ['bg-violet-50 text-violet-700', rdT('🔁 आपके हिट का अगला भाग', '🔁 Sequel to your hit')], new: ['bg-sky-50 text-sky-700', rdT('🆕 नया', '🆕 New')] };
+  const rm = state.radarMeta || null;
   return `
     ${moduleHeader('radar')}
     ${!hasYtAccess() ? `<div class="bento-card p-3 text-xs text-amber-800 bg-amber-50 border border-amber-200">⚠️ Connect YouTube or add an API key for live data.</div>` : ''}
@@ -1761,27 +1812,45 @@ function renderRadarView() {
       </div>` : `<div class="px-1 text-[11px] text-muted">${comps.length ? 'Tap Scan.' : 'Add channels'}</div>`}
 
     <div class="bento-card p-5 space-y-4">
-      <h2 class="text-sm font-bold text-ink">📈 Trend Reader</h2>
-      <div class="flex flex-col sm:flex-row gap-2">
-        <input id="radarNicheInput" type="text" placeholder="${escapeHtml(MY_NICHE_DEFAULT)} (comma separated)" value="${escapeHtml(state.radarQuery || '')}" class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs" />
-        <button id="runRadarBtn" class="px-4 py-2.5 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 shrink-0">Scan Trends</button>
+      <div class="space-y-1">
+        <h2 class="text-sm font-bold text-ink">📈 ${rdT('Trend Reader — अगले वीडियो के विषय', 'Trend Reader — next video topics')}</h2>
+        <div class="text-[10px] text-muted leading-relaxed">${rdT('आपके अपने वीडियो के आँकड़े, Competitors के वायरल वीडियो और YouTube पर पिछले 30 दिन के ट्रेंड देखकर AI आपके niche के विषय सुझाता है — हर विषय के साथ "क्यों अभी" का कारण।', 'AI suggests topics for your niche from your own video stats, competitors\' viral videos and last-30-day YouTube trends — each with a "why now" reason.')}</div>
       </div>
-      ${ideas.length ? '' : `<div class="text-[11px] text-muted">No trend ideas yet.</div>`}
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input id="radarNicheInput" type="text" placeholder="${escapeHtml(MY_NICHE_DEFAULT)} (${rdT('कॉमा से अलग, अधिकतम 3', 'comma separated, max 3')})" value="${escapeHtml(state.radarQuery || '')}" class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs" />
+        <button id="runRadarBtn" class="px-4 py-2.5 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 shrink-0">${rdT('ट्रेंड स्कैन करें', 'Scan trends')}</button>
+      </div>
+      ${rm ? `<div class="flex flex-wrap gap-1.5 text-[10px]">
+        <span class="px-2 py-0.5 rounded-md bg-[#F7F6F2] border border-warmborder text-muted">🕒 ${escapeHtml(new Date(rm.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</span>
+        <span class="px-2 py-0.5 rounded-md bg-[#F7F6F2] border border-warmborder text-muted">📊 ${rdT('ट्रेंड वीडियो', 'Trend videos')}: ${rm.refs}${rm.comp ? ` (${rdT('competitor', 'competitor')} ${rm.comp})` : ''}</span>
+        <span class="px-2 py-0.5 rounded-md bg-[#F7F6F2] border border-warmborder text-muted">🏆 ${rdT('मेरे टॉप वीडियो', 'My top videos')}: ${rm.own}</span>
+        ${rm.cached ? `<span class="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700">♻ ${rdT('कैश से, 0 quota', 'from cache, 0 quota')}</span>` : ''}
+        ${rm.quotaSkipped ? `<span class="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800">⚠ ${rdT('YouTube quota बचाने के लिए खोज छोड़ी', 'search skipped to save YouTube quota')}</span>` : ''}
+        ${rm.provider ? `<span class="px-2 py-0.5 rounded-md bg-[#F7F6F2] border border-warmborder text-muted">🤖 ${escapeHtml(rm.provider)}</span>` : ''}
+      </div>` : ''}
+      ${ideas.length ? '' : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-center text-[11px] text-muted leading-relaxed">${rdT('अभी कोई विषय नहीं। "ट्रेंड स्कैन करें" दबाएँ। बेहतर नतीजों के लिए ऊपर 3-5 Competitors जोड़कर एक बार "Scan" कर लें।', 'No topics yet. Press "Scan trends". For better results add 3-5 competitors above and press Scan once.')}</div>`}
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         ${ideas.map((it, i) => {
           const kb = kindBadge[it.kind] || kindBadge.inspired;
+          const sc = Number(it.score) || 0;
           return `
           <div class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-col justify-between gap-3">
             <div class="space-y-2">
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${kb[0]}">${kb[1]}</span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${kb[0]}">${kb[1]}</span>
+                ${sc ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${sc >= 8 ? 'bg-crimson text-white' : sc >= 6 ? 'bg-amber-100 text-amber-800' : 'bg-white border border-warmborder text-muted'}">⭐ ${sc}/10</span>` : ''}
+                ${it.format && SCRIPT_FORMATS[it.format] ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-warmborder text-muted">${escapeHtml(SCRIPT_FORMATS[it.format].label.split(' (')[0])}</span>` : ''}
+              </div>
               <div class="text-xs font-bold text-ink leading-snug">${escapeHtml(it.topic || '')}</div>
               ${it.angle ? `<p class="text-[11px] text-ink/80">${escapeHtml(it.angle)}</p>` : ''}
+              ${it.why ? `<p class="text-[10px] text-emerald-700"><b>${rdT('क्यों यह विषय', 'Why this topic')}:</b> ${escapeHtml(it.why)}</p>` : ''}
+              ${it.evidence ? `<p class="text-[10px] text-sky-700"><b>${rdT('प्रमाण', 'Evidence')}:</b> ${escapeHtml(it.evidence)}</p>` : ''}
               ${it.ref ? `<a href="https://www.youtube.com/watch?v=${escapeHtml(it.ref.id)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-muted hover:underline">↗ "${escapeHtml(String(it.ref.title || '').slice(0, 70))}" — ${escapeHtml(it.ref.channel || '')} • ${fmtCount(it.ref.views)} views · ${it.ref.vph}/hr</a>` : ''}
-              ${it.why ? `<p class="text-[10px] text-emerald-700">${escapeHtml(it.why)}</p>` : ''}
+              ${it.own ? `<a href="https://www.youtube.com/watch?v=${escapeHtml(it.own.id)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-muted hover:underline">🏆 ${rdT('आपका वीडियो', 'Your video')}: "${escapeHtml(String(it.own.title || '').slice(0, 60))}" • ${fmtCount(it.own.perDay)}/${rdT('दिन', 'day')}${it.own.x ? ` · ${it.own.x}×` : ''}</a>` : ''}
             </div>
             <div class="flex gap-1.5">
-              <button data-idea-script="${i}" class="idea-script-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white">📝 Blueprint</button>
-              <button data-pl-act="ib-save" data-i="${i}" class="px-2 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-ink">💡 Save</button>
+              <button data-idea-script="${i}" class="idea-script-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white">📝 ${rdT('स्क्रिप्ट', 'Script')}</button>
+              <button data-pl-act="ib-save" data-i="${i}" title="${rdT('Idea Bank में सेव करें (वहाँ से Planner में भेजें)', 'Save to Idea Bank (send to Planner from there)')}" class="px-2 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-ink">💡 ${rdT('सेव', 'Save')}</button>
               ${it.ref ? `<button data-xray-vid="${escapeHtml(it.ref.id)}" class="xray-btn px-2 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-ink">🔍 X-Ray</button>` : ''}
             </div>
           </div>`;
@@ -1793,15 +1862,86 @@ function renderRadarView() {
 }
 
 // ============================================================================
-// VIEW 7: SCRIPT BLUEPRINT ARCHITECT (guides + master prompt; the writing happens in Claude / ChatGPT / Gemini)
+// VIEW 7: SCRIPT ARCHITECT (in-app timestamped structure via the AI router + optional master prompt)
 // ============================================================================
 const SCRIPT_FORMATS = {
-  documentary: { label: 'Documentary (8–12 min)', min: 10 },
+  documentary: { label: 'Documentary (8–12 मिनट)', min: 10 },
   explainer: { label: 'Explainer (6-8 मिनट)', min: 7 },
   reply: { label: 'Reply / खंडन वीडियो', min: 10 },
   short: { label: 'YouTube Short (60 सेकंड)', min: 1 },
-  podcast: { label: 'Podcast / बातचीत', min: 15 }
+  podcast: { label: 'Podcast / बातचीत', min: 15 },
+  live: { label: 'Live / क्लास (रूपरेखा)', min: 45 }
 };
+const BP_UI = { tab: 'outline' };
+const bpT = (hi, en) => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? en : hi;
+const bpTok = (t) => (String(t || '').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || []).filter(w => w.length >= 3);
+// Vault evidence (Research → Evidence Vault) that fits this topic; used by the AI and shown to the user
+function bpVaultEvidence(bp, limit = 8) {
+  if (typeof rsMatch !== 'function') return [];
+  const q = `${bp.topic || ''} ${bp.angle || ''} ${bp.refTitle || ''}`;
+  try { return rsMatch(q, limit, 1); } catch (e) { return []; }
+}
+// Own videos on the same topic (for end-screen / "पिछला वीडियो" cues), from synced data — no API call
+function bpRelatedOwnVideos(topic, limit = 3) {
+  const q = new Set(bpTok(topic)); if (!q.size) return [];
+  return (state.videos || []).filter(v => v && v.title).map(v => ({ v, s: bpTok(v.title).filter(w => q.has(w)).length }))
+    .filter(x => x.s >= 2).sort((a, b) => b.s - a.s || (b.v.views || 0) - (a.v.views || 0)).slice(0, limit).map(x => x.v);
+}
+// Fix timestamps so they always add up to the target length: hook first, CTA last, sections share the middle
+// (keeping the AI's relative section lengths when they make sense).
+function bpNormalizeGuide(g, minutes) {
+  const total = Math.max(30, Math.round((Number(minutes) || 10) * 60));
+  const isShort = total <= 90;
+  const hookEnd = isShort ? 5 : 30;
+  const ctaLen = isShort ? 5 : Math.min(45, Math.max(20, Math.round(total * 0.05)));
+  let secs = Array.isArray(g.sections) && g.sections.length ? g.sections
+    : (Array.isArray(g.beats) ? g.beats.map(b => ({ title: b.title, points: [b.whatToSay].filter(Boolean), evidence: b.evidenceToShow ? [{ cite: '', show: b.evidenceToShow }] : [] })) : []);
+  secs = secs.filter(s => s && (s.title || (s.points || []).length)).slice(0, 12);
+  const avail = Math.max(secs.length * 5, total - hookEnd - ctaLen);
+  const w = secs.map(s => { const a = tsToSec(s.start), b = tsToSec(s.end); return (isFinite(a) && isFinite(b) && b > a) ? b - a : 0; });
+  const okW = secs.length && w.every(x => x > 0);
+  const sum = okW ? w.reduce((a, b) => a + b, 0) : (secs.length || 1);
+  let t = hookEnd;
+  secs.forEach((s, i) => {
+    const st = Math.round(t); t += avail * (okW ? w[i] : 1) / sum;
+    s.start = secToTs(st); s.end = secToTs(Math.round(t));
+    s.points = (Array.isArray(s.points) ? s.points : [s.points]).map(x => String(x || '').trim()).filter(Boolean);
+    s.evidence = (Array.isArray(s.evidence) ? s.evidence : []).filter(e => e && (e.cite || e.show));
+  });
+  g.sections = secs;
+  g.hookWindow = `0:00–${secToTs(hookEnd)}`;
+  g.ctaWindow = `${secToTs(hookEnd + avail)}–${secToTs(hookEnd + avail + ctaLen)}`;
+  g.totalLen = secToTs(hookEnd + avail + ctaLen);
+  return g;
+}
+// The structure as plain text — this is what the user edits, copies, saves and fact-checks
+function bpGuideToText(bp) {
+  const g = bp.guide || {}, L = [];
+  const isShort = (Number(bp.minutes) || 10) <= 1.5;
+  L.push(`📜 ${bp.topic || ''}`);
+  L.push(`फ़ॉर्मेट: ${(SCRIPT_FORMATS[bp.format] || SCRIPT_FORMATS.documentary).label} · कुल लगभग ${g.totalLen || (bp.minutes || 10) + ':00'}`);
+  if ((g.titleOptions || []).length) L.push('', 'टाइटल विकल्प:', ...g.titleOptions.map((x, i) => `${i + 1}. ${x}`));
+  if (g.coreQuestion) L.push('', `मुख्य सवाल: ${g.coreQuestion}`);
+  if (g.audiencePromise) L.push(`दर्शक को क्या मिलेगा: ${g.audiencePromise}`);
+  L.push('', `[${g.hookWindow || '0:00–0:30'}] हुक (पहले ${isShort ? '5' : '30'} सेकंड)`);
+  if (g.hook30) L.push(g.hook30);
+  if (g.hookVisual) L.push(`🎬 स्क्रीन पर: ${g.hookVisual}`);
+  (g.sections || []).forEach((s, i) => {
+    L.push('', `[${s.start}–${s.end}] ${i + 1}. ${s.title || ''}`);
+    (s.points || []).forEach(p => L.push(`• ${p}`));
+    (s.evidence || []).forEach(e => L.push(`📌 प्रमाण: ${e.cite || '—'}${e.show ? ` → दिखाएँ: ${e.show}` : ''}${e.vault ? ' (मेरे Vault से)' : e.cite ? ' [जाँचें]' : ''}`));
+    if (s.broll) L.push(`🎞 B-roll: ${s.broll}`);
+    if (s.onScreenText) L.push(`🔤 स्क्रीन टेक्स्ट: ${s.onScreenText}`);
+    if (s.patternInterrupt) L.push(`⚡ पैटर्न इंटरप्ट: ${s.patternInterrupt}`);
+  });
+  L.push('', `[${g.ctaWindow || ''}] अंत / CTA`);
+  if (g.cta) L.push(g.cta);
+  if ((g.endScreen || []).length) L.push(`▶ एंड-स्क्रीन: ${g.endScreen.join(' | ')}`);
+  if ((g.mustCite || []).length) L.push('', 'ज़रूर उद्धृत करें:', ...g.mustCite.map(x => `- ${x}`));
+  if ((g.avoid || []).length) L.push('', 'इनसे बचें:', ...g.avoid.map(x => `- ${x}`));
+  if ((g.proofChecklist || []).length) L.push('', 'रिकॉर्डिंग से पहले जुटाएँ (प्रूफ़ चेकलिस्ट):', ...g.proofChecklist.map(x => `☐ ${x}`));
+  return L.join('\n');
+}
 function buildScriptMasterPrompt(bp) {
   const fmt = SCRIPT_FORMATS[bp.format] || SCRIPT_FORMATS.documentary;
   const mins = Number(bp.minutes) || fmt.min;
@@ -1810,6 +1950,7 @@ function buildScriptMasterPrompt(bp) {
   const x = bp.refVideoId ? state.videoXray?.[bp.refVideoId] : null;
   const channelName = state.oauth.channelTitle || 'Sanaatan Samiksha';
   const lang = bp.lang || 'Hindi (Devanagari)';
+  const vault = bpVaultEvidence(bp, 8);
   const parts = [];
   parts.push(`You are my scriptwriter AND video edit planner for my ${lang} YouTube channel "${channelName}" (ancient Indian history, archaeology, inscriptions — evidence first, calm and respectful tone).
 Write everything now in one reply. Do not ask me questions first.`);
@@ -1817,21 +1958,20 @@ Write everything now in one reply. Do not ask me questions first.`);
 Topic / working title: ${bp.topic}
 Format: ${fmt.label} — target about ${mins} minute(s) ≈ ${words} spoken words (140 words per minute).
 ${bp.angle ? `My angle / stance: ${bp.angle}` : ''}
-${bp.notes ? `My research notes & evidence (use these, they are my sources):\n${bp.notes}` : ''}`.trim());
+${bp.notes ? `My research notes & evidence (use these, they are my sources):\n${bp.notes}` : ''}
+${vault.length ? `My Evidence Vault entries on this topic (verified by me — cite these first):\n${vault.map(e => '- ' + rsCite(e)).join('\n')}` : ''}`.replace(/\n{2,}/g, '\n').trim());
   if (bp.refTitle) {
     parts.push(`=== REPLY CONTEXT ===
 This video answers / is inspired by: "${bp.refTitle}" (${bp.refChannel || 'another channel'}).
 ${x?.issues?.length ? `Points to answer (verify each before using):\n${x.issues.map(it => `- ${it.time || ''} ${it.detailHindi || ''} (check: ${it.checkWith || 'primary source'})`).join('\n')}` : ''}
 Answer the claims with evidence. Never insult or mock the other creator; name the claim, not the person's character.`);
   }
-  if (g) {
+  if (g && (g.sections || []).length) {
+    parts.push(`=== STRUCTURE TO FOLLOW (keep these timestamps) ===\n${bp.outlineText && bp.outlineTopic === bp.topic ? bp.outlineText : bpGuideToText(bp)}`);
+  } else if (g && (g.beats || []).length) {
     parts.push(`=== BLUEPRINT TO FOLLOW ===
 Core question: ${g.coreQuestion || ''}
-Promise to the viewer: ${g.audiencePromise || ''}
-Hook options (pick the strongest or improve): ${(g.hookOptions || []).map((h, i) => `\n${i + 1}. ${h}`).join('')}
-Story beats:${(g.beats || []).map((b, i) => `\n${i + 1}. ${b.title || ''} — say: ${b.whatToSay || ''} | show: ${b.evidenceToShow || ''} | feeling: ${b.emotion || ''}`).join('')}
-Sources to cite: ${(g.mustCite || []).join('; ')}
-Avoid: ${(g.avoid || []).join('; ')}
+Story beats:${g.beats.map((b, i) => `\n${i + 1}. ${b.title || ''} — say: ${b.whatToSay || ''} | show: ${b.evidenceToShow || ''}`).join('')}
 Ending / CTA idea: ${g.ctaIdea || ''}`);
   }
   parts.push(`=== WRITING RULES (human, not AI) ===
@@ -1841,8 +1981,8 @@ Ending / CTA idea: ${g.ctaIdea || ''}`);
 - Banned clichés: "आज हम जानेंगे", "गहन विश्लेषण", "99% लोग नहीं जानते", "चौंकाने वाला सच", "अंत तक देखें".
 - Tone: confident, fair, respectful to every community and faith; present opposing views honestly before answering them.`);
   parts.push(`=== FACT RULES ===
-- Use only facts from my notes or well-established scholarship. Never invent quotes, dates, numbers, inscriptions or book names.
-- After each factual sentence add the source in brackets: [स्रोत: book/author/page, inscription, report]. If the source is not from my notes, write it as [स्रोत: ... — जाँचें] so I verify it before recording.
+- Use only facts from my notes, my Vault entries or well-established scholarship. Never invent quotes, dates, numbers, inscriptions or book names.
+- After each factual sentence add the source in brackets: [स्रोत: book/author/page, inscription, report]. If the source is not from my notes/Vault, write it as [स्रोत: ... — जाँचें] so I verify it before recording.
 - If you are not sure, write [VERIFY: what to check] instead of guessing.`);
   parts.push(`=== DELIVER IN 4 PARTS ===
 PART A — RECORDING SCRIPT (धारा-प्रवाह): the continuous narration exactly as I will speak it, in paragraphs, no scene labels. Mark natural pauses with "…". About ${words} words.
@@ -1857,51 +1997,243 @@ PART C — EDITOR JSON: the same scenes as a JSON array in one code block:
 PART D — PROOF CHECKLIST: every screenshot / document / map I must collect before editing, with where to find it.`);
   return parts.join('\n\n');
 }
+// Builds the script structure in the app via the shared AI router
+async function bpGenerateGuide(bp) {
+  const fmt = SCRIPT_FORMATS[bp.format] || SCRIPT_FORMATS.documentary;
+  const mins = Number(bp.minutes) || fmt.min;
+  const isShort = mins <= 1.5;
+  const nSec = isShort ? '3 to 4' : mins <= 8 ? '4 to 6' : mins <= 20 ? '6 to 9' : '8 to 12';
+  const x = bp.refVideoId ? state.videoXray?.[bp.refVideoId] : null;
+  const vault = bpVaultEvidence(bp, 10);
+  const own = bpRelatedOwnVideos(`${bp.topic} ${bp.angle || ''}`);
+  const channelName = state.oauth.channelTitle || 'Sanaatan Samiksha';
+  const lang = bp.lang || 'Hindi (Devanagari)';
+  const res = await runMasterAI({
+    taskType: 'reasoning', json: true, maxTokens: 4500,
+    progressLabel: { hi: 'स्क्रिप्ट का ढाँचा बना रहा है', en: 'Building the script structure' },
+    systemPrompt: `You are the senior story editor of the ${lang} YouTube channel "${channelName}" (ancient Indian history, archaeology, inscriptions; evidence first; calm, respectful). Plan a video the creator will record. All spoken text in ${lang === 'English' ? 'simple English' : lang === 'Hinglish' ? 'natural Hinglish (Roman Hindi)' : 'simple spoken Hindi in Devanagari'}.
+Return STRICT JSON only:
+{"titleOptions":["3 honest, curiosity-driven titles, max 70 chars"],"coreQuestion":"the one question the video answers","audiencePromise":"what the viewer gains by the end","hook30":"the exact spoken hook for the first ${isShort ? '5' : '30'} seconds (${isShort ? '15-20' : '60-80'} words): a sharp question or surprising fact, why it matters, what they will see. No greetings, no 'आज हम जानेंगे'","hookVisual":"what is on screen during the hook","sections":[{"title":"short section title","start":"mm:ss","end":"mm:ss","points":["2-4 talking points: what to say, in plain spoken language"],"evidence":[{"cite":"V3 for a Vault entry, else a well-known primary source (inscription / text with chapter / excavation report / scholar)","show":"what to show on screen: page screenshot, inscription photo, map, site photo"}],"broll":"B-roll: stock search term or AI image prompt","onScreenText":"max 5 words","patternInterrupt":"re-hook at the end of this section: a question, contrast or visual switch that keeps viewers watching"}],"cta":"natural spoken ending + one clear call to action","endScreen":["which of my own videos to link at the end, by exact title, if any fit"],"mustCite":["key sources for this video"],"avoid":["clichés, unverified claims or sensitive framings to avoid"],"proofChecklist":["each screenshot / document / map to collect before recording"]}
+Rules: ${nSec} sections whose timestamps fit ${mins} minute(s) after the hook; every factual point gets an evidence item; cite the creator's Vault entries by id (V1, V2…) wherever they fit and never invent page numbers, quotes, dates or inscriptions; banned clichés: "आज हम जानेंगे", "गहन विश्लेषण", "99% लोग नहीं जानते", "चौंकाने वाला सच", "अंत तक देखें"; respectful to every community and faith; in a reply, answer claims, never the person.`,
+    userPrompt: [`Topic: ${bp.topic}`, `Format: ${fmt.label}, about ${mins} minute(s)`, `Angle: ${bp.angle || '-'}`,
+      bp.notes ? `My notes / sources:\n${bp.notes.slice(0, 4000)}` : '',
+      `My Evidence Vault (verified by me):\n${vault.length ? vault.map((e, i) => `V${i + 1}. ${e.title} — ${e.source}${e.ref ? ', ' + e.ref : ''}`).join('\n') : '(nothing on this topic yet)'}`,
+      own.length ? `My own related videos:\n${own.map(v => `- ${v.title}`).join('\n')}` : '',
+      bp.refTitle ? `This video replies to / is inspired by: "${bp.refTitle}" (${bp.refChannel || ''})` : '',
+      x?.issues?.length ? `Its weak points (verify before using): ${x.issues.map(i => `${i.time || ''} ${i.detailHindi || ''}`).join(' | ')}` : ''].filter(Boolean).join('\n\n'),
+    demoFallbackFn: () => ''
+  });
+  if (!aiOk(res)) return { ok: false, err: bpT('AI अभी उपलब्ध नहीं — 24/7 Kit में AI key देखें। नीचे Master Prompt तैयार है।', 'AI unavailable — check the AI key in 24/7 Kit. The Master Prompt below is ready.') };
+  let j = null; try { j = extractJsonFromAI(res.text); } catch (e) {}
+  if (!j || !((Array.isArray(j.sections) && j.sections.length) || (Array.isArray(j.beats) && j.beats.length))) {
+    return { ok: false, raw: String(res.text || '').trim(), provider: res.providerUsed, err: bpT('AI का जवाब ढाँचे में नहीं आया — उसका टेक्स्ट एडिटर में रख दिया है, या फिर से बनाएँ।', 'The AI reply was not structured — its text is in the editor; or build again.') };
+  }
+  // "V3" → the real Vault citation, so the saved text stands on its own
+  (j.sections || []).forEach(s => (Array.isArray(s.evidence) ? s.evidence : []).forEach(e => {
+    const m = String(e.cite || '').match(/^\s*V\s*(\d+)\b/i), hit = m ? vault[Number(m[1]) - 1] : null;
+    if (hit) { e.cite = rsCite(hit); e.vault = true; } else if (m) e.cite = '';
+  }));
+  ['titleOptions', 'mustCite', 'avoid', 'proofChecklist', 'endScreen'].forEach(k => { j[k] = (Array.isArray(j[k]) ? j[k] : []).map(v => String(v || '').trim()).filter(Boolean).slice(0, 12); });
+  return { ok: true, guide: bpNormalizeGuide(j, mins), provider: res.providerUsed, vaultUsed: vault.length };
+}
 
+function bpVaultBoxHtml(topic, vault) {
+  return `
+        <div class="text-[11px] font-bold text-ink">🗄 ${bpT('Vault से मिलते प्रमाण', 'Matching Vault evidence')} · ${vault.length}</div>
+        ${vault.length ? vault.map(e => `<div class="text-[10px] text-ink/80 leading-snug">📌 ${escapeHtml(e.title)} — <b>${escapeHtml(e.source)}</b>${e.ref ? ', ' + escapeHtml(e.ref) : ''}</div>`).join('') + `<div class="text-[10px] text-muted">${bpT('ये ढाँचा बनाते समय AI को अपने-आप भेजे जाते हैं।', 'These are sent to the AI automatically.')}</div>`
+          : `<div class="text-[10px] text-muted leading-relaxed">${topic ? bpT('इस विषय पर Vault में कोई प्रमाण नहीं मिला। Research → प्रमाण Vault में प्रमाण जोड़ें — तब ढाँचे में आपके अपने स्रोत लगेंगे।', 'No Vault evidence for this topic. Add some in Research → Vault so your own sources get cited.') : bpT('विषय लिखते ही आपके Evidence Vault से मिलते प्रमाण यहाँ दिखेंगे।', 'Matching evidence from your Vault appears here once you type a topic.')}</div>`}`;
+}
 function renderScriptView() {
   const bp = state.scriptBp || {};
   const topic = bp.topic || state.scriptTopic || '';
   const g = bp.guide || null;
   const prompt = topic ? buildScriptMasterPrompt({ ...bp, topic }) : '';
+  const vault = topic ? bpVaultEvidence({ ...bp, topic }, 8) : [];
+  const saved = Array.isArray(bp.saved) ? bp.saved : [];
+  const outline = String(bp.outlineText || '');
   const fmtOpts = Object.entries(SCRIPT_FORMATS).map(([k, f]) => `<option value="${k}" ${(bp.format || 'documentary') === k ? 'selected' : ''}>${f.label}</option>`).join('');
   const langOpts = ['Hindi (Devanagari)', 'Hinglish', 'English'].map(l => `<option ${(bp.lang || 'Hindi (Devanagari)') === l ? 'selected' : ''}>${l}</option>`).join('');
   const lbl = (t) => `<label class="text-[11px] font-bold text-muted uppercase tracking-wide block mb-1">${t}</label>`;
+  const chip = 'px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-ink';
+  const hasSections = g && (g.sections || []).length;
+  const structured = hasSections ? `
+    <div class="space-y-2.5 text-xs">
+      ${(g.titleOptions || []).length ? `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-[10px] font-bold text-muted mb-1">${bpT('टाइटल विकल्प', 'TITLE OPTIONS')}</div>${g.titleOptions.map((t, i) => `<div class="text-[11px] font-semibold text-ink">${i + 1}. ${escapeHtml(t)}</div>`).join('')}</div>` : ''}
+      ${g.coreQuestion ? `<div><b>${bpT('मुख्य सवाल', 'Core question')}:</b> ${escapeHtml(g.coreQuestion)}</div>` : ''}
+      <div class="p-3 rounded-xl border-2 border-crimson/40 bg-red-50/40 space-y-1">
+        <div class="flex items-center gap-2"><span class="px-1.5 py-0.5 rounded-md bg-crimson text-white text-[10px] font-bold">${escapeHtml(g.hookWindow || '0:00–0:30')}</span><b>🎣 ${bpT('हुक', 'Hook')}</b></div>
+        <div class="text-[12px] text-ink leading-relaxed">${escapeHtml(g.hook30 || '')}</div>
+        ${g.hookVisual ? `<div class="text-[10px] text-muted">🎬 ${escapeHtml(g.hookVisual)}</div>` : ''}
+      </div>
+      ${g.sections.map((s, i) => `<div class="p-3 rounded-xl border border-warmborder bg-white space-y-1">
+        <div class="flex items-center gap-2"><span class="px-1.5 py-0.5 rounded-md bg-ink text-white text-[10px] font-bold shrink-0">${escapeHtml(s.start)}–${escapeHtml(s.end)}</span><b class="text-ink">${i + 1}. ${escapeHtml(s.title || '')}</b></div>
+        ${(s.points || []).length ? `<ul class="list-disc pl-5 text-[11px] text-ink/90 space-y-0.5">${s.points.map(p => `<li>${escapeHtml(p)}</li>`).join('')}</ul>` : ''}
+        ${(s.evidence || []).map(e => `<div class="text-[10px] ${e.vault ? 'text-emerald-700' : 'text-sky-700'}">📌 ${escapeHtml(e.cite || '—')}${e.show ? ` <span class="text-muted">→ ${escapeHtml(e.show)}</span>` : ''}${e.vault ? ` <b>· Vault</b>` : e.cite ? ` <b>· ${bpT('जाँचें', 'verify')}</b>` : ''}</div>`).join('')}
+        ${s.broll ? `<div class="text-[10px] text-muted">🎞 ${escapeHtml(s.broll)}</div>` : ''}
+        ${s.onScreenText ? `<div class="text-[10px] text-muted">🔤 ${escapeHtml(s.onScreenText)}</div>` : ''}
+        ${s.patternInterrupt ? `<div class="text-[10px] font-semibold text-amber-700">⚡ ${escapeHtml(s.patternInterrupt)}</div>` : ''}
+      </div>`).join('')}
+      <div class="p-3 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-1">
+        <div class="flex items-center gap-2"><span class="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold">${escapeHtml(g.ctaWindow || '')}</span><b>📣 ${bpT('अंत / CTA', 'Ending / CTA')}</b></div>
+        <div class="text-[11px] text-ink">${escapeHtml(g.cta || '')}</div>
+        ${(g.endScreen || []).length ? `<div class="text-[10px] text-muted">▶ ${escapeHtml(g.endScreen.join(' | '))}</div>` : ''}
+      </div>
+      ${(g.proofChecklist || []).length ? `<div><b>☐ ${bpT('प्रूफ़ चेकलिस्ट', 'Proof checklist')}</b><ul class="list-disc pl-5 text-[11px]">${g.proofChecklist.map(p => `<li>${escapeHtml(p)}</li>`).join('')}</ul></div>` : ''}
+      ${(g.avoid || []).length ? `<div class="text-[11px]"><b>${bpT('इनसे बचें', 'Avoid')}:</b> ${escapeHtml(g.avoid.join('; '))}</div>` : ''}
+    </div>` : (g && (g.beats || []).length ? `<div class="text-xs space-y-1"><b>Beats</b><ol class="list-decimal pl-5 space-y-1">${g.beats.map(b => `<li><b>${escapeHtml(b.title || '')}</b> — ${escapeHtml(b.whatToSay || '')}</li>`).join('')}</ol><div class="text-[10px] text-muted">${bpT('यह पुराना ब्लूप्रिंट है — नया टाइमस्टैम्प वाला ढाँचा बनाने के लिए फिर से बनाएँ दबाएँ।', 'Old blueprint — build again for the timestamped structure.')}</div></div>` : '');
   return `
     ${moduleHeader('script')}
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <div class="lg:col-span-5 bento-card p-5 space-y-3">
-        <div>${lbl('Topic')}<input id="bpTopicIn" type="text" value="${escapeHtml(topic)}" placeholder="Ask anything…" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" /></div>
+      <div class="lg:col-span-5 space-y-4">
+      <div class="bento-card p-5 space-y-3">
+        <div>${lbl(bpT('विषय', 'Topic'))}<input id="bpTopicIn" type="text" value="${escapeHtml(topic)}" placeholder="${bpT('जैसे: अशोक के शिलालेखों में "देवानंपिय" कौन?', 'e.g. Who is "Devanampiya" in Ashoka\'s edicts?')}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" /></div>
         ${bp.refTitle ? `<div class="flex items-center gap-2 p-2 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-800"><span class="truncate flex-1">↩ ${escapeHtml(bp.refTitle)}${state.videoXray?.[bp.refVideoId] ? ' · X-Ray' : ''}</span><button id="bpClearRefBtn" class="font-bold shrink-0">✕</button></div>` : ''}
         <div class="grid grid-cols-3 gap-2">
-          <div class="col-span-2">${lbl('Format')}<select id="bpFormatSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${fmtOpts}</select></div>
-          <div>${lbl('Minutes')}<input id="bpMinutesIn" type="number" min="1" max="60" value="${escapeHtml(String(bp.minutes || (SCRIPT_FORMATS[bp.format || 'documentary'] || {}).min || 10))}" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs" /></div>
+          <div class="col-span-2">${lbl(bpT('फ़ॉर्मेट', 'Format'))}<select id="bpFormatSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${fmtOpts}</select></div>
+          <div>${lbl(bpT('मिनट', 'Minutes'))}<input id="bpMinutesIn" type="number" min="1" max="120" value="${escapeHtml(String(bp.minutes || (SCRIPT_FORMATS[bp.format || 'documentary'] || {}).min || 10))}" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs" /></div>
         </div>
-        <div>${lbl('Language')}<select id="bpLangSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${langOpts}</select></div>
-        <div>${lbl('Angle')}<textarea id="bpAngleIn" rows="2" placeholder="Optional" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(bp.angle || '')}</textarea></div>
-        <div>${lbl('Sources & Notes')}<textarea id="bpNotesIn" rows="4" placeholder="Optional — book, page, inscription, report" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(bp.notes || '')}</textarea></div>
-        <button id="bpGuideBtn" class="w-full py-2.5 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white">🧭 Build Blueprint</button>
-        ${infoToggle('ऐप ख़ुद स्क्रिप्ट नहीं लिखता। Blueprint ढाँचा बताता है; Master Prompt को Claude / ChatGPT / Gemini में भेजने पर वहाँ recording script, scene-by-scene edit plan, Editor JSON और proof checklist बनेगी।', 'How it works')}
+        <div>${lbl(bpT('भाषा', 'Language'))}<select id="bpLangSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${langOpts}</select></div>
+        <div>${lbl(bpT('मेरा दृष्टिकोण', 'Angle'))}<textarea id="bpAngleIn" rows="2" placeholder="${bpT('वैकल्पिक — आप क्या साबित/स्पष्ट करना चाहते हैं', 'Optional — what you want to prove/clarify')}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(bp.angle || '')}</textarea></div>
+        <div>${lbl(bpT('स्रोत और नोट्स', 'Sources & Notes'))}<textarea id="bpNotesIn" rows="4" placeholder="${bpT('वैकल्पिक — ग्रंथ, पृष्ठ, शिलालेख, रिपोर्ट', 'Optional — book, page, inscription, report')}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(bp.notes || '')}</textarea></div>
+        <button id="bpGuideBtn" class="w-full py-2.5 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white">🧭 ${g ? bpT('ढाँचा फिर से बनाएँ', 'Rebuild structure') : bpT('स्क्रिप्ट ढाँचा बनाएँ', 'Build script structure')}</button>
+        ${bp.guideErr ? `<div class="text-[11px] p-2 rounded-xl bg-red-50 text-crimson">⚠️ ${escapeHtml(bp.guideErr)}</div>` : ''}
+        ${infoToggle(bpT('ऐप 30 सेकंड का हुक, टाइमस्टैम्प वाले सेक्शन, हर बिंदु पर प्रमाण (आपके Evidence Vault से), B-roll, पैटर्न इंटरप्ट और CTA बनाता है। टेक्स्ट को एडिट, कॉपी और सेव कर सकते हैं। शब्दशः पूरी स्क्रिप्ट चाहिए तो नीचे का Master Prompt Claude / ChatGPT / Gemini में भेजें।', 'The app builds a 30-sec hook, timestamped sections, evidence for each point (from your Evidence Vault), B-roll, pattern interrupts and a CTA. Edit, copy and save the text. For a word-by-word script, send the Master Prompt below to Claude / ChatGPT / Gemini.'), bpT('कैसे काम करता है', 'How it works'))}
+      </div>
+      <div id="bpVaultBox" class="bento-card p-4 space-y-1.5">${bpVaultBoxHtml(topic, vault)}</div>
+      ${saved.length ? `<div class="bento-card p-4 space-y-1.5">
+        <div class="text-[11px] font-bold text-ink">💾 ${bpT('सेव किए ढाँचे', 'Saved structures')} · ${saved.length}</div>
+        ${saved.map(s => `<div class="flex items-center gap-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+          <div class="flex-1 min-w-0"><div class="text-[11px] font-semibold text-ink truncate">${escapeHtml(s.topic || '—')}</div><div class="text-[9px] text-muted">${escapeHtml(new Date(s.at || 0).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</div></div>
+          <button data-bp-load="${escapeHtml(s.id)}" class="bp-load-btn ${chip} shrink-0">${bpT('खोलें', 'Open')}</button>
+          <button data-bp-del="${escapeHtml(s.id)}" class="bp-del-btn text-muted hover:text-crimson text-xs shrink-0">✕</button></div>`).join('')}
+      </div>` : ''}
       </div>
       <div class="lg:col-span-7 space-y-4">
-        ${g ? `<div class="bento-card p-5 space-y-2 text-xs">
-          <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-bold text-ink">Blueprint</h2><span class="text-[10px] text-muted truncate">${escapeHtml(bp.guideProvider || '')}</span></div>
-          <div><b>Question:</b> ${escapeHtml(g.coreQuestion || '')}</div>
-          <div><b>Promise:</b> ${escapeHtml(g.audiencePromise || '')}</div>
-          <div><b>Hooks</b><ol class="list-decimal pl-5">${(g.hookOptions || []).map(h => `<li>${escapeHtml(h)}</li>`).join('')}</ol></div>
-          <div><b>Beats</b><ol class="list-decimal pl-5 space-y-1">${(g.beats || []).map(b => `<li><b>${escapeHtml(b.title || '')}</b> — ${escapeHtml(b.whatToSay || '')}<br><span class="text-muted">🖼 ${escapeHtml(b.evidenceToShow || '')} · ${escapeHtml(b.emotion || '')}</span></li>`).join('')}</ol></div>
-          ${(g.mustCite || []).length ? `<div><b>Sources:</b> ${escapeHtml(g.mustCite.join('; '))}</div>` : ''}
-          ${(g.avoid || []).length ? `<div><b>Avoid:</b> ${escapeHtml(g.avoid.join('; '))}</div>` : ''}
-          ${g.ctaIdea ? `<div><b>CTA:</b> ${escapeHtml(g.ctaIdea)}</div>` : ''}
-        </div>` : ''}
-        <div class="bento-card p-5 space-y-3">
-          <h2 class="text-sm font-bold text-ink">🚀 Master Prompt</h2>
+        ${outline || g ? `<div class="bento-card p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0"><h2 class="text-sm font-bold text-ink">📜 ${bpT('स्क्रिप्ट ढाँचा', 'Script structure')}</h2><div class="text-[10px] text-muted truncate">${escapeHtml(bp.outlineTopic || topic)}${bp.guideProvider ? ' · ' + escapeHtml(bp.guideProvider) : ''}</div></div>
+            <div class="flex flex-wrap gap-1.5">
+              <button id="bpCopyBtn" class="${chip}">📋 ${bpT('कॉपी', 'Copy')}</button>
+              <button id="bpSaveBtn" class="${chip}">💾 ${bpT('सेव', 'Save')}</button>
+              <button id="bpDownloadBtn" class="${chip}">⬇ .txt</button>
+              <button id="bpFactBtn" class="${chip}">✔ ${bpT('फ़ैक्ट-चेक', 'Fact-check')}</button>
+            </div>
+          </div>
+          ${hasSections || (g && (g.beats || []).length) ? `<div class="grid grid-cols-2 gap-1 p-1 rounded-full bg-[#F1F0EC]">
+            <button data-bp-tab="outline" class="bp-tab-btn py-1.5 rounded-full text-[11px] font-bold text-ink ${BP_UI.tab !== 'edit' ? 'bg-white shadow-xs' : ''}">🧱 ${bpT('ढाँचा', 'Structure')}</button>
+            <button data-bp-tab="edit" class="bp-tab-btn py-1.5 rounded-full text-[11px] font-bold text-ink ${BP_UI.tab === 'edit' ? 'bg-white shadow-xs' : ''}">✏️ ${bpT('टेक्स्ट एडिट करें', 'Edit text')}</button>
+          </div>` : ''}
+          ${(hasSections || (g && (g.beats || []).length)) && BP_UI.tab !== 'edit' ? `${bp.outlineEdited ? `<div class="text-[10px] p-2 rounded-lg bg-amber-50 text-amber-800">${bpT('आपने टेक्स्ट बदला है — कॉपी/सेव/फ़ैक्ट-चेक आपके बदले हुए टेक्स्ट पर होगा। उसे देखने के लिए "टेक्स्ट एडिट करें" खोलें।', 'You edited the text — copy/save/fact-check use your edited text. Open "Edit text" to see it.')}</div>` : ''}${structured}`
+            : `<textarea id="bpOutlineTa" rows="22" class="w-full p-3 rounded-xl border border-warmborder text-[12px] leading-relaxed font-mono bg-[#FCFBF8]">${escapeHtml(outline)}</textarea>
+               ${bp.outlineEdited && g ? `<button id="bpResetOutlineBtn" class="${chip}">↺ ${bpT('AI वाला टेक्स्ट वापस लाएँ', 'Restore AI text')}</button>` : ''}`}
+        </div>` : `<div class="bento-card p-6 text-center space-y-1.5"><div class="text-2xl">📜</div><div class="text-xs font-bold text-ink">${bpT('अभी कोई ढाँचा नहीं', 'No structure yet')}</div><div class="text-[11px] text-muted leading-relaxed">${bpT('बाईं ओर विषय लिखें और "स्क्रिप्ट ढाँचा बनाएँ" दबाएँ। Trend Reader के आइडिया पर "📝 Script" दबाकर भी विषय यहाँ आ जाता है।', 'Type a topic on the left and press "Build script structure". You can also press "📝 Script" on a Trend Reader idea.')}</div></div>`}
+        <details class="bento-card p-5 space-y-3">
+          <summary class="text-sm font-bold text-ink cursor-pointer">🚀 Master Prompt <span class="text-[10px] font-semibold text-muted">· ${bpT('शब्दशः पूरी स्क्रिप्ट के लिए (वैकल्पिक)', 'for a word-by-word script (optional)')}</span></summary>
+          <div class="space-y-3 pt-3">
           ${aiSendButtons('send-prompt-btn', 'data-send-prompt', !prompt)}
-          <pre id="bpPromptPre" class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] leading-relaxed max-h-96 overflow-y-auto scrollbar-thin whitespace-pre-wrap">${escapeHtml(prompt || 'Enter a topic to generate the prompt.')}</pre>
-          ${infoToggle('लंबा prompt हो तो Claude / ChatGPT खुलने पर चैट बॉक्स में Paste करें (prompt पहले से कॉपी रहता है)। Gemini में Chrome extension अपने-आप भर देता है।')}
-        </div>
+          <pre id="bpPromptPre" class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] leading-relaxed max-h-96 overflow-y-auto scrollbar-thin whitespace-pre-wrap">${escapeHtml(prompt || bpT('Prompt बनाने के लिए विषय लिखें।', 'Enter a topic to generate the prompt.'))}</pre>
+          ${infoToggle(bpT('लंबा prompt हो तो Claude / ChatGPT खुलने पर चैट बॉक्स में Paste करें (prompt पहले से कॉपी रहता है)। Gemini में Chrome extension अपने-आप भर देता है।', 'For a long prompt, paste it into Claude / ChatGPT (it is already copied). In Gemini the Chrome extension fills it in.'))}
+          </div>
+        </details>
       </div>
     </div>
   `;
+}
+// Script Architect events (called from bindEvents in 08-app-init.js)
+function bindScriptViewEvents() {
+  const bpRead = () => {
+    const bp = state.scriptBp = state.scriptBp || {};
+    const val = (id) => document.getElementById(id)?.value;
+    if (val('bpTopicIn') !== undefined) bp.topic = val('bpTopicIn').trim();
+    if (val('bpFormatSel')) bp.format = val('bpFormatSel');
+    if (val('bpMinutesIn')) bp.minutes = Math.max(1, Math.min(120, Number(val('bpMinutesIn')) || 10));
+    if (val('bpLangSel')) bp.lang = val('bpLangSel');
+    if (val('bpAngleIn') !== undefined) bp.angle = val('bpAngleIn').trim();
+    if (val('bpNotesIn') !== undefined) bp.notes = val('bpNotesIn').trim();
+    state.scriptTopic = bp.topic || '';
+    return bp;
+  };
+  let refreshT = null;
+  const bpRefreshPrompt = () => { clearTimeout(refreshT); refreshT = setTimeout(() => { const bp = bpRead(); const pre = document.getElementById('bpPromptPre'); if (pre && bp.topic) pre.textContent = buildScriptMasterPrompt(bp); const vb = document.getElementById('bpVaultBox'); if (vb) vb.innerHTML = bpVaultBoxHtml(bp.topic, bp.topic ? bpVaultEvidence(bp, 8) : []); saveState(); }, 350); };
+  ['bpTopicIn', 'bpMinutesIn', 'bpAngleIn', 'bpNotesIn'].forEach(id => document.getElementById(id)?.addEventListener('input', bpRefreshPrompt));
+  ['bpFormatSel', 'bpLangSel'].forEach(id => document.getElementById(id)?.addEventListener('change', () => {
+    const bp = bpRead();
+    if (id === 'bpFormatSel') { bp.minutes = (SCRIPT_FORMATS[bp.format] || {}).min || 10; }
+    saveState(); renderAll();
+  }));
+  document.getElementById('bpClearRefBtn')?.addEventListener('click', () => { const bp = bpRead(); bp.refVideoId = null; bp.refTitle = ''; bp.refChannel = ''; saveState(); renderAll(); });
+  const curText = () => { const ta = document.getElementById('bpOutlineTa'); const bp = state.scriptBp || {}; return ta ? ta.value : String(bp.outlineText || (bp.guide ? bpGuideToText(bp) : '')); };
+  const bpGuide = document.getElementById('bpGuideBtn');
+  if (bpGuide) bpGuide.addEventListener('click', () => withButtonLoading(bpGuide, bpT('ढाँचा बन रहा है…', 'Building…'), async () => {
+    const bp = bpRead();
+    if (!bp.topic) { showToast(bpT('पहले विषय लिखें', 'Enter a topic'), 'error'); return; }
+    if (bp.outlineEdited && bp.outlineText && !confirm(bpT('आपका एडिट किया टेक्स्ट नए ढाँचे से बदल जाएगा। पहले "सेव" कर लें। आगे बढ़ें?', 'Your edited text will be replaced. Save it first. Continue?'))) return;
+    bp.guideErr = '';
+    let out;
+    try { out = await bpGenerateGuide(bp); } catch (e) { out = { ok: false, err: String(e.message || e).slice(0, 160) }; }
+    if (!out.ok) {
+      bp.guideErr = out.err || '';
+      if (out.raw) { bp.outlineText = out.raw; bp.outlineTopic = bp.topic; bp.outlineEdited = true; bp.guide = null; bp.guideProvider = out.provider || ''; BP_UI.tab = 'edit'; }
+      saveState(); renderAll(); showToast(out.err || 'Error', 'error'); return;
+    }
+    bp.guide = out.guide; bp.guideProvider = out.provider; bp.outlineTopic = bp.topic; bp.outlineEdited = false;
+    bp.outlineText = bpGuideToText(bp); BP_UI.tab = 'outline';
+    saveState(); renderAll();
+    showToast(bpT(`ढाँचा तैयार${out.vaultUsed ? ` · Vault के ${out.vaultUsed} प्रमाण` : ''}`, `Structure ready${out.vaultUsed ? ` · ${out.vaultUsed} Vault entries` : ''}`));
+  }));
+  const ta = document.getElementById('bpOutlineTa');
+  if (ta) { let t = null; ta.addEventListener('input', () => { const bp = state.scriptBp = state.scriptBp || {}; bp.outlineText = ta.value; bp.outlineEdited = true; if (!bp.outlineTopic) bp.outlineTopic = bp.topic || ''; clearTimeout(t); t = setTimeout(saveState, 600); }); }
+  document.querySelectorAll('.bp-tab-btn').forEach(b => b.addEventListener('click', () => { BP_UI.tab = b.getAttribute('data-bp-tab'); renderAll(); }));
+  document.getElementById('bpResetOutlineBtn')?.addEventListener('click', () => { const bp = state.scriptBp || {}; if (!bp.guide) return; bp.outlineText = bpGuideToText(bp); bp.outlineEdited = false; saveState(); renderAll(); });
+  document.getElementById('bpCopyBtn')?.addEventListener('click', () => { const t = curText(); if (t.trim()) copyText(t, bpT('ढाँचा कॉपी हो गया', 'Structure copied')); });
+  document.getElementById('bpSaveBtn')?.addEventListener('click', () => {
+    const bp = state.scriptBp = state.scriptBp || {}, text = curText().trim(); if (!text) return;
+    const topic = bp.outlineTopic || bp.topic || '';
+    bp.saved = (Array.isArray(bp.saved) ? bp.saved : []).filter(s => !(s.topic === topic && s.text === text));
+    bp.saved.unshift({ id: Date.now().toString(36), topic, text: text.slice(0, 15000), at: Date.now(), guide: bp.guide && bp.outlineTopic === topic ? bp.guide : null, format: bp.format, minutes: bp.minutes });
+    bp.saved = bp.saved.slice(0, 10);
+    saveState(); renderAll(); showToast(bpT('सेव हो गया (आख़िरी 10 रखे जाते हैं)', 'Saved (last 10 are kept)'));
+  });
+  document.getElementById('bpDownloadBtn')?.addEventListener('click', () => {
+    const bp = state.scriptBp || {}, text = curText(); if (!text.trim()) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    a.download = `${String(bp.outlineTopic || bp.topic || 'script').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'script'}.txt`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  });
+  document.getElementById('bpFactBtn')?.addEventListener('click', () => {
+    const text = curText(); if (!text.trim()) return;
+    if (typeof RS === 'undefined') { showToast('Research module missing', 'error'); return; }
+    RS.script = text; RS.tab = 'fact'; RS.facts = null; RS.err = '';
+    state.activeTab = 'research'; saveState(); renderAll(); window.scrollTo(0, 0);
+    showToast(bpT('Research में "जाँचें" दबाएँ', 'Press "Check" in Research'), 'info');
+  });
+  document.querySelectorAll('.bp-load-btn').forEach(b => b.addEventListener('click', () => {
+    const bp = state.scriptBp = state.scriptBp || {}, s = (bp.saved || []).find(x => x.id === b.getAttribute('data-bp-load')); if (!s) return;
+    if (bp.outlineEdited && bp.outlineText && bp.outlineText !== s.text && !confirm(bpT('अभी का एडिट किया टेक्स्ट बदल जाएगा। आगे बढ़ें?', 'Your current edited text will be replaced. Continue?'))) return;
+    Object.assign(bp, { topic: s.topic, outlineTopic: s.topic, outlineText: s.text, guide: s.guide || null, outlineEdited: !s.guide, format: s.format || bp.format, minutes: s.minutes || bp.minutes, guideErr: '' });
+    if (s.guide) bp.outlineEdited = s.text !== bpGuideToText(bp);
+    state.scriptTopic = s.topic; BP_UI.tab = s.guide ? 'outline' : 'edit';
+    saveState(); renderAll();
+  }));
+  document.querySelectorAll('.bp-del-btn').forEach(b => b.addEventListener('click', () => {
+    const bp = state.scriptBp || {}; bp.saved = (bp.saved || []).filter(x => x.id !== b.getAttribute('data-bp-del')); saveState(); renderAll();
+  }));
+  document.querySelectorAll('.send-prompt-btn').forEach(btn => btn.addEventListener('click', async () => {
+    const bp = bpRead();
+    if (!bp.topic) return;
+    const prompt = buildScriptMasterPrompt(bp);
+    const target = btn.getAttribute('data-send-prompt');
+    await copyText(prompt, bpT('Master Prompt कॉपी हो गया!', 'Master Prompt copied!'));
+    if (target === 'copy') return;
+    const short = prompt.length < 6000;
+    let url = '';
+    if (target === 'claude') url = short ? `https://claude.ai/new?q=${encodeURIComponent(prompt)}` : 'https://claude.ai/new';
+    else if (target === 'chatgpt') url = short ? `https://chatgpt.com/?q=${encodeURIComponent(prompt)}` : 'https://chatgpt.com/';
+    else { url = 'https://gemini.google.com/app'; sendToChromeBridgeExtension('gemini', prompt, []); }
+    window.open(url, '_blank', 'noopener,noreferrer');
+    if (!short || target === 'gemini') showToast(bpT('Ctrl+V से पेस्ट करके भेजें', 'Paste with Ctrl+V and send'), 'info');
+  }));
 }
 
 // VIEW 8: COMMENT MONITOR → js/07g-comment-monitor.js (renderCommentsView)
