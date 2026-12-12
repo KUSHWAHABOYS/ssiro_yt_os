@@ -222,7 +222,7 @@ function renderCommentBrainCard() {
       <details class="text-[11px]">
         <summary class="cursor-pointer font-semibold text-ink">⚙️ सेटिंग और ये कैसे काम करता है</summary>
         <div class="mt-2 space-y-2">
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 max-w-sm">
             <label class="text-muted">AI कितनी देर में जवाब देखे</label>
             <select id="cbEverySel" class="px-2 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white">${[15, 30, 60, 120].map(m => `<option value="${m}" ${b.everyMin === m ? 'selected' : ''}>हर ${m < 60 ? m + ' मिनट' : m / 60 + ' घंटे'}</option>`).join('')}</select>
             <label class="text-muted">घंटे में अधिकतम</label>

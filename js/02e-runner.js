@@ -171,49 +171,46 @@
   const inMin = (t) => { const m = Math.round((t - Date.now()) / 60000); if (m <= 0) return L() === 'en' ? 'now' : 'अभी'; if (m < 60) return L() === 'en' ? `in ${m} min` : `${m} मिनट में`; const h = Math.floor(m / 60), r = m % 60; return L() === 'en' ? `in ${h}h ${r}m` : `${h} घं ${r} मि में`; };
   function cardHtml() {
     const en = L() === 'en';
-    const who = S.paused ? ['bg-amber-50 text-amber-800 border-amber-200', en ? 'Paused' : 'रुका हुआ']
-      : !leader ? ['bg-stone-100 text-muted border-warmborder', en ? 'Running in another window' : 'दूसरी विंडो में चल रहा है']
-      : navigator.onLine === false ? ['bg-red-50 text-crimson border-red-200', en ? 'No internet — waiting' : 'इंटरनेट नहीं — रुका है']
-      : ['bg-emerald-50 text-emerald-700 border-emerald-200', running ? (en ? 'Working now' : 'अभी काम कर रहा है') : (en ? 'On — this window runs it' : 'चालू — यही विंडो चला रही है')];
+    const who = S.paused ? ['warn', en ? 'Paused' : 'रुका हुआ']
+      : !leader ? ['none', en ? 'Other window' : 'दूसरी विंडो में']
+      : navigator.onLine === false ? ['bad', en ? 'No internet' : 'इंटरनेट नहीं']
+      : ['ok', running ? (en ? 'Working' : 'काम चल रहा') : (en ? 'On' : 'चालू')];
     const u = api.aiUsage();
     const rows = [...jobs.entries()].map(([id, j]) => {
       const st = js(id), isRun = running === id;
       const todayN = S.log.filter(x => x.id === id && !x.skipped).length;
       const dot = isRun ? 'bg-amber-400 animate-pulse' : st.skip ? 'bg-stone-300' : st.ok === false ? 'bg-red-500' : st.last ? 'bg-emerald-500' : 'bg-stone-300';
-      const nextTxt = isRun ? (en ? 'running…' : 'चल रहा है…') : (S.paused || !leader) ? '—' : `${fmtTime(st.next)} · ${inMin(st.next)}`;
-      return `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2 min-w-0"><span class="w-2 h-2 rounded-full shrink-0 ${dot}"></span><span class="text-xs font-bold text-ink truncate">${esc(tr(j.label))}</span></div>
-          ${j.external ? '' : `<button data-r247-run="${esc(id)}" class="shrink-0 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-ink" ${isRun || running ? 'disabled' : ''}>${en ? 'Run now' : 'अभी चलाएँ'}</button>`}
+      const nextTxt = isRun ? (en ? 'running…' : 'चल रहा है…') : (S.paused || !leader) ? '—' : inMin(st.next);
+      const every = j.everyMin >= 60 ? (j.everyMin / 60) + (en ? 'h' : ' घंटे') : j.everyMin + (en ? 'm' : ' मि');
+      return `<div class="ak-job">
+        <span class="w-2 h-2 rounded-full shrink-0 ${dot}"></span>
+        <div class="min-w-0 flex-1">
+          <div class="ak-key-name truncate">${esc(tr(j.label))}</div>
+          <div class="ak-key-sub truncate" title="${esc(st.msg || '')}">${en ? 'Next' : 'अगला'} ${esc(nextTxt)} · ${en ? 'every' : 'हर'} ${every} · ${en ? 'today' : 'आज'} ${todayN}${st.ok === false && st.msg ? ` · <span class="text-crimson">${esc(st.msg)}</span>` : ''}</div>
         </div>
-        <div class="mt-1 grid grid-cols-1 sm:grid-cols-3 gap-1 text-[10.5px] text-muted">
-          <span>${en ? 'Last' : 'पिछला'}: <b class="text-ink">${fmtTime(st.last)}</b></span>
-          <span>${en ? 'Next' : 'अगला'}: <b class="text-ink">${esc(nextTxt)}</b></span>
-          <span>${en ? 'Today' : 'आज'}: <b class="text-ink">${todayN}</b> · ${en ? 'every' : 'हर'} ${j.everyMin >= 60 ? (j.everyMin / 60) + (en ? ' h' : ' घंटे') : j.everyMin + (en ? ' min' : ' मिनट')}</span>
-        </div>
-        ${st.msg ? `<div class="mt-1 text-[10.5px] ${st.ok === false ? 'text-crimson' : 'text-muted'} truncate" title="${esc(st.msg)}">${esc(st.msg)}</div>` : ''}
+        ${j.external ? '' : `<button data-r247-run="${esc(id)}" class="ak-btn ak-btn-sm shrink-0" ${isRun || running ? 'disabled' : ''}>${en ? 'Run' : 'चलाएँ'}</button>`}
       </div>`;
     }).join('');
     const log = S.log.slice(-8).reverse().map(x => `<li class="flex gap-2"><span class="text-muted shrink-0 w-14">${fmtTime(x.at)}</span><span class="${x.ok ? 'text-ink' : 'text-crimson'} truncate">${esc(tr((jobs.get(x.id) || {}).label || ''))}${x.msg ? ' — ' + esc(x.msg) : ''}</span></li>`).join('');
-    return `<div id="ssiro247Card" class="bento-card p-5 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="min-w-0">
-          <h2 class="text-sm font-bold text-ink">${en ? '24x7 work (inside the app)' : '24x7 काम (इसी ऐप में)'}</h2>
-          <p class="text-[11px] text-muted">${en ? 'Runs on its own while the app is open — minimized is fine. On PC use the desktop app: it keeps running from the tray.' : 'ऐप खुला रहे तो अपने-आप चलता है, छोटा (minimize) करके भी। PC पर डेस्कटॉप ऐप इस्तेमाल करें: बंद करने पर भी नीचे ट्रे में चलता रहता है।'}</p>
-        </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${who[0]}">${who[1]}</span>
-          <button id="r247PauseBtn" class="px-2.5 py-1 rounded-lg text-[10px] font-bold ${S.paused ? 'bg-emeraldpro text-white' : 'bg-white border border-warmborder text-ink'}">${S.paused ? (en ? 'Resume' : 'फिर चालू करें') : (en ? 'Pause all' : 'सब रोकें')}</button>
-        </div>
+    const pct = Math.min(100, Math.round(u.calls / u.budget * 100));
+    const help = en
+      ? 'Runs on its own while the app is open — minimized is fine. On PC the desktop app keeps running from the tray. The AI limit counts only background work; your own clicks are never limited.'
+      : 'ऐप खुला रहे तो अपने-आप चलता है, minimize करके भी। PC पर डेस्कटॉप ऐप बंद करने पर भी ट्रे में चलता रहता है। AI सीमा सिर्फ़ बैकग्राउंड काम की है, आपके अपने काम पर कोई सीमा नहीं।';
+    const helpHtml = (typeof helpToggle === 'function') ? helpToggle('ak_247', help, en ? 'How it works' : 'कैसे काम करता है?') : '';
+    return `<div id="ssiro247Card" class="bento-card p-4 sm:p-5 space-y-3">
+      <div class="ak-head">
+        <div class="ak-title">${en ? '24x7 work' : '24x7 काम'} <span class="ak-pill is-${who[0]}"><span></span>${who[1]}</span></div>
+        <button id="r247PauseBtn" class="ak-btn shrink-0 ${S.paused ? 'ak-btn-green' : ''}">${S.paused ? (en ? 'Resume' : 'चालू करें') : (en ? 'Pause' : 'रोकें')}</button>
       </div>
-      <div class="flex flex-wrap items-center gap-2 text-[11px]">
-        <span class="text-muted">${en ? 'Background AI calls today' : 'आज बैकग्राउंड AI कॉल'}:</span>
-        <span class="font-bold text-ink">${u.calls} / ${u.budget}</span>
-        <div class="flex-1 min-w-[80px] h-1.5 rounded-full bg-stone-200 overflow-hidden"><div class="h-full ${u.calls >= u.budget ? 'bg-red-500' : 'bg-emerald-500'}" style="width:${Math.min(100, Math.round(u.calls / u.budget * 100))}%"></div></div>
-        <select id="r247Budget" class="px-1.5 py-0.5 rounded-lg border border-warmborder bg-white text-[10px]" title="${en ? 'Daily limit for background AI calls (your own clicks are not limited)' : 'बैकग्राउंड AI की रोज़ की सीमा (आपके अपने काम पर कोई सीमा नहीं)'}">${[40, 80, 150, 300].map(n => `<option value="${n}" ${n === u.budget ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <div class="ak-meter">
+        <span class="ak-key-sub shrink-0">${en ? 'AI today' : 'आज AI'}</span>
+        <div class="ak-meter-bar"><div class="${u.calls >= u.budget ? 'bg-red-500' : 'bg-emerald-500'}" style="width:${pct}%"></div></div>
+        <b class="text-[12px] text-ink shrink-0">${u.calls}/</b>
+        <select id="r247Budget" class="ak-sel shrink-0" title="${en ? 'Daily limit for background AI calls' : 'बैकग्राउंड AI की रोज़ की सीमा'}">${[40, 80, 150, 300].map(n => `<option value="${n}" ${n === u.budget ? 'selected' : ''}>${n}</option>`).join('')}</select>
       </div>
-      <div class="space-y-1.5">${rows || `<div class="text-[11px] text-muted">${en ? 'Jobs load a few seconds after the app opens.' : 'ऐप खुलने के कुछ सेकंड बाद काम दिखेंगे।'}</div>`}</div>
-      ${log ? `<details class="text-[11px]"><summary class="cursor-pointer font-semibold text-ink">${en ? "Today's log" : 'आज क्या-क्या हुआ'}</summary><ul class="mt-1.5 space-y-0.5">${log}</ul></details>` : ''}
+      <div class="space-y-1.5">${rows || `<div class="ak-sub">${en ? 'Jobs appear in a few seconds.' : 'काम कुछ सेकंड में दिखेंगे।'}</div>`}</div>
+      ${log ? `<details class="ak-fold"><summary>${en ? "Today's log" : 'आज क्या हुआ'}</summary><ul class="mt-1.5 space-y-0.5 text-[11px]">${log}</ul></details>` : ''}
+      ${helpHtml}
     </div>`;
   }
   function paintCard() {

@@ -923,7 +923,7 @@ function uapItemCard(chId, it) {
           ${[0, 1, 2].filter(i => sanitizeImageUrl(state.thumbLab?.slots?.[i])).map(i => `<button data-uap-act="use-slot" data-id="${escapeHtml(it.id)}" data-i="${i}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">Lab ${'ABC'[i]} लो</button>`).join('')}
           <label class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder cursor-pointer">⬆ अपनी इमेज<input type="file" accept="image/*" data-uap-file="${escapeHtml(it.id)}" class="hidden"></label>
         </div>
-        ${it.st.thumb === 'pending' ? '<div class="text-[10px] text-crimson font-semibold">प्रॉम्प्ट तैयार, इमेज बाकी: फ़्री API key से इमेज नहीं बनती। "Thumbnail Lab में खोलो" → हरा ChatGPT बटन (फ़्री) → बनी इमेज Lab स्लॉट में आएगी → यहाँ "Lab A/B/C लो"। या प्रॉम्प्ट कॉपी करके "अपनी इमेज" लगाएँ।</div>' : ''}
+        ${it.st.thumb === 'pending' ? `<div class="text-[10px] text-crimson font-semibold">प्रॉम्प्ट तैयार, इमेज बाकी</div>${helpToggle('uap_img', '"Thumbnail Lab में खोलो" → हरा ChatGPT बटन (फ़्री) → बनी इमेज Lab स्लॉट में आएगी → यहाँ "Lab A/B/C लो"। या प्रॉम्प्ट कॉपी करके "अपनी इमेज" लगाएँ। (फ़्री API key से इमेज नहीं बनती।)', 'इमेज कैसे बनाएँ?')}` : ''}
       </div>` : ''}
       <div class="text-[11px] text-ink"><b>सुझाया समय:</b> ${it.slot ? escapeHtml(uapIst(it.slot)) : '—'}${it.slotReason ? `<div class="text-[10px] text-muted">${escapeHtml(it.slotReason)}</div>` : ''}</div>
       <div class="flex flex-wrap gap-1.5">
@@ -995,8 +995,9 @@ function uapFixSection(chId) {
       <button data-uap-act="fix-now" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-ink text-white ${UAP_UI.busy[chId] ? 'opacity-60 pointer-events-none' : ''}">अभी जाँचो</button>
     </div>
     <div class="text-xs font-bold ${fixedToday.length ? 'text-emerald-700' : 'text-ink'}">${fixedToday.length ? `✅ आज ${fixedToday.length} वीडियो फ़िक्स हुए — नीचे अपडेट देख लें` : 'आज अभी कोई वीडियो फ़िक्स नहीं हुआ'}${review.length ? ` · <span class="text-crimson">${review.length} आपकी हाँ का इंतज़ार</span>` : ''}${running.length ? ` · ${running.length} चल रहे` : ''}</div>
-    <div class="text-[10px] text-muted">Home की "Videos Needing Fix" सूची से रोज़ ${c.fixPerDay || 0} वीडियो (सबसे कमज़ोर पहले, बढ़ रहे वीडियो कभी नहीं)। टाइटल, डिस्क्रिप्शन, टैग, हैशटैग ठीक होते हैं; पहले हर वीडियो जाँचा जाता है; जो हर तरफ़ से ठीक है उसे छेड़ा नहीं जाता। थंबनेल सिर्फ़ जाँचा जाता है, बदला नहीं जाता। हर बदलाव से पहले YouTube पॉलिसी जाँच। एक वीडियो 45 दिन में एक बार ही। ${c.mode === 'auto' ? 'ऑटोमैटिक मोड: अपने-आप लगेगा।' : 'पूछो मोड: हर बदलाव आपकी हाँ के बाद।'} बाकी कतार में: ${cands}</div>
-    <div class="text-[10px] font-bold text-ink">आज का प्लान (हर स्लॉट 1-3 घंटे के फ़ासले पर, ताकि बदलाव इंसानी रफ़्तार से हों)</div>
+    <div class="text-[10px] text-muted">रोज़ ${c.fixPerDay || 0} वीडियो · ${c.mode === 'auto' ? 'ऑटोमैटिक' : 'आपकी हाँ के बाद'} · कतार में ${cands}</div>
+    ${helpToggle('uap_fix', 'Home की "Videos Needing Fix" सूची से सबसे कमज़ोर वीडियो पहले (बढ़ रहे वीडियो कभी नहीं)। टाइटल, डिस्क्रिप्शन, टैग, हैशटैग ठीक होते हैं; जो हर तरफ़ से ठीक है उसे छेड़ा नहीं जाता। थंबनेल सिर्फ़ जाँचा जाता है। हर बदलाव से पहले YouTube पॉलिसी जाँच। एक वीडियो 45 दिन में एक बार। स्लॉट 1-3 घंटे के फ़ासले पर, ताकि बदलाव इंसानी रफ़्तार से हों।', 'कैसे काम करता है?')}
+    <div class="text-[10px] font-bold text-ink">आज का प्लान</div>
     ${slotsHtml}
     ${okToday.length ? `<div class="text-[10px] text-emerald-700">✓ आज ${okToday.length} वीडियो जाँचे जो हर तरफ़ से ठीक थे — उन्हें छेड़ा नहीं</div>` : ''}
     ${approved.length ? `<div class="text-[10px] text-ink">🕒 ${approved.length} वीडियो आपकी हाँ के बाद कतार में</div>` : ''}
@@ -1042,9 +1043,10 @@ function renderUploadAutopilotView() {
         <button data-uap-act="mode" data-mode="ask" class="py-2 rounded-xl text-[11px] font-bold ${c.mode !== 'auto' ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">✋ पहले मुझसे पूछो</button>
         <button data-uap-act="mode" data-mode="auto" class="py-2 rounded-xl text-[11px] font-bold ${c.mode === 'auto' ? 'bg-emerald-600 text-white' : 'bg-white border border-warmborder text-ink'}">⚡ पूरी तरह ऑटोमैटिक</button>
       </div>
-      <div class="text-[10px] text-muted">${c.mode === 'auto' ? 'ऑटोमैटिक: तैयार होते ही टाइटल/डिस्क्रिप्शन/टैग लगेंगे (सिर्फ़ तब जब टाइटल तारीख़/फ़ाइल-नाम जैसा हो या डिस्क्रिप्शन खाली हो), थंबनेल लगेगा और सुझाए समय पर शेड्यूल होगा। पब्लिक वीडियो कभी नहीं छुए जाएँगे।' : 'हर बदलाव YouTube पर जाने से पहले आपको दिखेगा। AI पढ़ना, टाइटल और थंबनेल बनाना अपने-आप होता रहेगा।'}</div>
+      <div class="text-[10px] text-muted">${c.mode === 'auto' ? 'तैयार होते ही अपने-आप लगेगा · पब्लिक वीडियो कभी नहीं छुए जाते' : 'हर बदलाव पहले आपको दिखेगा'}</div>
+      ${helpToggle('uap_mode', c.mode === 'auto' ? 'टाइटल/डिस्क्रिप्शन/टैग तभी लगते हैं जब टाइटल तारीख़/फ़ाइल-नाम जैसा हो या डिस्क्रिप्शन खाली हो। थंबनेल लगेगा और सुझाए समय पर शेड्यूल होगा।' : 'AI पढ़ना, टाइटल और थंबनेल बनाना अपने-आप होता रहेगा; YouTube पर लगाने से पहले आपकी हाँ ली जाएगी।', 'यह मोड क्या करता है?')}
       ${c.verified === false ? '<div class="text-[11px] font-semibold text-crimson">⚠ यह चैनल फ़ोन-वेरिफ़ाइड नहीं है, YouTube कस्टम थंबनेल नहीं लगाने देगा: youtube.com/verify पर एक बार वेरिफ़ाई करें।</div>' : ''}
-      ${window.SSIRO_Quota ? `${SSIRO_Quota.meterHtml()}<div class="text-[10px] text-muted">टाइटल लगाना/शेड्यूल/थंबनेल ≈ 50 यूनिट, कैप्शन पढ़ना ≈ 250। डेली फ़िक्स काली लकीर पर अपने-आप रुक जाता है, ताकि लाइव और आपके काम के लिए कोटा बचा रहे।</div>` : `<div>
+      ${window.SSIRO_Quota ? `${SSIRO_Quota.meterHtml()}${helpToggle('uap_quota', 'टाइटल लगाना/शेड्यूल/थंबनेल ≈ 50 यूनिट, कैप्शन पढ़ना ≈ 250। डेली फ़िक्स काली लकीर पर अपने-आप रुक जाता है, ताकि लाइव और आपके काम के लिए कोटा बचा रहे।', 'कोटा क्या है?')}` : `<div>
         <div class="flex justify-between text-[10px] text-muted"><span>आज का YouTube API कोटा (इस सेक्शन का)</span><span>${q.used.toLocaleString()} / ${UAP_QUOTA_DAY.toLocaleString()}</span></div>
         <div class="h-1.5 rounded-full bg-stone-100 overflow-hidden"><div class="h-full ${q.used > 7000 ? 'bg-crimson' : 'bg-emerald-600'}" style="width:${Math.min(100, q.used / UAP_QUOTA_DAY * 100)}%"></div></div>
         <div class="text-[10px] text-muted mt-0.5">टाइटल लगाना/शेड्यूल/थंबनेल ≈ 50 यूनिट, कैप्शन पढ़ना ≈ 250। कोटा रोज़ दोपहर 1:30 IST पर नया होता है। ऑटो मोड 7,000 पर रुक जाता है।</div>

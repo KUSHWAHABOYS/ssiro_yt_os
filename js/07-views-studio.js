@@ -2970,208 +2970,229 @@ function renderChatView() {
 // ============================================================================
 // VIEW 11: AI POOL (1 TO 10 KEYS), GOOGLE OAUTH & PC CLIPPER
 // ============================================================================
-// ---------- AI keys: add / test / remove each free AI, see clearly which one works and which one the router uses ----------
+// ---------- shared helpers for the AI Pool & 24/7 Kit screen (clean, low-text layout) ----------
+const akEn = () => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
+const akT = (hi, en) => (akEn() ? en : hi);
+const AK_TABS = [['ai', 'sparkles', 'AI', 'AI'], ['google', 'shield-check', 'Google', 'Google'], ['247', 'timer', '24x7', '24x7'], ['more', 'sliders-horizontal', 'और', 'More']];
+function akTab() { let t = ''; try { t = localStorage.getItem('ssiro_ak_tab') || ''; } catch (e) {} return AK_TABS.some(x => x[0] === t) ? t : 'ai'; }
+function akSetTab(t) {
+  try { localStorage.setItem('ssiro_ak_tab', t); } catch (e) {}
+  document.querySelectorAll('[data-ak-tab]').forEach(b => { const on = b.getAttribute('data-ak-tab') === t; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+  document.querySelectorAll('[data-ak-panel]').forEach(p => { p.hidden = p.getAttribute('data-ak-panel') !== t; });
+}
+if (!window.__akBound) {
+  window.__akBound = true;
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-ak-tab],[data-ak-go]');
+    if (!b) return;
+    akSetTab(b.getAttribute('data-ak-tab') || b.getAttribute('data-ak-go'));
+    if (b.hasAttribute('data-ak-go')) document.getElementById('akTabs')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+}
+function akHelp(key, html, hi = 'जानकारी', en = 'Details') {
+  return (typeof helpToggle === 'function') ? helpToggle('ak_' + key, html, akT(hi, en))
+    : `<details class="ssiro-help"><summary><span class="ssiro-help-ico">?</span><span>${akT(hi, en)}</span></summary><div class="ssiro-help-body">${html}</div></details>`;
+}
+
+// ---------- AI keys: add / test / remove each free AI ----------
 const AIK_INFO = {
-  gemini: { hi: 'फ़ोटो देखना, लंबा ट्रांसक्रिप्ट, गहरी सोच', en: 'Images, long transcripts, reasoning' },
-  groq: { hi: 'सबसे तेज़: टाइटल, SEO, जवाब', en: 'Fastest: titles, SEO, replies' },
-  openrouter: { hi: 'बैकअप: कई फ़्री मॉडल', en: 'Backup: many free models' },
-  nvidia: { hi: 'बड़े मॉडल, गहरा विश्लेषण (PC Engine से)', en: 'Big models, deep analysis (via PC Engine)' },
-  github: { hi: 'GitHub Models (GPT-4o mini)', en: 'GitHub Models (GPT-4o mini)' },
-  openai: { hi: 'ChatGPT API (पेड)', en: 'ChatGPT API (paid)' }
+  gemini: { hi: 'फ़ोटो, लंबा ट्रांसक्रिप्ट', en: 'Images, long transcripts' },
+  groq: { hi: 'सबसे तेज़', en: 'Fastest' },
+  openrouter: { hi: 'बैकअप', en: 'Backup' },
+  nvidia: { hi: 'बड़े मॉडल (PC Engine)', en: 'Big models (PC Engine)' },
+  github: { hi: 'GPT-4o mini', en: 'GPT-4o mini' },
+  openai: { hi: 'पेड', en: 'Paid' }
 };
 function aikAgo(t) {
   if (!t) return '';
-  const m = Math.round((Date.now() - t) / 60000), en = (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
+  const m = Math.round((Date.now() - t) / 60000), en = akEn();
   if (m < 1) return en ? 'just now' : 'अभी';
   if (m < 60) return en ? `${m} min ago` : `${m} मिनट पहले`;
   const h = Math.round(m / 60); if (h < 48) return en ? `${h} h ago` : `${h} घंटे पहले`;
   return en ? `${Math.round(h / 24)} days ago` : `${Math.round(h / 24)} दिन पहले`;
 }
 function renderAiKeyRow(p) {
-  const en = (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
+  const en = akEn();
   const code = providerStateCode(p);
   const cooling = p.apiKey && typeof providerIsCooling === 'function' && providerIsCooling(p);
   const st = code === 'nokey' ? { hi: 'key नहीं', en: 'No key', tone: 'none' } : code === 'untested' ? { hi: 'जाँची नहीं', en: 'Not tested', tone: 'none' } : (PROV_STATE_TEXT[code] || PROV_STATE_TEXT.other);
-  const tone = p.enabled === false ? ['bg-stone-100 text-muted border-warmborder', 'bg-stone-300'] : cooling && code === 'ok' ? ['bg-amber-50 text-amber-800 border-amber-200', 'bg-amber-400'] : ({ ok: ['bg-emerald-50 text-emerald-700 border-emerald-200', 'bg-emerald-500'], warn: ['bg-amber-50 text-amber-800 border-amber-200', 'bg-amber-400'], bad: ['bg-red-50 text-crimson border-red-200', 'bg-red-500'], none: ['bg-stone-100 text-muted border-warmborder', 'bg-stone-300'] })[st.tone];
-  const label = p.enabled === false ? (en ? 'Turned off' : 'बंद किया हुआ') : cooling && code === 'ok' ? (en ? 'Resting (rate limit)' : 'आराम पर (rate limit)') : (en ? st.en : st.hi);
+  const tone = p.enabled === false ? 'none' : cooling && code === 'ok' ? 'warn' : st.tone;
+  const label = p.enabled === false ? (en ? 'Off' : 'बंद') : cooling && code === 'ok' ? (en ? 'Resting' : 'आराम पर') : (en ? st.en : st.hi);
   const using = window.__aiLast && window.__aiLast.id === p.id && Date.now() - window.__aiLast.at < 30 * 60000;
   const info = AIK_INFO[p.id] || {};
   const link = (typeof PROV_LINKS !== 'undefined' && PROV_LINKS[p.id]) || '';
-  return `<div class="p-3 rounded-xl bg-[#F7F6F2] border ${using ? 'border-emerald-300' : 'border-warmborder'} space-y-2">
-    <div class="flex items-start justify-between gap-2 min-w-0">
+  const meta = p.apiKey ? `${escapeHtml(p.model || '')}${p.testedAt ? ` · ${aikAgo(p.testedAt)}` : ''}${p.status === 'ok' && p.ms ? ` · ${(p.ms / 1000).toFixed(1)}s` : ''}` : '';
+  return `<div class="ak-key ${using ? 'is-using' : ''}">
+    <div class="ak-key-top">
       <div class="min-w-0">
-        <div class="text-[13px] font-bold text-ink flex flex-wrap items-center gap-1.5">${escapeHtml(p.name)}${using ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[9.5px] font-bold">${en ? 'Answering now' : 'अभी यही जवाब दे रहा'}</span>` : ''}</div>
-        <div class="text-[11px] text-muted leading-snug">${escapeHtml(en ? info.en || p.skill : info.hi || p.skill)}</div>
+        <div class="ak-key-name">${escapeHtml(p.name)}${using ? `<span class="ak-live-dot" title="${en ? 'Answering now' : 'अभी यही जवाब दे रहा'}"></span>` : ''}</div>
+        <div class="ak-key-sub">${escapeHtml(en ? info.en || p.skill : info.hi || p.skill)}</div>
       </div>
-      <button data-aik-status="${p.id}" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-bold ${tone[0]}" ${code !== 'ok' && code !== 'nokey' && code !== 'untested' ? '' : 'disabled'}><span class="w-1.5 h-1.5 rounded-full ${tone[1]}"></span>${escapeHtml(label)}</button>
+      <button data-aik-status="${p.id}" class="ak-pill is-${tone} shrink-0" ${code !== 'ok' && code !== 'nokey' && code !== 'untested' ? '' : 'disabled'}><span></span>${escapeHtml(label)}</button>
     </div>
-    <div class="flex gap-1.5">
+    <div class="ak-key-in">
       <div class="relative flex-1 min-w-0">
-        <input data-key-prov="${p.id}" type="password" autocomplete="off" spellcheck="false" value="${escapeHtml(p.apiKey)}" placeholder="${en ? 'Paste API key' : 'API key यहाँ पेस्ट करें'}" class="prov-key-input w-full pl-2.5 pr-8 py-1.5 rounded-lg bg-white border border-warmborder text-xs focus:outline-none focus:border-ink" />
-        <button data-aik-eye="${p.id}" type="button" title="${en ? 'Show / hide' : 'दिखाएँ / छुपाएँ'}" class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[11px] text-muted px-1">👁</button>
+        <input data-key-prov="${p.id}" type="password" autocomplete="off" spellcheck="false" value="${escapeHtml(p.apiKey)}" placeholder="${en ? 'Paste API key' : 'API key पेस्ट करें'}" class="prov-key-input ak-input pr-8" />
+        <button data-aik-eye="${p.id}" type="button" title="${en ? 'Show / hide' : 'दिखाएँ / छुपाएँ'}" class="ak-eye shrink-0">👁</button>
       </div>
-      <button data-test-prov="${p.id}" class="test-prov-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 shrink-0">${p.apiKey ? (en ? 'Test' : 'जाँचें') : (en ? 'Save & test' : 'सेव + जाँच')}</button>
+      <button data-test-prov="${p.id}" class="test-prov-btn ak-btn ak-btn-dark shrink-0">${p.apiKey ? (en ? 'Test' : 'जाँचें') : (en ? 'Save' : 'सेव')}</button>
     </div>
-    <div class="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-muted">
-      <span class="truncate">${p.apiKey ? `${en ? 'Model' : 'मॉडल'}: ${escapeHtml(p.model || '')}${p.testedAt ? ` · ${en ? 'tested' : 'जाँचा'} ${aikAgo(p.testedAt)}` : ''}${p.status === 'ok' && p.ms ? ` · ${(p.ms / 1000).toFixed(1)}s` : ''}` : (link ? `<a href="${link}" target="_blank" rel="noopener" class="font-bold text-crimson hover:underline">${en ? 'Get a free key →' : 'फ़्री key यहाँ से लें →'}</a>` : '')}</span>
-      ${p.apiKey ? `<span class="flex items-center gap-2 shrink-0">
-        <label class="inline-flex items-center gap-1 cursor-pointer"><input data-aik-on="${p.id}" type="checkbox" ${p.enabled !== false ? 'checked' : ''} class="accent-emerald-600" />${en ? 'Use' : 'इस्तेमाल करें'}</label>
-        <button data-aik-del="${p.id}" class="font-bold text-crimson hover:underline">${en ? 'Remove' : 'हटाएँ'}</button>
-      </span>` : ''}
-    </div>
+    ${p.apiKey ? `<div class="ak-key-foot">
+      <span class="truncate">${meta}</span>
+      <span class="ak-key-acts">
+        <label><input data-aik-on="${p.id}" type="checkbox" ${p.enabled !== false ? 'checked' : ''} class="accent-emerald-600" />${en ? 'Use' : 'चालू'}</label>
+        <button data-aik-del="${p.id}" class="ak-link-red shrink-0">${en ? 'Remove' : 'हटाएँ'}</button>
+      </span>
+    </div>` : (link ? `<div class="ak-key-foot"><a href="${link}" target="_blank" rel="noopener" class="ak-link-red">${en ? 'Get free key →' : 'फ़्री key लें →'}</a></div>` : '')}
   </div>`;
 }
 function renderAiKeysCard() {
-  const en = (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
+  const en = akEn();
   const main = ['gemini', 'groq', 'openrouter', 'nvidia'];
   const extra = state.providers.filter(p => !main.includes(p.id) && p.id !== 'ollama');
   const working = state.providers.filter(p => p.apiKey && p.enabled !== false && p.status === 'ok').length;
   const chain = (typeof pickProviderChain === 'function' ? pickProviderChain('general') : []).map(p => aiShortName ? aiShortName(p.name) : p.name);
   const last = window.__aiLast;
   const oll = state.providers.find(p => p.id === 'ollama');
-  return `<div class="bento-card p-5 space-y-4">
-    <div class="flex flex-wrap items-start justify-between gap-2">
-      <div class="min-w-0">
-        <h2 class="text-sm font-bold text-ink">${en ? 'AI keys' : 'AI keys'} <span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${working ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-crimson'}">${working} ${en ? 'working' : 'चालू'}</span></h2>
-        <p class="text-[11px] text-muted leading-snug">${en ? 'Keys stay encrypted on this device only. If one AI is busy or out of free limit, the app moves to the next one by itself.' : 'Keys सिर्फ़ इसी डिवाइस पर, ताले (encrypt) में रहती हैं। एक AI व्यस्त हो या फ़्री सीमा पूरी हो जाए, तो ऐप अपने-आप अगले पर चला जाता है।'}</p>
-      </div>
-      <button id="testAllProvBtn" class="shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white">${en ? 'Test all keys' : 'सारी keys जाँचें'}</button>
+  const olLive = Boolean(window.__SSIRO_OLLAMA_LIVE);
+  return `<div class="bento-card p-4 sm:p-5 space-y-3">
+    <div class="ak-head">
+      <div class="ak-title">${en ? 'AI keys' : 'AI keys'} <span class="ak-count ${working ? 'is-ok' : 'is-bad'}">${working} ${en ? 'on' : 'चालू'}</span></div>
+      <button id="testAllProvBtn" class="ak-btn ak-btn-dark shrink-0">${en ? 'Test all' : 'सब जाँचें'}</button>
     </div>
-    <div class="p-2.5 rounded-xl bg-white border border-warmborder text-[11px] space-y-1">
-      <div><span class="text-muted">${en ? 'Router order (normal work)' : 'AI का क्रम (आम काम)'}:</span> <b class="text-ink">${chain.length ? escapeHtml(chain.join(' → ')) : (en ? 'No working key — add one below' : 'कोई key चालू नहीं — नीचे जोड़ें')}</b></div>
-      <div><span class="text-muted">${en ? 'Last answer from' : 'आख़िरी जवाब'}:</span> <b class="text-ink">${last ? `${escapeHtml(aiShortName ? aiShortName(last.name) : last.name)} · ${aikAgo(last.at)} · ${(last.ms / 1000).toFixed(1)}s` : (en ? 'none yet in this session' : 'इस बार अभी कोई नहीं')}</b></div>
-    </div>
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+    <div class="ak-chain"><i data-lucide="route" class="w-3.5 h-3.5 shrink-0"></i><span class="truncate">${chain.length ? escapeHtml(chain.join(' → ')) : (en ? 'No working key yet' : 'अभी कोई key चालू नहीं')}</span></div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
       ${state.providers.filter(p => main.includes(p.id)).map(renderAiKeyRow).join('')}
     </div>
-    ${oll ? `<div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
-      <div class="min-w-0">
-        <div class="text-[13px] font-bold text-ink">⚡ ${escapeHtml(oll.name)}</div>
-        <div class="text-[11px] text-muted">${en ? 'No key, runs on your PC — last backup when internet AIs are busy' : 'बिना key, आपके PC पर — इंटरनेट वाले AI व्यस्त हों तो आख़िरी सहारा'}${window.__SSIRO_OLLAMA_LIVE ? ` · ${escapeHtml(oll.model)}` : ''}</div>
-      </div>
-      <div class="flex items-center gap-2">
-        <span class="inline-flex items-center gap-1 text-[11px] font-semibold ${window.__SSIRO_OLLAMA_LIVE ? 'text-emerald-700' : 'text-amber-700'}"><span class="w-1.5 h-1.5 rounded-full ${window.__SSIRO_OLLAMA_LIVE ? 'bg-emerald-500' : 'bg-amber-400'}"></span>${window.__SSIRO_OLLAMA_LIVE ? (en ? 'Running' : 'चल रहा है') : (en ? 'Not found' : 'नहीं मिला')}</span>
-        <button id="installOllamaBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white hover:bg-zinc-800 transition">${window.__SSIRO_OLLAMA_LIVE ? (en ? 'Refresh' : 'फिर देखें') : (en ? '1-click install' : '1-क्लिक इंस्टॉल')}</button>
-      </div>
+    ${oll ? `<div class="ak-line">
+      <div class="min-w-0"><div class="ak-key-name">⚡ ${escapeHtml(oll.name)}</div><div class="ak-key-sub">${en ? 'On your PC, no key' : 'PC पर, बिना key'}${olLive ? ` · ${escapeHtml(oll.model)}` : ''}</div></div>
+      <span class="ak-pill is-${olLive ? 'ok' : 'warn'} shrink-0"><span></span>${olLive ? (en ? 'Running' : 'चालू') : (en ? 'Not found' : 'नहीं मिला')}</span>
+      <button id="installOllamaBtn" class="ak-btn shrink-0">${olLive ? (en ? 'Refresh' : 'फिर देखें') : (en ? 'Install' : 'इंस्टॉल')}</button>
       <span id="ollamaInstallStatus" class="w-full text-[11px] text-muted"></span>
     </div>` : ''}
-    ${extra.length ? `<details class="text-[11px]" ${extra.some(p => p.apiKey) ? 'open' : ''}><summary class="cursor-pointer font-semibold text-ink">${en ? 'More options' : 'और विकल्प'} (${extra.map(p => escapeHtml(aiShortName ? aiShortName(p.name) : p.name)).join(', ')})</summary>
-      <div class="mt-2 grid grid-cols-1 md:grid-cols-2 gap-3">${extra.map(renderAiKeyRow).join('')}</div></details>` : ''}
+    ${extra.length ? `<details class="ak-fold" ${extra.some(p => p.apiKey) ? 'open' : ''}><summary>${en ? 'More AIs' : 'और AI'} <span>${extra.map(p => escapeHtml(aiShortName ? aiShortName(p.name) : p.name)).join(' · ')}</span></summary>
+      <div class="mt-2.5 grid grid-cols-1 md:grid-cols-2 gap-2.5">${extra.map(renderAiKeyRow).join('')}</div></details>` : ''}
+    ${akHelp('keys', `<ul class="list-disc pl-4 space-y-1">
+      <li>${akT('Keys सिर्फ़ इसी डिवाइस पर, encrypt होकर रहती हैं।', 'Keys stay encrypted on this device only.')}</li>
+      <li>${akT('एक AI व्यस्त हो या फ़्री सीमा पूरी हो, तो ऐप अपने-आप अगले पर चला जाता है। ऊपर वाला क्रम यही दिखाता है।', 'If one AI is busy or out of free limit, the app moves to the next by itself. The order above shows this.')}</li>
+      <li>${akT('आख़िरी जवाब', 'Last answer')}: <b>${last ? `${escapeHtml(aiShortName ? aiShortName(last.name) : last.name)} · ${aikAgo(last.at)} · ${(last.ms / 1000).toFixed(1)}s` : akT('अभी कोई नहीं', 'none yet')}</b></li>
+      <li>${akT('Ollama PC पर चलने वाला मुफ़्त AI है — इंटरनेट वाले AI व्यस्त हों तो आख़िरी सहारा।', 'Ollama is a free AI on your PC — the last backup when online AIs are busy.')}</li>
+    </ul>`, 'कैसे काम करता है?', 'How it works')}
+  </div>`;
+}
+
+// ---------- Google / YouTube account card ----------
+function renderAkGoogleCard() {
+  const en = akEn(), o = state.oauth;
+  const syncOn = (typeof syncAuth === 'function' && syncAuth().rt);
+  const lockOn = Boolean(window.SSIRO_LOCK?.enabled());
+  return `<div class="bento-card p-4 sm:p-5 space-y-3">
+    <div class="ak-head">
+      <div class="ak-title"><i data-lucide="shield-check" class="w-4 h-4 text-emeraldpro"></i>Google</div>
+      <span class="ak-pill is-${o.connected ? 'ok' : 'bad'} shrink-0"><span></span>${o.connected ? akT('जुड़ा है', 'Connected') : akT('नहीं जुड़ा', 'Not connected')}</span>
+    </div>
+    ${o.connected && (o.userEmail || o.channelTitle) ? `<div class="ak-sub truncate">${escapeHtml(o.userEmail || o.channelTitle)}</div>` : ''}
+    ${state.savedChannels.length ? `<div class="space-y-1.5">
+      ${state.savedChannels.map(ch => `<div class="ak-line">
+        <div class="flex items-center gap-2.5 min-w-0">
+          ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" class="w-8 h-8 rounded-full object-cover shrink-0" />` : `<div class="w-8 h-8 rounded-full bg-crimson text-white text-xs font-bold flex items-center justify-center shrink-0">${escapeHtml(ch.title[0] || 'Y')}</div>`}
+          <div class="min-w-0"><div class="ak-key-name truncate">${escapeHtml(ch.title)}</div>${ch.subs ? `<div class="ak-key-sub">${ch.subs} subs</div>` : ''}</div>
+        </div>
+        <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill ak-btn shrink-0 ${ch.id === state.selectedChannel ? 'ak-btn-dark' : ''}">${ch.id === state.selectedChannel ? akT('चालू', 'Active') : akT('खोलें', 'Open')}</button>
+      </div>`).join('')}
+    </div>` : ''}
+    <button id="googleSignInBtn" class="ak-google-btn">
+      <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.6 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.2 5.6l6.2 5.2C40.9 35.4 44 30.1 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>
+      <span>${o.connected ? akT('Google दोबारा जोड़ें', 'Reconnect Google') : 'Continue with Google'}</span>
+    </button>
+    ${window.SSIRO_Quota ? SSIRO_Quota.meterHtml() : ''}
+    <div class="ak-list">
+      <div class="ak-li"><span>☁ ${akT('फ़ोन ⇄ PC सिंक', 'Phone ⇄ PC sync')}</span><span class="ak-li-acts">
+        <button id="syncNowBtn" class="px-3 py-1 rounded-full text-[10px] font-bold text-white bg-slate-500 shrink-0">Sync now</button>
+        ${syncOn ? `<button id="syncOffBtn" class="ak-btn ak-btn-sm shrink-0">${akT('हटाएँ', 'Remove')}</button>` : `<button id="syncConnectBtn" class="ak-btn ak-btn-sm shrink-0">${akT('जोड़ें', 'Connect')}</button>`}
+      </span></div>
+      <div class="ak-li"><span>🔒 ${akT('स्क्रीन लॉक', 'Screen lock')}</span><button id="appLockBtn" class="ak-btn ak-btn-sm shrink-0">${lockOn ? akT('चालू', 'On') : akT('बंद', 'Off')}</button></div>
+    </div>
+    <details class="ak-fold" ${!state.oauth.clientId ? 'open' : ''}><summary>⚙️ ${akT('OAuth सेटिंग', 'OAuth settings')}</summary>
+      <div class="mt-2.5 space-y-2">
+        <input id="oauthClientIdInput" type="password" value="${escapeHtml(o.clientId)}" placeholder="Google OAuth Client ID" class="ak-input" />
+        <input id="oauthSecretInput" type="password" value="${escapeHtml(o.clientSecret || '')}" placeholder="Client Secret" class="ak-input" />
+        <div class="ak-btn-row">
+          <button id="saveOauthBtn" class="ak-btn ak-btn-dark">${akT('सेव करें', 'Save')}</button>
+          <button id="oauthGuideBtn" class="ak-btn">${akT('सेटअप गाइड', 'Setup guide')}</button>
+        </div>
+        <div class="ak-sub">${akT('Client Secret डालने पर बार-बार लॉगिन नहीं करना पड़ता।', 'With the Client Secret you stay signed in.')}</div>
+      </div>
+    </details>
+    <details class="ak-fold"><summary>🗂 ${akT('हैंडल, लोगो और बैकअप', 'Handle, logo & backup')}</summary>
+      <div class="mt-2.5 space-y-2.5">
+        <div class="space-y-1.5">
+          <div class="ak-key-sub">${akT('@Handle + YouTube API key से सिंक', 'Sync by @Handle + YouTube API key')}</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <input id="quickYtHandleIn" type="text" value="${escapeHtml(o.quickHandle || '')}" placeholder="@SanatanSamiksha" class="ak-input" />
+            <input id="quickYtApiKeyIn" type="password" value="${escapeHtml(o.ytApiKey || '')}" placeholder="YouTube API Key" class="ak-input" />
+          </div>
+          <button id="quickSyncHandleBtn" class="ak-btn w-full">${akT('वीडियो सिंक करें', 'Sync videos')}</button>
+        </div>
+        <div class="flex gap-1.5">
+          <input id="oauthTokenInput" type="password" value="${escapeHtml(o.accessToken)}" placeholder="${akT('Access token (manual)', 'Access token (manual)')}" class="ak-input flex-1 min-w-0" />
+          <button id="syncLiveYtBtn" class="ak-btn shrink-0">Sync</button>
+        </div>
+        <div class="ak-li"><span>${akT('ऐप लोगो', 'App logo')}</span><span class="ak-li-acts">
+          <label class="ak-btn ak-btn-sm cursor-pointer shrink-0">${akT('बदलें', 'Upload')}<input id="customLogoUploadIn" type="file" accept="image/*" class="hidden" /></label>
+          ${state.customLogo ? `<button id="resetLogoBtn" class="ak-btn ak-btn-sm shrink-0">Reset</button>` : ''}
+        </span></div>
+        <div class="ak-grid-3">
+          <button id="copyMobileSyncBtn" class="ak-btn ak-btn-sm">${akT('सिंक कॉपी', 'Copy sync')}</button>
+          <button id="pasteMobileSyncBtn" class="ak-btn ak-btn-sm">${akT('सिंक पेस्ट', 'Paste sync')}</button>
+          <button id="exportVaultBtn" class="ak-btn ak-btn-sm">Export</button>
+          <label class="ak-btn ak-btn-sm cursor-pointer">Import<input id="importVaultIn" type="file" accept=".json" class="hidden" /></label>
+          <button id="wipeAllDataBtn" class="ak-btn ak-btn-sm ak-btn-danger">${akT('सब मिटाएँ', 'Wipe all')}</button>
+        </div>
+      </div>
+    </details>
+    ${akHelp('google', akT('लॉगिन होते ही YouTube, Analytics, Drive और Search Console अपने-आप सिंक होते हैं। ऊपर हेडर से Sync या Logout करें।', 'On sign-in, YouTube, Analytics, Drive and Search Console sync on their own. Use the top header to Sync or Logout.'))}
   </div>`;
 }
 
 function renderAutopilotView() {
+  const en = akEn(), tab = akTab();
+  const working = state.providers.filter(p => p.apiKey && p.enabled !== false && p.status === 'ok').length;
+  const g = Boolean(state.oauth.connected);
+  const r = window.SSIRO_24x7, rPaused = r ? r.paused() : true;
+  const pr = window.SSIRO_Device && SSIRO_Device.progress ? SSIRO_Device.progress() : null;
+  const stat = (go, icon, tone, k, v) => `<button type="button" data-ak-go="${go}" class="ak-stat is-${tone}"><span class="ak-stat-ico"><i data-lucide="${icon}" class="w-4 h-4"></i></span><span class="min-w-0"><span class="ak-stat-k">${k}</span><span class="ak-stat-v">${v}</span></span></button>`;
+  const panel = (id, html) => `<div class="ak-panel" data-ak-panel="${id}" ${tab === id ? '' : 'hidden'}>${html}</div>`;
   return `
     ${moduleHeader('autopilot')}
-
-    ${window.SSIRO_Device ? SSIRO_Device.cardHtml() : ''}
-    ${renderAiKeysCard()}
-    ${window.SSIRO_24x7 ? SSIRO_24x7.cardHtml() : ''}
-
-    <!-- YOUTUBE CHANNEL CONNECTION + 24/7 AUTOMATION KIT -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div class="bento-card p-5 space-y-3.5">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-sm font-bold text-ink flex items-center gap-2">
-            <i data-lucide="shield-check" class="w-4 h-4 text-emeraldpro"></i> YouTube Channel Connect
-          </h2>
-          <button id="oauthGuideBtn" class="shrink-0 text-[11px] font-bold text-crimson hover:underline">Setup Guide</button>
-        </div>
-
-        ${state.savedChannels.length ? `
-          <div class="space-y-1.5">
-            ${state.savedChannels.map(ch => `
-              <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-                <div class="flex items-center gap-2.5 min-w-0">
-                  ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" class="w-7 h-7 rounded-full object-cover shrink-0" />` : `<div class="w-7 h-7 rounded-full bg-crimson text-white text-xs font-bold flex items-center justify-center shrink-0">${escapeHtml(ch.title[0] || 'Y')}</div>`}
-                  <div class="min-w-0">
-                    <div class="text-xs font-bold text-ink truncate">${escapeHtml(ch.title)}</div>
-                    <div class="text-[10px] text-emerald-700 font-semibold">● Connected ${ch.subs ? `• ${ch.subs} subs` : ''}</div>
-                  </div>
-                </div>
-                <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill px-2.5 py-1 rounded-lg text-[10px] font-bold ${ch.id === state.selectedChannel ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">${ch.id === state.selectedChannel ? 'Active' : 'Open'}</button>
-              </div>
-            `).join('')}
-          </div>
-        ` : ''}
-
-        ${window.SSIRO_Quota ? SSIRO_Quota.meterHtml() : ''}
-        <div class="space-y-2">
-          <input id="oauthClientIdInput" type="password" value="${escapeHtml(state.oauth.clientId)}" placeholder="Paste Google OAuth Client ID..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-          <input id="oauthSecretInput" type="password" value="${escapeHtml(state.oauth.clientSecret || '')}" placeholder="Client Secret (stay signed in)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-          <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] space-y-1">
-            <div class="font-bold text-ink">${state.oauth.connected ? `✅ Unified Google Connected (${escapeHtml(state.oauth.userEmail || state.oauth.channelTitle || 'Active')})` : '⚠️ Google not connected'}</div>
-            <div class="text-muted">YouTube, Analytics, Google Drive &amp; Search Console sync automatically on login. Use the top header to Sync or Logout.</div>
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button id="googleSignInBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">${state.oauth.connected ? 'Switch / Reconnect Google' : 'Sign in with Google'}</button>
-            <button id="saveOauthBtn" class="py-2.5 px-3 rounded-full text-xs font-bold bg-ink text-white hover:bg-zinc-800 transition">Save OAuth ID</button>
-          </div>
-          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-            <span class="text-[11px] font-bold text-ink">☁ Phone ⇄ PC Sync</span>
-            <div class="flex items-center gap-1.5">
-              <button id="syncNowBtn" class="px-3 py-1 rounded-full text-[10px] font-bold text-white bg-slate-500">Sync now</button>
-              ${(typeof syncAuth === 'function' && syncAuth().rt) ? '<button id="syncOffBtn" class="px-3 py-1 rounded-full text-[10px] font-bold bg-white border border-warmborder text-ink">Remove</button>' : '<button id="syncConnectBtn" class="px-3 py-1 rounded-full text-[10px] font-bold bg-white border border-warmborder text-ink">Sync Account</button>'}
-            </div>
-          </div>
-          <button id="appLockBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🔒 Idle Screen Lock: ${window.SSIRO_LOCK?.enabled() ? 'On' : 'Off'}</button>
-        </div>
-
-        <details class="text-[11px] text-muted pt-1">
-          <summary class="cursor-pointer font-semibold text-ink">Handle, Logo &amp; Backup</summary>
-          <div class="mt-2.5 space-y-2.5">
-            <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
-              <div class="text-[11px] font-bold text-ink">Sync by @Handle + YouTube API Key</div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <input id="quickYtHandleIn" type="text" value="${escapeHtml(state.oauth.quickHandle || '')}" placeholder="@SanatanSamiksha" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
-                <input id="quickYtApiKeyIn" type="password" value="${escapeHtml(state.oauth.ytApiKey || '')}" placeholder="YouTube API Key" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white" />
-              </div>
-              <button id="quickSyncHandleBtn" class="w-full py-1.5 rounded-lg text-[11px] font-bold bg-emeraldpro text-white">Sync Channel Videos</button>
-            </div>
-            <div class="flex gap-2">
-              <input id="oauthTokenInput" type="password" value="${escapeHtml(state.oauth.accessToken)}" placeholder="Manual OAuth Access Token..." class="flex-1 px-2.5 py-1.5 rounded-lg border border-warmborder text-xs" />
-              <button id="syncLiveYtBtn" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-stone-200 text-ink">Sync</button>
-            </div>
-            <div class="flex items-center justify-between p-2 rounded-lg bg-[#F7F6F2] border border-warmborder">
-              <span class="text-xs font-semibold text-ink">Custom App Logo</span>
-              <div class="flex gap-1.5">
-                <label class="cursor-pointer px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white">Upload<input id="customLogoUploadIn" type="file" accept="image/*" class="hidden" /></label>
-                ${state.customLogo ? `<button id="resetLogoBtn" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-stone-200">Reset</button>` : ''}
-              </div>
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              <button id="copyMobileSyncBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">PC ↔ Mobile Sync</button>
-              <button id="pasteMobileSyncBtn" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-crimson text-white hover:bg-red-600">Paste Sync</button>
-              <button id="exportVaultBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 text-ink">Export</button>
-              <label class="cursor-pointer px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 text-ink">Import<input id="importVaultIn" type="file" accept=".json" class="hidden" /></label>
-              <button id="wipeAllDataBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-red-50 text-crimson">Wipe All</button>
-            </div>
-          </div>
-        </details>
-      </div>
-
-      <!-- PC CLIPPER DOWNLOAD -->
-      <div class="bento-card p-5 space-y-3">
-        <h2 class="text-sm font-bold text-ink flex items-center gap-2">
-          <i data-lucide="scissors" class="w-4 h-4 text-ink"></i> PC Clipper
-        </h2>
-        <p class="text-[11px] text-muted">सारा 24x7 काम (Upload Autopilot, Comment Monitor) इसी ऐप में चलता है। ये सिर्फ़ PC पर क्लिप काटने की फ़ाइल है।</p>
-        <button id="dlClipperKitBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink transition flex items-center justify-between">
-          <span>PC Clipper डाउनलोड</span>
-          <span class="text-[10px] text-muted font-mono">.py</span>
-        </button>
-      </div>
+    <div class="ak-stats">
+      ${stat('ai', 'sparkles', working ? 'ok' : 'bad', 'AI keys', working ? `${working} ${akT('चालू', 'on')}` : akT('कोई नहीं', 'None'))}
+      ${stat('google', 'shield-check', g ? 'ok' : 'bad', 'Google', g ? akT('जुड़ा है', 'Connected') : akT('नहीं जुड़ा', 'Not connected'))}
+      ${stat('247', 'timer', !r ? 'warn' : rPaused ? 'warn' : 'ok', '24x7', !r ? '—' : rPaused ? akT('रुका', 'Paused') : akT('चालू', 'On'))}
+      ${stat('more', 'monitor-smartphone', pr && pr.done >= pr.total ? 'ok' : 'warn', akT('सेटअप', 'Setup'), pr ? `${pr.done}/${pr.total}` : '—')}
     </div>
-    ${renderAppHealthCard()}
-  
-    <!-- LAYOUT: reset the order of Agent Squad tabs and Command Home boxes -->
-    <div class="bento-card p-5 flex flex-wrap items-center justify-between gap-3">
-      <div class="min-w-0">
-        <h2 class="text-sm font-bold text-ink">लेआउट / Layout</h2>
-        <p class="text-[11px] text-muted leading-snug">${window.SSIRO_Layout && SSIRO_Layout.isCustom() ? 'Agent Squad और Command Home का क्रम आपने बदला है।' : 'अभी सब पहले वाले क्रम में है। किसी भी टैब या बॉक्स को दबाकर (फ़ोन पर थोड़ा रुककर) खींचें।'}</p>
-      </div>
-      ${window.SSIRO_Layout && SSIRO_Layout.isCustom() ? '<button type="button" data-ssl-reset-all="1" class="px-3 py-1.5 rounded-xl text-[11px] font-bold border border-stone-200 text-ink hover:bg-stone-100">↺ पहले जैसा क्रम</button>' : ''}
+    <div id="akTabs" class="ak-tabs" role="tablist">
+      ${AK_TABS.map(([id, ic, hi, enL]) => `<button type="button" role="tab" data-ak-tab="${id}" aria-selected="${tab === id}" class="ak-tab ${tab === id ? 'is-on' : ''}"><i data-lucide="${ic}" class="w-4 h-4"></i><span>${en ? enL : hi}</span></button>`).join('')}
     </div>
+    ${panel('ai', renderAiKeysCard())}
+    ${panel('google', renderAkGoogleCard())}
+    ${panel('247', window.SSIRO_24x7 ? SSIRO_24x7.cardHtml() : `<div class="bento-card p-4 ak-sub">${akT('24x7 कुछ सेकंड में शुरू होगा।', '24x7 starts in a few seconds.')}</div>`)}
+    ${panel('more', `
+      ${window.SSIRO_Device ? SSIRO_Device.cardHtml() : ''}
+      <div class="bento-card p-4 sm:p-5">
+        <div class="ak-row">
+          <div class="min-w-0"><div class="ak-title"><i data-lucide="scissors" class="w-4 h-4"></i>PC Clipper</div><div class="ak-sub">${akT('PC पर क्लिप काटने की फ़ाइल', 'Clip-cutting file for the PC')}</div></div>
+          <button id="dlClipperKitBtn" class="ak-btn shrink-0"><i data-lucide="download" class="w-3.5 h-3.5"></i>.py</button>
+        </div>
+      </div>
+      ${renderAppHealthCard()}
+      <div class="bento-card p-4 sm:p-5">
+        <div class="ak-row">
+          <div class="min-w-0"><div class="ak-title"><i data-lucide="layout-grid" class="w-4 h-4"></i>${akT('लेआउट', 'Layout')}</div><div class="ak-sub">${window.SSIRO_Layout && SSIRO_Layout.isCustom() ? akT('क्रम आपने बदला है', 'You changed the order') : akT('टैब या बॉक्स दबाकर खींचें', 'Press and drag a tab or box')}</div></div>
+          ${window.SSIRO_Layout && SSIRO_Layout.isCustom() ? `<button type="button" data-ssl-reset-all="1" class="ak-btn shrink-0">↺ ${akT('पहले जैसा', 'Reset')}</button>` : ''}
+        </div>
+      </div>
+    `)}
   `;
 }
 

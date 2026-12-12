@@ -220,7 +220,7 @@
     const g = !!(s.oauth && s.oauth.connected);
     out.push({ id: 'google', title: T('Google से लॉगिन', 'Google sign-in'), st: g ? 'ok' : 'bad',
       ok: esc((s.oauth && (s.oauth.userEmail || s.oauth.channelTitle)) || T('जुड़ा हुआ', 'Connected')),
-      fix: T('"AI Pool & 24/7 Kit" में "Sign in with Google" दबाएँ।', 'In "AI Pool & 24/7 Kit" press "Sign in with Google".'), act: g ? null : ['google', T('खोलें', 'Open')] });
+      fix: T('"AI Pool & 24/7 Kit" → Google में "Continue with Google" दबाएँ।', 'In "AI Pool & 24/7 Kit" → Google press "Continue with Google".'), act: g ? null : ['google', T('खोलें', 'Open')] });
     const k = aiKeys();
     out.push({ id: 'ai', title: T('कम से कम 1 AI key चालू', 'At least 1 AI key working'), st: k.working ? 'ok' : k.withKey ? 'warn' : 'bad',
       ok: T(`${k.working} key चालू`, `${k.working} key(s) working`),
@@ -287,18 +287,17 @@
   }
   function cardHtml() {
     const p = progress();
-    return `<div id="ssiroDevCard" class="bento-card p-4 space-y-2.5">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="min-w-0"><h2 class="text-sm font-bold text-ink">${T('डिवाइस और सेटअप', 'Device & setup')}</h2>
-          <p class="text-[11px] text-muted leading-snug">${esc(summary())}</p></div>
-        <button type="button" data-dev-act="open" class="sdv-btn sdv-btn-dark shrink-0">${T('सेटअप गाइड', 'Setup guide')} · ${p.done}/${p.total}</button>
+    const more = T('<b>हल्की सेटिंग:</b> कमज़ोर फ़ोन/PC पर सजावट और blur बंद करके ऐप तेज़ रखती है। "अपने-आप" पर ऐप खुद तय करता है।', '<b>Light mode:</b> turns off decoration and blur on weaker phones/PCs so the app stays fast. On "Auto" the app decides.')
+      + (kind() === 'desktop' ? '' : '<br><br>' + T('<b>PC Engine:</b> PC पर चलने वाला हेल्पर — वीडियो काटना, डाउनलोड, लोकल AI। PC बंद हो तब भी बाकी सब फ़ोन पर चलता है।', '<b>PC Engine:</b> a helper on your PC for cutting video, downloads and local AI. With the PC off, everything else still runs on the phone.'));
+    return `<div id="ssiroDevCard" class="bento-card p-4 sm:p-5 space-y-3">
+      <div class="ak-head">
+        <div class="min-w-0"><div class="ak-title">${T('डिवाइस और सेटअप', 'Device & setup')}</div>
+          <div class="ak-sub truncate">${esc(summary())}</div></div>
+        <button type="button" data-dev-act="open" class="sdv-btn sdv-btn-dark shrink-0">${T('गाइड', 'Guide')} ${p.done}/${p.total}</button>
       </div>
       <div class="sdv-prog"><div class="sdv-bar"><span style="width:${p.total ? Math.round(p.done / p.total * 100) : 0}%"></span></div></div>
       <div class="flex flex-wrap items-center justify-between gap-2">${liteSelect()}</div>
-      <details class="sdv-more"><summary>${T('हल्की सेटिंग क्या करती है?', 'What does light mode do?')}</summary>
-        <div>${T('कमज़ोर फ़ोन/PC पर चमकती-हिलती सजावट और धुंधले (blur) बैकग्राउंड बंद करती है, ताकि ऐप तेज़ चले। "अपने-आप" पर ऐप आपके डिवाइस (RAM, CPU, GPU, इंटरनेट) देखकर खुद तय करता है। आपका चुना विकल्प ही चलता है।', 'On weaker phones/PCs it turns off decorative motion and blurred backgrounds so the app stays fast. On "Auto" the app decides from your device (RAM, CPU, GPU, network). Your own choice always wins.')}</div></details>
-      ${kind() === 'desktop' ? '' : `<details class="sdv-more"><summary>${T('PC Engine क्या है? PC बंद हो तो?', 'What is the PC Engine? What if the PC is off?')}</summary>
-        <div>${T('PC Engine आपके PC पर चलने वाला छोटा हेल्पर है जो वीडियो काटना, डाउनलोड और लोकल AI करता है। PC बंद हो तब भी यह ऐप फ़ोन पर चलता है — AI, YouTube, कमेंट, प्लानर, अपलोड ऑटोपायलट सब। सिर्फ़ वीडियो फ़ाइल वाले काम PC चालू होने पर होते हैं।', 'The PC Engine is a small helper on your PC for cutting video, downloads and local AI. With the PC off the app still runs on the phone — AI, YouTube, comments, planner, Upload Autopilot. Only video-file work waits for the PC.')}</div></details>`}
+      ${typeof helpToggle === 'function' ? helpToggle('ak_dev', more, T('जानकारी', 'Details')) : ''}
     </div>`;
   }
   function paint() {
@@ -420,6 +419,6 @@ body.ssiro-reduce-motion *:not(.animate-spin):not(.spin){animation-duration:.01m
   }
 
   window.SSIRO_Device = { detect, tier: () => tier(), info: () => last, kind, apply, liteOn, needsPc, pcOnlyNotice, showPcOnly, blockIfNoPc,
-    skipLocalProbe, pickOllamaModel, openGuide, guideHtml, cardHtml, paint, steps, summary };
+    skipLocalProbe, pickOllamaModel, openGuide, guideHtml, cardHtml, paint, steps, summary, progress };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

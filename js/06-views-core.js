@@ -19,36 +19,36 @@ function renderDashboardView() {
           <i data-lucide="sparkles" class="w-6 h-6"></i>
         </div>
         <div class="max-w-lg mx-auto space-y-1.5">
-          <h2 class="text-base sm:text-lg font-bold text-ink">SSIRO YT OS — Clean Workspace</h2>
+          <h2 class="text-base sm:text-lg font-bold text-ink">शुरू करें</h2>
           <details class="text-xs text-muted">
-            <summary class="cursor-pointer font-semibold hover:text-ink">Quick Start Guide</summary>
+            <summary class="cursor-pointer font-semibold hover:text-ink">कैसे शुरू करें?</summary>
             <ul class="mt-2 text-left list-disc pl-5 space-y-1">
-              <li>Add free AI API keys and connect YouTube OAuth in <strong>AI Pool &amp; 24/7 Kit</strong>.</li>
-              <li>Create 3-variant thumbnails from a Title, PDF, or Word file in <strong>Thumbnail Lab</strong>.</li>
-              <li>Extract narrative Shorts and Debate Parts in <strong>Live Clipper</strong> (PC).</li>
+              <li><strong>AI Pool &amp; 24/7 Kit</strong> में फ़्री AI key जोड़ें और Google से लॉगिन करें।</li>
+              <li><strong>Thumbnail Lab</strong> में टाइटल, PDF या Word से 3 थंबनेल बनाएँ।</li>
+              <li><strong>Live Clipper</strong> (PC) में Shorts और डिबेट क्लिप काटें।</li>
             </ul>
           </details>
         </div>
         <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
           <button id="dashOpenConnectModalBtn" class="px-5 py-2.5 rounded-xl bg-crimson text-white font-bold text-xs shadow-sm hover:bg-red-600 transition flex items-center gap-1.5">
-            <i data-lucide="shield-check" class="w-4 h-4"></i> Connect YouTube Right Here
+            <i data-lucide="shield-check" class="w-4 h-4"></i> YouTube जोड़ें
           </button>
           <button data-quick-go="autopilot" class="quick-go-btn px-4 py-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-ink font-bold text-xs hover:border-ink transition">
-            AI Pool &amp; 24/7 Keys
+            AI keys
           </button>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl mx-auto pt-2 text-left">
           <button id="dashCardConnectBtn" class="p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1 text-left">
-            <div class="text-xs font-bold text-ink">1. Connect YouTube Channel</div>
-            <div class="text-[11px] text-muted">1-click Google OAuth or @Handle sync right inside Dashboard.</div>
+            <div class="text-xs font-bold text-ink">1. चैनल जोड़ें</div>
+            <div class="text-[11px] text-muted">Google या @Handle से</div>
           </button>
           <button data-quick-go="thumbnail" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1 text-left">
-            <div class="text-xs font-bold text-ink">2. Build 3 Thumbnails (A/B/C)</div>
-            <div class="text-[11px] text-muted">Enter Title or upload PDF/Word to research &amp; design thumbnails.</div>
+            <div class="text-xs font-bold text-ink">2. 3 थंबनेल बनाएँ</div>
+            <div class="text-[11px] text-muted">टाइटल या PDF/Word से</div>
           </button>
           <button data-quick-go="clipper" class="quick-go-btn p-4 rounded-2xl bg-[#F7F6F2] border border-warmborder hover:border-ink transition space-y-1 text-left">
-            <div class="text-xs font-bold text-ink">3. Cut Shorts &amp; Debate Parts</div>
-            <div class="text-[11px] text-muted">Paste transcript or load video to extract clips &amp; FFmpeg script.</div>
+            <div class="text-xs font-bold text-ink">3. Shorts काटें</div>
+            <div class="text-[11px] text-muted">ट्रांसक्रिप्ट या वीडियो से</div>
           </button>
         </div>
       </div>
