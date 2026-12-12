@@ -939,7 +939,6 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const designRef = tl.refId && tl.refId !== 'none' ? getActiveRef(tl) : null;
   const bkP = getBrandKit();
   const typo = bkP.enabled ? brandTypographyLine() : `${fontName} Bold`;
-  if (designRef) imgLines.push('- One attached image is the DESIGN REFERENCE (another channel\'s thumbnail). Use it only for composition and art direction — see section 3b. Never copy its people, logos or words.');
   if (hostPick.chart) imgLines.push(`- ${hostPick.photo ? 'One attached image' : 'The FIRST attached image'} is a PHOTO CHART of the same creator from many angles and expressions. Use it to keep his identity exact${hostPick.photo ? '' : ', and take from it the head angle and expression that best fit the emotion below'}. Never place the chart grid itself in the thumbnail.`);
   if (hostPick.photo) imgLines.push('- The FIRST attached image is the CREATOR (channel host). STRICT FACE & POSE LOCK (NON-NEGOTIABLE): place this exact photo AS-IS. Keep 100% identical eyes, lips, mouth, nose, jawline, skin tone, hair, expression, head angle, and hand/body pose. Do NOT thicken lips, do NOT alter eyes, do NOT change pose or expression, do NOT beautify or redraw him. ONLY apply colour grading, rim light, and clean background blending.');
   if (!overlayText) imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (no outline). Never place the sheet itself in the thumbnail.${bkP.enabled && bkP.sendFontFile ? ` If the font files (${[...new Set([bkP.hindiFont, bkP.englishFont])].map(f => fontMeta(f).file.split('/').pop()).join(', ')}) are attached, render the headline with those exact fonts.` : ''}`);
@@ -997,7 +996,7 @@ OUTPUT: generate exactly ONE finished thumbnail image now. Do not ask questions,
 
 3. ATTACHED IMAGES
 ${imgLines.join('\n')}
-- Use EVERY attached person and evidence/reference photo — do NOT ignore any attached photo and do NOT invent replacement objects/scenes from scratch. Composite them so the result looks like ONE real photograph: same light direction, same colour temperature, clean edges, no cut-out halos.${refPromptBlock(designRef)}
+- Use EVERY attached person and evidence/reference photo — do NOT ignore any attached photo and do NOT invent replacement objects/scenes from scratch. Composite them so the result looks like ONE real photograph: same light direction, same colour temperature, clean edges, no cut-out halos.${refPromptBlock(designRef, tl, title, tl._lastPromptCtx?.facts || tl.docText || '')}
 
 4. ART DIRECTION — you decide the final layout using these rules in order
 - ONE focal point: the creator's expressive face OR the key evidence fills 35–50% of the frame height.
@@ -1620,7 +1619,7 @@ Niche: ${cls.niche}
 Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (tl.debatePhotoMode === 'my_plus_ai' && tl.opponentAiPrompt ? `AI (${tl.opponentAiPrompt})` : 'NO')}, attached_internet_photos=${(tl.selectedWikiUrls || []).length}${wikiTitles.length ? ` [${wikiTitles.slice(0, 5).join(', ')}]` : ''}.
 LAYOUT MENU (id — name — layout):
 ${layoutMenu.map(c => `${c.id} — ${c.name} — ${c.layout}`).join('\n')}
-${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sampleThumbSource(sourceFacts, 6000)}`,
+${(() => { try { const l = refInsightLine(tl, topicTitle, sourceFacts); return l ? `${l}\n` : ''; } catch (e) { return ''; } })()}${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sampleThumbSource(sourceFacts, 6000)}`,
       demoFallbackFn: () => JSON.stringify({
         curiosityQuestion: `${topicTitle} का असली प्रमाण क्या है?`,
         bestVisualAnchor: activeSub.blueprint,

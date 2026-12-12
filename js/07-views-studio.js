@@ -449,7 +449,7 @@ async function channelOutlierVideos(channelInput, limit = 6) {
     .filter(v => v.outlier >= 1.5).sort((a, b) => b.outlier - a.outlier).slice(0, limit);
 }
 // Topic-driven viral reference finder: fetches at most 3 viral thumbnails for the active topic (never random clutter)
-async function findTopicViralRefs(topicTitle, { max = 3, silent = false } = {}) {
+async function findTopicViralRefs(topicTitle, { max = 2, silent = false } = {}) {
   const q = String(topicTitle || '').trim();
   if (!q || q === 'Your Video Title') return { added: 0 };
   if (!hasYtAccess()) { if (!silent) showToast('Connect YouTube or add API key', 'info'); return { added: 0 }; }
@@ -462,10 +462,17 @@ async function findTopicViralRefs(topicTitle, { max = 3, silent = false } = {}) 
     const vids = await ytVideosByIds((sr.items || []).map(x => x.id?.videoId).filter(Boolean));
     vids.forEach(v => { if (!pool.has(v.id)) pool.set(v.id, v); });
   } catch (e) {}
-  const picks = [...pool.values()]
+  // keep only real performers that match the topic (no random clutter): shares a topic word and is in the top views of the results
+  const tw = new Set(String(q).toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2));
+  const all = [...pool.values()];
+  const viewsSorted = all.map(v => v.views || 0).sort((a, b) => a - b);
+  const medianViews = viewsSorted[Math.floor(viewsSorted.length / 2)] || 0;
+  const picks = all
     .filter(v => !have.has(v.id) && !dismissed.has(v.id))
+    .filter(v => (v.views || 0) >= Math.max(20000, medianViews * 1.5))
+    .filter(v => String(v.title || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').split(/\s+/).some(w => tw.has(w)))
     .sort((a, b) => (b.views || 0) - (a.views || 0))
-    .slice(0, max);
+    .slice(0, Math.min(max, 2));
   const meta = Object.fromEntries(picks.map(v => [v.id, v]));
   const res = picks.length ? await addYoutubeRefs(picks.map(v => v.id), { source: 'auto', niche: q.slice(0, 40), meta }) : { added: 0, failed: 0 };
   if (res.added) {
@@ -548,15 +555,30 @@ function getActiveRef(tl = state.thumbLab) {
   }
   return REF_STATE.list.find(r => r.id === tl.refId) || null;
 }
-// Prompt block that turns the chosen reference into composition rules (concept only — never a copy)
-function refPromptBlock(ref) {
-  if (!ref) return '';
-  const d = ref.dna || {};
+// Learned ideas from saved references (never the raw image, never a copy).
+// Uses the chosen ref (or the best matches) and only refs that already have Design DNA.
+function refInsights(tl = state.thumbLab, title = '', facts = '', max = 3) {
+  if (!tl || tl.refId === 'none' || !tl.refId) return [];
+  const chosen = tl.refId !== 'auto' ? REF_STATE.list.find(r => r.id === tl.refId) : null;
+  const ranked = rankRefsForTopic(title || tl.manualTitle || '', facts || tl.docText || '', tl).map(x => x.r);
+  const out = [];
+  [chosen, ...ranked].forEach(r => { if (r && r.dna && (r.dna.why || r.dna.recipe) && !out.includes(r) && out.length < max) out.push(r); });
+  return out.map(r => ({ angle: r.dna.angle || '', why: r.dna.why || '', recipe: r.dna.recipe || '', emotion: r.dna.emotion || '', palette: r.dna.palette || '', perf: r.outlier ? `${r.outlier}x channel median` : (r.views ? `${fmtCount(r.views)} views` : '') }));
+}
+function refInsightLine(tl, title, facts) {
+  const ins = refInsights(tl, title, facts);
+  if (!ins.length) return '';
+  return `What works in top thumbnails on this topic (ideas only, never copy): ${ins.map(x => `${x.angle || 'pattern'}${x.perf ? ` [${x.perf}]` : ''}: ${x.why}`).join(' | ')}`;
+}
+// Prompt section 3b: the lesson from references, applied to OUR concept (no reference image is attached)
+function refPromptBlock(ref, tl = state.thumbLab, title = '', facts = '') {
+  if (!tl || tl.refId === 'none') return '';
+  const ins = refInsights(tl, title, facts);
+  if (!ins.length) return '';
   return `
-3b. DESIGN REFERENCE (attached image "DESIGN REFERENCE")
-- Use it ONLY as an art-direction guide: copy its composition, subject scale, text placement, lighting and colour contrast idea.
-- Do NOT copy its people, faces, logos, watermark, channel branding or its exact words. Our subject, our photos and our headline replace them.
-${d.recipe ? `- Recipe: ${d.recipe}` : ''}${d.layout ? `\n- Layout: ${d.layout}` : ''}${d.text ? `\n- Headline placement idea: ${d.text}` : ''}${d.graphics ? `\n- Graphics: ${d.graphics}` : ''}`;
+3b. LESSONS FROM TOP-PERFORMING THUMBNAILS (inspiration only — no reference image is attached)
+${ins.map((x, i) => `- Insight ${i + 1}${x.perf ? ` (${x.perf})` : ''}: why it gets clicks — ${x.why || x.angle}${x.recipe ? `; idea — ${x.recipe}` : ''}`).join('\n')}
+- Apply only the underlying idea (contrast, curiosity gap, scale of the hero, emotion) to OUR concept and layout above. Do NOT recreate any of those thumbnails: no copied people, words, logos, colours scheme or exact composition.`;
 }
 
 // ---------------- UI ----------------

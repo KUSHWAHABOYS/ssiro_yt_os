@@ -489,11 +489,8 @@ function dataUrlToFile(dUrl, name) {
   for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   return new File([arr], `${name}.${mime.includes('png') ? 'png' : 'jpg'}`, { type: mime });
 }
-function activeRefImage(tl = state.thumbLab) {
-  if (!tl.refId || tl.refId === 'none') return null;
-  const r = getActiveRef(tl);
-  return r ? (REF_STATE.full[r.id] || r.preview || null) : null;
-}
+// Reference thumbnails are never sent raw to the image AI: only their learned insights go into the prompt text.
+function activeRefImage() { return null; }
 // Brand font files for ChatGPT (sent as files through the Chrome Bridge on desktop)
 function brandFontDataUrlsSync() {
   const bk = getBrandKit();
