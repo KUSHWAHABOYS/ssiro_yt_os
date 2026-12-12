@@ -159,17 +159,29 @@ def _fetch_ranges(jid, url, ranges, tmp_dir, tag, height):
 
 
 def _concat(jid, files, dst):
+    """Join the downloaded pieces. Stream copy first (no quality loss, no second encode); re-encode near-lossless only if copy fails."""
     if len(files) == 1:
         shutil.move(str(files[0]), str(dst))
         return
-    ins = []
-    for f in files:
-        ins += ["-i", str(f)]
-    fc = "".join(f"[{i}:v][{i}:a]" for i in range(len(files))) + f"concat=n={len(files)}:v=1:a=1[v][a]"
-    rc, out = G["run_cmd"](["ffmpeg", "-y", "-loglevel", "error"] + ins + ["-filter_complex", fc, "-map", "[v]", "-map", "[a]",
-                           "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-b:a", "128k", str(dst)])
-    if rc != 0:
-        raise RuntimeError("Join failed: " + out[-160:])
+    def sig(f):
+        rc, out = G["run_cmd"](["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,sample_rate,channels", "-of", "csv=p=0", str(f)])
+        return out.strip() if rc == 0 else None
+    sigs = {sig(f) for f in files}
+    same = len(sigs) == 1 and None not in sigs
+    lst = Path(dst).with_suffix(".txt")
+    lst.write_text("".join("file '" + str(Path(f).resolve()).replace("'", "'\\''") + "'\n" for f in files), encoding="utf-8")
+    rc, out = (G["run_cmd"](["ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(dst)])
+               if same else (1, ""))
+    lst.unlink(missing_ok=True)
+    if rc != 0 or not Path(dst).exists() or Path(dst).stat().st_size < 1000:
+        ins = []
+        for f in files:
+            ins += ["-i", str(f)]
+        fc = "".join(f"[{i}:v][{i}:a]" for i in range(len(files))) + f"concat=n={len(files)}:v=1:a=1[v][a]"
+        rc, out = G["run_cmd"](["ffmpeg", "-nostdin", "-y", "-loglevel", "error"] + ins + ["-filter_complex", fc, "-map", "[v]", "-map", "[a]",
+                               "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-c:a", "aac", "-b:a", "192k", str(dst)])
+        if rc != 0:
+            raise RuntimeError("Join failed: " + out[-160:])
     for f in files:
         f.unlink(missing_ok=True)
 
@@ -182,7 +194,7 @@ def _ensure_h264(dst):
         if rc == 0 and "h264" in names and ("aac" in names or len(names) == 1):
             return
         tmp = dst.with_name(dst.stem + "_h264.mp4")
-        rc, _o = G["run_cmd"](["ffmpeg", "-y", "-loglevel", "error", "-i", str(dst), "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+        rc, _o = G["run_cmd"](["ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-i", str(dst), "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
                               "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(tmp)])
         if rc == 0 and tmp.exists() and tmp.stat().st_size > 1000:
             tmp.replace(dst)
@@ -213,7 +225,7 @@ def worker_preview(jid, url, ranges_raw, mode):
         shutil.rmtree(tmp, ignore_errors=True)
         try:  # move the index to the file start so the browser player knows the full length at once and never stops early
             fs = PREVIEW_DIR / f"{token}_fs.mp4"
-            rc, _o = G["run_cmd"](["ffmpeg", "-y", "-loglevel", "error", "-i", str(dst), "-c", "copy", "-movflags", "+faststart", str(fs)])
+            rc, _o = G["run_cmd"](["ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-i", str(dst), "-c", "copy", "-movflags", "+faststart", str(fs)])
             if rc == 0 and fs.exists() and fs.stat().st_size > 1000:
                 dst.unlink(missing_ok=True)
                 fs.replace(dst)
@@ -298,39 +310,126 @@ def _make_srt(src, ranges, dst):
     Path(dst).write_text("\n".join(out), encoding="utf-8")
 
 
-def _final_encode(jid, src, dst, fmt, dur, max_mb, vf, enhance_voice):
+def _probe(src):
+    """(height, fps) of the first video stream; safe defaults when ffprobe fails."""
+    try:
+        rc, out = G["run_cmd"](["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height,r_frame_rate", "-of", "csv=p=0", str(src)])
+        parts = [x for x in str(out).strip().splitlines()[-1].replace(",", " ").split() if x]
+        h = fps = 0
+        for x in parts:
+            if "/" in x:
+                n, d = x.split("/")
+                fps = float(n) / max(float(d), 1)
+            elif x.isdigit():
+                h = int(x)
+        return (h or 1080, fps or 30.0)
+    except Exception:
+        return (1080, 30.0)
+
+
+_FPS_MODE = []
+
+
+def _fps_passthrough():
+    """Both passes must see the same frames, or x264 pass 2 fails ("Incomplete MB-tree stats") and some ffmpeg builds hang."""
+    if not _FPS_MODE:
+        opt = ["-vsync", "0"]
+        try:
+            rc, out = G["run_cmd"](["ffmpeg", "-hide_banner", "-version"])
+            m = re.search(r"ffmpeg version n?(\d+)\.(\d+)", str(out))
+            if m is None or (int(m.group(1)), int(m.group(2))) >= (5, 1):
+                opt = ["-fps_mode", "passthrough"]
+        except Exception:
+            pass
+        _FPS_MODE.append(opt)
+    return _FPS_MODE[0]
+
+
+def _audio_kbps(dur, max_mb):
+    """Speech-first audio: clear voice, few bits. Mono below 96k."""
+    if not max_mb:
+        return 128
+    return 48 if dur > 2400 else 64 if dur > 600 else 96
+
+
+def _video_kbps(dur, max_mb):
+    if not max_mb:
+        return 0
+    total = (float(max_mb) * 0.955 * 8192.0) / max(dur, 5)  # ~4.5% kept for the mp4 container and rate wobble
+    return max(70, int(total - _audio_kbps(dur, max_mb)))
+
+
+def _target_height(v_kbps, fps=30.0):
+    """Highest resolution that still gets enough bits per pixel for clean faces and text (two-pass x264, talking-head video)."""
+    if not v_kbps:
+        return 1080
+    k = max(min(fps, 60.0), 24.0) / 30.0  # 60fps needs about twice the bits of 30fps
+    for h, need in ((1080, 2300), (720, 1000), (540, 560), (480, 420)):
+        if v_kbps >= need * k:
+            return h
+    return 360
+
+
+def download_height(dur, max_mb):
+    """Download only as much resolution as the final file can hold (faster, same quality)."""
+    return _target_height(_video_kbps(dur, max_mb)) if max_mb else 1080
+
+
+def _final_encode(jid, src, dst, fmt, dur, max_mb, vf, enhance_voice, vertical=False):
     af = G["audio_filter"](False, enhance_voice, [], 0) if enhance_voice else ""
     if fmt == "mp3":
-        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)] + (["-af", af] if af else []) + ["-vn", "-ac", "1", "-b:a", "96k", str(dst)]
+        cmd = ["ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-i", str(src)] + (["-af", af] if af else []) + ["-vn", "-ac", "1", "-b:a", "96k", str(dst)]
         rc, out = G["run_cmd"](cmd)
         if rc != 0:
             raise RuntimeError("Audio encode failed: " + out[-120:])
         return
-    scale = None
-    v_kbps = None
-    a_kbps = 48 if dur > 2400 else 64 if dur > 600 else 96
-    if max_mb:
-        total = (float(max_mb) * 0.94 * 8192.0) / max(dur, 5)  # 6% safety margin
-        v_kbps = max(70, int(total - a_kbps))
-    for attempt in range(4):
-        if v_kbps:
-            h = 1080 if v_kbps >= 2500 else 720 if v_kbps >= 1100 else 540 if v_kbps >= 600 else 480 if v_kbps >= 330 else 360
-            scale = f"scale=-2:'min({h},ih)'"
-        vfs = ",".join(x for x in [scale, vf] if x)
-        vopts = (["-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps*1.2)}k", "-bufsize", f"{v_kbps*2}k", "-preset", "medium"]
-                 if v_kbps else ["-crf", "22", "-preset", "veryfast"])
-        cmd = (["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)] + (["-vf", vfs] if vfs else []) + ["-c:v", "libx264", "-pix_fmt", "yuv420p"] + vopts
-               + (["-af", af] if af else []) + ["-c:a", "aac", "-b:a", f"{a_kbps}k", "-ac", "1" if a_kbps <= 64 else "2", "-movflags", "+faststart", str(dst)])
-        rc, out = G["run_cmd"](cmd, jid)
+    src_h, src_fps = _probe(src)
+    a_kbps = _audio_kbps(dur, max_mb)
+    v_kbps = _video_kbps(dur, max_mb)
+    # Long clips: a slightly faster preset keeps the PC from working for hours; quality difference is small at the same bitrate.
+    preset = "slow" if dur <= 900 else "medium" if dur <= 2700 else "faster"
+    audio = (["-af", af] if af else []) + ["-c:a", "aac", "-b:a", f"{a_kbps}k", "-ac", "1" if a_kbps < 96 else "2"]
+    tail = ["-movflags", "+faststart", str(dst)]
+    passlog = str(Path(dst).with_name(f"__2pass_{jid}"))
+    mb = 0.0
+    for attempt in range(3):
+        fps = src_fps
+        fps_f = None
+        if v_kbps and src_fps > 31 and v_kbps < 4500:
+            fps, fps_f = 30.0, "fps=30"  # 60fps doubles the bits needed; 30fps looks the same for a debate
+        h = min(_target_height(v_kbps, fps), src_h) if v_kbps else src_h
+        if vertical:
+            w9, h16 = {1080: (1080, 1920), 720: (720, 1280), 540: (540, 960), 480: (480, 854)}.get(h, (360, 640))
+            core = (VERTICAL_916.replace("1080:1920", f"{w9}:{h16}").replace("scale=1080:-2", f"scale={w9}:-2")) if v_kbps else VERTICAL_916
+            vfs = ",".join(x for x in [fps_f, core, vf] if x)
+        else:
+            scale = f"scale=-2:{h}:flags=lanczos" if v_kbps and h < src_h else None
+            vfs = ",".join(x for x in [fps_f, scale, vf] if x)
+        base = ["ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-i", str(src)] + (["-vf", vfs] if vfs else []) + [
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "high", "-preset", preset]
+        if not v_kbps:
+            rc, out = G["run_cmd"](base + ["-crf", "19"] + audio + tail, jid)
+            if rc != 0:
+                raise RuntimeError("Encode failed: " + out[-160:])
+            return
+        rate = ["-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps * 1.6)}k", "-bufsize", f"{int(v_kbps * 3)}k"] + _fps_passthrough()
+        G["log_job"](jid, f"Encoding {h}p @ {v_kbps} kbps (2-pass, {preset})" + (" · 30fps" if fps_f else ""))
+        two = rate + ["-passlogfile", passlog]
+        rc, out = G["run_cmd"](base + two + ["-pass", "1", "-an", "-f", "null", os.devnull], jid)
+        if rc == 0:
+            rc, out = G["run_cmd"](base + two + ["-pass", "2"] + audio + tail, jid)
+        for f in Path(dst).parent.glob(f"__2pass_{jid}*"):
+            f.unlink(missing_ok=True)
+        if rc != 0:  # two-pass not possible on this ffmpeg: one pass at the same bitrate still respects the cap
+            G["log_job"](jid, "2-pass failed, using 1-pass")
+            rc, out = G["run_cmd"](base + rate + audio + tail, jid)
         if rc != 0:
             raise RuntimeError("Encode failed: " + out[-160:])
-        if not max_mb:
-            return
         mb = dst.stat().st_size / 1048576
         if mb <= max_mb:
             return
-        v_kbps = max(60, int(v_kbps * (max_mb / mb) * 0.93))
-        G["log_job"](jid, f"{mb:.0f}MB > {max_mb}MB, retrying smaller...")
+        v_kbps = max(60, int(v_kbps * (max_mb / mb) * 0.95))
+        G["log_job"](jid, f"{mb:.1f}MB > {max_mb}MB, retrying smaller...")
     G["log_job"](jid, f"WARNING: {mb:.0f}MB is still over the {max_mb}MB cap - split this clip")
 
 
@@ -369,7 +468,7 @@ def worker_export(jid, p):
             dur = sum(b - a for a, b in ranges)
             label = G["safe_name"](c.get("label") or f"clip_{i}")[:60]
             G["log_job"](jid, f"[{i}/{len(clips)}] {label} ({dur/60:.1f} min)")
-            height = 1080 if (max_mb == 0 or dur < 900) else 720
+            height = download_height(dur, max_mb)
             files = _fetch_ranges(jid, url, ranges, tmp, f"c{i}", height)
             joined = tmp / f"joined_{i}.mp4"
             _concat(jid, files, joined)
@@ -378,16 +477,14 @@ def worker_export(jid, p):
                 vf_sub = tmp / f"clip_{i}.srt"
                 _make_srt(sub_src, ranges, vf_sub)
             vf = G["build_video_filter"](watermark=p.get("watermark", ""), fade_edges=bool(p.get("fade_edges")), sub_path=vf_sub)
-            if fmt == "mp4" and c.get("vertical"):
-                # Shorts: 9:16 frame, the whole picture kept in the middle on a blurred copy (no speaker cut off)
-                vf = ",".join(x for x in [VERTICAL_916, vf] if x)
+            # Shorts (9:16, whole picture on a blurred copy) are framed inside _final_encode, sized to the MB cap
             ext = "mp3" if fmt == "mp3" else "mp4"
             dst = out_dir / f"{i:02d}_{label}.{ext}"
             k = 1
             while dst.exists():
                 dst = out_dir / f"{i:02d}_{label}_{k}.{ext}"
                 k += 1
-            _final_encode(jid, joined, dst, fmt, dur, max_mb, vf, bool(p.get("enhance_voice", True)))
+            _final_encode(jid, joined, dst, fmt, dur, max_mb, vf, bool(p.get("enhance_voice", True)), vertical=bool(fmt == "mp4" and c.get("vertical")))
             joined.unlink(missing_ok=True)
             pk = c.get("package") or {}
             lines = [f"TITLE: {pk.get('title','')}", "", "DESCRIPTION:", pk.get("description", ""), "", "TAGS: " + ", ".join(pk.get("tags") or []),

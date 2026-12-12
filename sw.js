@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ssiro-yt-os-v188';
+const CACHE_NAME = 'ssiro-yt-os-v189';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-192.png', './icons/maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png', './icons/favicon.ico',
   './styles/main.css?v=124',
   './js/00-lock.js?v=124', './js/00b-auth-gate.js?v=124', './js/01-state-sync.js?v=124', './js/02-utils-analytics.js?v=124', './js/02b-ai-progress.js?v=124',

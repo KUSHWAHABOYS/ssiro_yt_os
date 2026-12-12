@@ -388,7 +388,7 @@ Return STRICT JSON only:
     }
     return parts;
   }
-  const qualityHint = (sec, cap) => { if (!cap) return 'original quality'; const v = cap * 0.94 * 8192 / Math.max(sec, 5) - (sec > 2400 ? 48 : sec > 600 ? 64 : 96); return v >= 2500 ? '1080p' : v >= 1100 ? '720p' : v >= 600 ? '540p' : v >= 330 ? '480p' : '360p (soft)'; };
+  const qualityHint = (sec, cap) => { if (!cap) return 'original quality'; const v = cap * 0.955 * 8192 / Math.max(sec, 5) - (sec > 2400 ? 48 : sec > 600 ? 64 : 96); return v >= 2300 ? '1080p' : v >= 1000 ? '720p' : v >= 560 ? '540p' : v >= 420 ? '480p' : '360p (soft)'; }; // same ladder as the PC Engine (2-pass)
   const chosen = () => (CS.analysis?.segments || []).filter(g => CS.sel[g.id] && !g.deleted);
   function plan() {
     const items = []; let n = 0;
