@@ -969,6 +969,8 @@ function applySyncSecrets(sec, overwrite) {
   if (sec.pixabayKey && (overwrite || !state.thumbLab.pixabayKey)) state.thumbLab.pixabayKey = sec.pixabayKey;
   if (sec.pexelsKey && (overwrite || !state.thumbLab.pexelsKey)) state.thumbLab.pexelsKey = sec.pexelsKey;
 }
+// Per-section fingerprints of what the cloud last held, so edits made on two devices merge section by section.
+const syncKeyHashes = (d) => { const o = {}; SYNC_KEYS.forEach(k => { if (d && k in d) o[k] = syncHash(JSON.stringify(d[k] ?? null)); }); return o; };
 function syncHash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return `${str.length}_${h >>> 0}`; }
 function cloudSyncMarkDirty() {
   if (SYNC.applying) return;
@@ -998,14 +1000,20 @@ function syncEmail() {
 const SYNC_PW_KEY = 'ssiro_sync_pw';
 // No user password: the cloud copy is AES-encrypted with a key derived from your Google OAuth Client ID + Secret (already needed on every device).
 const legacyPass = () => { try { return vdec(localStorage.getItem(SYNC_PW_KEY) || '', 'sync_pw'); } catch (e) { return ''; } };
+// The key comes from the Google account that owns the Drive sync folder, so every device that reads that folder derives the same key.
+const syncOwnerEmail = () => {
+  const a = syncAuth();
+  if (a.rt) return String(syncEmail() || '').trim().toLowerCase();
+  return String(state.oauth?.userEmail || '').trim().toLowerCase();
+};
 const syncPass = () => {
   const o = state.oauth || {};
   const cid = String(o.clientId || DEFAULT_OAUTH_CLIENT_ID || '').trim();
   const csec = String(o.clientSecret || '').trim();
-  const em = String(o.userEmail || '').trim().toLowerCase();
+  const em = syncOwnerEmail();
   if (em && cid) return `ssiro-sync|${cid}|${em}`;
-  if (hasSyncAccount() && cid && csec) return `ssiro-sync|${cid}|${csec}`;
-  return '';
+  if (syncAuth().rt && !syncAuth().em && !syncAuth().email && cid && csec) return `ssiro-sync|${cid}|${csec}`;
+  return ''; // email not loaded yet: wait, never encrypt with a key the other device can't rebuild
 };
 const hasSyncPass = () => syncPass().length > 0;
 async function syncDecrypt(enc) {
@@ -1013,9 +1021,11 @@ async function syncDecrypt(enc) {
   const cid = String(o.clientId || DEFAULT_OAUTH_CLIENT_ID || '').trim();
   const csec = String(o.clientSecret || '').trim();
   const em = String(o.userEmail || '').trim().toLowerCase();
+  const sem = String(syncEmail() || '').trim().toLowerCase();
   const candidates = [
     syncPass(),
     em && cid ? `ssiro-sync|${cid}|${em}` : '',
+    sem && cid ? `ssiro-sync|${cid}|${sem}` : '',
     csec && cid ? `ssiro-sync|${cid}|${csec}` : ''
   ].filter((v, i, a) => v && a.indexOf(v) === i);
   for (let i = 0; i < candidates.length; i++) {
@@ -1029,27 +1039,37 @@ async function syncDecrypt(enc) {
   throw new Error('sync-decrypt-failed');
 }
 function syncDecryptFailed() { SYNC.blocked = true; if (!SYNC.decWarned) { SYNC.decWarned = true; showToast('Sync: open the app once on the device that set it up (PC) to upgrade', 'error'); } }
-async function syncAccessToken() {
+async function syncAccessToken(retry = true) {
   if (SYNC_TOK.at && Date.now() < SYNC_TOK.exp - 120000) return SYNC_TOK.at;
-  // Fallback to unified OAuth token if already signed in with Google
-  if (state?.oauth?.connected && state?.oauth?.accessToken && Date.now() < (state.oauth.tokenExpiresAt || 0) - 60000) {
-    return state.oauth.accessToken;
-  }
-  const a = syncAuth(), rt = vdec(a.rt || '', 'sync_rt') || state?.oauth?.refreshToken || '';
-  if (!rt) {
-    if (state?.oauth?.connected && state?.oauth?.accessToken) return state.oauth.accessToken;
+  const a = syncAuth(), rt = vdec(a.rt || '', 'sync_rt');
+  const mainEmail = String(state?.oauth?.userEmail || '').trim().toLowerCase();
+  const sameAsMain = !syncOwnerEmail() || syncOwnerEmail() === mainEmail;
+  const mainTok = async () => {
+    try { if (typeof ensureFreshToken === 'function') await ensureFreshToken(); } catch (e) {}
+    return state?.oauth?.accessToken || '';
+  };
+  if (!rt) { // no fixed sync account: the signed-in Google account is the sync account
+    const t = await mainTok(); if (t) return t;
     throw new Error('no-sync-account');
   }
   const cid = String(state.oauth?.clientId || '').trim();
   const csec = String(state.oauth?.clientSecret || '').trim();
   if (!cid || !csec) {
-    if (state?.oauth?.connected && state?.oauth?.accessToken) return state.oauth.accessToken;
+    if (sameAsMain) { const t = await mainTok(); if (t) return t; }
     throw new Error('Add OAuth Client ID + Secret first');
   }
   const r = await __origFetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: cid, client_secret: csec, refresh_token: rt, grant_type: 'refresh_token' }) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.access_token) throw new Error('sync token: ' + (j.error || r.status));
+  if (!r.ok || !j.access_token) {
+    // Same Google account re-signed in (new refresh token): adopt it and retry once.
+    const mrt = state?.oauth?.refreshToken || '';
+    if (retry && j.error === 'invalid_grant' && sameAsMain && mrt && mrt !== rt) {
+      try { localStorage.setItem(SYNC_AUTH_KEY, JSON.stringify({ em: a.em || venc(mainEmail, 'sync_em'), rt: venc(mrt, 'sync_rt') })); } catch (e) {}
+      return syncAccessToken(false);
+    }
+    throw new Error('sync token: ' + (j.error || r.status));
+  }
   SYNC.authBad = false;
   SYNC_TOK.at = j.access_token; SYNC_TOK.exp = Date.now() + (j.expires_in || 3600) * 1000;
   return SYNC_TOK.at;
@@ -1096,9 +1116,18 @@ async function driveSyncFetch(url, opts = {}) {
   }
   return r;
 }
+// A cloud copy this device can't decrypt is renamed and kept (never overwritten), then a fresh copy is written.
+async function driveSetAside(id, name) {
+  try {
+    await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.replace('.json', `_unreadable_${Date.now()}.json`) }) });
+    addLog?.('Cloud Sync', 'Old cloud copy could not be read — kept as backup, fresh copy written', 'amber');
+    return true;
+  } catch (e) { return false; }
+}
 async function driveSyncFileId() {
   const q = encodeURIComponent(`name='${SYNC_FILE}'`);
   const j = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,modifiedTime)&pageSize=1`)).json();
+  SYNC.lastMod = j.files?.[0]?.modifiedTime || '';
   return j.files?.[0]?.id || '';
 }
 async function cloudSyncPull(opts = {}) { await cloudSyncPullData(opts); try { await cloudMediaPull(); } catch (e) {} try { paintSyncBtn(); } catch (e) {} }
@@ -1108,13 +1137,17 @@ async function cloudSyncPullData({ silent = true } = {}) {
   try {
     const id = await driveSyncFileId();
     const m = syncMeta();
+    // Cloud file unchanged since the last read and nothing new here: skip the download.
+    if (id && m.synced && SYNC.lastMod && m.remoteMod === SYNC.lastMod && !((m.at || 0) > (m.pushedAt || 0)) && !SYNC.reencrypt) {
+      SYNC.okAt = Date.now(); SYNC.busy = false; SYNC.ready = true; return;
+    }
     if (id) {
       const remote = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
       if (remote.enc) {
-        try { const d = await syncDecrypt(remote.enc); remote.data = JSON.parse(d.text); if (d.legacy) SYNC.reencrypt = true; }
+        try { const d = await syncDecrypt(remote.enc); remote.data = JSON.parse(d.text); if (d.legacy) SYNC.reencrypt = true; setSyncMeta({ remoteMod: SYNC.lastMod }); }
         catch (e) {
           const hasLocalData = Boolean(m.synced || state.savedChannels?.length || (state.providers || []).some(p => p.apiKey) || (state.competitors || []).length || state.brandKit?.confirmed);
-          if (hasLocalData) {
+          if (hasLocalData && await driveSetAside(id, SYNC_FILE)) {
             SYNC.blocked = false; SYNC.err = '';
             setSyncMeta({ synced: true, at: Date.now(), pushedAt: 0 });
             SYNC.busy = false; SYNC.ready = true;
@@ -1141,14 +1174,25 @@ async function cloudSyncPullData({ silent = true } = {}) {
         return cloudSyncPush();
       }
       if ((remote.updatedAt || 0) > (m.at || 0) && remote.data) {
+        // This device also has unsent edits: keep the sections only this device changed, take the rest from the cloud.
+        const localDirty = (m.at || 0) > (m.pushedAt || 0) && m.base && typeof m.base === 'object';
+        let keptLocal = false;
         SYNC.applying = true;
-        SYNC_KEYS.forEach(k => { if (k in remote.data) state[k] = remote.data[k]; });
-        applySyncSecrets(remote.data._sec, true);
+        SYNC_KEYS.forEach(k => {
+          if (!(k in remote.data)) return;
+          if (localDirty && m.base[k]) {
+            const lh = syncHash(JSON.stringify(state[k] ?? null)), rh = syncHash(JSON.stringify(remote.data[k] ?? null));
+            if (lh !== m.base[k] && rh === m.base[k]) { keptLocal = true; return; }
+          }
+          state[k] = remote.data[k];
+        });
+        applySyncSecrets(remote.data._sec, !localDirty);
         saveState();
         SYNC.applying = false;
-        setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: remote.updatedAt, pushedAt: remote.updatedAt });
+        setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: keptLocal ? Date.now() : remote.updatedAt, pushedAt: remote.updatedAt, base: syncKeyHashes(remote.data) });
         try { renderAll(); } catch (e) {}
         if (!silent) showToast('☁ Synced from cloud');
+        if (keptLocal) { SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
       } else if ((m.at || 0) > (m.pushedAt || 0)) { SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
       if (SYNC.reencrypt) { SYNC.reencrypt = false; setSyncMeta({ at: Date.now(), pushedAt: 0 }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
     } else { setSyncMeta({ synced: true }); SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
@@ -1177,9 +1221,10 @@ async function cloudSyncPush() {
   if (!m.at || (m.pushedAt || 0) >= m.at) return;
   SYNC.busy = true;
   try {
-    const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(syncPayload()), syncPass()) });
+    const payload = syncPayload();
+    const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(payload), syncPass()) });
     await driveUploadJson(await driveSyncFileId(), SYNC_FILE, body);
-    setSyncMeta({ pushedAt: m.at }); SYNC.okAt = Date.now(); SYNC.err = '';
+    setSyncMeta({ pushedAt: m.at, base: syncKeyHashes(payload), remoteMod: '' }); SYNC.okAt = Date.now(); SYNC.err = '';
   } catch (e) { SYNC.err = syncLog('', e); }
   SYNC.busy = false; try { paintSyncBtn(); } catch (e) {}
 }
@@ -1206,7 +1251,9 @@ function cloudMediaMarkDirty() {
 }
 async function mediaFileId() {
   const q = encodeURIComponent(`name='${SYNC_MEDIA_FILE}'`);
-  return (await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id)&pageSize=1`)).json()).files?.[0]?.id || '';
+  const f = (await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,modifiedTime)&pageSize=1`)).json()).files?.[0];
+  MEDIA_SYNC.lastMod = f?.modifiedTime || '';
+  return f?.id || '';
 }
 async function cloudMediaPush() {
   if (MEDIA_SYNC.busy || SYNC.blocked || !hasSyncAccount() || !hasSyncPass()) return;
@@ -1215,7 +1262,7 @@ async function cloudMediaPush() {
   try {
     const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(mediaPayload()), syncPass()) });
     await driveUploadJson(await mediaFileId(), SYNC_MEDIA_FILE, body);
-    setMMeta({ pushedAt: m.at });
+    setMMeta({ pushedAt: m.at, remoteMod: '' });
   } catch (e) { MEDIA_SYNC.err = syncLog('media: ', e); }
   MEDIA_SYNC.busy = false; try { paintSyncBtn(); } catch (e) {}
 }
@@ -1226,12 +1273,14 @@ async function cloudMediaPull() {
   try {
     const id = await mediaFileId(), m = mMeta(), tl = state.thumbLab, has = () => (tl.hostBank || []).length || tl.hostPhoto || state.customLogo;
     if (!id) { MEDIA_SYNC.cloud = 0; setMMeta({ synced: true }); if (has()) { setMMeta({ at: Date.now(), pushedAt: 0 }); push = true; } }
-    else {
+    else if (m.synced && MEDIA_SYNC.lastMod && m.remoteMod === MEDIA_SYNC.lastMod) { // photos unchanged in the cloud: no re-download
+      if ((m.at || 0) > (m.pushedAt || 0)) push = true;
+    } else {
       const remote = await (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json();
       let data;
-      try { const d = await syncDecrypt(remote.enc); data = JSON.parse(d.text); legacyM = d.legacy; }
+      try { const d = await syncDecrypt(remote.enc); data = JSON.parse(d.text); legacyM = d.legacy; setMMeta({ remoteMod: MEDIA_SYNC.lastMod }); }
       catch (e) {
-        if (m.synced || has()) {
+        if ((m.synced || has()) && await driveSetAside(id, SYNC_MEDIA_FILE)) {
           setMMeta({ synced: true, at: Date.now(), pushedAt: 0 });
           MEDIA_SYNC.err = '';
           MEDIA_SYNC.busy = false;

@@ -1218,7 +1218,9 @@ async function fetchGoogleUserProfile(token) {
     if (u.email) state.oauth.userEmail = u.email;
     if (u.name) state.oauth.userName = u.name;
     if (u.picture) state.oauth.userAvatar = u.picture;
-    if (state.oauth.refreshToken && u.email && typeof SYNC_AUTH_KEY === 'string') {
+    // The sync account is fixed: set it on first login, refresh it only for the same Google account (never switch it on a channel change).
+    const prevSyncEm = (typeof syncAuth === 'function' && syncAuth().rt) ? String(syncEmail() || '').toLowerCase() : '';
+    if (state.oauth.refreshToken && u.email && typeof SYNC_AUTH_KEY === 'string' && (!prevSyncEm || prevSyncEm === u.email.toLowerCase())) {
       try {
         localStorage.setItem(SYNC_AUTH_KEY, JSON.stringify({
           em: venc(u.email, 'sync_em'),
@@ -1233,7 +1235,7 @@ async function fetchGoogleUserProfile(token) {
 async function syncGoogleDriveData(token) {
   if (!state.googleServices) state.googleServices = {};
   try {
-    if (typeof SYNC_TOK === 'object') {
+    if (typeof SYNC_TOK === 'object' && !(typeof syncAuth === 'function' && syncAuth().rt)) {
       SYNC_TOK.at = token;
       SYNC_TOK.exp = state.oauth.tokenExpiresAt || (Date.now() + 3500 * 1000);
     }
