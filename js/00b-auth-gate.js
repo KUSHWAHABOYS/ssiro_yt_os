@@ -8,10 +8,20 @@
   const PUB_CID_KEY = 'ssiro_oauth_cid_pub';
   // The Google OAuth Client ID is public (it ships inside every web app that uses Google sign-in), so it lives in plain storage:
   // logout, a lost vault key or a slow-loading state never make the app ask for it again.
-  window.ssiroPubCid = () => { try { return (localStorage.getItem(PUB_CID_KEY) || '').trim(); } catch (e) { return ''; } };
+  const LEGACY_CID_KEY = 'ssiro_glogin_cid'; // where the Dec 10 sign-in kept it; still read so a Client ID saved back then is found again
+  const okCid = (v) => /^[\w-]+\.apps\.googleusercontent\.com$/.test(String(v || '').trim());
+  window.ssiroPubCid = () => {
+    try {
+      const a = (localStorage.getItem(PUB_CID_KEY) || '').trim();
+      if (okCid(a)) return a;
+      const b = (localStorage.getItem(LEGACY_CID_KEY) || '').trim();
+      if (okCid(b)) { localStorage.setItem(PUB_CID_KEY, b); return b; }
+    } catch (e) {}
+    return '';
+  };
   window.ssiroRememberCid = (cid) => {
     const v = String(cid || '').trim();
-    if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) return;
+    if (!okCid(v)) return;
     try { if (localStorage.getItem(PUB_CID_KEY) !== v) localStorage.setItem(PUB_CID_KEY, v); } catch (e) {}
   };
   const enc = new TextEncoder();

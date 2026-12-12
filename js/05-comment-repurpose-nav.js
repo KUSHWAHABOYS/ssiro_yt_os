@@ -1207,6 +1207,43 @@ async function fetchGoogleUserProfile(token) {
   } catch (e) { return null; }
 }
 
+// ---- Drive "boot" file (appDataFolder/ssiro_boot.json): after Google sign-in a fresh or logged-out device gets back
+// its Client Secret (stay signed in) and Drive-sync login from the user's own Drive. Encrypted with Client ID + Google user id.
+const SSIRO_BOOT_FILE = 'ssiro_boot.json';
+async function ssiroDriveBoot(token, user) {
+  try {
+    const cid = String(state.oauth.clientId || DEFAULT_OAUTH_CLIENT_ID || (window.ssiroPubCid ? window.ssiroPubCid() : '')).trim();
+    const sub = String(user?.sub || user?.email || '').trim();
+    if (!token || !cid || !sub || typeof aesEncryptPayload !== 'function') return;
+    const key = `ssiro-boot|${cid}|${sub}`;
+    const H = { Authorization: 'Bearer ' + token };
+    const q = encodeURIComponent(`name='${SSIRO_BOOT_FILE}'`);
+    const lj = await (await __origFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id)&pageSize=1`, { headers: H })).json().catch(() => ({}));
+    const id = lj?.files?.[0]?.id || '';
+    const sa = (typeof syncAuth === 'function') ? syncAuth() : {};
+    const syncRt = sa.rt ? vdec(sa.rt, 'sync_rt') : '';
+    if (id && (!state.oauth.clientSecret || !syncRt)) { // restore what this device is missing
+      const j = await (await __origFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`, { headers: H })).json().catch(() => null);
+      if (j?.enc) {
+        const d = JSON.parse(await aesDecryptPayload(j.enc, key));
+        if (d.sec && !state.oauth.clientSecret) state.oauth.clientSecret = d.sec;
+        if (d.rt && !syncRt && typeof SYNC_AUTH_KEY === 'string') {
+          localStorage.setItem(SYNC_AUTH_KEY, JSON.stringify({ ...(user?.email ? { em: venc(user.email, 'sync_em') } : {}), rt: venc(d.rt, 'sync_rt') }));
+          try { SYNC_TOK.at = ''; } catch (e) {}
+        }
+        saveState();
+        addLog('Google Drive', 'Login settings restored from your Drive.', 'emerald');
+        return;
+      }
+    }
+    if (!state.oauth.clientSecret) return; // nothing worth keeping yet
+    const enc = await aesEncryptPayload(JSON.stringify({ sec: state.oauth.clientSecret, ...(syncRt ? { rt: syncRt } : {}) }), key);
+    const b = 'ssiroB' + Date.now();
+    const body = `--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(id ? {} : { name: SSIRO_BOOT_FILE, parents: ['appDataFolder'] })}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ enc })}\r\n--${b}--`;
+    await __origFetch(`https://www.googleapis.com/upload/drive/v3/files${id ? '/' + id : ''}?uploadType=multipart`, { method: id ? 'PATCH' : 'POST', headers: { ...H, 'Content-Type': `multipart/related; boundary=${b}` }, body });
+  } catch (e) { /* best effort: sign-in still works without it */ }
+}
+
 async function syncGoogleDriveData(token) {
   if (!state.googleServices) state.googleServices = {};
   try {
@@ -1295,7 +1332,8 @@ async function runUnifiedPostLoginSync(token, { keepCurrentTab = false, silent =
   }
   try {
     if (!silent) showToast('🔄 Syncing YouTube, Analytics, Drive & Search Console…');
-    await fetchGoogleUserProfile(tok);
+    const gUser = await fetchGoogleUserProfile(tok);
+    await ssiroDriveBoot(tok, gUser);
     const results = await Promise.allSettled([
       syncChannelWithToken(tok, { keepCurrentTab }),
       syncGoogleDriveData(tok),
