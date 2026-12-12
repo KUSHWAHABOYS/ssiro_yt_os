@@ -928,7 +928,30 @@ function doctorMetricsLine(v) {
   if (v.thumbAudit?.score) parts.push(`thumbnail ${v.thumbAudit.score}/100`);
   return parts.join(', ');
 }
-function renderDoctorDiagnosisHtml(v) {
+// Metric tiles: this video vs the channel median of its own group (Video / Short / Live)
+function doctorCompareTilesHtml(v, ctx) {
+  const a = v.a28; if (!a) return '';
+  let c = {}; try { const all = ctx || buildHealthContext(state.videos); let g = healthGroup(v); if (g === 'live' && (all.live?.n || 0) < 5) g = 'long'; c = all[g] || {}; } catch (e) {}
+  const tile = (label, val, ref, refLabel, unit = '', higherIsBetter = true) => {
+    if (val == null) return '';
+    const pct = ref ? Math.round((val - ref) / Math.max(0.01, ref) * 100) : null;
+    const good = pct == null ? null : higherIsBetter ? pct >= 0 : pct <= 0;
+    const tone = pct == null ? 'text-muted' : good ? 'text-emerald-700' : pct <= -30 ? 'text-crimson' : 'text-amber-700';
+    const fmt = (x) => unit === '%' ? `${(+x).toFixed(1).replace(/\.0$/, '')}%` : fmtCount(Math.round(x));
+    return `<div class="p-2.5 rounded-xl bg-white border border-warmborder">
+      <div class="text-[10px] font-semibold text-muted">${label}</div>
+      <div class="text-base font-extrabold text-ink leading-tight">${fmt(val)}</div>
+      <div class="text-[10px] font-semibold ${tone}">${pct == null ? '—' : `${pct > 0 ? '+' : ''}${pct}%`} <span class="text-muted font-medium">vs ${refLabel} ${ref != null ? fmt(ref) : '—'}</span></div>
+    </div>`;
+  };
+  return `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+    ${tile('Views · 28d', a.v28, a.p28 || null, 'prev')}
+    ${tile('Impressions', a.imp28, c.imp, 'median')}
+    ${tile('CTR', a.ctr28, c.ctr, 'median', '%')}
+    ${tile('Avg viewed', a.avp28, c.avp, 'median', '%')}
+  </div>`;
+}
+function renderDoctorDiagnosisHtml(v, ctx) {
   const h = v.health || {};
   const lock = getVideoFixLock(v);
   const nextStep = lock.locked ? lock.reason
@@ -938,7 +961,7 @@ function renderDoctorDiagnosisHtml(v) {
     : 'No change needed';
   return `
     <div class="flex flex-wrap items-center gap-2"><span class="font-bold text-ink">${escapeHtml(h.label || 'Status')}</span><span class="text-[10px] text-muted">${h.real ? 'YouTube Analytics · 28d' : 'Approx'}</span></div>
-    <div class="text-[11px] text-muted">${escapeHtml(doctorMetricsLine(v))}</div>
+    ${v.a28 ? doctorCompareTilesHtml(v, ctx) : `<div class="text-[11px] text-muted">${escapeHtml(doctorMetricsLine(v))}</div>`}
     ${(h.reasons || []).length ? `<ul class="list-disc pl-4 space-y-1 text-ink">${h.reasons.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul>` : ''}
     <div class="text-[11px]"><strong class="text-ink">Next:</strong> <span class="text-ink">${escapeHtml(nextStep)}</span></div>
     ${h.fixable && !lock.locked ? `<button type="button" data-dash-fix-now="${escapeHtml(v.id)}" class="dash-fix-now-btn px-3 py-1.5 rounded-xl bg-crimson text-white text-[11px] font-bold">Fix Now</button>` : ''}
@@ -963,9 +986,23 @@ function renderDoctorView() {
   const curChDoc = state.savedChannels.find(x => x.id === state.selectedChannel);
   const needsResyncNotice = curChDoc && (!curChDoc.typeVerified || curChDoc.typeVerified < 4);
   const docTabs = ['All', 'Weak', 'Video', 'Short', 'Live'];
-  const matchDoctorFilter = (x, f) => f === 'All' || (f === 'Weak' && ['dead', 'slowing'].includes(x.health?.code)) || x.type === f || (f === 'Video' && x.type === 'Long Video') || (f === 'Live' && x.type === 'Live Stream');
-  const activeDocFilter = state.doctorFilter || 'All';
-  const filteredDocVideos = state.videos.filter(item => matchDoctorFilter(item, activeDocFilter));
+  const HC = { Dead: 'dead', Slowing: 'slowing', Stable: 'stable', Growing: 'growing', New: 'new' };
+  const matchDoctorFilter = (x, f) => f === 'All' || (f === 'Weak' && ['dead', 'slowing'].includes(x.health?.code)) || (HC[f] && x.health?.code === HC[f]) || (f === 'Tracking' && getVideoFixLock(x).locked) || x.type === f || (f === 'Video' && x.type === 'Long Video') || (f === 'Live' && x.type === 'Live Stream');
+  const weakN = state.videos.filter(x => ['dead', 'slowing'].includes(x.health?.code)).length;
+  const activeDocFilter = state.doctorFilter || (weakN ? 'Weak' : 'All');
+  const docQ = String(state.doctorQ || '').trim().toLowerCase();
+  const docSort = state.doctorSort || 'worst';
+  const rank = { dead: 0, slowing: 1, stable: 2, new: 3, growing: 4 };
+  const trendOf = (x) => x.a28 && x.a28.p28 ? (x.a28.v28 - x.a28.p28) / x.a28.p28 : 0;
+  const filteredDocVideos = state.videos.filter(item => matchDoctorFilter(item, activeDocFilter) && (!docQ || String(item.title || '').toLowerCase().includes(docQ)))
+    .sort((a, b) => docSort === 'newest' ? new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0)
+      : docSort === 'views' ? (b.a28?.v28 ?? b.views ?? 0) - (a.a28?.v28 ?? a.views ?? 0)
+      : ((rank[a.health?.code] ?? 5) - (rank[b.health?.code] ?? 5)) || (trendOf(a) - trendOf(b)) || ((a.a28?.v28 ?? a.views ?? 0) - (b.a28?.v28 ?? b.views ?? 0)));
+  const docShow = Math.max(24, Number(state.doctorShow) || 24);
+  const healthCtx = (() => { try { return buildHealthContext(state.videos); } catch (e) { return null; } })();
+  const hcCount = state.videos.reduce((acc, x) => { const c = x.health?.code; if (c) acc[c] = (acc[c] || 0) + 1; return acc; }, {});
+  let fixQN = 0, trackN = 0; try { fixQN = getAutoFixQueueVideos(state.videos).length; trackN = state.videos.filter(x => getVideoFixLock(x).locked).length; } catch (e) {}
+  const sumTile = (key, label, n, tone) => `<button type="button" data-doc-filter="${key}" class="doc-filter-btn p-2.5 rounded-2xl border text-left transition ${activeDocFilter === key ? 'border-ink bg-white ring-1 ring-ink/20' : 'border-warmborder bg-white hover:border-ink/50'}"><div class="text-[10px] font-semibold text-muted">${label}</div><div class="text-lg font-extrabold leading-tight ${tone}">${n}</div></button>`;
   return `
     ${moduleHeader('doctor', `
       <label class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold bg-white border border-warmborder px-3 py-1.5 rounded-xl hover:bg-stone-50">
@@ -981,8 +1018,22 @@ function renderDoctorView() {
       </div>
     ` : ''}
 
+    <div class="grid grid-cols-3 sm:grid-cols-7 gap-2">
+      ${sumTile('Dead', 'Dead', hcCount.dead || 0, 'text-crimson')}
+      ${sumTile('Slowing', 'Slowing', hcCount.slowing || 0, 'text-amber-700')}
+      ${sumTile('Stable', 'Stable', hcCount.stable || 0, 'text-blue-700')}
+      ${sumTile('Growing', 'Growing', hcCount.growing || 0, 'text-emerald-700')}
+      ${sumTile('New', 'New (7d)', hcCount.new || 0, 'text-ink')}
+      ${sumTile('Weak', 'Fix queue', fixQN, 'text-crimson')}
+      ${sumTile('Tracking', 'Tracking 14d', trackN, 'text-amber-700')}
+    </div>
     <div class="flex flex-wrap items-center gap-1.5">
       ${docTabs.map(f => `<button data-doc-filter="${f}" class="doc-filter-btn px-3 py-1.5 rounded-full text-xs font-bold ${activeDocFilter === f ? 'bg-crimson text-white border border-crimson shadow-xs' : 'bg-white border border-warmborder text-ink hover:border-crimson/60'}">${f} (${state.videos.filter(x => matchDoctorFilter(x, f)).length})</button>`).join('')}
+      <span class="flex-1"></span>
+      <input id="docSearchIn" type="search" value="${escapeHtml(state.doctorQ || '')}" placeholder="Search title" class="w-full sm:w-48 px-3 py-1.5 rounded-xl border border-warmborder text-xs bg-white" />
+      <select id="docSortSel" class="px-2.5 py-1.5 rounded-xl border border-warmborder text-xs bg-white">
+        ${[['worst', 'Worst first'], ['newest', 'Newest'], ['views', 'Most views']].map(([k, n]) => `<option value="${k}" ${docSort === k ? 'selected' : ''}>${n}</option>`).join('')}
+      </select>
     </div>
     ${filteredDocVideos.length === 0 ? `
       <div class="bento-card p-6 text-center space-y-1.5">
@@ -991,7 +1042,7 @@ function renderDoctorView() {
       </div>
     ` : `
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        ${filteredDocVideos.map(item => `
+        ${filteredDocVideos.slice(0, docShow).map(item => `
         <div data-select-vid="${item.id}" class="video-select-card bento-card p-3.5 cursor-pointer hover:border-ink transition ${item.id === v.id ? 'ring-2 ring-crimson' : ''}">
           ${renderThumbnailArt(item, item.applied, false)}
           <div class="mt-3 flex items-start justify-between gap-2">
@@ -1001,7 +1052,7 @@ function renderDoctorView() {
           <div class="mt-2 flex items-center justify-between text-[11px] text-muted">
             <span>CTR <strong class="text-ink">${item.ctrEstimated || !item.ctr ? '—' : `${item.ctr}%`}</strong></span>
             <span>Viewed <strong class="text-ink">${item.a28?.avp28 ?? (item.retentionReal ? item.avgRetention : '—')}${(item.a28?.avp28 ?? (item.retentionReal ? 1 : null)) != null ? '%' : ''}</strong></span>
-            <span>${item.a28 ? `${fmtCount(item.a28.v28)}/28d` : `${fmtCount(item.views)} views`}</span>
+            <span>${item.a28 ? `${fmtCount(item.a28.v28)}/28d${item.a28.p28 ? ` <strong class="${item.a28.v28 >= item.a28.p28 ? 'text-emerald-700' : 'text-crimson'}">${item.a28.v28 >= item.a28.p28 ? '↑' : '↓'}${Math.abs(Math.round((item.a28.v28 - item.a28.p28) / item.a28.p28 * 100))}%</strong>` : ''}` : `${fmtCount(item.views)} views`}</span>
           </div>
           <div class="mt-2 pt-2 border-t border-warmborder flex items-center justify-between text-[10px] font-semibold">
             <span class="text-muted">SEO ${computeVidIqSeoScore(item).total}/100 • ${item.thumbAudit ? `${item.thumbAudit.score >= 78 ? '✅' : '⚠️'} Thumb ${item.thumbAudit.score}/100` : '🔬 Tap to X-Ray'}</span>
@@ -1010,6 +1061,7 @@ function renderDoctorView() {
         </div>
       `).join('')}
       </div>
+      ${filteredDocVideos.length > docShow ? `<button id="docShowMoreBtn" class="w-full py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink">Show more (${filteredDocVideos.length - docShow})</button>` : ''}
     `}
 
     <div id="doctorDeepXrayCard" class="bento-card p-5 space-y-4">
@@ -1023,7 +1075,7 @@ function renderDoctorView() {
         <canvas id="doctorRetentionCanvas"></canvas>
       </div>
       <div id="doctorAiOutput" class="rounded-xl bg-[#F7F6F2] border border-warmborder p-4 text-xs leading-relaxed space-y-2">
-        ${renderDoctorDiagnosisHtml(v)}
+        ${renderDoctorDiagnosisHtml(v, healthCtx)}
       </div>
     </div>
 

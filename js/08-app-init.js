@@ -436,14 +436,29 @@ function bindViewEvents() {
     }
   }));
   document.querySelectorAll('.doc-filter-btn').forEach(btn => {
-    btn.addEventListener('click', () => { state.doctorFilter = btn.getAttribute('data-doc-filter'); renderAll(); });
+    btn.addEventListener('click', () => { state.doctorFilter = btn.getAttribute('data-doc-filter'); state.doctorShow = 24; renderAll(); });
   });
+  document.getElementById('docSortSel')?.addEventListener('change', e => { state.doctorSort = e.target.value; renderAll(); });
+  document.getElementById('docShowMoreBtn')?.addEventListener('click', () => { const y = window.scrollY; state.doctorShow = (Number(state.doctorShow) || 24) + 24; renderAll(); window.scrollTo(0, y); });
+  const docSearch = document.getElementById('docSearchIn');
+  if (docSearch) {
+    docSearch.addEventListener('input', () => {
+      clearTimeout(window.__docSearchT);
+      window.__docSearchT = setTimeout(() => {
+        state.doctorQ = docSearch.value; state.doctorShow = 24; renderAll();
+        const el = document.getElementById('docSearchIn'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+      }, 350);
+    });
+  }
   document.querySelectorAll('.video-select-card').forEach(card => {
     card.addEventListener('click', () => {
       const vidId = card.getAttribute('data-select-vid');
       state.selectedVideoId = vidId;
       const picked = state.videos.find(x => x.id === vidId) || v;
+      const y = window.scrollY;
       renderAll();
+      window.scrollTo(0, y);
+      if (state.activeTab === 'doctor') document.getElementById('doctorDeepXrayCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       openVideoStatusModal(picked);
     });
   });
@@ -517,7 +532,7 @@ function bindViewEvents() {
       taskType: 'reasoning',
       maxTokens: 700,
       systemPrompt: 'You are a YouTube growth doctor for a Hindi history/research channel. Use ONLY the real metrics given — never invent numbers. In Hindi, give 3 short bullets: (1) where the video loses (discovery/impressions, click/CTR, or watch/retention) with the number, (2) the single best fix, (3) what NOT to change. If the video is growing or stable, say clearly that it should not be touched. No markdown asterisks.',
-      userPrompt: `Title: ${v.title}\nType: ${v.type}, published ${String(v.publishedAt || '').slice(0, 10)}\nStatus: ${h.label || '-'}\nMetrics: ${doctorMetricsLine(v)}\nChannel medians: ${JSON.stringify(buildHealthContext(state.videos)[v.type === 'Short' ? 'short' : 'long'])}\nRule findings: ${(h.reasons || []).join(' | ')}`,
+      userPrompt: `Title: ${v.title}\nType: ${v.type}, published ${String(v.publishedAt || '').slice(0, 10)}\nStatus: ${h.label || '-'}\nMetrics: ${doctorMetricsLine(v)}\nChannel medians: ${JSON.stringify(buildHealthContext(state.videos)[healthGroup(v)] || {})}\nRule findings: ${(h.reasons || []).join(' | ')}`,
       demoFallbackFn: () => (h.reasons || ['पर्याप्त data नहीं']).map(r => `• ${r}`).join('\n')
     });
     const out = document.getElementById('doctorAiOutput');
