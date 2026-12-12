@@ -3500,15 +3500,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
     await syncChannelWithToken((document.getElementById('oauthTokenInput')?.value || '').trim());
   }));
 
-  const schSel = document.getElementById('scheduleHoursSelect');
-  if (schSel) schSel.addEventListener('change', e => { state.scheduleHours = Number(e.target.value); saveState(); });
-  const capIn = document.getElementById('safeCapInput');
-  if (capIn) capIn.addEventListener('change', e => { state.dailySafeCap = Math.max(1, Math.min(10, Number(e.target.value) || 4)); saveState(); });
 
-  const dlWf = document.getElementById('dlWorkflowBtn');
-  if (dlWf) dlWf.addEventListener('click', () => downloadFile('ssiro-yt-24x7.yml', generateGithubWorkflowYaml(), 'text/yaml'));
-  const dlAg = document.getElementById('dlAgentPyBtn');
-  if (dlAg) dlAg.addEventListener('click', () => downloadFile('ssiro_yt_agent.py', generateGithubAgentPython(), 'text/x-python'));
   const dlCl = document.getElementById('dlClipperKitBtn');
   if (dlCl) dlCl.addEventListener('click', () => downloadFile('ssiro_auto_clipper.py', generateAutoClipperPython(v), 'text/x-python'));
 }
@@ -3646,11 +3638,9 @@ document.getElementById('quickBridgeGemini').addEventListener('click', () => lau
 document.getElementById('quickBridgeChatGPT').addEventListener('click', () => launchPaidBridge('chatgpt'));
 
 document.getElementById('simulateOvernightBtn').addEventListener('click', () => {
-  addLog('24/7 GitHub Pilot', 'Overnight cron check complete: 2 SEO upgrades queued, 3 Shorts timestamps ready.', 'emerald');
+  addLog('24/7 Pilot', 'Demo: 2 SEO upgrades queued, 3 Shorts timestamps ready.', 'emerald');
   showToast('Simulated 24/7 overnight agent run!');
 });
-
-document.getElementById('export24x7QuickBtn').addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
 
 document.querySelectorAll('.mobile-tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {

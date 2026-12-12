@@ -2606,7 +2606,7 @@ function renderChatView() {
 }
 
 // ============================================================================
-// VIEW 11: AI POOL (1 TO 10 KEYS), GOOGLE OAUTH & 24/7 GITHUB KIT
+// VIEW 11: AI POOL (1 TO 10 KEYS), GOOGLE OAUTH & PC CLIPPER
 // ============================================================================
 function renderAutopilotView() {
   const active = getActiveProviders();
@@ -2743,49 +2743,16 @@ function renderAutopilotView() {
         </details>
       </div>
 
-      <!-- CLEAN, NON-OVERFLOWING 24/7 GITHUB AUTOMATION KIT -->
-      <div class="bento-card p-5 space-y-3.5">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-bold text-ink flex items-center gap-2">
-            <i data-lucide="github" class="w-4 h-4 text-ink"></i> 24/7 Cloud
-          </h2>
-          <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">Free</span>
-        </div>
-        <details class="text-[11px] text-muted">
-          <summary class="cursor-pointer font-semibold text-ink">Setup &amp; Telegram</summary>
-          <ul class="list-disc pl-4 mt-1 space-y-0.5">
-            <li>Put Workflow file inside <code>.github/workflows/</code> and Python Agent in root.</li>
-            <li>Save API/OAuth keys in <strong>GitHub Actions Secrets</strong> (optional: add <code>TELEGRAM_BOT_TOKEN</code> &amp; <code>TELEGRAM_CHAT_ID</code> for daily Hindi reports).</li>
-          </ul>
-        </details>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label class="text-[11px] font-semibold text-muted">Scan Interval</label>
-            <select id="scheduleHoursSelect" class="mt-1 w-full px-2.5 py-2 rounded-xl border border-warmborder text-xs bg-white">
-              <option value="6" ${state.scheduleHours == 6 ? 'selected' : ''}>Every 6 Hours</option>
-              <option value="12" ${state.scheduleHours == 12 ? 'selected' : ''}>Every 12 Hours</option>
-              <option value="24" ${state.scheduleHours == 24 ? 'selected' : ''}>Every 24 Hours</option>
-            </select>
-          </div>
-          <div>
-            <label class="text-[11px] font-semibold text-muted">Daily cap</label>
-            <input id="safeCapInput" type="number" min="1" max="10" value="${state.dailySafeCap}" class="mt-1 w-full px-2.5 py-2 rounded-xl border border-warmborder text-xs" />
-          </div>
-        </div>
-        <div class="space-y-2 pt-1">
-          <button id="dlWorkflowBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 transition flex items-center justify-between">
-            <span>1. Workflow</span>
-            <span class="text-[10px] opacity-80 font-mono">.yml</span>
-          </button>
-          <button id="dlAgentPyBtn" class="w-full py-2.5 px-4 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 transition flex items-center justify-between">
-            <span>2. Cloud Agent</span>
-            <span class="text-[10px] opacity-80 font-mono">.py</span>
-          </button>
-          <button id="dlClipperKitBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink transition flex items-center justify-between">
-            <span>3. PC Clipper</span>
-            <span class="text-[10px] text-muted font-mono">.py</span>
-          </button>
-        </div>
+      <!-- PC CLIPPER DOWNLOAD -->
+      <div class="bento-card p-5 space-y-3">
+        <h2 class="text-sm font-bold text-ink flex items-center gap-2">
+          <i data-lucide="scissors" class="w-4 h-4 text-ink"></i> PC Clipper
+        </h2>
+        <p class="text-[11px] text-muted">सारा 24x7 काम (Upload Autopilot, Comment Monitor) इसी ऐप में चलता है। ये सिर्फ़ PC पर क्लिप काटने की फ़ाइल है।</p>
+        <button id="dlClipperKitBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink transition flex items-center justify-between">
+          <span>PC Clipper डाउनलोड</span>
+          <span class="text-[10px] text-muted font-mono">.py</span>
+        </button>
       </div>
     </div>
     ${renderAppHealthCard()}

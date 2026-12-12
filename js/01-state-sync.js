@@ -58,7 +58,7 @@ const AGENT_MODULES = [
   { id: 'ssiro_smart', label: 'SSIRO Smart', sub: 'Live Mod & Fact Bot', icon: 'shield-alert', status: 'Live', hindi: 'अलग मॉडरेटर ID से आपकी लाइव चैट संभालता है: स्पैम को वार्निंग/बैन, गलत तथ्यों का स्रोतों सहित सुधार और आपकी लाइव आवाज़ सुनकर वीडियो लिंक पोस्ट करता है।' },
   { id: 'repurpose', label: 'Shorts & Social', sub: 'Multi-Platform', icon: 'share-2', status: 'AI', hindi: 'एक लंबे वीडियो से 3 YouTube Shorts स्क्रिप्ट, कम्युनिटी पोल और Telegram/WhatsApp/X पोस्ट तैयार करता है।' },
   { id: 'chat', label: 'AI Command Chat', sub: 'Multi-AI + Bridge', icon: 'bot', status: 'Master', hindi: 'अपने चैनल के डेटा के साथ सीधे Gemini, Groq, NVIDIA या पेड ChatGPT/Gemini ब्रिज से कोई भी काम लें।' },
-  { id: 'autopilot', label: 'AI Pool & 24/7 Kit', sub: 'Keys, OAuth, GitHub', icon: 'cpu', status: 'Setup', hindi: '1 से 10 फ़्री API Keys जोड़ें, Google OAuth सेट करें और 24x7 GitHub Actions + PC FFmpeg स्क्रिप्ट डाउनलोड करें।' }
+  { id: 'autopilot', label: 'AI Pool & 24/7 Kit', sub: 'Keys, OAuth', icon: 'cpu', status: 'Setup', hindi: '1 से 10 फ़्री API Keys जोड़ें, Google OAuth सेट करें और PC FFmpeg क्लिपर स्क्रिप्ट डाउनलोड करें। 24x7 काम इसी ऐप में चलता है।' }
 ];
 
 const DEFAULT_VIDEOS = [
