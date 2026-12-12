@@ -322,6 +322,19 @@ async function ytAnalyticsWithImpr(params) {
   rows.forEach(r => { r._ctr = null; });
   return { rows, impr: false };
 }
+// Per-video report beyond the top 200: dead videos are exactly the ones outside the top 200 by views.
+async function ytAnalyticsVideoPages(params, { withImpr = true, pages = 5 } = {}) {
+  const first = withImpr ? await ytAnalyticsWithImpr({ ...params, maxResults: 200 }) : { rows: await ytAnalyticsQuery({ ...params, maxResults: 200 }), impr: false };
+  const rows = [...first.rows];
+  const pct = first.impr && rows.some(r => Number(r.videoThumbnailImpressionsClickRate) > 1); // same unit on every page
+  let last = first.rows.length, start = 201;
+  while (last === 200 && start <= 200 * pages) {
+    const more = await ytAnalyticsQuery({ ...params, maxResults: 200, startIndex: start, ...(withImpr ? { metrics: first.impr ? `${AN_BASE},${AN_IMPR}` : AN_BASE } : {}) }).catch(() => []);
+    more.forEach(r => { const c = Number(r.videoThumbnailImpressionsClickRate || 0); r._ctr = first.impr && Number(r.videoThumbnailImpressions || 0) > 0 ? (pct ? c : c * 100) : null; });
+    rows.push(...more); last = more.length; start += 200;
+  }
+  return { rows, impr: first.impr, complete: last < 200 };
+}
 // Single source for channel Avg CTR: impression-weighted from 28d stats, else mean of real per-video CTR.
 function channelAvgCtr(videos = state.videos) {
   const vs = videos || [], imp = vs.filter(v => v.a28 && v.a28.ctr28 != null && v.a28.imp28 > 0);
@@ -500,10 +513,12 @@ function videoSeoScore(v) {
   }
   return v._seo;
 }
+// Shorts, lives and normal videos are judged against their own kind (a 2-hour live is not compared with a 10-min video).
+function healthGroup(v) { return v.type === 'Short' ? 'short' : v.type === 'Live' ? 'live' : 'long'; }
 function buildHealthContext(videos) {
   const ctx = {};
-  ['short', 'long'].forEach(g => {
-    const list = (videos || []).filter(v => (v.type === 'Short' ? 'short' : 'long') === g);
+  ['short', 'live', 'long'].forEach(g => {
+    const list = (videos || []).filter(v => healthGroup(v) === g);
     const withA = list.filter(v => v.a28);
     ctx[g] = {
       n: list.length,
@@ -517,7 +532,8 @@ function buildHealthContext(videos) {
   return ctx;
 }
 function classifyVideoHealth(v, ctx) {
-  const g = v.type === 'Short' ? 'short' : 'long';
+  let g = healthGroup(v);
+  if (g === 'live' && (ctx?.live?.n || 0) < 5) g = 'long'; // too few lives for a fair baseline
   const c = ctx?.[g] || {};
   const ageDays = v.publishedAt ? (Date.now() - new Date(v.publishedAt).getTime()) / 86400000 : 999;
   const seo = videoSeoScore(v);
@@ -586,9 +602,9 @@ async function refreshVideoHealthAnalytics({ force = false } = {}) {
   try {
     const end = dayStr(Date.now() - IMPACT_LAG_DAYS * 86400000);
     const curFrom = addDays(end, -27), prevTo = addDays(end, -28), prevFrom = addDays(end, -55);
-    const cur = await ytAnalyticsWithImpr({ startDate: curFrom, endDate: end, dimensions: 'video', sort: '-views', maxResults: 200 });
-    const prevRows = await ytAnalyticsQuery({ startDate: prevFrom, endDate: prevTo, dimensions: 'video', sort: '-views', maxResults: 200, metrics: 'views' }).catch(() => []);
-    const complete = cur.rows.length < 200;
+    const cur = await ytAnalyticsVideoPages({ startDate: curFrom, endDate: end, dimensions: 'video', sort: '-views' });
+    const prevRows = await ytAnalyticsVideoPages({ startDate: prevFrom, endDate: prevTo, dimensions: 'video', sort: '-views', metrics: 'views' }, { withImpr: false }).then(x => x.rows).catch(() => []);
+    const complete = cur.complete;
     const curMap = Object.fromEntries(cur.rows.map(r => [r.video, r]));
     const prevMap = Object.fromEntries(prevRows.map(r => [r.video, Number(r.views || 0)]));
     const map = {};

@@ -1034,7 +1034,7 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
     const uploadsId = chItem.contentDetails.relatedPlaylists.uploads;
     const setsP = fetchChannelPlaylistSets(chItem.id, {}, apiKey); setsP.catch(() => {}); // runs while the uploads list pages in
     let allIds = [], pageTok = '';
-    for (let pg = 0; pg < 5; pg++) {
+    for (let pg = 0; pg < 20; pg++) { // up to 1000 uploads: old dead videos are the main fix targets
       const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}&key=${encodeURIComponent(apiKey)}`);
       if (!plRes.ok) throw new Error(`Playlist API ${plRes.status}`);
       const plData = await plRes.json();
@@ -1108,7 +1108,7 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
     const authHdr = { 'Authorization': `Bearer ${token}` };
     const setsP = fetchChannelPlaylistSets(chItem.id, authHdr); setsP.catch(() => {});
     let allIds = [], pageTok = '';
-    for (let pg = 0; pg < 5; pg++) {
+    for (let pg = 0; pg < 20; pg++) { // up to 1000 uploads: old dead videos are the main fix targets
       const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}`, {
         headers: authHdr
       });
