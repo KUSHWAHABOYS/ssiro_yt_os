@@ -2474,8 +2474,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         return;
       }
 
-      // Send prompt + DataURL images to Chrome Bridge BEFORE opening tab
-      sendToChromeBridgeExtension(target, fullP, imgs);
+      // Send prompt + DataURL images (+ brand font files if room) to Chrome Bridge BEFORE opening tab; finished images come back on their own.
+      sendToChromeBridgeExtension(target, fullP, [...imgs, ...fontFilesNow].slice(0, 6), { returnImages: true, code: vr.id });
 
       const hasExt = document.documentElement.dataset.ssiroBridge === '1';
       if (!hasExt && target === 'chatgpt' && imgs.length && navigator.clipboard?.write) {
@@ -2604,7 +2604,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       return;
     }
     try {
-      const blob = await (await fetch(dataUrl)).blob();
+      const blob = await ytThumbBlob(dataUrl);
       const res = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(v.id)}&uploadType=media`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': blob.type || 'image/png' },
@@ -3927,7 +3927,7 @@ try {
   }
 } catch (e) { /* ignore invalid hash */ }
 renderAll();
-try { if (document.fonts?.load) ['Khand', 'Anton', 'Bebas Neue', 'Montserrat', 'Noto Sans Devanagari', 'Poppins'].forEach(f => document.fonts.load(`700 48px "${f}"`, 'अआक AB').catch(() => {})); } catch (e) {}
+try { if (document.fonts?.load) ['Khand', 'Teko', 'Anton', 'Bebas Neue', 'Montserrat', 'Noto Sans Devanagari', 'Poppins'].forEach(f => document.fonts.load(`700 48px "${f}"`, 'अआक AB').catch(() => {})); } catch (e) {}
 function renderDesktopStatusBar() {
   const sbVer = document.getElementById('sbAppVersion');
   if (sbVer) sbVer.textContent = typeof APP_VERSION === 'string' ? APP_VERSION : 'v115';

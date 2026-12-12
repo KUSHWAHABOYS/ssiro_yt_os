@@ -13,7 +13,7 @@
     try {
       chrome.storage.local.get(['ssiro_returned_thumbs'], (res) => {
         if (!isExtensionAlive() || chrome.runtime.lastError) return;
-        const thumbs = (Array.isArray(res?.ssiro_returned_thumbs) ? res.ssiro_returned_thumbs : []).slice(-3);
+        const thumbs = (Array.isArray(res?.ssiro_returned_thumbs) ? res.ssiro_returned_thumbs : []).slice(-6);
         if (!thumbs.length) return;
         window.postMessage({ type: 'SSIRO_RETURN_THUMBNAILS', images: thumbs, ts: Date.now() }, '*');
         chrome.storage.local.remove(['ssiro_returned_thumbs']);
@@ -43,12 +43,14 @@
           chrome.storage.local.set({
             ssiro_pending_prompt: event.data.prompt,
             ssiro_pending_images: imgs,
+            ssiro_pending_return: event.data.returnImages ? { code: String(event.data.code || '').slice(0, 12) } : null,
             ssiro_pending_ts: Date.now()
           }, () => {
             if (chrome.runtime.lastError) {
               chrome.storage.local.set({
                 ssiro_pending_prompt: event.data.prompt,
                 ssiro_pending_images: imgs.slice(0, 2),
+                ssiro_pending_return: event.data.returnImages ? { code: String(event.data.code || '').slice(0, 12) } : null,
                 ssiro_pending_ts: Date.now()
               });
             }
@@ -61,12 +63,14 @@
           chrome.storage.local.set({
             ssiro_gemini_prompt: event.data.prompt,
             ssiro_gemini_images: imgs,
+            ssiro_gemini_return: event.data.returnImages ? { code: String(event.data.code || '').slice(0, 12) } : null,
             ssiro_gemini_ts: Date.now()
           }, () => {
             if (chrome.runtime.lastError) {
               chrome.storage.local.set({
                 ssiro_gemini_prompt: event.data.prompt,
                 ssiro_gemini_images: imgs.slice(0, 2),
+                ssiro_gemini_return: event.data.returnImages ? { code: String(event.data.code || '').slice(0, 12) } : null,
                 ssiro_gemini_ts: Date.now()
               });
             }

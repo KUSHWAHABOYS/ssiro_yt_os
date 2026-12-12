@@ -165,7 +165,7 @@
 
   function getGeneratedImages() {
     return Array.from(document.querySelectorAll('main img')).filter(im =>
-      im.complete && (im.naturalWidth || 0) >= 256 && !im.closest('form') && !String(im.src || '').includes('avatar')
+      im.complete && (im.naturalWidth || 0) >= 256 && !im.closest('form') && !String(im.src || '').includes('avatar') && !im.closest('[data-message-author-role="user"]')
     );
   }
 
@@ -214,6 +214,39 @@
     });
   }
 
+  // Watch the reply for newly generated images; each finished one goes back to SSIRO (up to `want`).
+  function watchAndReturn(before, labelBase, want, onDone) {
+    let polls = 0, sent = 0, busy = false, idle = 0;
+    const seen = new Map();
+    const iv = setInterval(async () => {
+      if (busy) return;
+      polls += 1;
+      const fresh = getGeneratedImages().filter(im => !before.has(im) && !im.dataset.ssiroReturned);
+      idle = fresh.length ? 0 : idle + 1;
+      busy = true;
+      for (const im of fresh) {
+        if (sent >= want) break;
+        const src = im.currentSrc || im.src;
+        const st = seen.get(im);
+        if (!st || st.src !== src || st.w !== im.naturalWidth) { seen.set(im, { src, w: im.naturalWidth, n: 0 }); continue; }
+        if (++st.n < 2) continue; // unchanged for two checks = finished rendering
+        im.dataset.ssiroReturned = '1';
+        const dUrl = await captureImgToDataUrl(im);
+        if (dUrl) {
+          sent += 1;
+          pushThumbToStudio(`${labelBase}${sent > 1 ? '_' + sent : ''}.jpg`, dUrl);
+          showBridgeBadge(`📥 SSIRO: thumbnail ${sent} sent back`, true);
+        }
+      }
+      busy = false;
+      if (sent >= want || polls >= 72 || (sent > 0 && idle >= 8)) {
+        clearInterval(iv);
+        if (!sent) showBridgeBadge('⚠️ SSIRO: no image found — use 📥 on the picture', true);
+        if (onDone) onDone(sent);
+      }
+    }, 2500);
+  }
+
   function injectReturnButtons() {
     getGeneratedImages().forEach((im) => {
       if (im.dataset.ssiroBtnBound) return;
@@ -250,7 +283,7 @@
     if (!editor) { setTimeout(() => runBatchQueue(q), 800); return; }
     queueRunning = true;
     const item = q.prompts[q.index];
-    const baseCount = getGeneratedImages().length;
+    const before = new Set(getGeneratedImages());
     const files = (q.index === 0 && Array.isArray(q.images))
       ? q.images.map((d, i) => dataUrlToFile(d, i)).filter(Boolean)
       : [];
@@ -261,59 +294,45 @@
     const sendDelay = files.length ? (files.length * 800 + 4500) : 600;
     setTimeout(() => {
       waitAndClickSend(item.text, 40, () => {
-        let polls = 0;
-        const iv = setInterval(async () => {
-          polls += 1;
-          const imgs = getGeneratedImages();
-          if (imgs.length > baseCount) {
-            clearInterval(iv);
-            const newest = imgs[imgs.length - 1];
-            setTimeout(async () => {
-              const dUrl = await captureImgToDataUrl(newest);
-              if (dUrl) pushThumbToStudio(`ChatGPT_${item.code || ('V' + (q.index + 1))}.jpg`, dUrl);
-              const nextIdx = q.index + 1;
-              queueRunning = false;
-              if (nextIdx < q.prompts.length) {
-                const updated = { ...q, index: nextIdx, ts: Date.now() };
-                chrome.storage.local.set({ ssiro_chatgpt_queue: updated }, () => setTimeout(() => runBatchQueue(updated), 2200));
-              } else {
-                chrome.storage.local.remove(['ssiro_chatgpt_queue']);
-              }
-            }, 2500);
-          } else if (polls >= 38) {
-            clearInterval(iv);
-            queueRunning = false;
+        watchAndReturn(before, `ChatGPT_${item.code || ('V' + (q.index + 1))}`, 1, () => {
+          const nextIdx = q.index + 1;
+          queueRunning = false;
+          if (nextIdx < q.prompts.length) {
+            const updated = { ...q, index: nextIdx, ts: Date.now() };
+            chrome.storage.local.set({ ssiro_chatgpt_queue: updated }, () => setTimeout(() => runBatchQueue(updated), 2400));
+          } else {
             chrome.storage.local.remove(['ssiro_chatgpt_queue']);
           }
-        }, 2500);
+        });
       });
     }, sendDelay);
   }
 
-  function tryInsertAndSend(prompt, images, ts) {
+  function tryInsertAndSend(prompt, images, ts, ret) {
     if (!prompt || !ts || ts <= lastHandledTs) return;
     if (Date.now() - ts > 120000) return;
     const editor = findChatGptEditor();
     if (!editor) { setTimeout(() => tryInsertAndSend(prompt, images, ts), 600); return; }
     lastHandledTs = ts;
-    try { if (isAlive()) chrome.storage.local.remove(['ssiro_pending_prompt', 'ssiro_pending_images', 'ssiro_pending_ts']); } catch (e) {}
+    try { if (isAlive()) chrome.storage.local.remove(['ssiro_pending_prompt', 'ssiro_pending_images', 'ssiro_pending_ts', 'ssiro_pending_return']); } catch (e) {}
     const validFiles = Array.isArray(images) ? images.map((d, i) => dataUrlToFile(d, i)).filter(Boolean) : [];
+    const before = new Set(getGeneratedImages());
     showBridgeBadge(`⚡ SSIRO: Inserting prompt & ${validFiles.length} photos...`, false);
     insertTextProseMirror(editor, prompt);
     attachFilesToChatGPT(editor, validFiles);
     const sendDelay = validFiles.length ? (validFiles.length * 800 + 4500) : 550;
-    setTimeout(() => waitAndClickSend(prompt, 40), sendDelay);
+    setTimeout(() => waitAndClickSend(prompt, 40, ret ? () => watchAndReturn(before, `ChatGPT_${ret.code || 'Thumbnail'}`, 3, null) : null), sendDelay);
   }
 
   function checkStorage() {
     if (!isAlive()) return;
     try {
-      chrome.storage.local.get(['ssiro_pending_prompt', 'ssiro_pending_images', 'ssiro_pending_ts', 'ssiro_chatgpt_queue'], (res) => {
+      chrome.storage.local.get(['ssiro_pending_prompt', 'ssiro_pending_images', 'ssiro_pending_ts', 'ssiro_pending_return', 'ssiro_chatgpt_queue'], (res) => {
         if (!isAlive() || chrome.runtime.lastError) return;
         const pTs = Number(res?.ssiro_pending_ts || 0);
         const qTs = Number(res?.ssiro_chatgpt_queue?.ts || 0);
         if (res?.ssiro_pending_prompt && pTs >= qTs) {
-          tryInsertAndSend(res.ssiro_pending_prompt, res.ssiro_pending_images || [], pTs);
+          tryInsertAndSend(res.ssiro_pending_prompt, res.ssiro_pending_images || [], pTs, res.ssiro_pending_return || null);
         } else if (res?.ssiro_chatgpt_queue && !queueRunning) {
           runBatchQueue(res.ssiro_chatgpt_queue);
         }

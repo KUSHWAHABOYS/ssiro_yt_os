@@ -412,12 +412,32 @@ Please return cleanly:
 4. Exact Timestamps to CUT (slow parts) vs EXTRACT as Shorts.`;
 }
 
-function sendToChromeBridgeExtension(target, prompt, images = []) {
+// YouTube wants a 16:9 image under 2 MB: center-crop to 16:9, resize to 1280x720, JPEG (quality lowered until it fits).
+async function ytThumbBlob(src) {
+  const orig = await (await fetch(src)).blob();
+  try {
+    const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+    const W = im.naturalWidth, H = im.naturalHeight;
+    if (!W || !H) return orig;
+    let sw = W, sh = Math.round(W * 9 / 16), sx = 0, sy = Math.round((H - sh) / 2);
+    if (sh > H) { sh = H; sw = Math.round(H * 16 / 9); sy = 0; sx = Math.round((W - sw) / 2); }
+    const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
+    const ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(im, sx, sy, sw, sh, 0, 0, 1280, 720);
+    for (const q of [0.92, 0.85, 0.75, 0.65]) {
+      const b = await new Promise(res => c.toBlob(res, 'image/jpeg', q));
+      if (b && b.size < 2000000) return b;
+    }
+  } catch (e) {}
+  return orig;
+}
+function sendToChromeBridgeExtension(target, prompt, images = [], opts = {}) {
   try {
     // 1. Existing yt-seo Chrome Bridge protocol (SSIRO_CHATGPT_SEND / SSIRO_GEMINI_SEND)
     const legacyType = target === 'gemini' ? 'SSIRO_GEMINI_SEND' : 'SSIRO_CHATGPT_SEND';
     // One message only: a second (SSIRO_DISPATCH_AI) copy made the extension send the prompt twice.
-    window.postMessage({ type: legacyType, prompt, images }, '*');
+    // returnImages: the extension watches the reply and sends finished thumbnails back on its own.
+    window.postMessage({ type: legacyType, prompt, images, returnImages: Boolean(opts.returnImages), code: opts.code || '' }, '*');
   } catch (e) { /* safe fallback */ }
 }
 
@@ -427,12 +447,15 @@ window.addEventListener('message', (event) => {
   if (event.data.type === 'SSIRO_RETURN_THUMBNAILS' && Array.isArray(event.data.images)) {
     let accepted = 0;
     if (!Array.isArray(state.thumbLab.slots)) state.thumbLab.slots = [];
-    event.data.images.slice(0, 3).forEach((img) => {
+    event.data.images.slice(-3).forEach((img) => {
       const safeUrl = sanitizeImageUrl(img);
       if (!safeUrl) return;
-      // first empty slot (A, then B, then C); if all full, replace the last
-      let idx = [0, 1, 2].find(i => !sanitizeImageUrl(state.thumbLab.slots[i]));
-      if (idx === undefined) idx = 2;
+      // Variant code in the label (…_A.jpg) picks that slot; else first empty slot; else the oldest filled slot.
+      const code = (String(img?.label || '').match(/_([ABC])(?:_\d+)?\.jpg$/i) || [])[1];
+      let idx = code && !accepted ? ['A', 'B', 'C'].indexOf(code.toUpperCase()) : -1;
+      if (idx < 0) idx = [0, 1, 2].find(i => !sanitizeImageUrl(state.thumbLab.slots[i]));
+      if (idx === undefined || idx < 0) { idx = (state.thumbLab.nextReturnSlot || 0) % 3; }
+      state.thumbLab.nextReturnSlot = (idx + 1) % 3;
       state.thumbLab.slots[idx] = safeUrl;
       state.thumbLab.winnerSlot = idx;
       accepted++;
@@ -854,7 +877,7 @@ async function applyFixToYouTube(videoId, opts = {}) {
   let thumbUpdatedNow = false;
   if (hasNewThumb) {
     try {
-      const blob = await (await fetch(opts.newThumbnailDataUrl)).blob();
+      const blob = await ytThumbBlob(opts.newThumbnailDataUrl);
       const tRes = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(v.id)}&uploadType=media`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': blob.type || 'image/png' },
