@@ -150,6 +150,8 @@ function upgradeNativeSelectsToPremium(scopeRoot = document) {
         card.style.width = '';
         card.style.left = '';
         card.style.top = '';
+        card.style.right = ''; // left over from a wide-screen open (tablet rotated): would hide the bottom sheet
+        card.style.bottom = '';
       }
 
       portal.classList.remove('hidden');
