@@ -76,13 +76,22 @@ async function rsAutoFill(max = 10, quiet = false) {
   if (!quiet || run.added) showToast(run.err ? run.err : rsT(`Vault: ${run.added} नए प्रमाण`, `Vault: ${run.added} new entries`), run.err ? 'error' : 'success');
   rsRender();
 }
-// New uploads are read on their own once per session, when PC Engine is on
-setInterval(() => { try {
-  if (RS.autoTried || RS.auto?.running || !state.pcEngine?.connected) return;
-  RS.autoTried = true;
-  const fresh = rsAutoQueue().filter(v => Date.now() - new Date(v.publishedAt || 0).getTime() < 30 * 86400000);
-  if (fresh.length) rsAutoFill(3, true);
-} catch (e) {} }, 60000);
+// New uploads are read on their own (every 6 h, 3 videos at a time) when PC Engine is on — via the app's 24x7 runner
+const rsFreshQueue = () => rsAutoQueue().filter(v => Date.now() - new Date(v.publishedAt || 0).getTime() < 30 * 86400000);
+if (window.SSIRO_24x7) {
+  SSIRO_24x7.register('vault', {
+    label: { hi: 'Evidence Vault (नए वीडियो से प्रमाण)', en: 'Evidence Vault (proofs from new videos)' },
+    everyMin: 360, firstDelayMin: 3, ai: true,
+    when: () => !state.pcEngine?.connected ? rsT('PC Engine बंद है', 'PC Engine is off') : RS.auto?.running ? rsT('पहले से चल रहा है', 'Already running') : rsFreshQueue().length ? true : rsT('पढ़ने को कोई नया वीडियो नहीं', 'No new video to read'),
+    run: async () => { await rsAutoFill(3, true); const r = RS.auto || {}; return r.err ? { ok: false, msg: r.err } : rsT(`${r.added || 0} नए प्रमाण जुड़े`, `${r.added || 0} new entries`); }
+  });
+} else {
+  setInterval(() => { try {
+    if (RS.autoTried || RS.auto?.running || !state.pcEngine?.connected) return;
+    RS.autoTried = true;
+    if (rsFreshQueue().length) rsAutoFill(3, true);
+  } catch (e) {} }, 60000);
+}
 
 const RS_FACT_BADGE = {
   vault: ['bg-emerald-50 text-emerald-700 border-emerald-200', '✓', { hi: 'Vault में स्रोत', en: 'Source in Vault' }],

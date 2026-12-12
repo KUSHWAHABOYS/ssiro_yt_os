@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell } = require('electron');
+const { app, BrowserWindow, shell, Tray, Menu, nativeImage } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -196,14 +196,25 @@ async function createMainWindow() {
     minWidth: 960,
     minHeight: 640,
     title: 'SSIRO YT OS',
+    show: !process.argv.includes('--hidden'),
     icon: path.join(ROOT_DIR, 'icon-512.png'),
     autoHideMenuBar: true,
     backgroundColor: '#F7F6F2',
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      sandbox: true
+      sandbox: true,
+      // 24x7 runner: keep timers running while the window is hidden in the tray
+      backgroundThrottling: false
     }
+  });
+
+  // Close button hides to the tray, so 24x7 work keeps running. "पूरी तरह बंद करें" in the tray quits.
+  win.on('close', (e) => {
+    if (isQuitting) return;
+    e.preventDefault();
+    win.hide();
+    showTrayHintOnce();
   });
 
   // Allow Google OAuth / YouTube auth popups inside Electron, open external links in default browser
@@ -248,16 +259,88 @@ async function createMainWindow() {
   win.loadURL(appUrl);
 }
 
-app.whenReady().then(() => {
-  createMainWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+// ---------------- Tray: SSIRO keeps working 24x7 in the background ----------------
+let tray = null;
+let isQuitting = false;
+let trayHintShown = false;
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) { createMainWindow(); return; }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function startsWithWindows() {
+  try { return !!app.getLoginItemSettings().openAtLogin; } catch (e) { return false; }
+}
+
+function buildTrayMenu() {
+  return Menu.buildFromTemplate([
+    { label: 'SSIRO खोलें', click: showMainWindow },
+    { type: 'separator' },
+    {
+      label: 'Windows के साथ चालू करें (24x7)',
+      type: 'checkbox',
+      checked: startsWithWindows(),
+      click: (item) => {
+        try { app.setLoginItemSettings({ openAtLogin: item.checked, openAsHidden: true, args: ['--hidden'] }); } catch (e) {}
+        if (tray) tray.setContextMenu(buildTrayMenu());
+      }
+    },
+    { type: 'separator' },
+    { label: 'पूरी तरह बंद करें', click: () => { isQuitting = true; app.quit(); } }
+  ]);
+}
+
+function createTray() {
+  if (tray) return;
+  let img = nativeImage.createFromPath(path.join(ROOT_DIR, 'icon-192.png'));
+  if (!img.isEmpty()) img = img.resize({ width: 16, height: 16 });
+  tray = new Tray(img);
+  tray.setToolTip('SSIRO YT OS — 24x7 काम चालू है');
+  tray.setContextMenu(buildTrayMenu());
+  tray.on('click', showMainWindow);
+  tray.on('double-click', showMainWindow);
+}
+
+function showTrayHintOnce() {
+  if (trayHintShown || !tray) return;
+  trayHintShown = true;
+  try {
+    if (process.platform === 'win32' && tray.displayBalloon) {
+      tray.displayBalloon({ title: 'SSIRO चालू है', content: 'ऐप नीचे tray में चल रहा है, 24x7 काम जारी रहेगा। पूरी तरह बंद करने के लिए tray आइकन पर right-click करें।' });
+    }
+  } catch (e) {}
+}
+
+// Only one copy runs (two copies would do the same 24x7 work twice)
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showMainWindow());
+
+  app.whenReady().then(async () => {
+    createTray();
+    const startHidden = process.argv.includes('--hidden') || (app.getLoginItemSettings && app.getLoginItemSettings().wasOpenedAsHidden);
+    await createMainWindow();
+    if (startHidden && mainWindow) mainWindow.hide();
+    app.on('activate', showMainWindow);
   });
+}
+
+app.on('before-quit', () => { isQuitting = true; });
+
+// Window hidden to tray keeps the app alive; the server closes only on a real quit
+app.on('window-all-closed', () => {
+  if (!isQuitting && tray) return;
+  if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('window-all-closed', () => {
+app.on('will-quit', () => {
   if (serverInstance) {
     try { serverInstance.close(); } catch (e) {}
   }
-  if (process.platform !== 'darwin') app.quit();
+  if (tray) { try { tray.destroy(); } catch (e) {} tray = null; }
 });

@@ -390,11 +390,16 @@ setInterval(() => {
       // background polls slow down when nothing new comes (10 → 20 → 30 → 40 min) and pause when the shared quota is kept for live/manual work
       const quiet = (CMX.quiet || {})[chId] || 0;
       const gap = fg ? CMX_FG_MS : CMX_BG_MS * (1 + quiet);
+      // background polls run only in the one window that runs the 24x7 jobs (and not while they are paused)
+      if (!fg && window.SSIRO_24x7 && !SSIRO_24x7.bgAllowed()) continue;
       if (!fg && window.SSIRO_Quota && !SSIRO_Quota.canSpend(5, 'background')) continue;
-      if (now - (CMX.lastPollAt[chId] || 0) >= gap) cmxPoll(chId).then(n => { CMX.quiet = CMX.quiet || {}; CMX.quiet[chId] = n ? 0 : Math.min(3, quiet + 1); }).catch(() => {});
+      if (now - (CMX.lastPollAt[chId] || 0) >= gap) cmxPoll(chId).then(n => {
+        CMX.quiet = CMX.quiet || {}; CMX.quiet[chId] = n ? 0 : Math.min(3, quiet + 1);
+        if (!fg && window.SSIRO_24x7) { const nm = ((state.savedChannels || []).find(c => c.id === chId) || {}).title || ''; SSIRO_24x7.note('comments', `${nm ? nm + ': ' : ''}${n ? n + ' नए कमेंट' : 'कोई नया कमेंट नहीं'}`); }
+      }).catch((e) => { if (!fg && window.SSIRO_24x7) SSIRO_24x7.note('comments', String(e && e.message || e).slice(0, 100), false); });
     }
     const b = cb();
-    if (b.auto !== 'off' && now - (b.lastRunAt || 0) >= Math.max(10, b.everyMin) * 60000) cmxAutoCycle();
+    if (b.auto !== 'off' && now - (b.lastRunAt || 0) >= Math.max(10, b.everyMin) * 60000 && (!window.SSIRO_24x7 || SSIRO_24x7.bgAllowed())) { if (window.SSIRO_24x7) SSIRO_24x7.wrapBg(cmxAutoCycle).catch(() => {}); else cmxAutoCycle(); }
     cmxQueueTick();
     cmxTickLabel();
   } catch (e) {}
@@ -643,3 +648,6 @@ function bindCommentsViewEvents() {
     }
   });
 }
+
+// Shown in the app's 24x7 card (the timer above does the polling; one window only)
+if (window.SSIRO_24x7) SSIRO_24x7.register('comments', { label: { hi: 'कमेंट मॉनिटर (दोनों चैनल)', en: 'Comment Monitor (both channels)' }, everyMin: 10, external: true });

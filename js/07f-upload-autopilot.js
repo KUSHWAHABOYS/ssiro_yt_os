@@ -833,8 +833,32 @@ async function uapTick() {
   await uapTickInner();
 }
 if (!window.__uapTimer) {
-  window.__uapTimer = setInterval(uapTick, 10 * 60000);
-  setTimeout(() => { uapImgLoadAll().then(() => { if (state.activeTab === 'uploads') uapRerender(); }); uapTick(); }, 25000);
+  window.__uapTimer = true;
+  setTimeout(() => { uapImgLoadAll().then(() => { if (state.activeTab === 'uploads') uapRerender(); }); }, 25000);
+  if (window.SSIRO_24x7) {
+    // Runs inside the app's 24x7 runner: one window only, paced, resumes after restart, shows next run
+    SSIRO_24x7.register('uploads', {
+      label: { hi: 'अपलोड ऑटोपायलट (नए अपलोड + रोज़ का फ़िक्स)', en: 'Upload Autopilot (new uploads + daily fix)' },
+      everyMin: 10, firstDelayMin: 0.5, ai: true,
+      when: () => (state.savedChannels || []).some(ch => !(uapRoot().channels[ch.id] || {}).paused && uapHasLogin(ch.id)) || 'कोई चैनल लॉगिन नहीं / सब रुके हैं',
+      run: async () => {
+        await uapTick();
+        const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        let fixed = 0, waiting = 0;
+        for (const ch of (state.savedChannels || [])) {
+          const c = uapRoot().channels[ch.id]; if (!c) continue;
+          fixed += (c.log || []).filter(e => e.fix && !e.undone && new Date(e.at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === day).length;
+          waiting += Object.values(c.fixItems || {}).filter(it => it && it.fixState === 'review').length;
+        }
+        const err = Object.values(UAP_UI.msg || {}).find(m => /^⚠/.test(m || ''));
+        if (err) return { ok: false, msg: err.replace(/^⚠\s*/, '') };
+        return `आज ${fixed} फ़िक्स${waiting ? ` · ${waiting} आपकी हाँ का इंतज़ार` : ''}`;
+      }
+    });
+  } else {
+    window.__uapTimer = setInterval(uapTick, 10 * 60000);
+    setTimeout(uapTick, 25000);
+  }
 }
 
 // ---------- 8. view ----------
