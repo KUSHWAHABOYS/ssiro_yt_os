@@ -174,6 +174,24 @@ def _concat(jid, files, dst):
         f.unlink(missing_ok=True)
 
 
+def _ensure_h264(dst):
+    """Re-encode to H.264/AAC only when the downloaded file uses another codec (VP9/AV1/Opus play badly on phones)."""
+    try:
+        rc, out = G["run_cmd"](["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(dst)])
+        names = {x.strip().lower() for x in str(out).split() if x.strip()}
+        if rc == 0 and "h264" in names and ("aac" in names or len(names) == 1):
+            return
+        tmp = dst.with_name(dst.stem + "_h264.mp4")
+        rc, _o = G["run_cmd"](["ffmpeg", "-y", "-loglevel", "error", "-i", str(dst), "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+                              "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(tmp)])
+        if rc == 0 and tmp.exists() and tmp.stat().st_size > 1000:
+            tmp.replace(dst)
+        else:
+            tmp.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
 def worker_preview(jid, url, ranges_raw, mode):
     try:
         ranges = _ranges(ranges_raw)
@@ -190,6 +208,8 @@ def worker_preview(jid, url, ranges_raw, mode):
         token = secrets.token_hex(12)
         dst = PREVIEW_DIR / f"{token}.mp4"
         _concat(jid, files, dst)
+        if len(files) == 1:
+            _ensure_h264(dst)  # a single range is not re-encoded by _concat; phones need H.264/AAC to play it
         shutil.rmtree(tmp, ignore_errors=True)
         try:  # move the index to the file start so the browser player knows the full length at once and never stops early
             fs = PREVIEW_DIR / f"{token}_fs.mp4"
@@ -205,7 +225,7 @@ def worker_preview(jid, url, ranges_raw, mode):
         G["set_job"](jid, status="error", error=str(e)[:300])
 
 
-def serve_preview(handler, token):
+def serve_preview(handler, token, download=False, name=""):
     p = PREVIEWS.get(token)
     if not p or not p.exists():
         handler.send_error(404)
@@ -229,6 +249,10 @@ def serve_preview(handler, token):
     handler.send_response(206 if m else 200)
     handler.send_header("Content-Type", "video/mp4")
     handler.send_header("Accept-Ranges", "bytes")
+    if download:
+        from urllib.parse import quote
+        safe = re.sub(r'[\\/:*?"<>|\r\n]+', " ", str(name or "")).strip()[:80] or "ssiro_clip"
+        handler.send_header("Content-Disposition", "attachment; filename=\"ssiro_clip.mp4\"; filename*=UTF-8''" + quote(safe + ".mp4"))
     handler.send_header("Content-Length", str(end - start + 1))
     if m:
         handler.send_header("Content-Range", f"bytes {start}-{end}/{size}")
@@ -379,6 +403,37 @@ def worker_export(jid, p):
         G["set_job"](jid, status="done", files=[m["name"] for m in made], out_dir=str(out_dir), results=made)
     except Exception as e:
         G["set_job"](jid, status="error", error=str(e)[:400])
+
+
+def delete_clip_file(path_str, name=""):
+    """Delete one file made by Clip Studio (and its .txt package). Only files listed in that folder's _package.json."""
+    p = Path(str(path_str or "")).expanduser()
+    if not p.is_absolute():
+        p = default_output_dir() / str(name or p.name)
+    p = p.resolve()
+    if p.suffix.lower() not in (".mp4", ".mp3"):
+        raise PermissionError("Only clip video/audio files can be deleted")
+    pkg = p.parent / "_package.json"
+    data = {}
+    try:
+        data = json.loads(pkg.read_text(encoding="utf-8")) if pkg.exists() else {}
+    except Exception:
+        data = {}
+    clips = data.get("clips") or []
+    listed = any(c.get("name") == p.name or (c.get("path") and Path(c["path"]).resolve() == p) for c in clips)
+    if not listed:
+        raise PermissionError("This file was not made by Clip Studio, so it is not deleted")
+    if p.exists():
+        p.unlink()
+    txt = p.with_suffix(".txt")
+    if txt.exists():
+        txt.unlink()
+    data["clips"] = [c for c in clips if c.get("name") != p.name]
+    try:
+        pkg.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    return str(p)
 
 
 def start_job(target, *args):

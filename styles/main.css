@@ -1094,3 +1094,75 @@ body.dark-mode .divide-warmborder > :not([hidden]) ~ :not([hidden]) { border-col
 .ak-add:hover { border-color: #E63946; background: rgba(230,57,70,.05); }
 body.dark-mode .ak-line.is-on { border-color: #34D399; }
 .ak-btn-row.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* ===== Smart Clip Studio: clip cards, start/end editor (light + dark) ===== */
+.cs-grid2, .cs-grid3, .cs-grid4, .cs-seg5 { display: grid; gap: 6px; }
+.cs-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cs-grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cs-grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cs-seg5 { grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 3px; border-radius: 12px; background: var(--bg-subtle); gap: 2px; }
+.cs-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 36px; padding: 6px 8px; border-radius: 10px; font-size: 12px; font-weight: 700; line-height: 1.15; text-align: center; color: var(--text-ink); background: var(--bg-subtle); border: 1px solid var(--border-warm); cursor: pointer; transition: background .15s ease, border-color .15s ease, transform .1s ease; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-btn:hover { background: var(--bg-hover); }
+.cs-btn:active { transform: scale(.97); }
+.cs-btn:disabled { opacity: .45; cursor: default; transform: none; }
+.cs-btn.is-dark { background: #18181B; color: #FFFFFF; border-color: #18181B; }
+.cs-btn.is-dark:hover { background: #27272A; }
+.cs-btn.is-on { background: rgba(230, 57, 70, .08); border-color: rgba(230, 57, 70, .45); color: #C81E2C; }
+body.dark-mode .cs-btn.is-dark { background: #F4F4F5; color: #18181B; border-color: #F4F4F5; }
+body.dark-mode .cs-btn.is-dark:hover { background: #D4D4D8; }
+body.dark-mode .cs-btn.is-on { background: rgba(248, 113, 113, .14); border-color: rgba(248, 113, 113, .5); color: #FCA5A5; }
+.cs-tab { min-height: 32px; border-radius: 9px; font-size: 12px; font-weight: 700; color: var(--text-muted); background: transparent; border: 0; cursor: pointer; white-space: nowrap; }
+.cs-tab.is-on { background: var(--bg-surface); color: var(--text-ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .1); }
+.cs-link { font-size: 11px; font-weight: 700; color: #C81E2C; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+body.dark-mode .cs-link { color: #FCA5A5; }
+.cs-marks { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+@media (min-width: 640px) { .cs-marks { flex-direction: row; } }
+.cs-ico { width: 32px; height: 32px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; color: var(--text-muted); background: transparent; border: 1px solid var(--border-warm); cursor: pointer; transition: all .15s ease; flex-shrink: 0; }
+.cs-ico:hover { background: var(--bg-hover); }
+.cs-ico.is-fav { color: #D97706; border-color: #F59E0B; background: rgba(245, 158, 11, .12); }
+.cs-ico.is-done { color: #FFFFFF; border-color: #10B981; background: #10B981; }
+.cs-ico.is-del { font-size: 13px; }
+.cs-ico.is-del:hover { border-color: #E63946; background: rgba(230, 57, 70, .08); }
+.cs-note { font-size: 12px; padding: 10px 12px; border-radius: 12px; background: var(--bg-subtle); color: var(--text-ink); border: 1px solid var(--border-warm); display: block; }
+.cs-note.is-err { background: rgba(230, 57, 70, .07); border-color: rgba(230, 57, 70, .35); color: #B91C1C; }
+.cs-note.is-warn { background: rgba(245, 158, 11, .1); border-color: rgba(245, 158, 11, .4); color: #92400E; }
+body.dark-mode .cs-note.is-err { color: #FCA5A5; }
+body.dark-mode .cs-note.is-warn { color: #FCD34D; }
+.cs-spin { display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -2px; border-radius: 999px; border: 2px solid #F59E0B; border-top-color: transparent; animation: spin 1s linear infinite; }
+.cs-full { display: grid; gap: 8px; }
+.cs-ed { display: grid; gap: 10px; padding: 12px; border-radius: 16px; background: var(--bg-subtle); border: 1px solid var(--border-warm); }
+.cs-player { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #0B0D14; }
+.cs-player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.cs-player-cta { position: absolute; inset: 0; width: 100%; color: #FFFFFF; font-size: 14px; font-weight: 800; background: radial-gradient(circle at center, rgba(230, 57, 70, .35), transparent 60%); border: 0; cursor: pointer; }
+@media (min-width: 900px) { .cs-player { max-width: 640px; } }
+.cs-sum { display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--bg-surface); border: 1px solid var(--border-warm); font-size: 12px; }
+.cs-sum > div { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.cs-sum-k { flex-shrink: 0; width: 76px; font-size: 10.5px; font-weight: 800; color: var(--text-muted); }
+.cs-sum-v { color: var(--text-ink); line-height: 1.45; min-width: 0; }
+.cs-sum-len { font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; color: var(--text-muted); padding-top: 2px; }
+.cs-edges { display: grid; gap: 10px; }
+@media (min-width: 900px) { .cs-edges { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cs-edge { display: grid; gap: 8px; padding: 10px; border-radius: 14px; background: var(--bg-surface); border: 1px solid var(--border-warm); min-width: 0; }
+.cs-edge-head { display: flex; align-items: center; gap: 8px; }
+.cs-edge-k { font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; color: #FFFFFF; background: #E63946; }
+.cs-edge-time { font-family: ui-monospace, monospace; font-size: 18px; font-weight: 800; color: var(--text-ink); flex: 1; }
+.cs-mini { font-size: 11px; font-weight: 700; padding: 6px 10px; border-radius: 9px; color: var(--text-ink); background: var(--bg-subtle); border: 1px solid var(--border-warm); cursor: pointer; white-space: nowrap; }
+.cs-more { width: 100%; padding: 6px; border-radius: 9px; font-size: 11px; font-weight: 700; color: var(--text-muted); background: transparent; border: 1px dashed var(--border-warm); cursor: pointer; }
+.cs-more:hover { color: var(--text-ink); background: var(--bg-hover); }
+.cs-lines { display: grid; gap: 2px; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; }
+.cs-line { display: flex; align-items: stretch; gap: 2px; border-radius: 9px; border: 1px solid transparent; }
+.cs-line-main { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: baseline; text-align: left; padding: 6px 8px; border-radius: 8px; background: transparent; border: 0; cursor: pointer; color: var(--text-ink); font-size: 12.5px; line-height: 1.45; }
+.cs-line-main:hover { background: var(--bg-hover); }
+.cs-line-t { flex-shrink: 0; font-family: ui-monospace, monospace; font-size: 10.5px; font-weight: 700; color: var(--text-muted); min-width: 44px; }
+.cs-line-x { min-width: 0; overflow-wrap: anywhere; }
+.cs-line-play { flex-shrink: 0; width: 30px; border-radius: 8px; font-size: 10px; color: var(--text-muted); background: transparent; border: 0; cursor: pointer; }
+.cs-line-play:hover { color: #E63946; background: var(--bg-hover); }
+.cs-line.is-out .cs-line-main { opacity: .45; }
+.cs-line.is-edge { border-color: rgba(230, 57, 70, .55); background: rgba(230, 57, 70, .07); }
+.cs-line.is-edge .cs-line-main { font-weight: 700; }
+.cs-line-tag { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; font-weight: 800; color: #FFFFFF; background: #E63946; vertical-align: 1px; }
+body.dark-mode .cs-line.is-edge { border-color: rgba(248, 113, 113, .6); background: rgba(248, 113, 113, .12); }
+.cs-quote { font-size: 12px; color: var(--text-muted); padding: 8px 10px; border-radius: 10px; background: var(--bg-subtle); }
+.cs-file { display: flex; align-items: center; gap: 6px; font-size: 11px; padding: 8px; border-radius: 10px; background: rgba(16, 185, 129, .08); border: 1px solid rgba(16, 185, 129, .25); color: var(--text-ink); }
+.cs-file.is-done { opacity: .75; }
+@media (max-width: 380px) { .cs-btn { font-size: 11px; padding: 6px 4px; } .cs-tab { font-size: 11px; } .cs-sum-k { width: 64px; } }

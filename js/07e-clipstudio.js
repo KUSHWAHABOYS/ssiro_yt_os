@@ -1,9 +1,9 @@
 /* ===== Clip Studio: link -> Gemini watches & listens -> timestamped long/short clips -> local preview -> cut & save with packages ===== */
 (function () {
   const LS = 'ssiro_clipstudio';
-  const CS = { url: '', length: '', model: 'fast', outDir: '', status: 'idle', err: '', note: '', analysis: null, sel: {}, filter: 'all', open: {}, partMin: {}, prev: {}, job: null, logs: [], results: [], outFolder: '', busy: '' };
+  const CS = { url: '', length: '', model: 'fast', outDir: '', status: 'idle', err: '', note: '', analysis: null, sel: {}, filter: 'all', open: {}, partMin: {}, prev: {}, job: null, logs: [], results: [], outFolder: '', busy: '', tr: {}, play: {}, edit: {}, win: {}, showDel: false };
   window.CS = CS;
-  try { Object.assign(CS, JSON.parse(localStorage.getItem(LS) || '{}'), { status: 'idle', busy: '', err: '', note: '', job: null, logs: [], prev: {} }); if (CS.analysis) CS.status = 'ready'; } catch (e) {}
+  try { Object.assign(CS, JSON.parse(localStorage.getItem(LS) || '{}'), { status: 'idle', busy: '', err: '', note: '', job: null, logs: [], prev: {}, tr: {}, play: {}, edit: {}, win: {}, open: {} }); if (CS.analysis) CS.status = 'ready'; } catch (e) {}
   const save = () => { try { localStorage.setItem(LS, JSON.stringify({ url: CS.url, length: CS.length, model: CS.model, outDir: CS.outDir, analysis: CS.analysis, sel: CS.sel, filter: CS.filter, partMin: CS.partMin, results: CS.results, outFolder: CS.outFolder })); } catch (e) {} };
   const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s ?? '')) : String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
   const tc = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
@@ -389,25 +389,163 @@ Return STRICT JSON only:
     return parts;
   }
   const qualityHint = (sec, cap) => { if (!cap) return 'original quality'; const v = cap * 0.94 * 8192 / Math.max(sec, 5) - (sec > 2400 ? 48 : sec > 600 ? 64 : 96); return v >= 2500 ? '1080p' : v >= 1100 ? '720p' : v >= 600 ? '540p' : v >= 330 ? '480p' : '360p (soft)'; };
-  const chosen = () => (CS.analysis?.segments || []).filter(g => CS.sel[g.id]);
+  const chosen = () => (CS.analysis?.segments || []).filter(g => CS.sel[g.id] && !g.deleted);
   function plan() {
     const items = []; let n = 0;
     chosen().forEach(g => partsOf(g).forEach(p => { n++; items.push({ g, label: `${g.kind}_${String(g.title).replace(/[^\w\u0900-\u097F ]+/g, '').trim().slice(0, 36)}${p.label === g.id ? '' : '_p' + (items.filter(x => x.g === g).length + 1)}`, ranges: p.ranges, len: p.len, title: p.title }); }));
     return items;
   }
 
-  // ---------- preview (local, via PC engine: nothing plays from YouTube) ----------
+  // ---------- preview: instant YouTube player (phone + PC) and full-clip file from PC Engine ----------
   async function preview(id, mode) {
-    const g = CS.analysis.segments.find(x => x.id === id); if (!g) return;
-    if (!(await ensureEngine())) return;
-    CS.prev[id] = { busy: true, mode }; render();
+    const g = seg(id); if (!g) return;
+    if (!(await ensureEngine())) { CS.prev[id] = { err: 'फ़ुल क्लिप PC Engine से बनती है। PC पर Engine चालू करें। तुरंत देखने के लिए ✂ शुरू-अंत में ▶ पूरी दबाएँ।' }; patch(id); return; }
+    CS.prev[id] = { busy: true, mode }; patch(id);
     try {
       const { job_id } = await pc('/api/clip_preview', { url: CS.analysis.url, ranges: g.ranges, mode });
       const j = await poll(job_id);
-      CS.prev[id] = { token: j.token, mode }; CS.open[id] = true;
+      CS.prev[id] = { token: j.token, mode, s: g.start, e: g.end };
     } catch (e) { CS.prev[id] = { err: e.message }; showToast('Preview: ' + e.message.slice(0, 80), 'error'); }
-    render();
+    patch(id);
   }
+  const ytEmbed = (s, e) => { const v = vid(CS.analysis?.url || ''); return v ? `https://www.youtube-nocookie.com/embed/${v}?start=${Math.max(0, Math.floor(s))}&end=${Math.ceil(e)}&autoplay=1&playsinline=1&rel=0&modestbranding=1` : ''; };
+  function play(id, s, e) {
+    const g = seg(id); if (!g) return;
+    const src = ytEmbed(s, e); if (!src) { showToast('YouTube लिंक नहीं मिला', 'error'); return; }
+    CS.play[id] = { s, e };
+    const box = document.getElementById('csPl-' + id);
+    if (box) {
+      const f = box.querySelector('iframe');
+      if (f) f.src = src;
+      else box.innerHTML = `<iframe src="${src}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="Preview"></iframe>`;
+      const n = document.getElementById('csPlNote-' + id); if (n) n.textContent = `${tc(s)} → ${tc(e)}`;
+    } else render();
+  }
+
+  // ---------- start / end: one place that changes them (ranges, header, package and export all follow) ----------
+  function setBound(g, f, v) {
+    v = Math.max(0, Math.round(v * 10) / 10);
+    if (!isFinite(v)) return false;
+    if (f === 'start' ? v > g.end - 3 : v < g.start + 3) { showToast(f === 'start' ? 'शुरू, अंत से पहले होना चाहिए' : 'अंत, शुरू के बाद होना चाहिए', 'error'); return false; }
+    if (!g.orig) g.orig = { start: g.start, end: g.end, ranges: g.ranges.map(r => r.slice()), gaps: (g.gaps || []).map(x => ({ ...x })) };
+    let rs = g.ranges.map(r => r.slice());
+    if (f === 'start') { rs = rs.filter(r => r[1] > v + 1); if (!rs.length) rs = [[v, g.end]]; rs[0][0] = v; }
+    else { rs = rs.filter(r => r[0] < v - 1); if (!rs.length) rs = [[g.start, v]]; rs[rs.length - 1][1] = v; }
+    g.ranges = rs; g.start = rs[0][0]; g.end = rs[rs.length - 1][1];
+    g.gaps = (g.gaps || []).filter(x => x.s >= g.start && x.e <= g.end);
+    if (CS.prev[g.id] && CS.prev[g.id].token) CS.prev[g.id].stale = true;
+    save();
+    const T = trOf(); if (T && !T.full && f === 'end' && v > T.to - 90) loadTr(g, v + 300);
+    if (T && !T.full && f === 'start' && v < T.from + 90 && T.from > 0) loadTr(g, null, v - 300);
+    return true;
+  }
+  function resetBounds(g) {
+    if (!g.orig) return;
+    g.ranges = g.orig.ranges.map(r => r.slice()); g.start = g.orig.start; g.end = g.orig.end; g.gaps = g.orig.gaps || g.gaps; delete g.orig;
+    if (CS.prev[g.id] && CS.prev[g.id].token) CS.prev[g.id].stale = true;
+    save();
+  }
+
+  // ---------- transcript around the clip ----------
+  // Sources: PC Engine (YouTube subtitles, or Groq audio for the window) -> own-channel captions via YouTube sign-in (works on phone)
+  const TRK = 'ssiro_cs_tr';
+  try { const t = JSON.parse(localStorage.getItem(TRK) || 'null'); if (t && t.id && Array.isArray(t.items)) CS.tr[t.id] = { items: t.items, from: t.from || 0, to: t.full ? Infinity : (t.to || 0), full: !!t.full, source: t.source || '' }; } catch (e) {}
+  const trKey = () => vid(CS.analysis?.url || '') || String(CS.analysis?.url || '');
+  const trOf = () => CS.tr[trKey()] || null;
+  function saveTr() {
+    const id = trKey(), T = CS.tr[id]; if (!T || !T.items.length) return;
+    try { localStorage.setItem(TRK, JSON.stringify({ id, items: T.items, from: T.from, to: T.full ? 0 : T.to, full: T.full, source: T.source })); } catch (e) { try { localStorage.removeItem(TRK); } catch (x) {} }
+  }
+  function cleanRolling(items) {
+    // YouTube auto-captions repeat the previous words in the next cue; keep only the new words
+    const out = []; let prevWords = [];
+    for (const x of items) {
+      let w = String(x.text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+      if (!w.length) continue;
+      let cut = 0;
+      for (let k = Math.min(prevWords.length, w.length, 40); k > 0; k--) {
+        if ((k >= 2 || k === prevWords.length) && prevWords.slice(prevWords.length - k).join(' ') === w.slice(0, k).join(' ')) { cut = k; break; }
+      }
+      const fresh = w.slice(cut);
+      prevWords = w;
+      if (fresh.length) out.push({ t: x.t, e: x.e, text: fresh.join(' ') });
+    }
+    return out;
+  }
+  function linesOf(T) {
+    if (!T || !T.items.length) return [];
+    if (T._lines && T._n === T.items.length) return T._lines;
+    const src = cleanRolling(T.items.filter(x => isFinite(x.t)).sort((a, b) => a.t - b.t));
+    const out = [];
+    for (const x of src) {
+      const last = out[out.length - 1];
+      const gap = last ? x.t - (last.e != null ? last.e : last.t) : 99;
+      if (last && !/[।?!.|]$/.test(last.text) && last.text.length + x.text.length < 110 && gap < 2.5 && x.t - last.t < 12) { last.text += ' ' + x.text; if (x.e != null) last.e = x.e; continue; }
+      out.push({ t: x.t, e: x.e, text: x.text });
+    }
+    for (let i = 0; i < out.length; i++) out[i].e = out[i + 1] ? out[i + 1].t : Math.max(out[i].e || 0, out[i].t + 4);
+    T._lines = out; T._n = T.items.length;
+    return out;
+  }
+  async function trFromEngine(url, from, to) {
+    const groqKey = (state.providers.find(p => p.id === 'groq')?.apiKey || '').trim();
+    const d = await pc('/api/yt_transcript', { url, groq_key: groqKey, start_sec: from, end_sec: to }, 600000);
+    if (!d?.items?.length) throw new Error('इस वीडियो का ट्रांसक्रिप्ट नहीं मिला');
+    const full = d.source === 'subtitles';
+    return { items: d.items.map(x => ({ t: Number(x.t), text: String(x.text || '') })), full, from: full ? 0 : from, to: full ? Infinity : to, source: full ? 'YouTube subtitles' : 'Groq (audio)' };
+  }
+  async function trFromOwnCaptions(id) {
+    if (typeof ytApiGet !== 'function') throw new Error('YouTube API not loaded');
+    const list = await ytApiGet('captions', { part: 'snippet', videoId: id });
+    const tracks = list.items || [];
+    if (!tracks.length) throw new Error('इस वीडियो पर कैप्शन नहीं हैं');
+    const pick = tracks.find(t => t.snippet?.language?.startsWith('hi') && t.snippet?.trackKind !== 'asr') || tracks.find(t => t.snippet?.language?.startsWith('hi')) || tracks[0];
+    const r = await fetchWithTimeout(`https://www.googleapis.com/youtube/v3/captions/${pick.id}?tfmt=srt`, { headers: { Authorization: `Bearer ${state.oauth.accessToken}` } }, 30000);
+    if (!r.ok) throw new Error(r.status === 403 ? 'कैप्शन सिर्फ़ अपने चैनल के वीडियो के मिलते हैं' : 'Caption ' + r.status);
+    const srt = await r.text(), items = [];
+    for (const blk of srt.split(/\r?\n\r?\n/)) {
+      const m = blk.match(/(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})/);
+      if (!m) continue;
+      const t = (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4]) / 1000, e = (+m[5]) * 3600 + (+m[6]) * 60 + (+m[7]) + (+m[8]) / 1000;
+      const text = blk.split(/\r?\n/).slice(2).join(' ').replace(/<[^>]+>/g, '').trim();
+      if (text) items.push({ t, e, text });
+    }
+    if (!items.length) throw new Error('कैप्शन ख़ाली हैं');
+    return { items, full: true, from: 0, to: Infinity, source: 'YouTube captions' };
+  }
+  async function loadTr(g, needTo, needFrom, force) {
+    const A = CS.analysis; if (!A || !g) return null;
+    const id = trKey();
+    const T = CS.tr[id] || (CS.tr[id] = { items: [], from: 0, to: 0, full: false, source: '' });
+    const from = Math.max(0, Math.floor(needFrom != null ? needFrom : g.start - 300)), to = Math.ceil(needTo || g.end + 300);
+    if (!force && T.items.length && (T.full || (T.from <= from && T.to >= to))) return T;
+    if (T.busy) return T;
+    T.busy = true; T.err = ''; patch(g.id);
+    const errs = [];
+    try {
+      let got = null;
+      let up = !!state.pcEngine?.connected;
+      if (!up && typeof pcQuickConnect === 'function') { try { up = !!(await pcQuickConnect()); } catch (e) {} }
+      if (up) { try { got = await trFromEngine(A.url, from, to); } catch (e) { errs.push('PC Engine: ' + e.message); } }
+      if (!got && state.oauth?.accessToken) { try { got = await trFromOwnCaptions(id); } catch (e) { errs.push('YouTube: ' + e.message); } }
+      if (!got && !up && (!window.SSIRO_Device || SSIRO_Device.kind() === 'desktop')) {
+        try { if (await ensureEngine()) got = await trFromEngine(A.url, from, to); } catch (e) { errs.push('PC Engine: ' + e.message); }
+      }
+      if (!got) throw new Error(errs.join(' · ') || 'PC Engine बंद है और YouTube साइन-इन नहीं है');
+      if (got.full || !T.items.length) Object.assign(T, { items: got.items, from: got.from, to: got.to, full: got.full, source: got.source });
+      else {
+        const seen = new Set(T.items.map(x => Math.round(x.t * 10)));
+        got.items.forEach(x => { if (!seen.has(Math.round(x.t * 10))) T.items.push(x); });
+        T.from = Math.min(T.from, got.from); T.to = Math.max(T.to, got.to); T.source = got.source;
+      }
+      T._lines = null;
+    } catch (e) { T.err = String(e.message || e).slice(0, 300); }
+    finally { T.busy = false; saveTr(); patch(g.id); }
+    return T;
+  }
+  // index helpers on the line list
+  const startIdx = (L, s) => { let k = 0; for (let i = 0; i < L.length; i++) { if (L[i].t <= s + 0.6) k = i; else break; } return k; };
+  const endIdx = (L, e) => { let k = 0; for (let i = 0; i < L.length; i++) { if (L[i].t < e - 0.6) k = i; else break; } return k; };
 
   // ---------- export ----------
   async function exportAll() {
@@ -433,69 +571,175 @@ Return STRICT JSON only:
 
   // ---------- UI ----------
   const chip = (t, cls) => `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${cls}">${t}</span>`;
+  const live = () => (CS.analysis?.segments || []).filter(s => !s.deleted);
+  const FILTERS = [['all', 'सभी'], ['long', 'Long'], ['short', 'Shorts'], ['fav', '⭐'], ['done', '✓ अपलोड']];
+  const passFilter = (s) => CS.filter === 'all' || (CS.filter === 'fav' ? s.fav : CS.filter === 'done' ? s.done : s.kind === CS.filter);
   function summaryHtml() {
     const A = CS.analysis; if (!A) return '';
-    const L = A.segments.filter(s => s.kind === 'long'), S = A.segments.filter(s => s.kind === 'short');
+    const segs = live(), L = segs.filter(s => s.kind === 'long'), S = segs.filter(s => s.kind === 'short');
     const lm = L.reduce((a, s) => a + segLen(s), 0), sm = S.reduce((a, s) => a + segLen(s), 0);
-    const items = plan(); const files = items.length;
+    const files = plan().length, del = A.segments.length - segs.length;
     return `<div class="bento-card p-4 space-y-3">
       <div class="flex flex-wrap items-start justify-between gap-2">
         <div class="min-w-0"><div class="text-sm font-bold text-ink truncate">${esc(A.title || 'Analysis')}</div>
           <div class="text-[11px] text-muted">${A.duration ? esc(A.duration) + ' · ' : ''}${(A.speakers || []).map(s => esc(s.name)).join(', ')}</div></div>
         <div class="flex flex-wrap gap-1.5">
-          ${chip(L.length + ' Long · ' + dur(lm), 'bg-blue-50 text-blue-700')}${chip(S.length + ' Shorts · ' + dur(sm), 'bg-red-50 text-crimson')}${chip(files + ' files selected', 'bg-emerald-50 text-emerald-700')}
+          ${chip(L.length + ' Long · ' + dur(lm), 'bg-blue-50 text-blue-700')}${chip(S.length + ' Shorts · ' + dur(sm), 'bg-red-50 text-crimson')}${chip(files + ' चुनी', 'bg-emerald-50 text-emerald-700')}
         </div></div>
-      <div class="flex flex-wrap items-center gap-1.5">
-        ${[['all', 'All'], ['long', 'Long'], ['short', 'Shorts']].map(([k, n]) => `<button data-cs="filter" data-v="${k}" class="px-3 py-1 rounded-lg text-[11px] font-bold ${CS.filter === k ? 'bg-ink text-white' : 'bg-stone-100 text-muted'}">${n}</button>`).join('')}
-        <span class="flex-1"></span>
-        <button data-cs="selall" data-v="all" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-stone-100">Select all</button>
-        <button data-cs="selall" data-v="good" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-stone-100">Score 7+</button>
-        <button data-cs="selall" data-v="none" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-stone-100">Clear</button>
-      </div></div>`;
+      <div class="cs-seg5">${FILTERS.map(([k, n]) => `<button data-cs="filter" data-v="${k}" class="cs-tab ${CS.filter === k ? 'is-on' : ''}">${n}</button>`).join('')}</div>
+      <div class="cs-grid3">
+        <button data-cs="selall" data-v="all" class="cs-btn">सब चुनें</button>
+        <button data-cs="selall" data-v="good" class="cs-btn">★ 7+ चुनें</button>
+        <button data-cs="selall" data-v="none" class="cs-btn">चयन हटाएँ</button>
+      </div>
+      ${del ? `<button data-cs="showdel" class="cs-link">${CS.showDel ? 'हटाई क्लिप छिपाएँ' : `🗑 हटाई गई ${del} क्लिप देखें / वापस लाएँ`}</button>` : ''}
+    </div>`;
   }
-  function segHtml(g) {
-    const on = !!CS.sel[g.id], open = !!CS.open[g.id], L = segLen(g), isLong = g.kind === 'long', pv = CS.prev[g.id] || {};
-    const parts = isLong ? partsOf(g) : [];
-    const cap = parseInt(cl().compressTargetMb) || 0;
-    const base = eng().base;
-    return `<div class="bento-card p-3.5 space-y-2.5 ${on ? 'ring-1 ring-emerald-300' : ''}">
-      <div class="flex items-start gap-3">
-        <input type="checkbox" data-cs="tog" data-id="${g.id}" ${on ? 'checked' : ''} class="mt-1 w-4 h-4 rounded shrink-0" />
+  function headHtml(g) {
+    const on = !!CS.sel[g.id], L = segLen(g), isLong = g.kind === 'long';
+    return `<div class="flex items-start gap-3">
+        <input type="checkbox" data-cs="tog" data-id="${g.id}" ${on ? 'checked' : ''} class="mt-1 w-4 h-4 rounded shrink-0" aria-label="चुनें" />
         <div class="flex-1 min-w-0 space-y-1">
           <div class="flex flex-wrap items-center gap-1.5">
             ${chip(isLong ? 'LONG' : 'SHORT', isLong ? 'bg-blue-50 text-blue-700' : 'bg-red-50 text-crimson')}
             <span class="font-mono text-[12px] font-bold text-ink">${tc(g.start)} → ${tc(g.end)}</span>
-            <span class="text-[11px] text-muted">${dur(L)}${g.gaps.length ? ' · ' + g.gaps.length + ' gap removed' : ''}</span>
+            <span class="text-[11px] text-muted">${dur(L)}${g.gaps.length ? ' · ' + g.gaps.length + ' gap हटाया' : ''}</span>
             ${chip('★ ' + g.score, g.score >= 8 ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-muted')}
+            ${g.orig ? chip('समय बदला', 'bg-amber-50 text-amber-800') : ''}${g.done ? chip('✓ अपलोड', 'bg-emerald-50 text-emerald-700') : ''}
           </div>
           <div class="text-[13px] font-bold text-ink leading-snug">${esc(g.title)}</div>
-          <div class="text-[11px] text-muted leading-relaxed">${esc(g.why_cut)}</div>
+          <div class="text-[11px] text-muted leading-relaxed line-clamp-2">${esc(g.why_cut)}</div>
         </div>
-      </div>
-      <div class="flex flex-wrap items-center gap-1.5 pl-7">
-        <button data-cs="prev" data-id="${g.id}" data-mode="edges" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white">${pv.busy && pv.mode === 'edges' ? 'Loading…' : '▶ Check start & end'}</button>
-        <button data-cs="prev" data-id="${g.id}" data-mode="full" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-stone-100">${pv.busy && pv.mode === 'full' ? 'Loading…' : '▶ Full clip'}</button>
-        <button data-cs="open" data-id="${g.id}" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-stone-100">${open ? 'Hide' : 'Details & upload package'}</button>
-        ${isLong && L > 1500 ? `<select data-cs="part" data-id="${g.id}" class="px-2 py-1 rounded-lg text-[11px] border border-warmborder bg-white">
-          ${[[0, 'Whole'], [20, 'Split 20 min'], [30, 'Split 30 min'], [45, 'Split 45 min']].map(([v, n]) => `<option value="${v}" ${(CS.partMin[g.id] || 0) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
-          <span class="text-[10px] text-muted">${parts.length > 1 ? parts.length + ' parts · ' : ''}${qualityHint(Math.max(...parts.map(p => p.len)), cap)}</span>` : ''}
-      </div>
-      ${pv.err ? `<div class="pl-7 text-[11px] text-crimson">${esc(pv.err)}</div>` : ''}
-      ${pv.token ? `<div class="pl-7"><video controls preload="metadata" src="${base}/pv/${pv.token}.mp4" class="w-full max-w-xl rounded-xl bg-black"></video>
-        </div>` : ''}
-      ${open ? `<div class="pl-7 space-y-2.5 border-t border-warmborder pt-2.5">
-        <div class="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2 max-w-sm">
-          ${[['start', 'Start'], ['end', 'End']].map(([f, n]) => `<label class="text-[10px] font-bold uppercase text-muted">${n}
-            <div class="flex items-center gap-1 mt-0.5"><button data-cs="nudge" data-id="${g.id}" data-f="${f}" data-d="-5" class="px-1.5 py-1 rounded bg-stone-100 text-[11px]">−5s</button>
-            <input data-cs="time" data-id="${g.id}" data-f="${f}" value="${tc(g[f])}" class="w-full px-2 py-1 rounded-lg border border-warmborder text-xs font-mono" />
-            <button data-cs="nudge" data-id="${g.id}" data-f="${f}" data-d="5" class="px-1.5 py-1 rounded bg-stone-100 text-[11px]">+5s</button></div></label>`).join('')}
+        <div class="cs-marks">
+          <button data-cs="fav" data-id="${g.id}" class="cs-ico ${g.fav ? 'is-fav' : ''}" title="पसंदीदा" aria-label="पसंदीदा">${g.fav ? '★' : '☆'}</button>
+          <button data-cs="done" data-id="${g.id}" class="cs-ico ${g.done ? 'is-done' : ''}" title="अपलोड हो गई" aria-label="अपलोड हो गई">✓</button>
+          <button data-cs="del" data-id="${g.id}" class="cs-ico is-del" title="हटाएँ" aria-label="हटाएँ">🗑</button>
         </div>
-        ${g.opening || g.closing ? `<div class="text-[11px] text-muted space-y-0.5"><div><b class="text-ink">Starts:</b> “${esc(g.opening)}”</div><div><b class="text-ink">Ends:</b> “${esc(g.closing)}”</div></div>` : ''}
-        ${g.gaps.length ? `<div class="text-[11px] p-2 rounded-lg bg-amber-50 text-amber-800"><b>Removed (unrelated):</b> ${g.gaps.map(x => tc(x.s) + '–' + tc(x.e) + (x.reason ? ' (' + esc(x.reason) + ')' : '')).join(' · ')}</div>` : ''}
-        <div class="text-[11px]"><b class="text-ink">Why re-upload:</b> <span class="text-muted">${esc(g.why_reupload)}</span></div>
-        ${[['title', 'Title', 1], ['description', 'Description', 5], ['tags', 'Tags (comma separated)', 2]].map(([f, n, r]) => `<div><div class="flex items-center justify-between"><label class="text-[10px] font-bold uppercase text-muted">${n}</label><button data-cs="copy" data-id="${g.id}" data-f="${f}" class="text-[10px] font-bold text-crimson">Copy</button></div>
+      </div>`;
+  }
+  function fullHtml(g) {
+    const pv = CS.prev[g.id] || {}, base = eng().base;
+    if (pv.busy) return `<div class="cs-note"><span class="cs-spin"></span>पूरी क्लिप PC पर बन रही है… लंबी क्लिप में कुछ मिनट लगेंगे</div>`;
+    if (pv.err) return `<div class="cs-note is-err">${esc(pv.err)}</div>`;
+    if (!pv.token) return '';
+    const name = encodeURIComponent(String(g.title || 'clip').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'clip');
+    return `<div class="cs-full">
+      <video controls playsinline preload="metadata" src="${base}/pv/${pv.token}.mp4" class="w-full rounded-xl bg-black"></video>
+      ${pv.stale ? `<div class="cs-note is-warn">समय बदला है — यह पुरानी क्लिप है (${tc(pv.s)} → ${tc(pv.e)})। नई के लिए ⬇ फ़ुल क्लिप फिर दबाएँ।</div>` : ''}
+      <div class="cs-grid2">
+        <a href="${base}/pv/${pv.token}.mp4?dl=1&name=${name}" class="cs-btn is-dark">⬇ डाउनलोड</a>
+        <button data-cs="fullclose" data-id="${g.id}" class="cs-btn">बंद करें</button>
+      </div></div>`;
+  }
+  function lineRow(g, L, j, side, st) {
+    const tag = st === 'edge' ? `<span class="cs-line-tag">${side === 's' ? 'शुरू' : 'अंत'}</span>` : '';
+    return `<div class="cs-line is-${st}">
+      <button data-cs="pick" data-id="${g.id}" data-side="${side}" data-j="${j}" class="cs-line-main" title="${side === 's' ? 'यहाँ से शुरू करें' : 'यहाँ ख़त्म करें'}"><span class="cs-line-t">${tc(L[j].t)}</span><span class="cs-line-x">${tag}${esc(L[j].text)}</span></button>
+      <button data-cs="hear" data-id="${g.id}" data-t="${L[j].t}" class="cs-line-play" title="यहाँ से सुनें" aria-label="सुनें">▶</button>
+    </div>`;
+  }
+  function edgeBox(g, side, L, T) {
+    const w = CS.win[g.id] || (CS.win[g.id] = { sb: 4, sa: 5, eb: 5, ea: 4 });
+    const isS = side === 's', t = isS ? g.start : g.end;
+    const head = `<div class="cs-edge-head"><span class="cs-edge-k">${isS ? 'शुरू' : 'अंत'}</span><span class="cs-edge-time">${tc(t)}</span>
+      <button data-cs="hearedge" data-id="${g.id}" data-side="${side}" class="cs-mini">▶ ${isS ? 'शुरू सुनें' : 'अंत सुनें'}</button></div>`;
+    const step = `<div class="cs-grid4">
+      <button data-cs="line" data-id="${g.id}" data-side="${side}" data-d="-1" class="cs-btn" ${L.length ? '' : 'disabled'}>− लाइन</button>
+      <button data-cs="nudge" data-id="${g.id}" data-f="${isS ? 'start' : 'end'}" data-d="-5" class="cs-btn">−5s</button>
+      <button data-cs="nudge" data-id="${g.id}" data-f="${isS ? 'start' : 'end'}" data-d="5" class="cs-btn">+5s</button>
+      <button data-cs="line" data-id="${g.id}" data-side="${side}" data-d="1" class="cs-btn" ${L.length ? '' : 'disabled'}>+ लाइन</button></div>`;
+    let body = '';
+    if (L.length) {
+      const k = isS ? startIdx(L, g.start) : endIdx(L, g.end);
+      const before = isS ? w.sb : w.eb, after = isS ? w.sa : w.ea;
+      const a = Math.max(0, k - before), b = Math.min(L.length - 1, k + after);
+      const rows = [];
+      for (let j = a; j <= b; j++) rows.push(lineRow(g, L, j, side, j === k ? 'edge' : (isS ? (j < k ? 'out' : 'in') : (j < k ? 'in' : 'out'))));
+      const canUp = a > 0 || (!T.full && T.from > 0), canDown = b < L.length - 1 || !T.full;
+      body = `${canUp ? `<button data-cs="more" data-id="${g.id}" data-k="${isS ? 'sb' : 'eb'}" class="cs-more">↑ और पहले</button>` : ''}
+        <div class="cs-lines">${rows.join('')}</div>
+        ${canDown ? `<button data-cs="more" data-id="${g.id}" data-k="${isS ? 'sa' : 'ea'}" class="cs-more">↓ और आगे</button>` : ''}`;
+    } else {
+      const ai = isS ? g.opening : g.closing;
+      body = ai ? `<div class="cs-quote">AI के अनुसार ${isS ? 'पहले' : 'आख़िरी'} शब्द: “${esc(ai)}”</div>` : '';
+    }
+    return `<div class="cs-edge">${head}${step}${body}</div>`;
+  }
+  function edBodyHtml(g) {
+    const T = trOf() || { items: [] }, L = linesOf(T);
+    let status = '';
+    if (T.busy) status = `<div class="cs-note"><span class="cs-spin"></span>ट्रांसक्रिप्ट ला रहा है…</div>`;
+    else if (!L.length) status = `<div class="cs-note ${T.err ? 'is-err' : ''}">${T.err ? 'ट्रांसक्रिप्ट नहीं मिला: ' + esc(T.err) : 'ट्रांसक्रिप्ट अभी नहीं है।'}
+        <div class="text-[11px] mt-1">PC Engine चालू करें, या अपने चैनल के वीडियो के लिए YouTube से साइन-इन रखें।</div>
+        <button data-cs="trload" data-id="${g.id}" class="cs-btn mt-2">↻ दोबारा लाएँ</button></div>`;
+    const sw = L.length ? L[startIdx(L, g.start)] : null, ew = L.length ? L[endIdx(L, g.end)] : null;
+    const words = (txt, first) => { const w = String(txt || '').split(' '); return w.length > 9 ? (first ? w.slice(0, 9).join(' ') + ' …' : '… ' + w.slice(-9).join(' ')) : txt; };
+    return `
+      <div class="cs-sum">
+        <div><span class="cs-sum-k">पहले शब्द</span><span class="cs-sum-v">“${esc(sw ? words(sw.text, true) : (g.opening || '—'))}”</span></div>
+        <div><span class="cs-sum-k">आख़िरी शब्द</span><span class="cs-sum-v">“${esc(ew ? words(ew.text, false) : (g.closing || '—'))}”</span></div>
+        <div class="cs-sum-len">${tc(g.start)} → ${tc(g.end)} · ${dur(segLen(g))}${g.gaps.length ? ' · बीच के ' + g.gaps.length + ' हिस्से कटेंगे' : ''}</div>
+      </div>
+      ${status}
+      <div class="cs-edges">${edgeBox(g, 's', L, T)}${edgeBox(g, 'e', L, T)}</div>
+      <div class="cs-grid2">
+        <button data-cs="reset" data-id="${g.id}" class="cs-btn" ${g.orig ? '' : 'disabled'}>↺ AI वाला समय</button>
+        <button data-cs="edit" data-id="${g.id}" class="cs-btn is-dark">✓ ठीक है</button>
+      </div>
+      ${L.length ? `<div class="text-[10px] text-muted text-right">ट्रांसक्रिप्ट: ${esc(T.source || '')}</div>` : ''}
+      ${typeof helpToggle === 'function' ? helpToggle('cs_trim', `<dl class="ssiro-help-rows">
+        <dt>लाइन दबाएँ</dt><dd>वहीं से शुरू या वहीं ख़त्म</dd>
+        <dt>± लाइन</dt><dd>एक वाक्य पहले या बाद</dd>
+        <dt>±5s</dt><dd>5 सेकंड खिसकाएँ</dd>
+        <dt>↓ और आगे</dt><dd>आगे की बातचीत भी दिखे</dd>
+        <dt>▶</dt><dd>उस जगह से सुनें (YouTube प्लेयर, PC की ज़रूरत नहीं)</dd>
+        <dt>फ़ुल क्लिप</dt><dd>PC पर 360p फ़ाइल बनती है, देखें और डाउनलोड करें। HD फ़ाइल नीचे "काटें और सेव करें" से बनती है।</dd></dl>`) : ''}`;
+  }
+  function edHtml(g) {
+    const p = CS.play[g.id];
+    return `<div class="cs-ed">
+      <div class="cs-player" id="csPl-${g.id}">${p ? `<iframe src="${ytEmbed(p.s, p.e)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="Preview"></iframe>`
+        : `<button data-cs="playall" data-id="${g.id}" class="cs-player-cta">▶ क्लिप चलाएँ</button>`}</div>
+      <div class="flex items-center justify-between gap-2"><div class="cs-grid3 flex-1">
+        <button data-cs="hearedge" data-id="${g.id}" data-side="s" class="cs-btn">▶ शुरू</button>
+        <button data-cs="hearedge" data-id="${g.id}" data-side="e" class="cs-btn">▶ अंत</button>
+        <button data-cs="playall" data-id="${g.id}" class="cs-btn">▶ पूरी</button></div>
+        <span id="csPlNote-${g.id}" class="text-[10px] font-mono text-muted shrink-0">${p ? tc(p.s) + ' → ' + tc(p.e) : ''}</span></div>
+      <div data-part="ed-${g.id}" class="space-y-2.5">${edBodyHtml(g)}</div>
+    </div>`;
+  }
+  function pkgHtml(g) {
+    return `<div class="space-y-2.5 border-t border-warmborder pt-2.5">
+        <div class="grid grid-cols-2 gap-2 max-w-sm">
+          ${[['start', 'शुरू'], ['end', 'अंत']].map(([f, n]) => `<label class="text-[10px] font-bold text-muted">${n}
+            <input data-cs="time" data-id="${g.id}" data-f="${f}" value="${tc(g[f])}" inputmode="numeric" class="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-warmborder text-xs font-mono bg-white" /></label>`).join('')}
+        </div>
+        ${g.gaps.length ? `<div class="text-[11px] p-2 rounded-lg bg-amber-50 text-amber-800"><b>बीच से हटेगा:</b> ${g.gaps.map(x => tc(x.s) + '–' + tc(x.e) + (x.reason ? ' (' + esc(x.reason) + ')' : '')).join(' · ')}</div>` : ''}
+        ${g.why_reupload ? `<div class="text-[11px]"><b class="text-ink">दोबारा अपलोड क्यों:</b> <span class="text-muted">${esc(g.why_reupload)}</span></div>` : ''}
+        ${[['title', 'Title', 1], ['description', 'Description', 5], ['tags', 'Tags (comma)', 2]].map(([f, n, r]) => `<div><div class="flex items-center justify-between"><label class="text-[10px] font-bold uppercase text-muted">${n}</label><button data-cs="copy" data-id="${g.id}" data-f="${f}" class="text-[10px] font-bold text-crimson">Copy</button></div>
           <textarea data-cs="pkg" data-id="${g.id}" data-f="${f}" rows="${r}" class="w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-xs bg-white">${esc(f === 'tags' ? (g.tags || []).join(', ') : g[f])}</textarea></div>`).join('')}
-      </div>` : ''}
+      </div>`;
+  }
+  function segHtml(g) {
+    if (g.deleted) return `<div class="bento-card p-3 flex items-center gap-2 opacity-70">
+      <div class="flex-1 min-w-0"><div class="text-[12px] font-bold text-ink truncate">${esc(g.title)}</div><div class="text-[10px] font-mono text-muted">${tc(g.start)} → ${tc(g.end)}</div></div>
+      <button data-cs="undel" data-id="${g.id}" class="cs-btn shrink-0">↺ वापस लाएँ</button></div>`;
+    const on = !!CS.sel[g.id], open = !!CS.open[g.id], ed = !!CS.edit[g.id], pv = CS.prev[g.id] || {}, isLong = g.kind === 'long', L = segLen(g);
+    const parts = isLong ? partsOf(g) : [];
+    const cap = parseInt(cl().compressTargetMb) || 0;
+    return `<div class="bento-card p-3.5 space-y-2.5 ${on ? 'ring-1 ring-emerald-300' : ''}" data-card="${g.id}">
+      <div data-part="head-${g.id}">${headHtml(g)}</div>
+      <div class="cs-grid3">
+        <button data-cs="edit" data-id="${g.id}" class="cs-btn ${ed ? 'is-on' : 'is-dark'}">${ed ? 'बंद करें' : '✂ शुरू-अंत'}</button>
+        <button data-cs="prev" data-id="${g.id}" data-mode="full" class="cs-btn" ${pv.busy ? 'disabled' : ''}>${pv.busy ? 'बन रही है…' : '⬇ फ़ुल क्लिप'}</button>
+        <button data-cs="open" data-id="${g.id}" class="cs-btn ${open ? 'is-on' : ''}">📦 पैकेज</button>
+      </div>
+      ${isLong && L > 1500 ? `<div class="flex items-center gap-2"><select data-cs="part" data-id="${g.id}" class="px-2 py-1 rounded-lg text-[11px] border border-warmborder bg-white">
+          ${[[0, 'पूरी एक फ़ाइल'], [20, '20 मिनट के भाग'], [30, '30 मिनट के भाग'], [45, '45 मिनट के भाग']].map(([v, n]) => `<option value="${v}" ${(CS.partMin[g.id] || 0) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+          <span class="text-[10px] text-muted">${parts.length > 1 ? parts.length + ' भाग · ' : ''}${qualityHint(Math.max(...parts.map(p => p.len)), cap)}</span></div>` : ''}
+      <div data-part="full-${g.id}">${fullHtml(g)}</div>
+      ${ed ? edHtml(g) : ''}
+      ${open ? `<div data-part="pkg-${g.id}">${pkgHtml(g)}</div>` : ''}
     </div>`;
   }
   // One place for cut settings (used by Cut & Save here and by Manual Cut below).
@@ -531,13 +775,15 @@ Return STRICT JSON only:
       ${CS.busy === 'export' ? `<pre class="p-2.5 rounded-xl bg-zinc-900 text-emerald-300 text-[10px] font-mono max-h-28 overflow-y-auto">${esc(CS.logs.join('\n'))}</pre>` : ''}
       ${CS.results.length ? `<div class="space-y-1">
         <div class="text-[11px] font-bold text-emerald-700">Saved in: <span class="font-mono">${esc(CS.outFolder || '')}</span></div>
-        ${CS.results.map(r => `<div class="flex items-center justify-between gap-2 text-[11px] p-2 rounded-lg bg-emerald-50"><span class="truncate font-semibold">${esc(r.name)}</span><span class="shrink-0 text-muted">${r.minutes} min · ${r.mb} MB</span></div>`).join('')}</div>` : ''}
+        ${CS.results.map((r, i) => `<div class="cs-file ${r.done ? 'is-done' : ''}"><div class="min-w-0 flex-1"><div class="truncate font-semibold">${esc(r.name)}</div><div class="text-muted">${r.minutes} min · ${r.mb} MB${r.done ? ' · ✓ अपलोड' : ''}</div></div>
+          <button data-cs="fdone" data-i="${i}" class="cs-ico ${r.done ? 'is-done' : ''}" title="अपलोड हो गई" aria-label="अपलोड हो गई">✓</button>
+          <button data-cs="fdel" data-i="${i}" class="cs-ico is-del" title="फ़ाइल मिटाएँ" aria-label="फ़ाइल मिटाएँ">🗑</button></div>`).join('')}</div>` : ''}
     </div>`;
   }
   function html() {
     const st = state.pcEngine.status || {}, outShown = CS.outDir || st.output_dir || cl().outputDir || 'D:\\SSIRO_Clips';
     const connected = !!state.pcEngine.connected;
-    const A = CS.analysis, segs = A ? A.segments.filter(s => CS.filter === 'all' || s.kind === CS.filter) : [];
+    const A = CS.analysis, segs = A ? A.segments.filter(s => (s.deleted ? CS.showDel : passFilter(s))) : [];
     return `<div class="space-y-3">
       <div class="bento-card p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -567,7 +813,7 @@ Return STRICT JSON only:
         ${CS.status === 'analyzing' ? `<div class="flex items-center gap-2 text-[11px] text-ink p-2.5 rounded-xl bg-amber-50"><span class="w-3 h-3 rounded-full border-2 border-amber-500 border-t-transparent animate-spin shrink-0"></span><span class="flex-1">${esc(CS.note)}</span><button data-cs="stop" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-crimson shrink-0">■ Stop</button></div>` : ''}
         ${CS.err ? `<div class="text-[11px] p-2.5 rounded-xl bg-red-50 text-crimson break-words">${esc(CS.err)}</div>` : ''}
       </div>
-      ${A ? summaryHtml() + segs.map(segHtml).join('') + exportHtml() : ''}
+      ${A ? `<div data-part="summary">${summaryHtml()}</div>` + (segs.length ? segs.map(segHtml).join('') : `<div class="bento-card p-4 text-[12px] text-muted text-center">इस फ़िल्टर में कोई क्लिप नहीं</div>`) + `<div data-part="export">${exportHtml()}</div>` : ''}
     </div>`;
   }
   function render() {
@@ -577,6 +823,21 @@ Return STRICT JSON only:
     r.innerHTML = html();
     r.querySelectorAll('video').forEach(v => { const k = keep.find(x => x[0] === v.src); if (k) { v.currentTime = k[1]; if (k[2]) v.play().catch(() => {}); } });
     window.scrollTo(0, sy);
+  }
+  // Update only the parts of one card (keeps the YouTube player playing and the page where it is)
+  function patch(id) {
+    const r = document.getElementById('clipStudioRoot'); if (!r) return;
+    const g = seg(id);
+    if (!g || !r.querySelector(`[data-card="${id}"]`)) { render(); return; }
+    const set = (sel, fn) => { const el = r.querySelector(sel); if (el) el.innerHTML = fn(); };
+    set(`[data-part="head-${id}"]`, () => headHtml(g));
+    set(`[data-part="ed-${id}"]`, () => edBodyHtml(g));
+    set(`[data-part="pkg-${id}"]`, () => pkgHtml(g));
+    set(`[data-part="full-${id}"]`, () => fullHtml(g));
+    set('[data-part="summary"]', summaryHtml);
+    set('[data-part="export"]', exportHtml);
+    const card = r.querySelector(`[data-card="${id}"]`); if (card) card.classList.toggle('ring-1', !!CS.sel[id]), card.classList.toggle('ring-emerald-300', !!CS.sel[id]);
+    const pb = card && card.querySelector('[data-cs="prev"]'); if (pb) { const pv = CS.prev[id] || {}; pb.disabled = !!pv.busy; pb.textContent = pv.busy ? 'बन रही है…' : '⬇ फ़ुल क्लिप'; }
   }
   window.csHtml = () => `<div id="clipStudioRoot">${html()}</div>`;
   window.csRender = render;
@@ -593,12 +854,69 @@ Return STRICT JSON only:
     else if (a === 'engine') { CS.engineBusy = true; render(); try { await ensureEngine(); } catch (x) { showToast(String(x.message || x).slice(0, 90), 'error'); } CS.engineBusy = false; render(); }
     else if (a === 'model') { CS.model = t.dataset.v; save(); render(); }
     else if (a === 'filter') { CS.filter = t.dataset.v; save(); render(); }
-    else if (a === 'selall') { const v = t.dataset.v; CS.analysis.segments.forEach(s => { CS.sel[s.id] = v === 'all' ? true : v === 'good' ? s.score >= 7 : false; }); save(); render(); }
+    else if (a === 'selall') { const v = t.dataset.v; CS.analysis.segments.forEach(s => { CS.sel[s.id] = !s.deleted && passFilter(s) && (v === 'all' ? true : v === 'good' ? s.score >= 7 : false); }); save(); render(); }
     else if (a === 'open') { CS.open[id] = !CS.open[id]; render(); }
+    else if (a === 'edit') {
+      CS.edit[id] = !CS.edit[id];
+      if (!CS.edit[id]) { delete CS.play[id]; render(); const c = document.querySelector(`[data-card="${id}"]`); if (c && c.getBoundingClientRect().top < 0) c.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+      else { render(); loadTr(seg(id)); }
+    }
+    else if (a === 'trload') loadTr(seg(id), null, null, true);
+    else if (a === 'pick' || a === 'line') {
+      const g = seg(id), L = linesOf(trOf()); if (!g || !L.length) return;
+      const side = t.dataset.side;
+      let j;
+      if (a === 'pick') j = parseInt(t.dataset.j);
+      else { const d = parseInt(t.dataset.d); j = (side === 's' ? startIdx(L, g.start) : endIdx(L, g.end)) + d; }
+      if (j < 0 || j >= L.length) {
+        const T = trOf();
+        if (T && !T.full) { if (j < 0) loadTr(g, null, Math.max(0, T.from - 600)); else loadTr(g, T.to + 600); showToast('और ट्रांसक्रिप्ट ला रहा है…'); }
+        return;
+      }
+      const ok = side === 's' ? setBound(g, 'start', L[j].t) : setBound(g, 'end', L[j].e);
+      if (ok) patch(id);
+    }
+    else if (a === 'more') {
+      const g = seg(id), w = CS.win[id] || (CS.win[id] = { sb: 4, sa: 5, eb: 5, ea: 4 }), k = t.dataset.k;
+      w[k] = (w[k] || 4) + 8;
+      const T = trOf(), L = linesOf(T);
+      if (T && !T.full && L.length) {
+        if (k === 'ea' || k === 'sa') { const lastShown = (k === 'ea' ? endIdx(L, g.end) : startIdx(L, g.start)) + w[k]; if (lastShown >= L.length - 1) loadTr(g, T.to + 600); }
+        else { const firstShown = (k === 'eb' ? endIdx(L, g.end) : startIdx(L, g.start)) - w[k]; if (firstShown <= 0 && T.from > 0) loadTr(g, null, Math.max(0, T.from - 600)); }
+      }
+      patch(id);
+    }
+    else if (a === 'hear') { const s0 = parseFloat(t.dataset.t); play(id, s0, s0 + 25); }
+    else if (a === 'hearedge') { const g = seg(id); if (t.dataset.side === 's') play(id, g.start, Math.min(g.end, g.start + 25)); else play(id, Math.max(g.start, g.end - 25), g.end); }
+    else if (a === 'playall') { const g = seg(id); play(id, g.start, g.end); }
+    else if (a === 'reset') { const g = seg(id); resetBounds(g); patch(id); showToast('AI वाला समय वापस'); }
+    else if (a === 'fullclose') { delete CS.prev[id]; patch(id); }
+    else if (a === 'fav') { const g = seg(id); g.fav = !g.fav; save(); patch(id); }
+    else if (a === 'done') { const g = seg(id); g.done = !g.done; if (g.done) CS.sel[id] = false; save(); CS.filter === 'all' ? patch(id) : render(); }
+    else if (a === 'del') {
+      const g = seg(id);
+      if (!confirm('यह क्लिप लिस्ट से हटाएँ?\n\n' + (g.title || '') + '\n' + tc(g.start) + ' → ' + tc(g.end) + '\n\n(बाद में "हटाई गई क्लिप" से वापस ला सकते हैं)')) return;
+      g.deleted = true; CS.sel[id] = false; delete CS.edit[id]; delete CS.play[id]; save(); render(); showToast('क्लिप हटाई गई');
+    }
+    else if (a === 'undel') { const g = seg(id); g.deleted = false; save(); render(); }
+    else if (a === 'showdel') { CS.showDel = !CS.showDel; render(); }
+    else if (a === 'fdone') { const r = CS.results[parseInt(t.dataset.i)]; if (r) { r.done = !r.done; save(); render(); } }
+    else if (a === 'fdel') {
+      const i = parseInt(t.dataset.i), r = CS.results[i]; if (!r) return;
+      if (!confirm('यह फ़ाइल PC से हमेशा के लिए मिटाएँ?\n\n' + r.name)) return;
+      try {
+        if (!(await ensureEngine())) return;
+        await pc('/api/clip_delete', { path: r.path || '', name: r.name });
+        CS.results.splice(i, 1); save(); render(); showToast('फ़ाइल मिटाई गई');
+      } catch (x) {
+        if (x.status === 404) showToast('PC Engine पुराना है — Engine बंद करके दोबारा चालू करें (अपने-आप अपडेट होगा)', 'error');
+        else showToast(String(x.message || x).slice(0, 100), 'error');
+      }
+    }
     else if (a === 'prev') preview(id, t.dataset.mode);
     else if (a === 'export') exportAll();
     else if (a === 'set') { cl()[t.dataset.k] = t.dataset.k === 'compressTargetMb' ? parseInt(t.dataset.v) : t.dataset.v; saveState(); render(); }
-    else if (a === 'nudge') { const g = seg(id), f = t.dataset.f, nv = Math.max(0, g[f] + parseInt(t.dataset.d)); if (f === 'start' ? nv > g.end - 3 : nv < g.start + 3) { showToast('End must be after start', 'error'); return; } g[f] = nv; if (f === 'start') g.ranges[0][0] = g.start; else g.ranges[g.ranges.length - 1][1] = g.end; CS.prev[id] = {}; save(); render(); }
+    else if (a === 'nudge') { const g = seg(id), f = t.dataset.f; if (setBound(g, f, g[f] + parseInt(t.dataset.d))) patch(id); }
     else if (a === 'copy') { const g = seg(id), f = t.dataset.f; copyText(f === 'tags' ? (g.tags || []).join(', ') : g[f] || ''); }
     else if (a === 'outsave') { const v = document.querySelector('[data-cs="outdir"]').value.trim(); try { if (await ensureEngine()) { const d = await pc('/api/set_output', { path: v }); CS.outDir = d.output_dir; state.pcEngine.status = { ...(state.pcEngine.status || {}), output_dir: d.output_dir }; cl().outputDir = d.output_dir; saveState(); save(); showToast('Folder set: ' + d.output_dir); render(); } } catch (x) { showToast(x.message.slice(0, 90), 'error'); } }
     else if (a === 'browse') { try { if (await ensureEngine()) { showToast('Choose the folder in the window that opened on your PC'); const d = await pc('/api/pick_folder', {}, 190000); if (d.output_dir) { CS.outDir = d.output_dir; cl().outputDir = d.output_dir; state.pcEngine.status = { ...(state.pcEngine.status || {}), output_dir: d.output_dir }; saveState(); save(); render(); } } } catch (x) { showToast(x.message.slice(0, 90), 'error'); } }
@@ -606,11 +924,11 @@ Return STRICT JSON only:
   document.addEventListener('change', (e) => {
     const t = e.target.closest('[data-cs]'); if (!t || !t.closest('#clipStudioRoot')) return;
     const a = t.dataset.cs, id = t.dataset.id;
-    if (a === 'tog') { CS.sel[id] = t.checked; save(); render(); }
+    if (a === 'tog') { CS.sel[id] = t.checked; save(); patch(id); }
     else if (a === 'part') { CS.partMin[id] = parseInt(t.value) || 0; save(); render(); }
     else if (a === 'chk') { cl()[t.dataset.k] = t.checked; saveState(); }
     else if (a === 'wm') { cl().watermarkText = t.value; saveState(); }
-    else if (a === 'time') { const g = seg(id), f = t.dataset.f, v = parseTc(t.value); if (isFinite(v) && v >= 0 && (f === 'start' ? v <= g.end - 3 : v >= g.start + 3)) { g[f] = v; if (f === 'start') g.ranges[0][0] = v; else g.ranges[g.ranges.length - 1][1] = v; CS.prev[id] = {}; save(); } render(); }
+    else if (a === 'time') { const g = seg(id), f = t.dataset.f, v = parseTc(t.value); if (isFinite(v) && v >= 0) setBound(g, f, v); patch(id); }
   });
   document.addEventListener('input', (e) => {
     const t = e.target.closest('[data-cs]'); if (!t || !t.closest('#clipStudioRoot')) return;

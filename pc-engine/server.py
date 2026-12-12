@@ -1047,7 +1047,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
 
         if parsed.path.startswith("/pv/"):
-            clipstudio.serve_preview(self, parsed.path.split("/")[-1].split(".")[0])
+            _q = urllib.parse.parse_qs(parsed.query or "")
+            clipstudio.serve_preview(self, parsed.path.split("/")[-1].split(".")[0], download=(_q.get("dl", [""])[0] == "1"), name=_q.get("name", [""])[0])
             return
         ok, locked = self._pin_check()
         if locked:
@@ -1572,6 +1573,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 JOBS[jid] = {"status": "running", "logs": ["Checking render package..."], "updated_ts": time.time()}
             threading.Thread(target=worker_render_pkg, args=(jid, str(body.get("filename", ""))), daemon=True).start()
             self._json({"job_id": jid})
+        elif parsed.path == "/api/clip_delete":
+            try:
+                self._json({"ok": True, "deleted": clipstudio.delete_clip_file(body.get("path", ""), body.get("name", ""))})
+            except PermissionError as ex:
+                self._json({"error": str(ex)}, 403)
+            except Exception as ex:
+                self._json({"error": f"Delete failed: {ex}"}, 500)
         elif parsed.path == "/api/clip_preview":
             if not is_valid_youtube_url(body.get("url", "")):
                 self._json({"error": "Invalid YouTube URL"}, 400)
