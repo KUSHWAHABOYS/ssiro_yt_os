@@ -1987,11 +1987,11 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   // ===== ONE button: first press for a topic = full setup (summary -> format -> refs -> face -> photos -> concepts -> best hook -> prompts);
   // later presses = rebuild prompts from the current choices; "Fresh ideas" = full setup again =====
   const runThumbFullSetup = async (o = {}) => {
-    const pj = window.SSIRO_Progress ? SSIRO_Progress.begin('थंबनेल बना रहा है', { step: 'शुरू कर रहा है…' }) : null;
+    const pj = window.SSIRO_Progress ? SSIRO_Progress.begin({ hi: 'थंबनेल बना रहा है', en: 'Creating thumbnail' }) : null;
     try {
       const out = await runThumbFullSetupCore(o, pj);
-      if (pj && out === false) pj.fail('पहले Title / PDF / Video चुनें');
-      else if (pj) pj.done(`${state.thumbLab.concepts?.length || 0} कॉन्सेप्ट + ${state.thumbLab.selectedWikiUrls?.length || 0} फ़ोटो तैयार`);
+      if (pj && out === false) pj.fail({ hi: 'पहले Title / PDF / Video चुनें', en: 'Pick a Title / PDF / Video first' });
+      else if (pj) { const _c = state.thumbLab.concepts?.length || 0, _p = state.thumbLab.selectedWikiUrls?.length || 0; pj.done({ hi: `${_c} कॉन्सेप्ट + ${_p} फ़ोटो तैयार`, en: `${_c} concepts + ${_p} photos ready` }); }
     } catch (e) { if (pj) pj.fail('⚠️ ' + String(e?.message || e).slice(0, 80)); throw e; }
   };
   const runThumbFullSetupCore = async ({ fresh = false } = {}, pj = null) => {
@@ -2008,7 +2008,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const fmts = Object.values(YT_THUMB_FORMATS_DB);
     let plan = {};
     tl.__freshRun = fresh;
-    stepLbl('1/3 विषय समझ रहा…', 'टॉपिक समझ रहा है (1/3)', 2, 30);
+    stepLbl('1/3 विषय समझ रहा…', { hi: 'टॉपिक समझ रहा है (1/3)', en: 'Understanding the topic (1/3)' }, 2, 30);
     try {
       const res = await runMasterAI({
         taskType: 'seo', json: true, maxTokens: 1200, deadlineMs: 45000, fresh,
@@ -2035,7 +2035,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     tl.selectedWikiUrls = (tl.selectedWikiUrls || []).filter(u => String(u).startsWith('data:image/') && tl.wikiImages?.some(w => w.url === u && w.source === 'My photo'));
     const queries = (Array.isArray(plan.photoQueries) ? plan.photoQueries : [plan.photoQuery]).map(q => String(q || '').trim()).filter(Boolean);
     tl.wikiQuery = queries[0] || tl.wikiQuery || '';
-    stepLbl('2/3 फ़ोटो + रेफ़रेंस…', 'फ़ोटो और रेफ़रेंस ढूँढ रहा है (2/3)', 30, 55);
+    stepLbl('2/3 फ़ोटो + रेफ़रेंस…', { hi: 'फ़ोटो और रेफ़रेंस ढूँढ रहा है (2/3)', en: 'Finding photos and references (2/3)' }, 30, 55);
     await Promise.all([
       (async () => {
         if (tl.refId === 'none') return;
@@ -2053,7 +2053,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     ctx = getActiveThumbContext();
     const curVid = tl.inputMode === 'video' ? getSelectedVideo() : null;
     const counterHint = curVid?.thumbAudit?.weaknesses?.length ? `Old thumbnail flaws to COUNTER: ${curVid.thumbAudit.weaknesses.join('; ')}` : '';
-    stepLbl('3/3 हुक + 6 कॉन्सेप्ट…', 'हुक और 6 कॉन्सेप्ट बना रहा है (3/3)', 55, 97);
+    stepLbl('3/3 हुक + 6 कॉन्सेप्ट…', { hi: 'हुक और 6 कॉन्सेप्ट बना रहा है (3/3)', en: 'Writing the hook and 6 concepts (3/3)' }, 55, 97);
     let provUsed = '';
     try { provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle: ctx.topicTitle, sourceFacts: ctx.sourceFacts, cls: ctx.cls, tl, counterHint }); }
     finally { delete tl.__freshRun; }

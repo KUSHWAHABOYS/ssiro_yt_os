@@ -264,7 +264,7 @@ Return STRICT JSON only:
         // 2) Gemini reads the transcript instead (small, reliable)
         try {
           CS.note = 'Gemini video mode failed — Gemini is now reading the transcript…'; render();
-          pnote('🔁 Gemini वीडियो नहीं खोल पाया → अब ट्रांसक्रिप्ट पढ़ रहा है', 'warn', 'Gemini');
+          pnote({ hi: '🔁 Gemini वीडियो नहीं खोल पाया → अब ट्रांसक्रिप्ट पढ़ रहा है', en: '🔁 Gemini could not open the video → reading the transcript' }, 'warn', 'Gemini');
           showToast('Gemini video failed — using transcript mode');
           const raw = await geminiTranscriptCall(url, a, b, total, cache); CS.via = 'Gemini (transcript)'; return raw;
         } catch (e2) { errs.push('Gemini transcript: ' + e2.message); }
@@ -272,7 +272,7 @@ Return STRICT JSON only:
     }
     // 3) other providers
     if (others && CS.model !== 'nvidia') {
-      try { showToast('Switching to backup AI'); pnote('🔁 Gemini नहीं चला → बैकअप AI (Groq/OpenRouter/NVIDIA) आज़मा रहा है', 'warn'); return await viaMulti('auto'); } catch (e3) { errs.push('Backup AI: ' + e3.message); }
+      try { showToast('Switching to backup AI'); pnote({ hi: '🔁 Gemini नहीं चला → बैकअप AI (Groq/OpenRouter/NVIDIA) आज़मा रहा है', en: '🔁 Gemini failed → trying backup AI (Groq/OpenRouter/NVIDIA)' }, 'warn'); return await viaMulti('auto'); } catch (e3) { errs.push('Backup AI: ' + e3.message); }
     }
     if (!hasGem && !others) throw Object.assign(new Error('Add a Gemini API key (AI Keys in Settings) or any backup AI key (NVIDIA / Groq / OpenRouter).'), { status: 401 });
     throw Object.assign(new Error(errs.join('  ||  ').slice(0, 700)), { status: 0 });
@@ -302,7 +302,7 @@ Return STRICT JSON only:
     const run = CS.run = (CS.run || 0) + 1; const stopped = () => CS.run !== run;
     CS.status = 'analyzing'; CS.err = ''; CS.via = ''; CS.note = CS.model === 'nvidia' ? 'Checking video & fetching transcript…' : 'Checking video length & preparing AI…'; render();
     const trCache = {};
-    const pj = window.SSIRO_Progress ? SSIRO_Progress.begin('क्लिप ढूँढ रहा है', { step: 'वीडियो की लंबाई देख रहा है', to: 8, expectMs: 8000 }) : null;
+    const pj = window.SSIRO_Progress ? SSIRO_Progress.begin({ hi: 'क्लिप ढूँढ रहा है', en: 'Finding clips' }, { step: { hi: 'वीडियो की लंबाई देख रहा है', en: 'Checking video length' }, to: 8, expectMs: 8000 }) : null;
     if (pj && CS.model !== 'nvidia') pj.setAI('Gemini');
     try {
       let total = (parseFloat(CS.length) || 0) * 60;
@@ -328,7 +328,7 @@ Return STRICT JSON only:
           const b = Math.min(total, a + step + ov);
           CS.note = `AI is analyzing part ${n} of ${Math.ceil(total / step)}…`; render();
           const nParts = Math.ceil(total / step);
-          if (pj) pj.expect(150000).step(`वीडियो देख-सुन रहा है — भाग ${n}/${nParts}`, 8 + 88 * (n - 1) / nParts, 8 + 88 * n / nParts);
+          if (pj) pj.expect(150000).step({ hi: `वीडियो देख-सुन रहा है — भाग ${n}/${nParts}`, en: `Watching and listening — part ${n}/${nParts}` }, 8 + 88 * (n - 1) / nParts, 8 + 88 * n / nParts);
           try {
             const raw = await smartCall(url, a, b, total, trCache);
             if (!meta.video_title) meta = raw;
@@ -339,7 +339,7 @@ Return STRICT JSON only:
           }
           if (a + step < total && !stopped()) await new Promise(r => setTimeout(r, 2500));
         }
-        if (stopped() && !segs.length) { if (pj) pj.fail('रोका गया'); return; }
+        if (stopped() && !segs.length) { if (pj) pj.fail({ hi: 'रोका गया', en: 'Stopped' }); return; }
         if (failedParts.length && !segs.length) throw new Error(failedParts.join(' | '));
         if (failedParts.length) showToast(`${failedParts.length} part(s) failed — showing clips from the rest. Press Analyze again to retry.`, 'error');
         // drop duplicates created by the overlap
@@ -348,8 +348,8 @@ Return STRICT JSON only:
         for (const s of segs) if (!keep.some(k => Math.min(k.end, s.end) - Math.max(k.start, s.start) > 0.5 * Math.min(k.end - k.start, s.end - s.start))) keep.push(s);
         segs = keep;
       } else {
-        if (pj) pj.expect(120000).step('वीडियो देख-सुन कर अच्छे हिस्से चुन रहा है', 8, 95);
-        const raw = await smartCall(url, 0, 0, total, trCache); if (stopped()) { if (pj) pj.fail('रोका गया'); return; } meta = raw; segs = normalize(raw, 0, 0, 0);
+        if (pj) pj.expect(120000).step({ hi: 'वीडियो देख-सुन कर अच्छे हिस्से चुन रहा है', en: 'Watching and picking the best parts' }, 8, 95);
+        const raw = await smartCall(url, 0, 0, total, trCache); if (stopped()) { if (pj) pj.fail({ hi: 'रोका गया', en: 'Stopped' }); return; } meta = raw; segs = normalize(raw, 0, 0, 0);
       }
       segs.sort((x, y) => x.start - y.start);
       segs.forEach((s, i) => { s.id = 'c' + (i + 1); });
@@ -357,10 +357,10 @@ Return STRICT JSON only:
       CS.analysis = { url, title: meta.video_title || '', duration: meta.duration || '', speakers: meta.speakers || [], segments: segs, at: Date.now(), via: CS.via || '' };
       CS.sel = {}; segs.forEach(s => { CS.sel[s.id] = s.score >= 7; });
       CS.status = 'ready'; CS.note = ''; save(); render();
-      if (pj) { if (CS.via) pj.setAI(CS.via); pj.done(`${segs.filter(s => s.kind === 'long').length} लंबी + ${segs.filter(s => s.kind === 'short').length} Shorts क्लिप मिलीं`); }
+      if (pj) { if (CS.via) pj.setAI(CS.via); { const _l = segs.filter(s => s.kind === 'long').length, _s = segs.filter(s => s.kind === 'short').length; pj.done({ hi: `${_l} लंबी + ${_s} Shorts क्लिप मिलीं`, en: `Found ${_l} long + ${_s} Shorts clips` }); } }
       showToast(`✓ ${segs.filter(s => s.kind === 'long').length} long + ${segs.filter(s => s.kind === 'short').length} short clips found${CS.via ? ' (' + CS.via + ')' : ''}`);
     } catch (e) {
-      if (pj) pj.fail(stopped() ? 'रोका गया' : '⚠️ क्लिप नहीं मिलीं — नीचे कारण देखें');
+      if (pj) pj.fail(stopped() ? { hi: 'रोका गया', en: 'Stopped' } : { hi: '⚠️ क्लिप नहीं मिलीं — नीचे कारण देखें', en: '⚠️ No clips found — see the reason below' });
       if (stopped()) return;
       CS.status = CS.analysis ? 'ready' : 'idle'; CS.note = '';
       CS.err = e.message || String(e);
@@ -415,7 +415,7 @@ Return STRICT JSON only:
     if (!(await ensureEngine())) return;
     const c = cl();
     CS.busy = 'export'; CS.logs = ['Starting…']; CS.results = []; render();
-    const pj = window.SSIRO_Progress ? SSIRO_Progress.begin('क्लिप काट कर सेव कर रहा है', { step: `0/${items.length} फ़ाइल`, to: 4 }) : null;
+    const pj = window.SSIRO_Progress ? SSIRO_Progress.begin({ hi: 'क्लिप काट कर सेव कर रहा है', en: 'Cutting and saving clips' }, { step: { hi: `0/${items.length} फ़ाइल`, en: `0/${items.length} files` }, to: 4 }) : null;
     try {
       const body = { url: CS.analysis.url, project: (CS.analysis.title || 'clips').slice(0, 40), out_dir: CS.outDir || c.outputDir || '', fmt: c.clipFormat === 'mp3' ? 'mp3' : 'mp4', max_mb: parseInt(c.compressTargetMb) || 0, watermark: c.watermarkText || '', burn_captions: !!c.burnCaptions, fade_edges: c.fadeEdges !== false, enhance_voice: c.voicePolish !== false,
         clips: items.map(it => ({ label: it.label, ranges: it.ranges, vertical: it.g.kind === 'short' && c.shortsVertical !== false, package: { title: it.title, description: it.g.description, tags: it.g.tags, hook: it.g.hook, why_cut: it.g.why_cut, why_reupload: it.g.why_reupload } })) };
@@ -423,12 +423,12 @@ Return STRICT JSON only:
       const j = await poll(job_id, (j) => {
         CS.logs = (j.logs || []).slice(-6); CS.results = j.files_done || []; render();
         const doneN = (j.files_done || []).length;
-        if (pj && pj.__n !== doneN) { pj.__n = doneN; pj.expect(90000).step(`${doneN}/${items.length} फ़ाइल तैयार — अगली काट रहा है`, 4 + 94 * doneN / items.length, 4 + 94 * (doneN + 1) / items.length); }
+        if (pj && pj.__n !== doneN) { pj.__n = doneN; pj.expect(90000).step({ hi: `${doneN}/${items.length} फ़ाइल तैयार — अगली काट रहा है`, en: `${doneN}/${items.length} files ready — cutting the next` }, 4 + 94 * doneN / items.length, 4 + 94 * (doneN + 1) / items.length); }
       });
       CS.results = j.results || []; CS.outFolder = j.out_dir || ''; CS.logs = []; CS.busy = ''; save(); render();
-      if (pj) pj.done(`${CS.results.length} फ़ाइल सेव हुईं`);
+      if (pj) pj.done({ hi: `${CS.results.length} फ़ाइल सेव हुईं`, en: `${CS.results.length} files saved` });
       showToast(`✓ ${CS.results.length} files saved`);
-    } catch (e) { CS.busy = ''; CS.err = 'Export: ' + e.message; render(); if (pj) pj.fail('⚠️ काटना पूरा नहीं हुआ — नीचे कारण देखें'); }
+    } catch (e) { CS.busy = ''; CS.err = 'Export: ' + e.message; render(); if (pj) pj.fail({ hi: '⚠️ काटना पूरा नहीं हुआ — नीचे कारण देखें', en: '⚠️ Cutting did not finish — see the reason below' }); }
   }
 
   // ---------- UI ----------

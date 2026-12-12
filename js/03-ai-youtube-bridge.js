@@ -316,10 +316,13 @@ function aiEstimateTokens(text) {
 }
 let __aiBusyCount = 0;
 // Plain-Hindi names for the live progress panel (js/02b-ai-progress.js) when a caller opened no job of its own
-const AI_TASK_LABEL = { seo: 'AI लिख रहा है', vision: 'AI फ़ोटो देख रहा है', transcript: 'AI वीडियो/टेक्स्ट पढ़ रहा है', reasoning: 'AI सोच-समझ रहा है', general: 'AI काम कर रहा है' };
-const AI_TASK_STEP = { seo: 'टाइटल/टेक्स्ट तैयार कर रहा है', vision: 'तस्वीर जाँच रहा है', transcript: 'सामग्री पढ़ रहा है', reasoning: 'जानकारी जोड़कर जवाब बना रहा है', general: 'जवाब बना रहा है' };
-const AI_TAB_LABEL = { dashboard: 'डैशबोर्ड', impact: 'Impact', full_audit: 'चैनल ऑडिट', doctor: 'Channel Doctor', seo: 'SEO', clipper: 'क्लिपर', thumbnail: 'थंबनेल लैब', planner: 'Planner', research: 'रिसर्च', radar: 'ट्रेंड रडार', script: 'स्क्रिप्ट', comments: 'कमेंट्स', ssiro_smart: 'SSIRO Smart', repurpose: 'Repurpose', chat: 'चैट', autopilot: 'Autopilot', uploads: 'Upload Autopilot' };
-const aiAutoLabel = (taskType) => { const tab = AI_TAB_LABEL[(typeof state !== 'undefined' && state.activeTab) || '']; const base = AI_TASK_LABEL[taskType] || AI_TASK_LABEL.general; return tab ? `${tab} · ${base}` : base; };
+const AI_TASK_LABEL = { seo: { hi: 'AI लिख रहा है', en: 'AI is writing' }, vision: { hi: 'AI फ़ोटो देख रहा है', en: 'AI is looking at the image' }, transcript: { hi: 'AI वीडियो/टेक्स्ट पढ़ रहा है', en: 'AI is reading the video/text' }, reasoning: { hi: 'AI सोच-समझ रहा है', en: 'AI is thinking it through' }, general: { hi: 'AI काम कर रहा है', en: 'AI is working' } };
+const AI_TASK_STEP = { seo: { hi: 'टाइटल/टेक्स्ट तैयार कर रहा है', en: 'Preparing title/text' }, vision: { hi: 'तस्वीर जाँच रहा है', en: 'Checking the image' }, transcript: { hi: 'सामग्री पढ़ रहा है', en: 'Reading the content' }, reasoning: { hi: 'जानकारी जोड़कर जवाब बना रहा है', en: 'Putting the answer together' }, general: { hi: 'जवाब बना रहा है', en: 'Writing the answer' } };
+const AI_TAB_LABEL = { dashboard: { hi: 'डैशबोर्ड', en: 'Dashboard' }, impact: 'Impact', full_audit: { hi: 'चैनल ऑडिट', en: 'Channel Audit' }, doctor: 'Channel Doctor', seo: 'SEO', clipper: { hi: 'क्लिपर', en: 'Clipper' }, thumbnail: { hi: 'थंबनेल लैब', en: 'Thumbnail Lab' }, planner: 'Planner', research: { hi: 'रिसर्च', en: 'Research' }, radar: { hi: 'ट्रेंड रडार', en: 'Trend Radar' }, script: { hi: 'स्क्रिप्ट', en: 'Script' }, comments: { hi: 'कमेंट्स', en: 'Comments' }, ssiro_smart: 'SSIRO Smart', repurpose: 'Repurpose', chat: { hi: 'चैट', en: 'Chat' }, autopilot: 'Autopilot', uploads: 'Upload Autopilot' };
+const aiTr = (x) => (window.SSIRO_Progress && SSIRO_Progress.t) ? SSIRO_Progress.t(x) : (x && typeof x === 'object' ? (x.hi || x.en || '') : String(x ?? ''));
+const aiBi = (hi, en) => ({ hi, en });
+const aiAutoLabel = (taskType) => { const tab = AI_TAB_LABEL[(typeof state !== 'undefined' && state.activeTab) || '']; const base = AI_TASK_LABEL[taskType] || AI_TASK_LABEL.general; if (!tab) return base; return { hi: `${aiTr2(tab, 'hi')} · ${base.hi}`, en: `${aiTr2(tab, 'en')} · ${base.en}` }; };
+const aiTr2 = (x, l) => (x && typeof x === 'object') ? (x[l] || x.hi || x.en) : String(x ?? '');
 const aiShortName = (n) => String(n || '').split(' (')[0].split(' ')[0];
 
 async function runMasterAI(o = {}) {
@@ -429,7 +432,7 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
       if (done) return;
       if (next >= chain.length) { if (running === 0) fail(); return; }
       const prov = chain[next++];
-      if (running > 0 && pjob) pjob.setNote(`धीमा जवाब — साथ में ${aiShortName(prov.name)} भी आज़मा रहा है`, 'warn');
+      if (running > 0 && pjob) pjob.setNote(aiBi(`धीमा जवाब — साथ में ${aiShortName(prov.name)} भी आज़मा रहा है`, `Slow reply — also trying ${aiShortName(prov.name)}`), 'warn');
       running++;
       const t0 = performance.now();
       clearTimeout(hedgeTimer);
@@ -445,8 +448,8 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
         addLog('Master Manager', `Routed [${taskType}] to ${prov.name} (${prov.model}) in ${(ms / 1000).toFixed(1)}s`, 'emerald');
         window.SSIRO_lastAI = { provider: prov.name, model: prov.model, taskType, ms: Math.round(ms), at: Date.now() };
         if (pjob) pjob.setAI(prov.name);
-        if (pjOwn) pjOwn.done(`✓ ${aiShortName(prov.name)} ने ${((performance.now() - t0All) / 1000).toFixed(1)}s में जवाब दिया`);
-        else if (pjOuter) pjOuter.setNote(`✓ ${aiShortName(prov.name)} ने जवाब दिया`);
+        if (pjOwn) { const _s = ((performance.now() - t0All) / 1000).toFixed(1); pjOwn.done(aiBi(`✓ ${aiShortName(prov.name)} ने ${_s}s में जवाब दिया`, `✓ ${aiShortName(prov.name)} answered in ${_s}s`)); }
+        else if (pjOuter) pjOuter.setNote(aiBi(`✓ ${aiShortName(prov.name)} ने जवाब दिया`, `✓ ${aiShortName(prov.name)} answered`));
         finish({ text: content, providerUsed: `${prov.name} (${prov.model})` });
       }).catch((err) => {
         running--;
@@ -456,7 +459,7 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
         if ([401, 402, 403].includes(err.status) && !(window.__provPop ||= {})[prov.id]) { window.__provPop[prov.id] = 1; try { saveState(); showProviderFix(prov, err); } catch (e) {} }
         errors.push(`${prov.name}: ${err.message}`);
         addLog('Master Manager', `${prov.name} failed (${String(err.message).slice(0, 80)}), switching...`, 'amber');
-        if (pjob && next < chain.length) { pjob.setNote(`🔁 ${aiShortName(prov.name)} नहीं चला → ${aiShortName(chain[next].name)} आज़मा रहा है`, 'warn'); pjob.setAI(chain[next].name); }
+        if (pjob && next < chain.length) { pjob.setNote(aiBi(`🔁 ${aiShortName(prov.name)} नहीं चला → ${aiShortName(chain[next].name)} आज़मा रहा है`, `🔁 ${aiShortName(prov.name)} failed → trying ${aiShortName(chain[next].name)}`), 'warn'); pjob.setAI(chain[next].name); }
         clearTimeout(hedgeTimer);
         launch(); // immediate failover to the next provider
       });
@@ -468,7 +471,7 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
     let out = await runOnce(retry);
     if (out) return out;
     // Every provider was busy (free-tier limit / network). Wait once and try again instead of failing.
-    if (pjob) pjob.setNote('⏳ सभी AI व्यस्त — 15 सेकंड में दोबारा कोशिश…', 'warn');
+    if (pjob) pjob.setNote(aiBi('⏳ सभी AI व्यस्त — 15 सेकंड में दोबारा कोशिश…', '⏳ All AIs busy — retrying in 15 seconds…'), 'warn');
     await new Promise(r => setTimeout(r, 15000));
     if (outer.signal.aborted && deadlineMs) return null;
     chain.forEach(p => { if (PROVIDER_HEALTH[p.id]) PROVIDER_HEALTH[p.id].coolUntil = 0; });
@@ -486,9 +489,9 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
   }
   if (!res) res = { text: demoText(), providerUsed: 'API Error (AI too slow)' };
   if (!aiOk(res)) {
-    if (pjOwn) pjOwn.fail(/too slow/i.test(res.providerUsed || '') ? '⚠️ AI बहुत धीमा था — बैकअप जवाब इस्तेमाल हुआ' : '⚠️ AI जवाब नहीं मिला — key/इंटरनेट जाँचें या थोड़ी देर बाद');
-    else if (pjOuter) pjOuter.setNote('⚠️ AI जवाब नहीं मिला — बैकअप तरीका इस्तेमाल हुआ', 'err');
-  } else if (pjOwn) pjOwn.done(res.partial ? `✓ ${aiShortName(res.providerUsed)} (अधूरा जवाब ठीक किया)` : '');
+    if (pjOwn) pjOwn.fail(/too slow/i.test(res.providerUsed || '') ? aiBi('⚠️ AI बहुत धीमा था — बैकअप जवाब इस्तेमाल हुआ', '⚠️ AI was too slow — used the backup answer') : aiBi('⚠️ AI जवाब नहीं मिला — key/इंटरनेट जाँचें या थोड़ी देर बाद', '⚠️ No AI reply — check key/internet or try a bit later'));
+    else if (pjOuter) pjOuter.setNote(aiBi('⚠️ AI जवाब नहीं मिला — बैकअप तरीका इस्तेमाल हुआ', '⚠️ No AI reply — used the backup method'), 'err');
+  } else if (pjOwn) pjOwn.done(res.partial ? aiBi(`✓ ${aiShortName(res.providerUsed)} (अधूरा जवाब ठीक किया)`, `✓ ${aiShortName(res.providerUsed)} (fixed a partial reply)`) : '');
   return res;
 }
 

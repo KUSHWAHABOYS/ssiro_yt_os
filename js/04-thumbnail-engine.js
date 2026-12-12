@@ -1769,9 +1769,9 @@ async function handoffVideoToThumbnailLab(video) {
   state.activeTab = 'thumbnail';
   renderAll();
 
-  const pj = window.SSIRO_Progress ? SSIRO_Progress.begin('पुराने थंबनेल का नया डिज़ाइन', { step: 'पुराना थंबनेल देख रहा है', to: 15 }) : null;
+  const pj = window.SSIRO_Progress ? SSIRO_Progress.begin({ hi: 'पुराने थंबनेल का नया डिज़ाइन', en: 'Redesigning the old thumbnail' }, { step: { hi: 'पुराना थंबनेल देख रहा है', en: 'Looking at the old thumbnail' }, to: 15 }) : null;
   const updateProgressUi = (step, msg) => {
-    if (pj) pj.step(step >= 3 ? 'प्रॉम्प्ट तैयार कर रहा है' : 'कमियाँ देखकर 6 कॉन्सेप्ट बना रहा है', step >= 3 ? 95 : 15, step >= 3 ? 99 : 95);
+    if (pj) pj.step(step >= 3 ? { hi: 'प्रॉम्प्ट तैयार कर रहा है', en: 'Preparing the prompt' } : { hi: 'कमियाँ देखकर 6 कॉन्सेप्ट बना रहा है', en: 'Spotting weak points, making 6 concepts' }, step >= 3 ? 95 : 15, step >= 3 ? 99 : 95);
     tl.handoffProgress = { active: true, step, videoTitle: video.title, msg };
     const box = document.getElementById('thumbHandoffProgressBox');
     if (box) {
@@ -1801,7 +1801,7 @@ async function handoffVideoToThumbnailLab(video) {
       : `वीडियो डेटा व पुराना थंबनेल (Slot A) लोड हो गया — नीचे किसी वैरिएंट से ChatGPT/Gemini में नया बनाकर Slot B/C में लगाएँ!`;
     addLog('Thumbnail Lab', `Loaded "${video.title.slice(0, 32)}" (Old Thumb → Slot A) & built 6 counter concepts`, 'emerald');
     showToast('✅ Strategy & prompts ready');
-    if (pj) pj.done('6 नए कॉन्सेप्ट तैयार');
+    if (pj) pj.done({ hi: '6 नए कॉन्सेप्ट तैयार', en: '6 new concepts ready' });
   } catch (err) {
     tl.handoffProgress = null;
     if (pj) pj.fail('⚠️ ' + String(err.message || '').slice(0, 80));
