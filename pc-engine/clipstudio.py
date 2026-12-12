@@ -221,6 +221,11 @@ def serve_preview(handler, token):
             end = min(int(m.group(2)), size - 1)
         elif not m.group(1):
             start = 0
+    if start >= size or start > end:
+        handler.send_response(416)
+        handler.send_header("Content-Range", f"bytes */{size}")
+        handler.end_headers()
+        return
     handler.send_response(206 if m else 200)
     handler.send_header("Content-Type", "video/mp4")
     handler.send_header("Accept-Ranges", "bytes")

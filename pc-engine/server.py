@@ -804,6 +804,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Private-Network", "true")  # Chrome: public site -> localhost preflight
 
+    def _host_ok(self):
+        """Block DNS-rebinding: a web page on a domain that resolves to 127.0.0.1 must not reach the engine.
+        Only raw IP addresses, localhost, or names listed in studio_config.json "allowed_hosts" are accepted."""
+        host = (self.headers.get("Host") or "").strip().lower()
+        if not host:
+            return True
+        if host.startswith("["):
+            name = host[1:host.find("]")] if "]" in host else host
+        else:
+            name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        if name in ("localhost",) or name in {str(h).lower() for h in CFG.get("allowed_hosts", []) if isinstance(h, str)}:
+            return True
+        try:
+            ipaddress.ip_address(name)
+            return True
+        except ValueError:
+            pass
+        self.send_response(403)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return False
+
     def _pin_check(self):
         client_ip = self.client_address[0]
         now = time.time()
@@ -859,11 +881,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None
 
     def do_OPTIONS(self):
+        if not self._host_ok():
+            return
         self.send_response(204)
         self._cors()
         self.end_headers()
 
     def do_GET(self):
+        if not self._host_ok():
+            return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path in ("/", "/index.html", "/manifest.json", "/sw.js", "/icon-192.png", "/icon-512.png") or parsed.path.startswith(("/icons/", "/vendor/", "/styles/", "/js/", "/fonts/")):
             rel = "index.html" if parsed.path == "/" else parsed.path.lstrip("/")
@@ -891,6 +917,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_response(200)
                 self.send_header("Content-Type", mimetypes.guess_type(str(f))[0] or "application/octet-stream")
                 self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+                self.send_header("X-Frame-Options", "DENY")  # other sites cannot load the app inside a hidden frame
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
                 self.send_header("Content-Length", str(len(b)))
                 self.end_headers()
                 self.wfile.write(b)
@@ -1009,6 +1038,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if not self._host_ok():
+            return
         parsed = urllib.parse.urlparse(self.path)
         qs = urllib.parse.parse_qs(parsed.query)
         if parsed.path == "/api/pair":  # one-time auto pairing: only until a PIN has been used successfully

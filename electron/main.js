@@ -154,7 +154,7 @@ function startStaticServer() {
       const safePath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
       let filePath = path.join(activeDir, safePath);
 
-      if (!filePath.startsWith(activeDir)) {
+      if (filePath !== activeDir && !filePath.startsWith(activeDir + path.sep)) {
         res.writeHead(403);
         return res.end('Forbidden');
       }
@@ -207,13 +207,16 @@ async function createMainWindow() {
   });
 
   // Allow Google OAuth / YouTube auth popups inside Electron, open external links in default browser
+  // Exact host match: "https://accounts.google.com.evil.site" must not open as a trusted in-app window
+  const parseUrl = (u) => { try { return new URL(u); } catch (e) { return null; } };
+  const isAuthOrLocal = (u) => {
+    const p = parseUrl(u); if (!p) return false;
+    if (p.protocol === 'https:' && ['accounts.google.com', 'oauth2.googleapis.com'].includes(p.hostname)) return true;
+    return p.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(p.hostname);
+  };
+  const isWebLink = (u) => { const p = parseUrl(u); return !!p && (p.protocol === 'https:' || p.protocol === 'http:'); };
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (
-      url.startsWith('https://accounts.google.com') ||
-      url.startsWith('https://oauth2.googleapis.com') ||
-      url.startsWith('http://localhost') ||
-      url.startsWith('http://127.0.0.1')
-    ) {
+    if (isAuthOrLocal(url)) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
@@ -228,8 +231,17 @@ async function createMainWindow() {
         }
       };
     }
-    shell.openExternal(url).catch(() => {});
+    // Only web links go to the default browser (blocks file:, ms-msdt: and other protocol tricks)
+    if (isWebLink(url)) shell.openExternal(url).catch(() => {});
     return { action: 'deny' };
+  });
+  // The main window never navigates away from the app itself
+  win.webContents.on('will-navigate', (e, url) => {
+    const app0 = parseUrl(appUrl), dest = parseUrl(url);
+    if (dest && app0 && dest.origin === app0.origin) return;
+    if (isAuthOrLocal(url)) return;
+    e.preventDefault();
+    if (isWebLink(url)) shell.openExternal(url).catch(() => {});
   });
 
   mainWindow = win;
