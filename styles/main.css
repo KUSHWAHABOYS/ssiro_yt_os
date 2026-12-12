@@ -568,3 +568,44 @@ button, summary, label, select, input[type=checkbox], input[type=radio], [role=b
     color: #94A3B8;
   }
 }
+
+/* ===== Comment Monitor ===== */
+.cmx-live { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: #fff; border: 1px solid #E7E5DF; font-size: 11px; font-weight: 600; color: #18181B; max-width: 100%; }
+.cmx-live > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmx-dot { width: 8px; height: 8px; border-radius: 999px; background: #10B981; flex-shrink: 0; box-shadow: 0 0 0 0 rgba(16,185,129,.6); animation: cmxPulse 2s infinite; }
+.cmx-dot.off { background: #9CA3AF; animation: none; }
+@keyframes cmxPulse { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,.55); } 70% { box-shadow: 0 0 0 7px rgba(16,185,129,0); } 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); } }
+.cmx-chip { padding: 5px 11px; border-radius: 999px; border: 1px solid #E7E5DF; background: #fff; font-size: 11px; font-weight: 700; color: #64625D; }
+.cmx-chip.on { background: #18181B; color: #fff; border-color: #18181B; }
+.cmx-chip b { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 999px; background: #E63946; color: #fff; font-size: 10px; }
+.cmx-tab { padding: 4px 10px; border-radius: 8px; font-size: 11px; font-weight: 700; background: #F7F6F2; color: #64625D; }
+.cmx-tab.on { background: #18181B; color: #fff; }
+.cmx-help { font-size: 11px; line-height: 1.5; color: #18181B; background: #F7F6F2; border: 1px solid #E7E5DF; border-radius: 10px; padding: 7px 10px; }
+.cmx-newbar { display: block; width: 100%; margin-bottom: 10px; padding: 8px; border-radius: 12px; background: #E63946; color: #fff; font-size: 12px; font-weight: 700; animation: cmxIn .4s ease-out; }
+.cmx-thumb { width: 96px; aspect-ratio: 16 / 9; flex-shrink: 0; border-radius: 8px; overflow: hidden; background: #18181B; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; border: 1px solid #E7E5DF; }
+.cmx-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cmx-badge { font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 6px; }
+.cmx-badge.amber { background: #FEF3C7; color: #92400E; }
+.cmx-badge.new { background: #E63946; color: #fff; }
+.cmx-tick { font-size: 11px; font-weight: 700; color: #047857; background: #ECFDF5; border: 1px solid #A7F3D0; padding: 0 7px; border-radius: 999px; }
+.cmx-convo { display: flex; flex-direction: column; gap: 5px; }
+.cmx-bub { align-self: flex-start; max-width: 88%; font-size: 12px; line-height: 1.5; color: #18181B; background: #F7F6F2; border: 1px solid #E7E5DF; border-radius: 12px 12px 12px 4px; padding: 6px 10px; white-space: pre-wrap; word-break: break-word; }
+.cmx-bub.me { align-self: flex-end; background: #ECFDF5; border-color: #A7F3D0; border-radius: 12px 12px 4px 12px; }
+.cmx-bub-h { font-size: 10px; font-weight: 700; color: #64625D; margin-bottom: 1px; }
+.cmx-bub.me .cmx-bub-h { color: #047857; }
+.cmx-more { display: flex; flex-direction: column; gap: 5px; }
+.cmx-more > summary { cursor: pointer; font-size: 11px; font-weight: 700; color: #E63946; padding: 2px 0; }
+.cmx-more[open] { display: flex; }
+.cmx-more[open] > .cmx-bub { margin-top: 5px; }
+.cmx-hold { font-size: 11px; font-weight: 600; color: #92400E; background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 10px; padding: 5px 9px; }
+.cmx-done { border-left: 3px solid #10B981 !important; }
+.cmx-in { animation: cmxIn .55s ease-out; }
+@keyframes cmxIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+body.dark-mode .cmx-live, body.dark-mode .cmx-chip { background: rgba(17,22,37,.9); border-color: rgba(255,255,255,.1); color: #E5E7EB; }
+body.dark-mode .cmx-chip.on, body.dark-mode .cmx-tab.on { background: #F9FAFB; color: #111827; }
+body.dark-mode .cmx-tab, body.dark-mode .cmx-help, body.dark-mode .cmx-bub { background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.1); color: #E5E7EB; }
+body.dark-mode .cmx-bub.me { background: rgba(16,185,129,.14); border-color: rgba(16,185,129,.35); }
+body.dark-mode .cmx-bub-h { color: #9CA3AF; }
+body.dark-mode .cmx-tick { background: rgba(16,185,129,.15); border-color: rgba(16,185,129,.35); color: #6EE7B7; }
+body.dark-mode .cmx-hold { background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.35); color: #FCD34D; }
+@media (max-width: 640px) { .cmx-thumb { width: 78px; } .cmx-bub { max-width: 94%; } }
