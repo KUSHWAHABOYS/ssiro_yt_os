@@ -1000,7 +1000,7 @@ function doctorCompareTilesHtml(v, ctx) {
     const good = pct == null ? null : higherIsBetter ? pct >= 0 : pct <= 0;
     const tone = pct == null ? 'text-muted' : good ? 'text-emerald-700' : pct <= -30 ? 'text-crimson' : 'text-amber-700';
     const fmt = (x) => unit === '%' ? `${(+x).toFixed(1).replace(/\.0$/, '')}%` : fmtCount(Math.round(x));
-    return `<div class="p-2.5 rounded-xl bg-white border border-warmborder">
+    return `<div class="doc-tile">
       <div class="text-[10px] font-semibold text-muted">${label}</div>
       <div class="text-base font-extrabold text-ink leading-tight">${fmt(val)}</div>
       <div class="text-[10px] font-semibold ${tone}">${pct == null ? '—' : `${pct > 0 ? '+' : ''}${pct}%`} <span class="text-muted font-medium">vs ${refLabel} ${ref != null ? fmt(ref) : '—'}</span></div>
@@ -1013,52 +1013,117 @@ function doctorCompareTilesHtml(v, ctx) {
     ${tile('Avg viewed', a.avp28, c.avp, 'median', '%')}
   </div>`;
 }
+// ---- Channel Doctor: shared bits ---------------------------------------------------------
+const DOC_TONE = { emerald: 'doc-tone-good', blue: 'doc-tone-info', amber: 'doc-tone-warn', crimson: 'doc-tone-bad' };
+function docThumbUrl(v, size = 'hqdefault') {
+  return sanitizeImageUrl(/^[\w-]{11}$/.test(String(v.id || '')) ? `https://i.ytimg.com/vi/${v.id}/${size}.jpg` : (v.thumbUrl || ''));
+}
+function docTypeOf(v) { return v.type === 'Short' ? 'Short' : (v.type === 'Live Stream' || v.type === 'Live') ? 'Live' : 'Video'; }
+function docTrendHtml(pct) {
+  if (pct == null || !isFinite(pct)) return '';
+  const up = pct >= 0;
+  return `<span class="doc-trend ${up ? 'is-up' : 'is-down'}" title="vs previous 28 days"><i data-lucide="${up ? 'trending-up' : 'trending-down'}"></i>${Math.abs(pct)}%</span>`;
+}
+// One light card per video: full thumbnail on top, then views (with trend), CTR and watch %.
+function docVideoCardHtml(item) {
+  const avp = item.a28?.avp28 ?? (item.retentionReal ? item.avgRetention : null);
+  const tr = item.a28 && item.a28.p28 ? Math.round((item.a28.v28 - item.a28.p28) / item.a28.p28 * 100) : null;
+  const ctrV = item.a28?.ctr28 ?? (item.ctrEstimated || !item.ctr ? null : item.ctr);
+  const thumb = docThumbUrl(item);
+  const t = docTypeOf(item);
+  let locked = false; try { locked = getVideoFixLock(item).locked; } catch (e) {}
+  const views = item.a28 ? item.a28.v28 : item.views;
+  const h = item.health || {};
+  return `
+  <div data-select-vid="${escapeHtml(item.id)}" data-m-card role="button" tabindex="0" class="video-select-card doc-card min-w-0">
+    <div class="doc-thumb">
+      ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" />` : `<div class="doc-thumb-txt">${escapeHtml(item.title || '')}</div>`}
+      ${t !== 'Video' ? `<span class="doc-badge tl ${t === 'Short' ? 'is-short' : 'is-live'}">${t}</span>` : ''}
+      ${locked ? `<span class="doc-badge tr"><i data-lucide="hourglass"></i>14d</span>` : ''}
+      ${item.duration ? `<span class="doc-badge br">${escapeHtml(item.duration)}</span>` : ''}
+    </div>
+    <div class="doc-card-body">
+      <div class="doc-card-title">${escapeHtml(item.title || '')}</div>
+      <div class="doc-stats">
+        <span class="doc-st doc-st-views" title="${item.a28 ? 'Views · last 28 days' : 'Total views'}"><i data-lucide="eye"></i><b>${fmtCount(views)}</b>${docTrendHtml(tr)}</span>
+        <span class="doc-st" title="Click-through rate"><span class="doc-st-l">CTR</span><b>${ctrV != null ? `${ctrV}%` : '—'}</b></span>
+        <span class="doc-st" title="Average % viewed"><i data-lucide="timer"></i><b>${avp != null ? `${avp}%` : '—'}</b></span>
+        <span class="doc-health ${DOC_TONE[h.tone] || ''}" title="${escapeHtml(h.label || '')}"><span class="doc-dot"></span>${escapeHtml(h.label || '—')}</span>
+      </div>
+    </div>
+  </div>`;
+}
 function renderDoctorDiagnosisHtml(v, ctx) {
   const h = v.health || {};
   const lock = getVideoFixLock(v);
+  const lev = h.levers || [];
+  const pk = lev.includes('packaging'), sx = lev.includes('discovery') || lev.includes('metadata');
   const nextStep = lock.locked ? lock.reason
-    : h.fixable ? `Fix: ${(h.levers || []).includes('packaging') ? 'Thumbnail + Title' : ''}${(h.levers || []).includes('packaging') && ((h.levers || []).includes('discovery') || (h.levers || []).includes('metadata')) ? ' + ' : ''}${(h.levers || []).includes('discovery') || (h.levers || []).includes('metadata') ? 'SEO (title, description, tags)' : ''}`
+    : h.fixable ? `Fix: ${pk ? 'Thumbnail + Title' : ''}${pk && sx ? ' + ' : ''}${sx ? 'SEO (title, description, tags)' : ''}`
     : h.contentOnly ? 'Metadata is fine — improve the hook in next videos'
     : h.code === 'new' ? 'Wait — YouTube is testing'
     : 'No change needed';
   return `
-    <div class="flex flex-wrap items-center gap-2"><span class="font-bold text-ink">${escapeHtml(h.label || 'Status')}</span><span class="text-[10px] text-muted">${h.real ? 'YouTube Analytics · 28d' : 'Approx'}</span></div>
+    <div class="doc-status ${DOC_TONE[h.tone] || ''}">
+      <div class="doc-status-top">
+        <span class="doc-status-label"><span class="doc-dot"></span>${escapeHtml(h.label || 'Status')}</span>
+        <span class="doc-src">${h.real ? 'YouTube Analytics · 28d' : 'Approx'}</span>
+      </div>
+      <div class="doc-next"><span>Next</span>${escapeHtml(nextStep)}</div>
+      ${h.fixable && !lock.locked ? `<button type="button" data-dash-fix-now="${escapeHtml(v.id)}" class="dash-fix-now-btn doc-fix-btn"><i data-lucide="wand-2"></i>Fix Now</button>` : ''}
+    </div>
     ${v.a28 ? doctorCompareTilesHtml(v, ctx) : `<div class="text-[11px] text-muted">${escapeHtml(doctorMetricsLine(v))}</div>`}
-    ${(h.reasons || []).length ? `<ul class="list-disc pl-4 space-y-1 text-ink">${h.reasons.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul>` : ''}
-    <div class="text-[11px]"><strong class="text-ink">Next:</strong> <span class="text-ink">${escapeHtml(nextStep)}</span></div>
-    ${h.fixable && !lock.locked ? `<button type="button" data-dash-fix-now="${escapeHtml(v.id)}" class="dash-fix-now-btn px-3 py-1.5 rounded-xl bg-crimson text-white text-[11px] font-bold">Fix Now</button>` : ''}
+    ${(h.reasons || []).length ? `<div class="doc-sec"><div class="doc-sec-h">Why</div><ul class="doc-why">${h.reasons.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul></div>` : ''}
   `;
 }
-// Tap a video in Channel Doctor → one sheet with everything for that video (status, numbers, retention, AI X-Ray, actions).
+// Tap a video in Channel Doctor → full status sheet.
+// PC: big thumbnail on the left, complete status right beside it. Phone: thumbnail, then status as cards below.
 function openDoctorVideoModal(v) {
   if (!v) return;
   state.selectedVideoId = v.id;
   const ctx = (() => { try { return buildHealthContext(state.videos); } catch (e) { return null; } })();
-  const vType = v.type === 'Short' ? 'Short' : (v.type === 'Live Stream' || v.type === 'Live') ? 'Live' : 'Video';
+  const vType = docTypeOf(v);
   const vDate = v.publishedAt ? new Date(v.publishedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   const realId = /^[\w-]{11}$/.test(String(v.id || ''));
-  const vidUrl = realId ? (vType === 'Short' ? `https://www.youtube.com/shorts/${v.id}` : `https://www.youtube.com/watch?v=${v.id}`) : '';
-  const thumb = sanitizeImageUrl(realId ? `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg` : (v.thumbUrl || ''));
+  const thumbHi = docThumbUrl(v, 'maxresdefault'), thumbLo = docThumbUrl(v, 'hqdefault');
   const seo = (() => { try { return computeVidIqSeoScore(v).total; } catch (e) { return null; } })();
-  openModal('Video X-Ray', `
-    <div class="flex items-start gap-3">
-      ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" class="w-28 aspect-video object-cover rounded-lg shrink-0 bg-zinc-900" />` : ''}
-      <div class="min-w-0 flex-1">
-        <div class="text-sm font-bold text-ink line-clamp-2 leading-snug">${escapeHtml(v.title || '')}</div>
-        <div class="text-[11px] text-muted mt-0.5">${escapeHtml(vType)}${vDate ? ` · ${escapeHtml(vDate)}` : ''} · ${fmtCount(v.views)} views${seo != null ? ` · SEO ${seo}/100` : ''}${v.thumbAudit?.score ? ` · Thumb ${v.thumbAudit.score}/100` : ''}</div>
+  const a = v.a28 || {};
+  const fact = (icon, label, val) => `<div class="doc-fact"><i data-lucide="${icon}"></i><div class="min-w-0"><div class="doc-fact-l">${label}</div><div class="doc-fact-v">${val}</div></div></div>`;
+  const facts = [
+    fact('eye', 'Total views', fmtCount(v.views)),
+    a.wm28 != null ? fact('clock', 'Watch · 28d', `${fmtCount(Math.round(a.wm28 / 60))} hrs`) : '',
+    fact('thumbs-up', 'Likes', fmtCount(v.likes)),
+    fact('message-circle', 'Comments', fmtCount(v.commentCount)),
+    seo != null ? fact('search', 'SEO', `${seo}/100`) : '',
+    v.thumbAudit?.score ? fact('image', 'Thumbnail', `${v.thumbAudit.score}/100`) : ''
+  ].join('');
+  openModal('Video Status', `
+    <div class="doc-detail">
+      <div class="doc-detail-side">
+        <div class="doc-detail-thumb">
+          ${thumbHi ? `<img src="${escapeHtml(thumbHi)}" data-fallback="${escapeHtml(thumbLo)}" alt="" onload="if(this.naturalWidth&&this.naturalWidth<200&&this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback=''}" onerror="if(this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback=''}" />` : `<div class="doc-thumb-txt">${escapeHtml(v.title || '')}</div>`}
+          ${vType !== 'Video' ? `<span class="doc-badge tl ${vType === 'Short' ? 'is-short' : 'is-live'}">${vType}</span>` : ''}
+          ${v.duration ? `<span class="doc-badge br">${escapeHtml(v.duration)}</span>` : ''}
+        </div>
+        <div>
+          <div class="doc-detail-title">${escapeHtml(v.title || '')}</div>
+          <div class="doc-detail-meta">${escapeHtml(vType)}${vDate ? ` · ${escapeHtml(vDate)}` : ''} · ${fmtCount(v.views)} views</div>
+        </div>
+        <div class="doc-acts">
+          <button type="button" id="runDoctorAiBtn" class="doc-act is-primary"><i data-lucide="sparkles"></i><span>AI X-Ray</span></button>
+          ${realId ? `<a href="${escapeHtml(ytOpenUrl(v.id, vType))}" target="_blank" rel="noopener noreferrer" class="doc-act"><i data-lucide="external-link"></i><span>${ytOpenLabel(v.id)}</span></a>` : ''}
+          <button type="button" id="docFullStatusBtn" class="doc-act" title="Thumbnail scan + SEO checklist"><i data-lucide="file-search"></i><span>Report</span></button>
+        </div>
+        <div class="doc-facts">${facts}</div>
       </div>
-    </div>
-    <div id="doctorAiOutput" class="rounded-xl bg-[#F7F6F2] border border-warmborder p-3 text-xs leading-relaxed space-y-2">
-      ${renderDoctorDiagnosisHtml(v, ctx)}
-    </div>
-    <div>
-      <div class="text-[11px] font-bold text-ink mb-1">Retention</div>
-      <div class="relative h-44 w-full"><canvas id="doctorRetentionCanvas"></canvas></div>
-    </div>
-    <div class="grid grid-cols-3 gap-2">
-      <button type="button" id="runDoctorAiBtn" class="px-2 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 inline-flex items-center justify-center gap-1.5"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i>AI X-Ray</button>
-      ${realId ? `<a href="${escapeHtml(ytOpenUrl(v.id, vType))}" target="_blank" rel="noopener noreferrer" class="px-2 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink inline-flex items-center justify-center gap-1.5"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>${ytOpenLabel(v.id)}</a>` : '<span></span>'}
-      <button type="button" id="docFullStatusBtn" class="px-2 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink inline-flex items-center justify-center gap-1.5"><i data-lucide="layout-list" class="w-3.5 h-3.5"></i>Status</button>
+      <div class="doc-detail-main">
+        <div id="doctorAiOutput" class="space-y-3">${renderDoctorDiagnosisHtml(v, ctx)}</div>
+        <div id="doctorAiText" class="doc-sec hidden"></div>
+        <div class="doc-sec">
+          <div class="doc-sec-h">Retention</div>
+          <div class="relative h-44 w-full"><canvas id="doctorRetentionCanvas"></canvas></div>
+        </div>
+      </div>
     </div>
   `);
   const out = document.getElementById('doctorAiOutput');
@@ -1080,15 +1145,16 @@ function openDoctorVideoModal(v) {
       userPrompt: `Title: ${v.title}\nType: ${v.type}, published ${String(v.publishedAt || '').slice(0, 10)}\nStatus: ${h.label || '-'}\nMetrics: ${doctorMetricsLine(v)}\nChannel medians: ${JSON.stringify((ctx || buildHealthContext(state.videos))[healthGroup(v)] || {})}\nRule findings: ${(h.reasons || []).join(' | ')}`,
       demoFallbackFn: () => (h.reasons || ['पर्याप्त data नहीं']).map(r => `• ${r}`).join('\n')
     });
-    const box = document.getElementById('doctorAiOutput');
+    const box = document.getElementById('doctorAiText');
     if (!box) return;
+    box.classList.remove('hidden');
     if (!aiOk(res)) {
       const why = getActiveProviders().length ? 'AI अभी व्यस्त था — थोड़ी देर बाद दोबारा दबाएँ (ऊपर नियम वाली जाँच सही है)' : 'AI key नहीं है — AI Pool में जोड़ें';
-      box.innerHTML = `${renderDoctorDiagnosisHtml(v, ctx)}<div class="mt-2 text-[10px] text-muted">${why}</div>`;
+      box.innerHTML = `<div class="doc-sec-h">AI X-Ray</div><div class="text-[11px] text-muted">${why}</div>`;
     } else {
-      box.innerHTML = `${renderDoctorDiagnosisHtml(v, ctx)}<div class="mt-2 pt-2 border-t border-warmborder"><div class="text-[10px] font-bold text-crimson mb-1">${escapeHtml(res.providerUsed)}</div><div class="text-ink">${formatAiRichHtml(res.text)}</div></div>`;
+      box.innerHTML = `<div class="doc-sec-h">AI X-Ray <span class="doc-src">${escapeHtml(res.providerUsed)}</span></div><div class="text-xs text-ink leading-relaxed">${formatAiRichHtml(res.text)}</div>`;
     }
-    box.querySelectorAll('.dash-fix-now-btn').forEach(b => b.addEventListener('click', () => openFixReviewModal(b.getAttribute('data-dash-fix-now'))));
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }));
 }
 function renderDoctorView() {
@@ -1218,36 +1284,8 @@ function renderDoctorView() {
             <button type="button" id="docClearFilters2" class="px-4 py-1.5 rounded-full text-xs font-bold bg-ink text-white">Show all videos</button>
           </div>
         ` : `
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            ${filteredDocVideos.slice(0, docShow).map(item => {
-              const avp = item.a28?.avp28 ?? (item.retentionReal ? item.avgRetention : null);
-              const tr = item.a28 && item.a28.p28 ? Math.round((item.a28.v28 - item.a28.p28) / item.a28.p28 * 100) : null;
-              const ctrV = item.a28?.ctr28 ?? (item.ctrEstimated || !item.ctr ? null : item.ctr);
-              const thumb = sanitizeImageUrl(/^[\w-]{11}$/.test(String(item.id || '')) ? `https://i.ytimg.com/vi/${item.id}/mqdefault.jpg` : (item.thumbUrl || ''));
-              const typeTag = item.type === 'Short' ? ['Short', 'bg-crimson text-white'] : (item.type === 'Live' || item.type === 'Live Stream') ? ['Live', 'bg-amberpro text-white'] : null;
-              let locked = false; try { locked = getVideoFixLock(item).locked; } catch (e) {}
-              const stat = (label, val) => `<div class="min-w-0"><div class="text-[9px] text-muted truncate">${label}</div><div class="text-[11px] font-bold text-ink truncate">${val}</div></div>`;
-              return `
-            <div data-select-vid="${escapeHtml(item.id)}" role="button" tabindex="0" class="video-select-card bento-card p-2 cursor-pointer hover:border-ink transition min-w-0 flex sm:flex-col gap-2.5 sm:gap-2">
-              <div class="relative w-32 sm:w-full shrink-0 aspect-video rounded-lg overflow-hidden bg-zinc-900">
-                ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" class="w-full h-full object-cover" />` : `<div class="w-full h-full p-2 text-[10px] font-bold text-white line-clamp-3">${escapeHtml(item.title || '')}</div>`}
-                ${typeTag ? `<span class="absolute top-1 left-1 text-[9px] font-bold px-1.5 py-0.5 rounded ${typeTag[1]}">${typeTag[0]}</span>` : ''}
-                ${locked ? `<span class="absolute top-1 right-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/80 text-white">⏳ 14d</span>` : ''}
-                ${item.duration ? `<span class="absolute bottom-1 right-1 text-[9px] font-bold px-1 py-0.5 rounded bg-black/80 text-white font-mono">${escapeHtml(item.duration)}</span>` : ''}
-              </div>
-              <div class="min-w-0 flex-1 flex flex-col gap-1.5 sm:px-0.5 sm:pb-0.5">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="text-xs font-semibold text-ink line-clamp-2 leading-snug min-w-0">${escapeHtml(item.title)}</div>
-                  <span class="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded-md ${({ emerald: 'bg-emerald-50 text-emerald-700', blue: 'bg-blue-50 text-blue-700', amber: 'bg-amber-50 text-amber-800', crimson: 'bg-red-50 text-crimson' })[item.health?.tone] || 'bg-stone-100 text-muted'}">${escapeHtml(item.health?.label || '—')}</span>
-                </div>
-                <div class="grid grid-cols-3 gap-1.5 mt-auto">
-                  ${stat(item.a28 ? 'Views 28d' : 'Views', `${item.a28 ? fmtCount(item.a28.v28) : fmtCount(item.views)}${tr != null ? ` <span class="${tr >= 0 ? 'text-emerald-700' : 'text-crimson'}">${tr >= 0 ? '↑' : '↓'}${Math.abs(tr)}%</span>` : ''}`)}
-                  ${stat('CTR', ctrV != null ? `${ctrV}%` : '—')}
-                  ${stat('Viewed', avp != null ? `${avp}%` : '—')}
-                </div>
-              </div>
-            </div>`;
-            }).join('')}
+          <div class="doc-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
+            ${filteredDocVideos.slice(0, docShow).map(docVideoCardHtml).join('')}
           </div>
           ${filteredDocVideos.length > docShow ? `<button id="docShowMoreBtn" class="w-full py-2.5 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink">Show more (${filteredDocVideos.length - docShow} left)</button>` : ''}
         `}

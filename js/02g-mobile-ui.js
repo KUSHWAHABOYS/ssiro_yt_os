@@ -13,7 +13,7 @@
   const MQ = window.matchMedia ? window.matchMedia('(max-width: 639px)') : { matches: false, addEventListener() {} };
   const GAP = 8;
   const ROOTS = ['#mainContent', '#modalBody', '#floatingChatDrawer'];
-  const SKIP_INSIDE = 'header, #mobileBottomNav, #ssiroAuthGate, [data-m-skip], .ak-keep, .thumb-step-nav, .ssp-wrap, .ssiro-mgr, .mgr-fab';
+  const SKIP_INSIDE = 'header, #mobileBottomNav, #ssiroAuthGate, [data-m-skip], .ak-keep, .thumb-step-nav, .ssp-wrap, .ssiro-mgr, .mgr-fab, .doc-acts, .doc-card';
   const ACT_SEL = 'button, a, label, [role="button"]';
 
   // Phone-only short labels (the full label stays in the DOM and as tooltip; PC shows the full one)
