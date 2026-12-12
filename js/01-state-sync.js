@@ -296,6 +296,7 @@ let state = {
   fullAuditReport: null,
   seoToggles: { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false },
   channelDescKit: { socialLinks: '', otherChannels: '', disclaimer: '' },
+  channelKits: {}, // per channel: { socialLinks, otherChannels, disclaimer, confirmed } — each channel only its own links
   seoPushSuccess: null,
   radarQuery: '',
   radarResults: [],
@@ -810,6 +811,7 @@ function applySavedStateObj(saved) {
   if (Array.isArray(saved.evidenceScanned)) state.evidenceScanned = saved.evidenceScanned.slice(-3000);
   if (Array.isArray(saved.planner)) state.planner = saved.planner.slice(0, 300);
   if (saved.uploadPilot && typeof saved.uploadPilot === 'object') state.uploadPilot = saved.uploadPilot;
+  if (saved.channelKits && typeof saved.channelKits === 'object') state.channelKits = saved.channelKits;
   if (Array.isArray(saved.ideaBank)) state.ideaBank = saved.ideaBank.slice(0, 300);
   if (Array.isArray(saved.compVideos)) state.compVideos = saved.compVideos.slice(0, 60);
   if (saved.compScannedAt) state.compScannedAt = saved.compScannedAt;
@@ -982,7 +984,7 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
 }
 
 // ===== CLOUD SYNC (Google Drive appDataFolder): same Google account → same data on phone & PC. Keys/tokens never synced. =====
-const SYNC_KEYS = ['evidence', 'evidenceScanned', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'posterHistory', 'thumbConceptLog'];
+const SYNC_KEYS = ['evidence', 'evidenceScanned', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'channelKits', 'posterHistory', 'thumbConceptLog'];
 const SYNC_FILE = 'ssiro_sync.json', SYNC_META_KEY = 'ssiro_sync_meta';
 // One short, human message per problem; the same message is logged at most once per 30 min (no red spam on the dashboard)
 function syncLog(prefix, e) {
@@ -1442,6 +1444,8 @@ function saveState() {
     avatar: ch.avatar || '',
     subs: ch.subs || '',
     typeVerified: ch.typeVerified || 0,
+    handle: ch.handle || '',
+    about: String(ch.about || '').slice(0, 3000),
     accessToken: vaultEncryptStr(ch.accessToken || ''),
     tokenExpiresAt: Number(ch.tokenExpiresAt || 0),
     refreshToken: venc(ch.refreshToken || '', `ch_rt_${ch.id}`),
@@ -1466,6 +1470,7 @@ function saveState() {
     evidenceScanned: state.evidenceScanned || [],
     posterHistory: state.posterHistory || [],
     uploadPilot: state.uploadPilot || null,
+    channelKits: state.channelKits || {},
     thumbConceptLog: (state.thumbConceptLog || []).slice(-150),
     ideaBank: state.ideaBank || [],
     compVideos: (state.compVideos || []).slice(0, 60),

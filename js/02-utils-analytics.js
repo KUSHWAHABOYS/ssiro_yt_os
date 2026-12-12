@@ -882,65 +882,109 @@ function normalizeKitBlock(rawText = '', kind = 'social', maxItems = 8) {
   return lines.slice(0, maxItems).join('\n');
 }
 
-function extractChannelDescriptionKit() {
-  const saved = state.channelDescKit || {};
-  const socialSet = [];
-  const channelSet = [];
-  const seenSocial = new Set();
-  const seenChan = new Set();
-  let detectedDisclaimer = '';
-  const selfHandle = String(state.channel?.handle || '').toLowerCase().replace(/^@/, '');
-
-  (state.videos || []).forEach(vid => {
-    const lines = String(vid.description || '').split(/\r?\n/);
-    lines.forEach(raw => {
+// Each channel's kit holds only links that channel itself publishes: its About text and links that
+// repeat across its own videos (a guest's link in one video is not the channel's). Nothing is guessed.
+function discoverChannelKit(chId = state.selectedChannel) {
+  const ch = (state.savedChannels || []).find(c => c.id === chId) || null;
+  const vids = (chId === state.selectedChannel && state.videos?.length) ? state.videos : (ch?.videos || []);
+  const descs = vids.map(v => String(v.description || '')).filter(d => /https?:\/\//.test(d));
+  const about = String(ch?.about || '');
+  const counts = new Map(); // key -> { line, kind, n, inAbout }
+  const scan = (txt, fromAbout) => {
+    const seenHere = new Set();
+    String(txt || '').split(/\r?\n/).forEach(raw => {
       const ln = raw.trim();
-      if (!ln) return;
-      if (/https?:\/\/(www\.|m\.)?(instagram\.com|facebook\.com|fb\.com|x\.com|twitter\.com|t\.me|telegram\.|chat\.whatsapp|wa\.me|threads\.net|patreon\.com|linkedin\.com)/i.test(ln)) {
-        const item = formatChannelLinkLine(ln, 'social');
-        if (item && !seenSocial.has(item.key)) {
-          seenSocial.add(item.key);
-          socialSet.push(item.line);
-        }
-      } else if (/https?:\/\/(www\.)?(youtube\.com\/(@|c\/|channel\/)|youtu\.be)/i.test(ln)) {
-        if (!selfHandle || !ln.toLowerCase().includes(`@${selfHandle}`)) {
-          const item = formatChannelLinkLine(ln, 'channel');
-          if (item && !seenChan.has(item.key)) {
-            seenChan.add(item.key);
-            channelSet.push(item.line);
-          }
-        }
-      }
-      if (!detectedDisclaimer && /(disclaimer|fair use|section 107|अस्वीकरण)/i.test(ln)) {
-        detectedDisclaimer = ln;
-      }
+      const m = ln.match(/https?:\/\/[^\s)>\]]+/i);
+      if (!m) return;
+      const url = m[0];
+      let kind = '';
+      if (SUPPORT_LINK_RE.test(url) || SOCIAL_HOST_RE.test(url)) kind = 'social';
+      else if (/(youtube\.com|youtu\.be)/i.test(url)) return; // other YouTube links are never auto-added
+      else if (/website|official site|वेबसाइट|blog|ब्लॉग/i.test(ln) || fromAbout) kind = 'social';
+      else return;
+      const item = formatChannelLinkLine(/website|वेबसाइट/i.test(ln) && !SOCIAL_HOST_RE.test(url) ? `Website: ${url}` : ln, kind);
+      if (!item || seenHere.has(item.key)) return;
+      seenHere.add(item.key);
+      const e = counts.get(item.key) || { line: item.line, n: 0, inAbout: false };
+      if (fromAbout) e.inAbout = true; else e.n++;
+      counts.set(item.key, e);
     });
-  });
-
-  const savedSocial = normalizeKitBlock(saved.socialLinks || '', 'social', 8);
-  const savedChannels = normalizeKitBlock(saved.otherChannels || '', 'channel', 6);
-
-  return {
-    socialLinks: savedSocial || socialSet.slice(0, 6).join('\n'),
-    otherChannels: savedChannels || channelSet.slice(0, 5).join('\n'),
-    disclaimer: String(saved.disclaimer || '').trim() || detectedDisclaimer || DEFAULT_CHANNEL_DISCLAIMER
   };
+  scan(about, true);
+  descs.forEach(d => scan(d, false));
+  const minN = Math.max(2, Math.ceil(descs.length * 0.15));
+  const social = [...counts.values()].filter(e => e.inAbout || e.n >= minN).sort((a, b) => (b.inAbout - a.inAbout) || (b.n - a.n)).slice(0, 8).map(e => e.line);
+  let disclaimer = '';
+  const dc = new Map();
+  descs.forEach(d => { const m = d.match(/(^|\n)((⚖️\s*)?(Disclaimer|Copyright Disclaimer|अस्वीकरण)[\s\S]{20,900}?)(\n\s*\n|\n#|$)/i); if (m) { const k = m[2].trim(); dc.set(k, (dc.get(k) || 0) + 1); } });
+  const topD = [...dc.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (topD && topD[1] >= 2) disclaimer = topD[0];
+  const handle = String(ch?.handle || '').replace(/^\/?/, '');
+  const self = ch ? `${ch.title}: https://www.youtube.com/${handle ? (handle.startsWith('@') ? handle : '@' + handle) : 'channel/' + ch.id}` : '';
+  return { socialLinks: social.join('\n'), otherChannels: self, disclaimer: disclaimer || DEFAULT_DESC_DISCLAIMER, confirmed: false, auto: true };
+}
+function channelKitFor(chId = state.selectedChannel) {
+  if (!state.channelKits || typeof state.channelKits !== 'object') state.channelKits = {};
+  const saved = state.channelKits[chId];
+  if (saved && saved.confirmed) return saved;
+  return discoverChannelKit(chId);
+}
+// Kept for older callers: the selected channel's kit.
+function extractChannelDescriptionKit(chId = state.selectedChannel) { return channelKitFor(chId); }
+
+// One lock for every tool that edits a video's title/description/tags (SEO Surgeon, Doctor fix, Upload Autopilot),
+// so two tools never write the same video at the same time.
+const META_LOCKS = {};
+function metaLockTake(videoId, by) {
+  const l = META_LOCKS[videoId];
+  if (l && l.by !== by && Date.now() - l.at < 180000) return false;
+  META_LOCKS[videoId] = { by, at: Date.now() };
+  return true;
+}
+function metaLockFree(videoId) { delete META_LOCKS[videoId]; }
+
+// One Channel Kit editor for every screen (SEO, Upload Autopilot): saves per channel.
+function channelKitEditorHtml(chId = state.selectedChannel) {
+  const kit = channelKitFor(chId);
+  const ch = (state.savedChannels || []).find(c => c.id === chId);
+  const e = (x) => escapeHtml(String(x || ''));
+  return `<div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2 text-xs" data-kit-box="${e(chId)}">
+    <div class="text-[11px] font-bold text-ink">${e(ch?.title || '')} — डिस्क्रिप्शन के लिंक</div>
+    ${kit.confirmed ? '<div class="text-[10px] text-emerald-700 font-semibold">✓ आपने जाँचकर सेव किया</div>' : '<div class="text-[10px] text-amber-800 font-semibold">ये लिंक इस चैनल के About और उसकी अपनी कई वीडियो में मिले। जाँचकर "सेव" दबाएँ; जो लिंक नहीं है उसे मिटा दें।</div>'}
+    <div><label class="text-[10px] font-bold uppercase text-muted block mb-1">चैनल (Subscribe)</label>
+      <textarea data-kit-field="otherChannels" rows="2" placeholder="Channel name: https://www.youtube.com/@handle" class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${e(kit.otherChannels)}</textarea>
+      <div class="text-[10px] text-muted">सिर्फ़ यही चैनल दिखेंगे। कोई और चैनल दिखाना हो तो एक लाइन में नाम: लिंक लिखें।</div></div>
+    <div><label class="text-[10px] font-bold uppercase text-muted block mb-1">वेबसाइट, सोशल, सपोर्ट</label>
+      <textarea data-kit-field="socialLinks" rows="3" placeholder="Instagram: https://...&#10;Website: https://..." class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${e(kit.socialLinks)}</textarea></div>
+    <div><label class="text-[10px] font-bold uppercase text-muted block mb-1">Disclaimer</label>
+      <textarea data-kit-field="disclaimer" rows="2" class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${e(kit.disclaimer)}</textarea></div>
+    <div class="flex gap-1.5"><button type="button" data-kit-save="${e(chId)}" class="px-3.5 py-1.5 rounded-full bg-crimson text-white text-[11px] font-bold">सेव</button>
+    ${kit.confirmed ? `<button type="button" data-kit-rescan="${e(chId)}" class="px-3 py-1.5 rounded-full bg-white border border-warmborder text-[11px] font-bold">चैनल से फिर ढूँढो</button>` : ''}</div>
+  </div>`;
+}
+if (typeof document !== 'undefined' && !window.__kitBound) {
+  window.__kitBound = true;
+  document.addEventListener('click', (ev) => {
+    const sv = ev.target.closest?.('[data-kit-save]'), rs = ev.target.closest?.('[data-kit-rescan]');
+    if (rs) { if (state.channelKits) delete state.channelKits[rs.getAttribute('data-kit-rescan')]; saveState(); renderAll(); showToast('चैनल के अपने लिंक फिर से ढूँढे — जाँचकर सेव करें', 'info'); return; }
+    if (!sv) return;
+    const chId = sv.getAttribute('data-kit-save'), box = sv.closest('[data-kit-box]');
+    const val = (k) => box?.querySelector(`[data-kit-field="${k}"]`)?.value || '';
+    if (!state.channelKits || typeof state.channelKits !== 'object') state.channelKits = {};
+    state.channelKits[chId] = { socialLinks: normalizeKitBlock(val('socialLinks'), 'social', 10), otherChannels: normalizeKitBlock(val('otherChannels'), 'channel', 6), disclaimer: val('disclaimer').trim(), confirmed: true, at: Date.now() };
+    saveState(); renderAll(); showToast('✅ इस चैनल के लिंक सेव हुए');
+  });
 }
 
-// Channel link blocks used in every description. One source of truth: saved Channel Kit,
-// else the channel's defaults plus links found in its own past descriptions.
-const DEFAULT_KIT_CHANNELS = ['Decoding Indology: https://www.youtube.com/@DecodingIndology', 'Sanatan Samiksha: https://www.youtube.com/@sanatansamiksha'];
-const DEFAULT_KIT_SOCIALS = ['Website: https://www.sanatansamiksha.com', 'Instagram: https://www.instagram.com/sanatansamiksha', 'Facebook: https://www.facebook.com/sanatansamikshaofficial', 'X (Twitter): https://x.com/sanatansamiksha'];
-const DEFAULT_KIT_SUPPORT = ['PayPal: https://PayPal.me/SanatanSamiksha'];
+// Channel link blocks used in every description: the channel's own kit (confirmed by him, else found on the channel).
 const DEFAULT_DESC_DISCLAIMER = `⚖️ Disclaimer:
 यह वीडियो केवल शैक्षिक, ऐतिहासिक और शोधपरक उद्देश्य से बनाया गया है। इसमें प्रस्तुत तथ्य उपलब्ध प्राचीन ग्रंथों, अभिलेखों और ऐतिहासिक संदर्भों पर आधारित हैं।
 Copyright Disclaimer under Section 107 of the Copyright Act 1976: Allowance is made for "fair use" for purposes such as criticism, comment, news reporting, scholarship, and research. Fair use is a use permitted by copyright statute that might otherwise be infringing.`;
 const SUPPORT_LINK_RE = /paypal\.(me|com)|ko-fi\.com|buymeacoffee\.com|razorpay\.(me|com)|instamojo\.com|upi:\/\//i;
 const SOCIAL_HOST_RE = /(instagram\.com|facebook\.com|fb\.com|x\.com|twitter\.com|t\.me|telegram\.|whatsapp\.com|wa\.me|threads\.net|linkedin\.com|patreon\.com)/i;
 
-function getChannelLinkBlocks() {
-  const saved = state.channelDescKit || {};
-  const kit = extractChannelDescriptionKit();
+function getChannelLinkBlocks(chId = state.selectedChannel) {
+  const kit = channelKitFor(chId);
   const seen = new Set();
   const take = (rawLines, kind) => {
     const out = [];
@@ -953,14 +997,15 @@ function getChannelLinkBlocks() {
     return out;
   };
   const lines = (txt) => String(txt || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const userSocial = lines(saved.socialLinks), userChan = lines(saved.otherChannels);
-  const support = take([...userSocial.filter(l => SUPPORT_LINK_RE.test(l)), ...(userSocial.length ? [] : DEFAULT_KIT_SUPPORT)], 'social');
-  const channels = take(userChan.length ? userChan : [...DEFAULT_KIT_CHANNELS, ...lines(kit.otherChannels)], 'channel');
-  const socials = take(userSocial.length ? userSocial.filter(l => !SUPPORT_LINK_RE.test(l)) : [...DEFAULT_KIT_SOCIALS, ...lines(kit.socialLinks)], 'social');
-  const disclaimer = String(saved.disclaimer || '').trim() || DEFAULT_DESC_DISCLAIMER;
+  const userSocial = lines(kit.socialLinks), userChan = lines(kit.otherChannels);
+  const support = take(userSocial.filter(l => SUPPORT_LINK_RE.test(l)), 'social');
+  const channels = take(userChan, 'channel');
+  const socials = take(userSocial.filter(l => !SUPPORT_LINK_RE.test(l)), 'social');
+  const disclaimer = String(kit.disclaimer || '').trim() || DEFAULT_DESC_DISCLAIMER;
+  const hasSite = socials.some(x => !SOCIAL_HOST_RE.test(x.url));
   const blocks = [
-    channels.length && `📺 Subscribe to Our Official Channels:\n${channels.map(x => x.line).join('\n')}`,
-    socials.length && `🌐 Official Website & Social Media:\n${socials.map(x => x.line).join('\n')}`,
+    channels.length && `📺 Subscribe to Our Official Channel${channels.length > 1 ? 's' : ''}:\n${channels.map(x => x.line).join('\n')}`,
+    socials.length && `🌐 ${hasSite ? 'Official Website & Social Media' : 'Social Media'}:\n${socials.map(x => x.line).join('\n')}`,
     support.length && `🤝 Support Our Independent Research:\n${support.map(x => x.line).join('\n')}`
   ].filter(Boolean);
   return { channels, socials, support, disclaimer, keys: seen, text: blocks.join('\n\n') };
@@ -968,11 +1013,11 @@ function getChannelLinkBlocks() {
 
 // Puts the channel link blocks in exactly once (replacing whatever the AI wrote for them),
 // keeps genuine source links from the old description, and keeps hashtags at the very bottom.
-function mergeChannelKitIntoDescription(aiDesc, origDesc = '') {
+function mergeChannelKitIntoDescription(aiDesc, origDesc = '', chId = state.selectedChannel) {
   let out = String(aiDesc || '').replace(/\*{2,}/g, '').replace(/\r\n/g, '\n').trim();
   if (!out) return out;
-  const kb = getChannelLinkBlocks();
-  const blockHead = /^(📺\s*Subscribe to Our Official Channels:|🌐\s*Official Website & Social Media:|🤝\s*Support Our Independent Research:|📌\s*Referenced Links:)/i;
+  const kb = getChannelLinkBlocks(chId);
+  const blockHead = /^(📺\s*Subscribe to Our Official Channels?:|🌐\s*(Official Website & )?Social Media:|🤝\s*Support Our Independent Research:|📌\s*Referenced Links:)/i;
   const urlKey = (ln) => { const m = ln.match(/https?:\/\/[^\s)>\]]+/i); return m ? canonicalizeUrlKey(m[0].replace(/[.,;!?]+$/, '')) : ''; };
   // 1. drop AI-written link blocks and stray copies of channel links
   const kept = [];
@@ -1005,7 +1050,7 @@ function mergeChannelKitIntoDescription(aiDesc, origDesc = '') {
   const lines = out.split('\n');
   let tagLine = '';
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-  if (lines.length && /^(#[^\s#]+\s*){1,}$/.test(lines[lines.length - 1].trim())) tagLine = lines.pop().trim();
+  if (lines.length && /^(#[^\s#]+\s*){1,}$/.test(lines[lines.length - 1].trim())) tagLine = lines.pop().trim().split(/\s+/).slice(0, 3).join(' '); // 3 shown above the title; >15 = all ignored
   let body = lines.join('\n').trim();
   let disc = '';
   const dIdx = body.search(/(^|\n)(⚖️\s*)?(Disclaimer|Copyright Disclaimer|अस्वीकरण)/i);
@@ -1132,12 +1177,12 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false)
 (Never label a video link as "Channel".)
 6-8. Channel links (Blocks 6, 7, 8): copy EXACTLY, once, nothing added or removed:
 ${linkBlocks.text}
-9. Disclaimer & Bottom Hashtags (Block 9): MUST end with this exact Disclaimer and 4 to 5 relevant Hindi/English hashtags ONLY at the very bottom (never inside body paragraphs):
+9. Disclaimer & Bottom Hashtags (Block 9): MUST end with this exact Disclaimer and exactly 3 relevant Hindi/English hashtags ONLY at the very bottom (never inside body paragraphs; YouTube shows the first 3 above the title):
 ${linkBlocks.disclaimer}
 
-#[Tag1] #[Tag2] #[Tag3] #[Tag4] #[Tag5]
+#[Tag1] #[Tag2] #[Tag3]
 
-HASHTAGS JSON key: 4 to 5 specific Hindi/English hashtags matching Block 9.
+HASHTAGS JSON key: exactly 3 specific Hindi/English hashtags matching Block 9.
 COMMENT JSON key: the same thought-provoking Hindi question from Block 4 (max 200 characters).`);
   }
   if (peers.length) {
@@ -1153,13 +1198,15 @@ COMMENT JSON key: the same thought-provoking Hindi question from Block 4 (max 20
 - No single generic words like "history", "india", "video", no channel-unrelated trending terms, no duplicates.`);
   }
 
-  const systemPrompt = `You are an expert YouTube SEO and Policy-Compliant Description Writer for the channels Decoding Indology and Sanatan Samiksha.
+  const chName = (state.savedChannels || []).find(c => c.id === state.selectedChannel)?.title || state.channel?.title || state.oauth?.channelTitle || 'this channel';
+  const systemPrompt = `You are an expert YouTube SEO and Policy-Compliant Description Writer for the YouTube channel "${chName}".
+CHANNEL SEPARATION: write only as "${chName}". Never mention, name or link any other YouTube channel, website or social page except the ones in the channel links block below.
 ONLY generate the weak fields requested below. Return STRICT JSON only: {${jsonKeys.join(', ')}}
 
 ${sections.join('\n\n')}
 FACT LOCK: use only facts present in the title, description or transcript. Do not add dates, numbers or claims of your own.`;
 
-  const userPrompt = `Channel: ${state.channel?.title || state.oauth?.channelTitle || 'Decoding Indology / Sanatan Samiksha'}
+  const userPrompt = `Channel: ${chName}
 ${needTitle ? `Channel's best-performing titles (style reference):\n${topChannelTitles(v.id) || '-'}\n` : ''}
 Video title: ${v.title}
 Current edited title: ${curTitle} (score ${curAud.titleScore}/100${needTitle ? ' — WEAK' : ' — STRONG, skip'})
@@ -1182,11 +1229,11 @@ function normalizeSeoAiReply(parsed, { needTitle = true, needDesc = true, needTa
     let tagsLine = (d.trim().split('\n').pop() || '').trim();
     let hs = /^(#[^\s#]+\s*)+$/.test(tagsLine) ? tagsLine.split(/\s+/) : [];
     if (!hs.length && Array.isArray(p.hashtags)) {
-      hs = p.hashtags.map(h => `#${String(h).replace(/^#+/, '').replace(/\s+/g, '')}`).filter(h => h.length > 2).slice(0, 5);
+      hs = p.hashtags.map(h => `#${String(h).replace(/^#+/, '').replace(/\s+/g, '')}`).filter(h => h.length > 2).slice(0, 3);
       if (hs.length) d = `${d}\n\n${hs.join(' ')}`;
     }
     out.description = d;
-    out.hashtags = [...new Set(hs)].slice(0, 5);
+    out.hashtags = [...new Set(hs)].slice(0, 3);
     if (p.comment) out.comment = String(p.comment).replace(/\*{2,}/g, '').trim().slice(0, 300);
   }
   if (needTags && Array.isArray(p.tags) && p.tags.length) {

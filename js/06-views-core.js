@@ -1277,26 +1277,7 @@ function renderSeoView() {
 
         <details class="pt-1">
           <summary class="cursor-pointer text-[11px] font-semibold text-muted hover:text-ink select-none">⚙️ Channel Kit</summary>
-          ${(() => {
-            const kit = extractChannelDescriptionKit();
-            return `
-              <div class="mt-2 p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2 text-xs">
-                <div>
-                  <label class="text-[10px] font-bold uppercase text-muted block mb-1">Social Media Links</label>
-                  <textarea id="kitSocialIn" rows="2" placeholder="Instagram: https://...&#10;Telegram / X: https://..." class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${escapeHtml(kit.socialLinks)}</textarea>
-                </div>
-                <div>
-                  <label class="text-[10px] font-bold uppercase text-muted block mb-1">Other Channels</label>
-                  <textarea id="kitChannelsIn" rows="2" placeholder="Second Channel: https://youtube.com/@..." class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${escapeHtml(kit.otherChannels)}</textarea>
-                </div>
-                <div>
-                  <label class="text-[10px] font-bold uppercase text-muted block mb-1">Disclaimer</label>
-                  <textarea id="kitDisclaimerIn" rows="2" class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${escapeHtml(kit.disclaimer)}</textarea>
-                </div>
-                <button type="button" id="saveChannelKitBtn" class="px-3.5 py-1.5 rounded-full bg-crimson text-white text-[11px] font-bold hover:bg-red-600 hover:bg-zinc-800">Save Kit</button>
-              </div>
-            `;
-          })()}
+          <div class="mt-2">${channelKitEditorHtml(state.selectedChannel)}</div>
         </details>
       </div>
     </div>

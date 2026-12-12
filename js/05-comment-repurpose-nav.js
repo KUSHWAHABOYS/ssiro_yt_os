@@ -1019,11 +1019,16 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
       avatar: chItem.snippet?.thumbnails?.default?.url || '',
       subs: chItem.statistics?.subscriberCount ? Number(chItem.statistics.subscriberCount).toLocaleString() : '',
       typeVerified: 4,
+      handle: chItem.snippet?.customUrl || prev?.handle || '',
+      about: String(chItem.snippet?.description || prev?.about || '').slice(0, 3000),
       realAnalytics: prev?.realAnalytics || null,
       channelBrain: prev?.channelBrain || null,
       auditHistory: prev?.auditHistory || [],
       videos: vids,
-      accessToken: prev?.accessToken || state.oauth.accessToken || ''
+      // keep this channel's own login; never borrow the active channel's token for another channel
+      accessToken: prev?.accessToken || '',
+      tokenExpiresAt: prev?.tokenExpiresAt || 0,
+      refreshToken: prev?.refreshToken || ''
     };
     entry.channelBrain = analyzeChannelDnaAndSkill(entry, vids);
     if (ex >= 0) state.savedChannels[ex] = entry; else state.savedChannels.push(entry);
@@ -1129,6 +1134,8 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
       avatar: chAvatar,
       subs: chSubs,
       typeVerified: 4,
+      handle: chItem.snippet?.customUrl || prevOauthCh?.handle || '',
+      about: String(chItem.snippet?.description || prevOauthCh?.about || '').slice(0, 3000), // channel's own About text: source of its real links
       realAnalytics: realAnalytics || prevOauthCh?.realAnalytics || null,
       channelBrain: prevOauthCh?.channelBrain || null,
       auditHistory: prevOauthCh?.auditHistory || [],

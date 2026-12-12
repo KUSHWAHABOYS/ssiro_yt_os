@@ -756,19 +756,6 @@ function bindViewEvents() {
     applyFixToYouTube(v.id);
   });
 
-  document.getElementById('saveChannelKitBtn')?.addEventListener('click', () => {
-    const cleanSocial = normalizeKitBlock(document.getElementById('kitSocialIn')?.value || '', 'social', 8);
-    const cleanChannels = normalizeKitBlock(document.getElementById('kitChannelsIn')?.value || '', 'channel', 6);
-    if (document.getElementById('kitSocialIn')) document.getElementById('kitSocialIn').value = cleanSocial;
-    if (document.getElementById('kitChannelsIn')) document.getElementById('kitChannelsIn').value = cleanChannels;
-    state.channelDescKit = {
-      socialLinks: cleanSocial,
-      otherChannels: cleanChannels,
-      disclaimer: document.getElementById('kitDisclaimerIn')?.value.trim() || ''
-    };
-    saveState();
-    showToast('✅ Channel Kit saved (deduplicated + icons)');
-  });
 
   const runSmartSeoUpdate = async (btnEl, surgicalOnly = false) => {
     const curTitle = document.getElementById('seoTitleInput')?.value || v.title || '';

@@ -968,6 +968,11 @@ async function applyFixToYouTube(videoId, opts = {}) {
     return false;
   }
 
+  if (typeof metaLockTake === 'function' && !metaLockTake(v.id, 'SEO')) { showToast('यह वीडियो अभी Upload Autopilot बदल रहा है — थोड़ी देर बाद', 'info'); return false; }
+  try { return await applyFixToYouTubeLocked(v, { opts, beforeSnap, safeTitle, safeDesc, safeTags, hasSeoChange, hasNewThumb }); }
+  finally { if (typeof metaLockFree === 'function') metaLockFree(v.id); }
+}
+async function applyFixToYouTubeLocked(v, { opts, beforeSnap, safeTitle, safeDesc, safeTags, hasSeoChange, hasNewThumb }) {
   let ytSnippet = null;
   let seoUpdatedNow = false;
   if (hasSeoChange) {
