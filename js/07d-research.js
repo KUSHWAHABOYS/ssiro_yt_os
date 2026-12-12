@@ -42,19 +42,19 @@ function renderResearchView() {
     body = `
       <div class="bento-card p-4 sm:p-5 space-y-2">
         <textarea data-rs-f="topic" rows="3" class="${inp}" placeholder="Debate topic / opponent's claim">${escapeHtml(RS.topic)}</textarea>
-        <button data-rs="debate" class="w-full py-2 rounded-full text-xs font-bold bg-crimson text-white">${RS.busy ? '...' : 'Prepare'}</button>
+        <button data-rs="debate" class="w-full py-2 rounded-full text-xs font-bold bg-crimson text-white">${RS.busy ? 'Working…' : '⚔ Prepare'}</button>
       </div>
       ${ev.length ? `<div class="bento-card p-4 space-y-1.5"><div class="text-[10px] font-bold text-muted">YOUR EVIDENCE</div>${ev.map(e => `<div class="text-[11px] font-semibold text-ink">• ${escapeHtml(rsCite(e))}</div>`).join('')}</div>` : ''}
-      ${d ? `<div class="bento-card p-4 space-y-3">${(d.questions || []).map(x => `<div class="space-y-1"><div class="text-xs font-bold text-ink">Q. ${escapeHtml(x.q || '')}</div><div class="text-[11px] text-ink/80">${escapeHtml(x.answer || '')}</div>${x.gap ? `<div class="text-[10px] font-bold text-crimson">Need: ${escapeHtml(x.gap)}</div>` : ''}</div>`).join('')}
+      ${d ? `<div class="bento-card p-4 space-y-3">${(d.questions || []).length ? `<div class="flex items-center justify-between"><div class="text-[10px] font-bold text-muted">${d.questions.length} QUESTIONS</div><button data-rs="copydebate" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">📋 Copy</button></div>` : ''}${(d.questions || []).map(x => `<div class="space-y-1"><div class="text-xs font-bold text-ink">Q. ${escapeHtml(x.q || '')}</div><div class="text-[11px] text-ink/80">${escapeHtml(x.answer || '')}</div>${x.gap ? `<div class="text-[10px] font-bold text-crimson">Need: ${escapeHtml(x.gap)}</div>` : ''}</div>`).join('')}
         ${(d.weak || []).length ? `<div class="text-[10px] font-bold text-muted pt-1">WEAK POINTS</div>${d.weak.map(w => `<div class="text-[11px] text-ink">⚠ ${escapeHtml(w)}</div>`).join('')}` : ''}</div>` : ''}`;
   } else {
     const f = RS.facts;
     body = `
       <div class="bento-card p-4 sm:p-5 space-y-2">
         <textarea data-rs-f="script" rows="6" class="${inp}" placeholder="Paste script">${escapeHtml(RS.script)}</textarea>
-        <button data-rs="fact" class="w-full py-2 rounded-full text-xs font-bold bg-crimson text-white">${RS.busy ? '...' : 'Check'}</button>
+        <button data-rs="fact" class="w-full py-2 rounded-full text-xs font-bold bg-crimson text-white">${RS.busy ? 'Working…' : '✔ Check'}</button>
       </div>
-      ${f ? `<div class="space-y-2">${f.map(c => `<div class="bento-card p-3.5 space-y-1">
+      ${f ? `<div class="space-y-2">${f.length ? `<div class="bento-card p-3 flex items-center justify-between text-[11px] font-bold"><span class="text-ink">${f.filter(c => c.match.length).length} of ${f.length} claims sourced</span>${f.some(c => !c.match.length) ? `<span class="text-crimson">${f.filter(c => !c.match.length).length} need a source</span>` : '<span class="text-emerald-700">All sourced</span>'}</div>` : ''}${f.map(c => `<div class="bento-card p-3.5 space-y-1">
         <div class="text-xs font-semibold text-ink leading-snug">${escapeHtml(c.text)}</div>
         ${c.match.length ? `<div class="text-[10px] font-bold text-emerald-700">✓ ${c.match.length} source${c.match.length > 1 ? 's' : ''}</div>${c.match.map(e => `<div class="text-[10px] text-muted">${escapeHtml(rsCite(e))}</div>`).join('')}` : '<div class="text-[10px] font-bold text-crimson">✗ No source in Vault</div>'}
         ${c.why ? `<div class="text-[10px] text-muted">${escapeHtml(c.why)}</div>` : ''}</div>`).join('')}</div>` : ''}`;
@@ -105,6 +105,7 @@ if (!window.__rsBound) {
       saveState(); renderAll(); showToast('Saved');
     } else if (a === 'del') { state.evidence = rsList().filter(x => x.id !== id); saveState(); renderAll(); }
     else if (a === 'copy') { const x = rsList().find(y => y.id === id); if (x) { try { navigator.clipboard.writeText(rsCite(x)); showToast('Copied'); } catch (err) {} } }
+    else if (a === 'copydebate') { const d = RS.debate || {}; const t = (d.questions || []).map((x, i) => `Q${i + 1}. ${x.q || ''}\n${x.answer || ''}${x.gap ? '\nNeed: ' + x.gap : ''}`).join('\n\n') + ((d.weak || []).length ? '\n\nWeak points:\n' + d.weak.map(w => '- ' + w).join('\n') : ''); try { navigator.clipboard.writeText(t); showToast('Copied'); } catch (err) {} }
     else if (a === 'debate') rsDebate();
     else if (a === 'fact') rsFact();
   });

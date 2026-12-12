@@ -1758,6 +1758,11 @@ function renderRadarView() {
         ${cvids.map(v => `
           <button type="button" data-comp-vid-modal="${escapeHtml(v.id)}" title="${escapeHtml(v.title)}" class="comp-vid-thumb-btn group relative aspect-video w-full rounded-2xl overflow-hidden bg-black border border-warmborder hover:border-crimson shadow-xs transition block p-0">
             ${v.thumb ? `<img src="${escapeHtml(v.thumb)}" alt="${escapeHtml(v.title)}" class="w-full h-full object-cover group-hover:scale-[1.03] transition duration-200" loading="lazy" />` : `<div class="w-full h-full flex items-center justify-center text-xs text-white/70 p-2">${escapeHtml(v.title)}</div>`}
+            ${v.outlier >= 1.5 ? `<span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold ${v.outlier >= 2 ? 'bg-crimson' : 'bg-amber-500'} text-white">${v.outlier}×</span>` : ''}
+            <span class="absolute inset-x-0 bottom-0 px-2 pt-4 pb-1.5 bg-gradient-to-t from-black/85 to-transparent text-left">
+              <span class="block text-[10px] font-semibold text-white leading-tight truncate">${escapeHtml(v.title || '')}</span>
+              <span class="block text-[10px] text-white/75">${fmtCount(v.views)} views${isFinite(v.ageDays) ? ' · ' + (v.ageDays < 1 ? 'today' : Math.round(v.ageDays) + 'd') : ''}${v.channel ? ' · ' + escapeHtml(String(v.channel).slice(0, 18)) : ''}</span>
+            </span>
           </button>`).join('')}
       </div>` : `<div class="px-1 text-[11px] text-muted">${comps.length ? 'Tap Scan.' : 'Add channels'}</div>`}
 
@@ -1767,6 +1772,7 @@ function renderRadarView() {
         <input id="radarNicheInput" type="text" placeholder="${escapeHtml(MY_NICHE_DEFAULT)} (comma separated)" value="${escapeHtml(state.radarQuery || '')}" class="flex-1 px-3.5 py-2.5 rounded-xl border border-warmborder text-xs" />
         <button id="runRadarBtn" class="px-4 py-2.5 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 shrink-0">Scan Trends</button>
       </div>
+      ${ideas.length ? '' : `<div class="text-[11px] text-muted">No trend ideas yet.</div>`}
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
         ${ideas.map((it, i) => {
           const kb = kindBadge[it.kind] || kindBadge.inspired;

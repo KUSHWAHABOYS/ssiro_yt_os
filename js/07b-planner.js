@@ -5,6 +5,7 @@ const plToday = () => plYmd(new Date());
 const plAddDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return plYmd(x); };
 const plId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const plList = () => (state.planner = Array.isArray(state.planner) ? state.planner : []);
+const PL_UI = { day: '', showDone: false };
 const ibList = () => (state.ideaBank = Array.isArray(state.ideaBank) ? state.ideaBank : []);
 
 function renderPlannerView() {
@@ -12,34 +13,40 @@ function renderPlannerView() {
   const today = plToday();
   const days = Array.from({ length: 14 }, (_, i) => plAddDays(today, i));
   const wd = d => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short' });
+  const open = items.filter(x => x.stage < 5 && (!PL_UI.day || x.date === PL_UI.day));
+  const doneItems = items.filter(x => x.stage >= 5).reverse();
   return `
     ${moduleHeader('planner')}
     <div class="bento-card p-4 sm:p-5 space-y-3">
       <h2 class="text-sm font-bold text-ink">📅 Next 14 days</h2>
       <div class="flex gap-1.5 overflow-x-auto pb-1" style="scrollbar-width:none">${days.map(d => {
         const n = items.filter(x => x.date === d && x.stage < 5).length;
-        return `<div class="w-12 shrink-0 text-center rounded-xl border ${d === today ? 'border-crimson bg-red-50' : 'border-warmborder bg-white'} py-1.5">
+        return `<button type="button" data-pl-act="day" data-d="${d}" class="w-12 shrink-0 text-center rounded-xl border ${PL_UI.day === d ? 'border-ink bg-ink/5 ring-1 ring-ink' : d === today ? 'border-crimson bg-red-50' : 'border-warmborder bg-white'} py-1.5">
           <div class="text-[9px] text-muted">${wd(d)}</div><div class="text-sm font-extrabold text-ink">${d.slice(8)}</div>
-          <div class="text-[9px] font-bold ${n ? 'text-crimson' : 'text-transparent'}">${n || 0}●</div></div>`;
+          <div class="text-[9px] font-bold ${n ? 'text-crimson' : 'text-transparent'}">${n || 0}●</div></button>`;
       }).join('')}</div>
       <input id="plTitle" type="text" placeholder="Video topic" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
       <div class="flex gap-2">
-        <input id="plDate" type="date" value="${plAddDays(today, 1)}" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs" />
+        <input id="plDate" type="date" value="${PL_UI.day || plAddDays(today, 1)}" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs" />
         <button data-pl-act="add" class="px-4 py-2 rounded-full text-xs font-bold bg-crimson text-white shrink-0">+ Add</button>
       </div>
     </div>
+    ${PL_UI.day ? `<div class="flex items-center justify-between px-1 text-[11px] font-bold text-ink"><span>${escapeHtml(PL_UI.day)} · ${open.length}</span><button data-pl-act="day" data-d="" class="px-2.5 py-1 rounded-lg bg-white border border-warmborder">✕ All days</button></div>` : ''}
     <div class="space-y-2">
-      ${items.length ? items.map(it => {
+      ${open.length ? open.map(it => {
         const late = it.date < today && it.stage < 5;
         return `<div class="bento-card p-3.5 space-y-2">
           <div class="flex items-start gap-2">
             <div class="flex-1 min-w-0"><div class="text-xs font-bold text-ink leading-snug">${escapeHtml(it.title)}</div>
-              <div class="text-[10px] ${late ? 'text-crimson font-bold' : 'text-muted'}">${escapeHtml(it.date)}${late ? ' · overdue' : ''}${it.angle ? ' · ' + escapeHtml(it.angle.slice(0, 60)) : ''}</div></div>
+              <div class="flex items-center gap-1.5 mt-0.5"><input type="date" data-pl-date="${it.id}" value="${escapeHtml(it.date || '')}" class="px-1.5 py-0.5 rounded-md border ${late ? 'border-crimson text-crimson font-bold' : 'border-warmborder text-muted'} text-[10px] bg-white" />${late ? '<span class="text-[10px] font-bold text-crimson">Overdue</span>' : ''}${it.angle ? `<span class="text-[10px] text-muted truncate">${escapeHtml(it.angle.slice(0, 60))}</span>` : ''}</div></div>
+            <button data-pl-act="script" data-id="${it.id}" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-ink shrink-0">📝 Script</button>
             <button data-pl-act="del" data-id="${it.id}" class="text-muted hover:text-crimson text-xs shrink-0">✕</button>
           </div>
           <div class="grid grid-cols-6 gap-1">${PL_STAGES.map((s, i) => `<button data-pl-act="stage" data-id="${it.id}" data-stage="${i}" class="py-1 rounded-lg text-[10px] font-bold ${i <= it.stage ? (i === 5 ? 'bg-emerald-600 text-white' : 'bg-crimson text-white') : 'bg-stone-100 text-muted'}">${s}</button>`).join('')}</div>
         </div>`;
-      }).join('') : '<div class="bento-card p-5 text-center text-xs text-muted">No videos planned</div>'}
+      }).join('') : `<div class="bento-card p-5 text-center text-xs text-muted">${PL_UI.day ? 'Nothing on this day' : 'No videos planned'}</div>`}
+      ${doneItems.length ? `<button data-pl-act="done-tog" class="w-full py-2 rounded-xl text-[11px] font-bold bg-[#F1F0EC] text-ink">${PL_UI.showDone ? '▾' : '▸'} Done (${doneItems.length})</button>
+      ${PL_UI.showDone ? doneItems.slice(0, 30).map(it => `<div class="p-2.5 rounded-xl bg-white border border-warmborder flex items-center gap-2"><span class="text-emerald-600 text-xs">✓</span><div class="flex-1 min-w-0 text-[11px] font-semibold text-ink truncate">${escapeHtml(it.title)}</div><span class="text-[10px] text-muted shrink-0">${escapeHtml(it.date || '')}</span><button data-pl-act="stage" data-id="${it.id}" data-stage="4" class="text-[10px] font-bold text-muted hover:text-ink shrink-0">↺</button><button data-pl-act="del" data-id="${it.id}" class="text-muted hover:text-crimson text-xs shrink-0">✕</button></div>`).join('') : ''}` : ''}
     </div>`;
 }
 
@@ -107,6 +114,14 @@ if (!window.__plannerBound) {
       if (!t) { showToast('Add a topic', 'error'); return; }
       plList().push({ id: plId(), title: t, date: document.getElementById('plDate')?.value || plAddDays(plToday(), 1), stage: 0 }); done('Added');
     } else if (act === 'stage') { const it = plList().find(x => x.id === id); if (it) { it.stage = Number(b.getAttribute('data-stage')); done(); } }
+    else if (act === 'day') { PL_UI.day = PL_UI.day === b.getAttribute('data-d') ? '' : (b.getAttribute('data-d') || ''); renderAll(); }
+    else if (act === 'done-tog') { PL_UI.showDone = !PL_UI.showDone; renderAll(); }
+    else if (act === 'script') {
+      const it = plList().find(x => x.id === id); if (!it) return;
+      state.scriptBp = { ...(state.scriptBp || {}), topic: it.title, angle: it.angle || '', refVideoId: null, refTitle: '', refChannel: '', guide: null };
+      if (it.stage < 1) it.stage = 1;
+      state.activeTab = 'script'; done('Sent to Script Blueprint');
+    }
     else if (act === 'del') { state.planner = plList().filter(x => x.id !== id); done(); }
     else if (act === 'ib-add') {
       const t = (document.getElementById('ibInput')?.value || '').trim(); if (!t) return;
@@ -122,5 +137,10 @@ if (!window.__plannerBound) {
       if (!title || ibList().some(x => x.title === title)) { showToast('Already saved', 'info'); return; }
       ibList().unshift({ id: plId(), title, angle: it.angle || '', src: 'radar' }); done('Saved to Idea Bank');
     } else if (act === 'wr-copy') { try { navigator.clipboard.writeText(weeklyReportText()); showToast('Copied'); } catch (err) {} }
+  });
+  document.addEventListener('change', (e) => {
+    const inp = e.target.closest?.('[data-pl-date]'); if (!inp || !inp.value) return;
+    const it = plList().find(x => x.id === inp.getAttribute('data-pl-date')); if (!it) return;
+    it.date = inp.value; saveState(); renderAll(); showToast('Date changed');
   });
 }
