@@ -547,11 +547,50 @@ function compressImageFile(file, maxSide = 512, quality = 0.82) {
   });
 }
 
+// Reads JSON out of an AI reply and repairs the usual damage: ```fences, text around it, trailing commas,
+// and replies cut off by the token limit (keeps every complete item and closes the brackets).
+function repairJsonText(rawText) {
+  let s = String(rawText || '').replace(/```(?:json)?/gi, '').trim();
+  const start = s.search(/[[{]/);
+  if (start < 0) return null;
+  s = s.slice(start);
+  const tryP = (t) => { try { return JSON.parse(t); } catch (e) { return undefined; } };
+  const noTrail = (t) => t.replace(/,(\s*[}\]])/g, '$1');
+  let v = tryP(s);
+  if (v !== undefined) return v;
+  const lastClose = Math.max(s.lastIndexOf('}'), s.lastIndexOf(']'));
+  if (lastClose > 0) {
+    v = tryP(s.slice(0, lastClose + 1)); if (v !== undefined) return v;
+    v = tryP(noTrail(s.slice(0, lastClose + 1))); if (v !== undefined) return v;
+  }
+  const stack = [], cuts = [];
+  let inStr = false, esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{' || ch === '[') stack.push(ch === '{' ? '}' : ']');
+    else if (ch === '}' || ch === ']') {
+      stack.pop();
+      if (!stack.length) { v = tryP(noTrail(s.slice(0, i + 1))); if (v !== undefined) return v; }
+      else cuts.push([i + 1, stack.slice()]);
+    } else if (ch === ',' && stack.length) cuts.push([i, stack.slice()]);
+  }
+  if (stack.length) { // cut off mid-value: close the open string and brackets as they are
+    v = tryP(noTrail(s.replace(/,\s*$/, '') + (inStr ? '"' : '')) + stack.slice().reverse().join(''));
+    if (v !== undefined) return v;
+  }
+  for (let k = cuts.length - 1, n = 0; k >= 0 && n < 60; k--, n++) {
+    const [pos, st] = cuts[k];
+    v = tryP(noTrail(s.slice(0, pos).replace(/,\s*$/, '')) + st.slice().reverse().join(''));
+    if (v !== undefined) return v;
+  }
+  return null;
+}
+
 function extractJsonFromAI(rawText) {
-  const cleaned = String(rawText || '').replace(/```json|```/gi, '').trim();
-  try { return JSON.parse(cleaned); } catch (e) {}
-  const objMatch = cleaned.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
-  if (objMatch) return JSON.parse(objMatch[1]);
+  const v = repairJsonText(rawText);
+  if (v !== null && typeof v === 'object') return v;
   throw new Error('AI response did not contain valid JSON');
 }
 

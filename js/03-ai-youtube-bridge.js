@@ -9,11 +9,11 @@ function pickProviderChain(taskType = 'general', preferredId = 'auto') {
     if (chosen) return [chosen, ...active.filter(p => p.id !== preferredId)];
   }
   const priorityMap = {
-    vision: ['gemini', 'github', 'openai', 'nvidia', 'openrouter', 'groq', 'ollama'],
-    transcript: ['gemini', 'openrouter', 'nvidia', 'github', 'groq', 'openai', 'ollama'],
-    seo: ['groq', 'gemini', 'github', 'nvidia', 'openrouter', 'openai', 'ollama'],
-    reasoning: ['nvidia', 'gemini', 'github', 'openrouter', 'groq', 'openai', 'ollama'],
-    general: ['gemini', 'groq', 'nvidia', 'github', 'openrouter', 'openai', 'ollama']
+    vision: ['gemini', 'openrouter', 'github', 'openai', 'nvidia', 'groq', 'ollama'],
+    transcript: ['gemini', 'openrouter', 'groq', 'github', 'nvidia', 'openai', 'ollama'],
+    seo: ['groq', 'gemini', 'github', 'openrouter', 'nvidia', 'openai', 'ollama'],
+    reasoning: ['gemini', 'github', 'openrouter', 'nvidia', 'groq', 'openai', 'ollama'],
+    general: ['groq', 'gemini', 'github', 'openrouter', 'nvidia', 'openai', 'ollama']
   };
   const order = priorityMap[taskType] || priorityMap.general;
   return [...active].sort((a, b) => {
@@ -159,10 +159,16 @@ async function paceProvider(p) {
 function aiOk(res) { return Boolean(res && String(res.text || '').trim() && !/^(Demo|API Error|Local)/.test(res.providerUsed || '')); }
 const VISION_CAPABLE_PROVIDERS = new Set(['gemini', 'openrouter', 'openai', 'github']);
 function providerIsCooling(p) { return (PROVIDER_HEALTH[p.id]?.coolUntil || 0) > Date.now(); }
+function providerFailedRecently(p) { return Date.now() - (PROVIDER_HEALTH[p.id]?.failAt || 0) < 180000; }
 function markProviderResult(p, ok, ms = 0, status = 0) {
   const h = PROVIDER_HEALTH[p.id] || (PROVIDER_HEALTH[p.id] = { coolUntil: 0, ewma: 0, discovered: false });
-  if (ok) { h.coolUntil = 0; h.ewma = h.ewma ? Math.round(h.ewma * 0.7 + ms * 0.3) : Math.round(ms); return; }
-  const cool = status === 429 ? 60000 : (status === 401 || status === 403) ? 600000 : status === 400 ? 0 : 30000;
+  if (ok) { h.coolUntil = 0; h.failAt = 0; h.ewma = h.ewma ? Math.round(h.ewma * 0.7 + ms * 0.3) : Math.round(ms); return; }
+  h.failAt = Date.now();
+  const noProxy = !(String(state.pcEngine?.pin || '').trim());
+  // NVIDIA from a phone/browser without the PC Engine proxy is blocked by CORS: stop trying it for 10 min
+  const cool = (p.id === 'nvidia' && status === 0 && noProxy) ? 600000
+    : status === 429 ? 60000 : (status === 401 || status === 403) ? 600000
+    : (status === 400 || status === 413 || status === 422) ? 0 : status >= 500 ? 20000 : 30000;
   if (cool) h.coolUntil = Date.now() + cool;
 }
 async function fetchWithTimeout(url, opts = {}, ms = 30000, outerSignal = null) {
@@ -200,7 +206,9 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
         }
       }
       contents.push({ role: 'user', parts: userParts });
-      const genCfg = { temperature: opts.temperature ?? 0.7, maxOutputTokens: opts.maxTokens || 2048 };
+      const wantOut = opts.maxTokens || 2048;
+      // Newer Gemini models "think" inside the same output budget: without headroom long Hindi JSON came back cut or empty
+      const genCfg = { temperature: opts.temperature ?? 0.7, maxOutputTokens: /2\.5-flash/i.test(mName) ? wantOut : Math.min(16384, wantOut * 2 + 2048) };
       if (opts.json) genCfg.responseMimeType = 'application/json';
       if (/2\.5-flash/i.test(mName)) genCfg.thinkingConfig = { thinkingBudget: 0 }; // fast mode, full output budget
       const res = await fetchWithTimeout(url, {
@@ -222,6 +230,7 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
         lastErr = `Gemini ${mName} HTTP ${res.status} ${errBody.slice(0, 120)}`;
         // 429: each Gemini model has its own free quota, so try the next one before giving up
         if (res.status === 429) { lastStatus = 429; continue; }
+        if (res.status === 500 || res.status === 503) { lastStatus = res.status; continue; } // overloaded model -> next model
         if (res.status !== 404 && res.status !== 410) throw providerHttpError(lastErr, res.status);
       }
     }
@@ -286,29 +295,111 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
   return content;
 }
 
-async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', systemPrompt, userPrompt, history = [], images = [], demoFallbackFn, json = false, maxTokens = 0, timeoutMs = 0, temperature }) {
+// ---------------------------------------------------------------------------
+// SHARED AI ROUTER: every AI job in the app goes through runMasterAI().
+// - ordered free providers per job type, healthy + idle ones first
+// - instant switch to the next AI on 429 / 5xx / timeout / empty / broken JSON
+// - JSON replies are checked and repaired (cut-off Hindi JSON no longer fails)
+// - identical requests share one call; identical JSON answers are reused for 90 s
+// - big requests skip providers whose free tier can't take them
+// - one small status pill shows which AI is working / answered
+// ---------------------------------------------------------------------------
+const AI_RESULT_CACHE = new Map();
+const AI_INFLIGHT = new Map();
+const AI_CACHE_MS = 90000;
+const PROVIDER_TOKEN_CAP = { groq: 5500, github: 7500, ollama: 6000 }; // free-tier request size (input + output tokens)
+function aiHash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + ':' + str.length; }
+function aiEstimateTokens(text) {
+  const s = String(text || '');
+  const dev = (s.match(/[ऀ-ॿ]/g) || []).length; // Devanagari costs ~2-3x more tokens than English
+  return Math.round(dev / 1.6 + (s.length - dev) / 3.8);
+}
+let __aiBusyCount = 0, __aiPillTimer = null;
+function aiStatusPill(mode, text = '') {
+  try {
+    let el = document.getElementById('ssiroAiPill');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'ssiroAiPill';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);z-index:9998;padding:5px 11px;border-radius:999px;font:700 11px/1.3 system-ui,sans-serif;pointer-events:none;transition:opacity .35s;opacity:0;box-shadow:0 4px 14px rgba(0,0,0,.18);max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      document.body.appendChild(el);
+    }
+    clearTimeout(__aiPillTimer);
+    const tone = { busy: ['#1f2937', '#fde68a'], ok: ['#064e3b', '#a7f3d0'], err: ['#7f1d1d', '#fecaca'], wait: ['#78350f', '#fde68a'] }[mode] || ['#1f2937', '#fff'];
+    el.style.background = tone[0]; el.style.color = tone[1];
+    el.textContent = text;
+    el.style.opacity = '1';
+    if (mode !== 'busy' && mode !== 'wait') __aiPillTimer = setTimeout(() => { if (!__aiBusyCount) el.style.opacity = '0'; }, mode === 'err' ? 6000 : 3500);
+  } catch (e) {}
+}
+
+async function runMasterAI(o = {}) {
+  const imgs = (Array.isArray(o.images) ? o.images : []).filter(im => im && (im.dataUrl || im.url));
+  const key = aiHash([o.taskType || 'general', o.preferredProvider || 'auto', o.json ? 1 : 0, o.maxTokens || 0, o.temperature ?? '', o.systemPrompt || '', o.userPrompt || '',
+    (o.history || []).map(h => `${h.role}:${h.text || ''}`).join('\u0002'),
+    imgs.map(im => { const u = String(im.dataUrl || im.url); return u.length + u.slice(-64); }).join('|')].join('\u0001'));
+  if (!o.fresh) {
+    const hit = AI_RESULT_CACHE.get(key);
+    if (hit && Date.now() - hit.at < AI_CACHE_MS) return { ...hit.res, cached: true };
+    if (AI_INFLIGHT.has(key)) return AI_INFLIGHT.get(key).then(r => ({ ...r })); // same question already on its way: share the answer
+  }
+  __aiBusyCount++;
+  const p = runMasterAICore(o).then((res) => {
+    if (o.json && aiOk(res) && !res.partial) {
+      AI_RESULT_CACHE.set(key, { at: Date.now(), res: { ...res } });
+      if (AI_RESULT_CACHE.size > 60) AI_RESULT_CACHE.delete(AI_RESULT_CACHE.keys().next().value);
+    }
+    return res;
+  }).finally(() => { __aiBusyCount = Math.max(0, __aiBusyCount - 1); if (!o.fresh) AI_INFLIGHT.delete(key); });
+  if (!o.fresh) AI_INFLIGHT.set(key, p);
+  return p;
+}
+
+async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto', systemPrompt = '', userPrompt = '', history = [], images = [], demoFallbackFn, json = false, maxTokens = 0, timeoutMs = 0, temperature, deadlineMs = 0, retry = true, quiet = false }) {
   let chain = pickProviderChain(taskType, preferredProvider);
   const needsVision = (Array.isArray(images) ? images : []).some(im => im && (im.dataUrl || im.url));
   if (needsVision) chain = chain.filter(p => VISION_CAPABLE_PROVIDERS.has(p.id));
+  const demoText = () => { try { return typeof demoFallbackFn === 'function' ? demoFallbackFn() : ''; } catch (e) { return ''; } };
   if (chain.length === 0) {
-    return {
-      text: typeof demoFallbackFn === 'function' ? demoFallbackFn() : '',
-      providerUsed: needsVision ? 'Demo Mode (No vision-capable key: add Gemini)' : 'Demo Mode (Add API Key in 24/7 Kit)'
-    };
+    return { text: demoText(), providerUsed: needsVision ? 'Demo Mode (No vision-capable key: add Gemini)' : 'Demo Mode (Add API Key in 24/7 Kit)' };
   }
-  // Healthy ('ok') providers first, untested ('ready') next, cooling/warn last
-  const rank = (p) => (providerIsCooling(p) || p.status === 'warn') ? 2 : (p.status === 'ok' ? 0 : 1);
-  chain = [...chain].sort((a, b) => rank(a) - rank(b));
-  const perCallMs = timeoutMs || (needsVision ? 45000 : 30000);
-  const hedgeMs = needsVision ? 25000 : 18000; // only a really stuck provider starts a parallel backup (saves free quota)
+  // A prompt that asks for JSON gets its reply checked (and repaired) before it is accepted
+  const wantJson = json || /\b(return|output|respond|reply)\b[^\n.]{0,30}\bjson\b|\bjson\s+only\b/i.test(String(systemPrompt));
+  const estIn = aiEstimateTokens(systemPrompt) + aiEstimateTokens(userPrompt) + history.reduce((n, h) => n + aiEstimateTokens(h.text), 0);
+  const estOut = maxTokens || 1800;
+  // Order: preferred priority, but skip ahead of providers that are cooling down, failed in the last 3 min,
+  // are still pacing a previous call, or can't take a request this big on the free tier
+  const now = Date.now();
+  const base = new Map(chain.map((p, i) => [p.id, i]));
+  const score = (p) => {
+    let s = base.get(p.id);
+    if (providerIsCooling(p)) s += 300; else if (providerFailedRecently(p)) s += 100;
+    if (PROVIDER_TOKEN_CAP[p.id] && estIn + estOut > PROVIDER_TOKEN_CAP[p.id]) s += 500;
+    if (preferredProvider === 'auto' && ((__provNextAt[p.id] || 0) - now) > 2500) s += 40;
+    return s;
+  };
+  chain = [...chain].sort((a, b) => score(a) - score(b));
+  const perCallMs = timeoutMs || (needsVision ? 45000 : Math.min(90000, 25000 + estOut * 12)); // long answers need time
+  const hedgeMs = Math.max(needsVision ? 25000 : 18000, Math.round(perCallMs * 0.6)); // only a really stuck provider starts a parallel backup
   const outer = new AbortController();
   const errors = [];
+  let bestRaw = null;
   const opts = { json, maxTokens, timeoutMs: perCallMs, signal: outer.signal, temperature };
+  const t0All = performance.now();
+  if (!quiet) aiStatusPill('busy', `🤖 AI काम कर रहा है… (${chain[0].name.split(' ')[0]})`);
 
+  const accept = (prov, content) => {
+    if (!wantJson) return content;
+    const parsed = typeof repairJsonText === 'function' ? repairJsonText(content) : null;
+    if (parsed && typeof parsed === 'object') return JSON.stringify(parsed);
+    if (!bestRaw) bestRaw = { text: content, prov };
+    throw Object.assign(new Error('reply was not valid JSON'), { status: 0, badJson: true });
+  };
   const attempt = async (prov) => {
     try {
       await paceProvider(prov);
-      return await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts);
+      return accept(prov, await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts));
     } catch (err) {
       const h = PROVIDER_HEALTH[prov.id] || (PROVIDER_HEALTH[prov.id] = { coolUntil: 0, ewma: 0, discovered: false });
       if ((err.status === 404 || err.status === 410) && !h.discovered && !outer.signal.aborted) { // model retired -> discover once per session
@@ -318,20 +409,24 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
         if (prov.model && prov.model !== prevModel) {
           saveState();
           addLog('Master Manager', `Auto-healed ${prov.name} -> ${prov.model}`, 'emerald');
-          return await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts);
+          return accept(prov, await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts));
         }
       }
       throw err;
     }
   };
 
-  const runOnce = () => new Promise((resolve) => {
+  const runOnce = (allowRetry) => new Promise((resolve) => {
     let next = 0, running = 0, done = false, hedgeTimer = null;
+    const finish = (val) => { if (done) return; done = true; clearTimeout(hedgeTimer); resolve(val); };
     const fail = () => {
-      done = true;
-      if (!runMasterAI._retrying && errors.length && errors.every(e => /429|quota|rate|timeout|abort|network|fetch|5\d\d/i.test(e))) { resolve(null); return; }
-      showToast('AI call failed — check key or CORS in AI Pool', 'error');
-      resolve({
+      if (bestRaw) { // nobody gave clean JSON: hand back the best raw reply so the caller's own parser/fallback can still use it
+        finish({ text: bestRaw.text, providerUsed: `${bestRaw.prov.name} (${bestRaw.prov.model})`, partial: true });
+        return;
+      }
+      if (allowRetry && errors.length && errors.every(e => /429|quota|rate|timeout|abort|network|fetch|5\d\d|empty|overload|unavailable/i.test(e))) { finish(null); return; }
+      if (!quiet) showToast('AI call failed — check key or CORS in AI Pool', 'error');
+      finish({
         text: `⚠️ आपकी डाली हुई API Key से जवाब नहीं मिल पाया (कारण नीचे देखें):\n• ${errors.join('\n• ')}\n\nसुझाव: 24/7 Kit → AI Pool में key जाँचें, या 1 मिनट बाद फिर कोशिश करें (free tier rate-limit)।`,
         providerUsed: 'API Error Diagnostic'
       });
@@ -348,37 +443,53 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
         if (!String(content || '').trim()) throw Object.assign(new Error('empty reply'), { status: 0 });
         running--;
         if (done) return;
-        done = true;
-        clearTimeout(hedgeTimer);
         outer.abort(); // cancel slower parallel calls
         prov.status = 'ok'; prov.err = null;
-        markProviderResult(prov, true, performance.now() - t0);
-        addLog('Master Manager', `Routed [${taskType}] to ${prov.name} (${prov.model}) in ${((performance.now() - t0) / 1000).toFixed(1)}s`, 'emerald');
-        resolve({ text: content, providerUsed: `${prov.name} (${prov.model})` });
+        const ms = performance.now() - t0;
+        markProviderResult(prov, true, ms);
+        addLog('Master Manager', `Routed [${taskType}] to ${prov.name} (${prov.model}) in ${(ms / 1000).toFixed(1)}s`, 'emerald');
+        window.SSIRO_lastAI = { provider: prov.name, model: prov.model, taskType, ms: Math.round(ms), at: Date.now() };
+        if (!quiet) aiStatusPill('ok', `✓ ${prov.name.split(' (')[0]} · ${((performance.now() - t0All) / 1000).toFixed(1)}s`);
+        finish({ text: content, providerUsed: `${prov.name} (${prov.model})` });
       }).catch((err) => {
         running--;
         if (done) return;
         prov.status = 'warn'; prov.err = { status: err.status || 0, msg: String(err.message || '').slice(0, 160) };
-        markProviderResult(prov, false, 0, err.status || 0);
+        markProviderResult(prov, false, 0, err.badJson ? 400 : (err.status || 0));
         if ([401, 402, 403].includes(err.status) && !(window.__provPop ||= {})[prov.id]) { window.__provPop[prov.id] = 1; try { saveState(); showProviderFix(prov, err); } catch (e) {} }
         errors.push(`${prov.name}: ${err.message}`);
         addLog('Master Manager', `${prov.name} failed (${String(err.message).slice(0, 80)}), switching...`, 'amber');
+        if (!quiet && next < chain.length) aiStatusPill('busy', `🔁 ${prov.name.split(' ')[0]} नहीं चला → ${chain[next].name.split(' ')[0]}`);
         clearTimeout(hedgeTimer);
         launch(); // immediate failover to the next provider
       });
     };
     launch();
   });
-  let out = await runOnce();
-  if (out) return out;
-  // Every provider was busy (free-tier limit / network). Wait once and try again instead of failing.
-  showToast('AI busy — retrying in 20s…', 'info');
-  await new Promise(r => setTimeout(r, 20000));
-  chain.forEach(p => { if (PROVIDER_HEALTH[p.id]) PROVIDER_HEALTH[p.id].coolUntil = 0; });
-  errors.length = 0;
-  runMasterAI._retrying = true;
-  try { out = await runOnce(); } finally { runMasterAI._retrying = false; }
-  return out;
+
+  const work = (async () => {
+    let out = await runOnce(retry);
+    if (out) return out;
+    // Every provider was busy (free-tier limit / network). Wait once and try again instead of failing.
+    if (!quiet) aiStatusPill('wait', '⏳ सभी AI व्यस्त — 15 सेकंड में दोबारा…');
+    await new Promise(r => setTimeout(r, 15000));
+    if (outer.signal.aborted && deadlineMs) return null;
+    chain.forEach(p => { if (PROVIDER_HEALTH[p.id]) PROVIDER_HEALTH[p.id].coolUntil = 0; });
+    errors.length = 0;
+    return await runOnce(false);
+  })();
+  let res;
+  if (deadlineMs > 0) {
+    let dl;
+    res = await Promise.race([work, new Promise(r => { dl = setTimeout(() => r('__deadline'), deadlineMs); })]);
+    clearTimeout(dl);
+    if (res === '__deadline') { outer.abort(); res = { text: demoText(), providerUsed: 'API Error (AI too slow)' }; }
+  } else {
+    res = await work;
+  }
+  if (!res) res = { text: demoText(), providerUsed: 'API Error (AI too slow)' };
+  if (!quiet && !aiOk(res)) aiStatusPill('err', '⚠️ AI जवाब नहीं मिला — key/इंटरनेट जाँचें');
+  return res;
 }
 
 // ============================================================================
@@ -434,6 +545,24 @@ async function ytThumbBlob(src) {
     }
   } catch (e) {}
   return orig;
+}
+// Is the SSIRO YT Bridge extension really listening? v3.7+ answers a ping. After an extension reload the old
+// page script goes silent (sends were lost without any message), so the app falls back instead of waiting.
+// Returns true (alive), false (missing or disconnected) or null (older extension that can't answer).
+function bridgeAlive(ms = 600) {
+  const ds = document.documentElement.dataset;
+  if (ds.ssiroBridge !== '1') return Promise.resolve(false);
+  if (!ds.ssiroBridgeVersion) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const nonce = Math.random().toString(36).slice(2);
+    const on = (e) => {
+      if (e.source !== window || e.data?.type !== 'SSIRO_BRIDGE_PONG' || e.data.nonce !== nonce) return;
+      window.removeEventListener('message', on); clearTimeout(t); resolve(true);
+    };
+    window.addEventListener('message', on);
+    const t = setTimeout(() => { window.removeEventListener('message', on); resolve(false); }, ms);
+    window.postMessage({ type: 'SSIRO_BRIDGE_PING', nonce }, '*');
+  });
 }
 function sendToChromeBridgeExtension(target, prompt, images = [], opts = {}) {
   try {

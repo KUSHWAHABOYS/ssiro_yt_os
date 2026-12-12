@@ -278,14 +278,13 @@ async function resolveVisualSearchQueries(rawQuery, category = 'all', allowAi = 
   // Optional fast AI visual query translator when Hindi / complex topic + API key is active
   if (allowAi && (hasNonAscii || raw.split(/\s+/).length > 5) && getActiveProviders().length > 0) {
     try {
-      const aiPromise = runMasterAI({
-        taskType: 'seo',
+      const res = await runMasterAI({
+        taskType: 'seo', json: true, maxTokens: 200, deadlineMs: 6000, retry: false, quiet: true,
         systemPrompt: 'Convert the user topic into 2 short, accurate English image-search queries (3-6 words each) suitable for Wikimedia Commons, Wikipedia, Openverse & Pixabay to find real photographs, sculptures, historical portraits, or scenes. Return STRICT JSON array of strings only, e.g. ["Gautama Buddha ancient stone sculpture", "Sarnath Buddha statue museum"].',
         userPrompt: `Topic: "${raw}" | Category preference: ${category}`,
         demoFallbackFn: () => '[]'
       });
-      const res = await Promise.race([aiPromise, new Promise(r => setTimeout(() => r(null), 5500))]);
-      if (res?.text) {
+      if (aiOk(res)) {
         const m = res.text.match(/\[[\s\S]*\]/);
         if (m) {
           const arr = JSON.parse(m[0]);
@@ -1601,7 +1600,8 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
     runMasterAI({
       taskType: 'reasoning',
       json: true,
-      maxTokens: 3800,
+      maxTokens: 4000,
+      fresh: Boolean(tl.__freshRun),
       systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
 {
   "topicBrief": "3 crisp Hindi/Hinglish sentences explaining what this video covers, key facts/figures, and visual mood",
@@ -1662,7 +1662,9 @@ ${(() => { try { const l = refInsightLine(tl, topicTitle, sourceFacts); return l
       tl.formatId = parsed.recommendedFormat;
       tl.subStyleId = YT_THUMB_FORMATS_DB[tl.formatId].subStyles[0]?.id || tl.subStyleId;
     }
-    const rawConcepts = Array.isArray(parsed.concepts) && parsed.concepts.length ? parsed.concepts : buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj, layoutMenu);
+    let rawConcepts = Array.isArray(parsed.concepts) ? parsed.concepts.filter(c => c && typeof c === 'object' && (c.title || c.whatIsShown || c.hookHindi)) : [];
+    // A reply cut short by the token limit still gives its complete concepts; the rest are filled so there are always 6
+    if (rawConcepts.length < 6) rawConcepts = [...rawConcepts, ...buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj, layoutMenu).slice(rawConcepts.length)];
     const usedLayouts = new Set();
     const layoutFor = (wanted) => {
       let hit = layoutMenu.find(m => m.id === wanted && !usedLayouts.has(m.id)) || layoutMenu.find(m => !usedLayouts.has(m.id)) || layoutMenu[0];
@@ -1711,7 +1713,8 @@ ${(() => { try { const l = refInsightLine(tl, topicTitle, sourceFacts); return l
     } : null;
     tl.researchInsights = { curiosityQuestion: parsed.curiosityQuestion || '', bestVisualAnchor: parsed.bestVisualAnchor || activeSub.blueprint };
     tl.detected = { ...cls, aiGenerated: !String(aiRes.providerUsed || '').includes('Demo'), summary: aiRes.providerUsed };
-    tl.hookWarn = String(aiRes.providerUsed || '').includes('Demo') ? 'AI key सक्रिय नहीं — ये टेम्पलेट हुक हैं। AI Manager में Gemini/OpenAI key जोड़ें।' : '';
+    tl.hookWarn = String(aiRes.providerUsed || '').includes('Demo') ? 'AI key सक्रिय नहीं — ये टेम्पलेट हुक हैं। AI Manager में Gemini/OpenAI key जोड़ें।'
+      : /^API Error/.test(aiRes.providerUsed || '') ? 'AI अभी व्यस्त था — टेम्पलेट हुक दिख रहे हैं। "↻ Fresh ideas" दबाएँ।' : '';
   } catch (e) {
     tl.concepts = buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj, layoutMenu);
     tl.hooksPreview = tl.concepts.slice(0, 3).map((c, idx) => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.2 - idx * 0.2 }));
