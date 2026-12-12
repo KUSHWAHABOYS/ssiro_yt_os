@@ -1130,6 +1130,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   });
   const clipNote = document.getElementById('clipCustomNoteIn');
   if (clipNote) clipNote.addEventListener('input', e => { state.clipperLab.customEditNote = e.target.value; });
+  document.getElementById('clipMoreTools')?.addEventListener('toggle', e => { state.clipperLab.moreOpen = e.target.open; });
   const tsIn = document.getElementById('clipStudioTsIn');
   if (tsIn) tsIn.addEventListener('input', e => { state.clipperLab.studioTimestamps = e.target.value; });
   const vpCb = document.getElementById('clipVoicePolishCb');

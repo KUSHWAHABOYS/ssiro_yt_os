@@ -475,13 +475,11 @@ Return STRICT JSON only:
       </div>` : ''}
     </div>`;
   }
-  function exportHtml() {
-    const c = cl(), items = plan(), cap = parseInt(c.compressTargetMb) || 0;
-    const totalMin = items.reduce((a, i) => a + i.len, 0) / 60;
+  // One place for cut settings (used by Cut & Save here and by Manual Cut below).
+  function settingsHtml() {
+    const c = cl();
     const btn = (on, cls, attr, label) => `<button ${attr} class="px-3 py-1.5 rounded-lg text-[11px] font-bold ${on ? cls : 'bg-stone-100 text-muted'}">${label}</button>`;
-    return `<div class="bento-card p-4 space-y-3 border-emerald-200">
-      <div class="flex flex-wrap items-center justify-between gap-2"><div class="text-sm font-bold text-ink">Cut &amp; Save</div>
-        <div class="text-[11px] text-muted">${items.length} files · ${Math.round(totalMin)} min total</div></div>
+    return `<div class="space-y-2">
       <div class="flex flex-wrap items-center gap-1.5">
         ${btn(c.clipFormat !== 'mp3', 'bg-ink text-white', 'data-cs="set" data-k="clipFormat" data-v="mp4"', 'MP4 video')}${btn(c.clipFormat === 'mp3', 'bg-crimson text-white', 'data-cs="set" data-k="clipFormat" data-v="mp3"', 'MP3 audio')}
         <span class="w-px h-5 bg-warmborder mx-1"></span>
@@ -493,6 +491,15 @@ Return STRICT JSON only:
         <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" data-cs="chk" data-k="fadeEdges" ${c.fadeEdges !== false ? 'checked' : ''} /> Smooth Fade</label>
         <input data-cs="wm" value="${esc(c.watermarkText || '')}" placeholder="Watermark (@Channel)" class="px-2.5 py-1 rounded-lg border border-warmborder text-[11px] bg-white w-40" />
       </div>
+    </div>`;
+  }
+  function exportHtml() {
+    const c = cl(), items = plan(), cap = parseInt(c.compressTargetMb) || 0;
+    const totalMin = items.reduce((a, i) => a + i.len, 0) / 60;
+    const btn = (on, cls, attr, label) => `<button ${attr} class="px-3 py-1.5 rounded-lg text-[11px] font-bold ${on ? cls : 'bg-stone-100 text-muted'}">${label}</button>`;
+    return `<div class="bento-card p-4 space-y-3 border-emerald-200">
+      <div class="flex flex-wrap items-center justify-between gap-2"><div class="text-sm font-bold text-ink">Cut &amp; Save</div>
+        <div class="text-[11px] text-muted">${items.length} files · ${Math.round(totalMin)} min total</div></div>
       <div class="flex flex-wrap items-center gap-2">
         <button data-cs="export" ${CS.busy ? 'disabled' : ''} class="px-5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 disabled:opacity-60">${CS.busy === 'export' ? 'Cutting… please wait' : '✂ Cut & Save ' + items.length + ' files'}</button>
         <span class="text-[11px] text-muted">${cap ? 'Each file stays under ' + cap + ' MB' : 'Original quality, no size limit'}</span>
@@ -532,6 +539,7 @@ Return STRICT JSON only:
           <button data-cs="outsave" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white">Set</button>
           <button data-cs="browse" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder">Browse…</button>
         </div>
+        ${settingsHtml()}
         ${CS.status === 'analyzing' ? `<div class="flex items-center gap-2 text-[11px] text-ink p-2.5 rounded-xl bg-amber-50"><span class="w-3 h-3 rounded-full border-2 border-amber-500 border-t-transparent animate-spin"></span>${esc(CS.note)}</div>` : ''}
         ${CS.err ? `<div class="text-[11px] p-2.5 rounded-xl bg-red-50 text-crimson break-words">${esc(CS.err)}</div>` : ''}
       </div>

@@ -1425,46 +1425,19 @@ function renderClipperView() {
       </select>
     `)}
 
-
-
-    </div>
-
     ${typeof csHtml === 'function' ? csHtml() : ''}
 
-    <!-- PC ENGINE (:5050) LIVE BRIDGE -->
-    <div class="bento-card p-4 space-y-2.5 border-emerald-200">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <span class="w-2.5 h-2.5 rounded-full ${state.pcEngine.connected ? 'bg-emeraldpro pulse-dot' : 'bg-stone-300'}"></span>
-          <div class="text-xs font-bold text-ink">PC Engine (:5050)</div>
-        </div>
-        <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${state.pcEngine.connected ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-muted'}">${state.pcEngine.connected ? `Connected v${escapeHtml(state.pcEngine.status?.version || '4.5')}` : 'Not Connected'}</span>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-        <input id="pcEngineUrlIn" type="url" value="${escapeHtml(state.pcEngine.url)}" placeholder="http://127.0.0.1:5050" class="sm:col-span-5 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
-        <input id="pcEnginePinIn" type="password" value="${escapeHtml(state.pcEngine.pin)}" placeholder="6-Digit PIN (studio_config.json)" class="sm:col-span-3 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
-        <button id="pcEngineConnectBtn" class="sm:col-span-2 px-3 py-1.5 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600">Connect PC</button>
-        <button id="pcEngineAnalyzeBtn" class="sm:col-span-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600">Subtitles</button>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        ${state.pcEngine.connected ? '' : '<button id="pcEngineStartBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">▶ Start PC Engine</button>'}
-        <button id="pcEngineExtractBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">Cut on PC</button>
-        <button id="pcEngineRefreshFilesBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">Refresh</button>
-        ${state.pcEngine.lastJobId ? `<span class="text-[11px] font-mono text-muted">Job ${escapeHtml(state.pcEngine.lastJobId)}: <strong>${escapeHtml(state.pcEngine.jobStatus || 'running')}</strong></span>` : ''}
-      </div>
-      ${state.pcEngine.jobLogs.length ? `<pre class="p-2.5 rounded-xl bg-zinc-900 text-emerald-300 text-[10px] font-mono max-h-24 overflow-y-auto">${escapeHtml(state.pcEngine.jobLogs.slice(-8).join('\n'))}</pre>` : ''}
-      ${state.pcEngine.files.inbox.length ? `
-        <div class="flex flex-wrap gap-1.5 pt-1">
-          ${state.pcEngine.files.inbox.slice(0, 6).map(f => `<button data-pc-dl="inbox/${escapeHtml(f.name)}" class="pc-dl-btn text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">⬇ ${escapeHtml(f.name)} (${f.size_mb}MB)</button>`).join('')}
-        </div>
-      ` : ''}
-    </div>
-
-    <!-- PASTE ANY YOUTUBE VIDEO / LIVE LINK + BATCH STUDIO TIMESTAMPS -->
-    <div class="bento-card p-4 space-y-2.5">
+    <details id="clipMoreTools" class="bento-card overflow-hidden" ${cl.moreOpen ? 'open' : ''}>
+      <summary class="cursor-pointer select-none px-4 py-3 flex items-center justify-between gap-2">
+        <span class="text-xs font-bold text-ink">🧰 More Tools</span>
+        <span class="text-[10px] font-semibold text-muted">Manual Cut · Local Video · PC Engine</span>
+      </summary>
+      <div class="p-3 space-y-3 border-t border-warmborder">
+    <!-- MANUAL CUT: LINK + TIMESTAMPS -->
+    <div class="p-3 rounded-xl border border-warmborder bg-white space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div class="text-xs font-bold text-ink">Clip by URL</div>
+          <div class="text-xs font-bold text-ink">Manual Cut</div>
 
         </div>
       </div>
@@ -1477,44 +1450,17 @@ function renderClipperView() {
           <label class="text-[10px] font-bold uppercase text-muted block mb-1">Timestamps</label>
           <textarea id="clipStudioTsIn" rows="2" placeholder="04:15-27:30 | Debate_Part1&#10;04:15-05:27 | Viral_Short1" class="w-full px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-[#F7F6F2] focus:outline-none focus:border-ink">${escapeHtml(cl.studioTimestamps)}</textarea>
         </div>
-        <div class="md:col-span-5 flex flex-col justify-between gap-2">
-          <div class="grid grid-cols-1 min-[380px]:grid-cols-2 md:grid-cols-1 gap-2">
-            <div>
-              <label class="text-[10px] font-bold uppercase text-muted block mb-1">Format</label>
-              <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder">
-                <button type="button" data-clip-fmt="mp4" class="clip-fmt-pill flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-[11px] font-bold transition ${cl.clipFormat === 'mp4' ? 'bg-ink text-white shadow-sm ring-1 ring-ink' : 'bg-white/70 text-muted hover:text-ink border border-warmborder/60'}">🎬 <span>MP4</span></button>
-                <button type="button" data-clip-fmt="mp3" class="clip-fmt-pill flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-[11px] font-bold transition ${cl.clipFormat === 'mp3' ? 'bg-crimson text-white shadow-sm ring-1 ring-crimson' : 'bg-white/70 text-muted hover:text-ink border border-warmborder/60'}">🎵 <span>MP3</span></button>
-              </div>
-            </div>
-            <div>
-              <label class="text-[10px] font-bold uppercase text-muted block mb-1">Max Size</label>
-              <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder">
-                <button type="button" data-clip-mb="42" class="clip-mb-pill py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${cl.compressTargetMb == 42 ? 'bg-emeraldpro text-white shadow-2xs' : 'text-muted hover:text-ink'}">&lt; 42 MB</button>
-                <button type="button" data-clip-mb="88" class="clip-mb-pill py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${cl.compressTargetMb == 88 ? 'bg-emeraldpro text-white shadow-2xs' : 'text-muted hover:text-ink'}">&lt; 88 MB</button>
-              </div>
-            </div>
-          </div>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
-              <input id="clipVoicePolishCb" type="checkbox" ${cl.voicePolish ? 'checked' : ''} class="rounded" /> Pro Studio Voice
-            </label>
-            <button id="parseStudioTsBtn" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-crimson text-white hover:bg-red-600">Apply Timestamps</button>
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-center pt-1">
-            <input id="clipWatermarkIn" type="text" value="${escapeHtml(cl.watermarkText || '')}" placeholder="Watermark (@Channel)..." class="px-2.5 py-1 rounded-lg border border-warmborder text-[11px] bg-white" />
-            <label class="flex items-center gap-1 text-[11px] font-semibold text-ink cursor-pointer">
-              <input id="clipBurnCaptionsCb" type="checkbox" ${cl.burnCaptions ? 'checked' : ''} class="rounded" /> Burn Captions
-            </label>
-            <label class="flex items-center gap-1 text-[11px] font-semibold text-ink cursor-pointer">
-              <input id="clipFadeEdgesCb" type="checkbox" ${cl.fadeEdges !== false ? 'checked' : ''} class="rounded" /> 0.4s Smooth Fade
-            </label>
+        <div class="md:col-span-5 flex flex-col justify-end gap-2">
+          <div class="grid grid-cols-3 gap-1.5">
+            <button id="parseStudioTsBtn" class="py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white">Apply</button>
+            <button id="pcEngineExtractBtn" class="py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600">✂ Cut on PC</button>
+            <button id="pcEngineAnalyzeBtn" class="py-1.5 rounded-lg text-[11px] font-bold bg-emeraldpro text-white hover:bg-emerald-600">Subtitles</button>
           </div>
         </div>
       </div>
     </div>
-
     <!-- 3-GATE PROTOCOL, MULTI-SKILL & SMART BLEEP CONTROL PANEL -->
-    <div class="bento-card p-4 space-y-3">
+    <div class="p-3 rounded-xl border border-warmborder bg-white space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="text-xs font-bold text-ink">AI Style &amp; Bleep</div>
         <div class="flex flex-wrap items-center gap-3">
@@ -1562,7 +1508,7 @@ function renderClipperView() {
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <div class="lg:col-span-7 bento-card p-5 space-y-4">
+      <div class="lg:col-span-7 p-4 rounded-xl border border-warmborder bg-white space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-bold text-ink">Clip Preview &amp; Storyboard</h2>
           <div class="flex items-center gap-1.5">
@@ -1634,22 +1580,10 @@ function renderClipperView() {
         </div>
       </div>
 
-      <div class="lg:col-span-5 bento-card p-5 flex flex-col justify-between gap-4">
+      <div class="lg:col-span-5 p-4 rounded-xl border border-warmborder bg-white flex flex-col justify-between gap-4">
         <div class="space-y-3">
-          <h2 class="text-sm font-bold text-ink">Save &amp; Cleanup</h2>
-          <div>
-            <label class="text-[11px] font-bold text-ink block mb-1">Save folder</label>
-            <input id="clipOutputDirIn" type="text" value="${escapeHtml(cl.outputDir)}" placeholder="e.g. D:\SSIRO_Clips" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-mono bg-[#F7F6F2] focus:outline-none focus:border-ink" />
-          </div>
+          <h2 class="text-sm font-bold text-ink">Export Tools</h2>
           <pre id="ffmpegCmdPre" class="${ffmpegOneLiner ? '' : 'hidden '}p-3 rounded-xl bg-zinc-900 text-emerald-300 text-[11px] font-mono overflow-x-auto whitespace-pre-wrap max-h-44 overflow-y-auto">${escapeHtml(ffmpegOneLiner)}</pre>
-          <details class="text-[11px] text-muted p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder">
-            <summary class="cursor-pointer font-bold text-ink">Guide</summary>
-            <ul class="list-disc pl-4 mt-1.5 space-y-1">
-              <li>Load a local video for instant in-app preview or browser clip export.</li>
-              <li><code>ssiro_auto_clipper.py</code> auto-compresses clips over 88 MB to <code>_gemini_under90MB.mp4</code> with Studio Voice EQ.</li>
-              <li>Attach the cut clip in Gemini and paste <strong>Copy 3-Gate Gemini Task</strong>.</li>
-            </ul>
-          </details>
         </div>
         <div class="space-y-2">
           <button id="downloadAutoClipperBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center justify-center gap-2">
@@ -1663,6 +1597,35 @@ function renderClipperView() {
         </div>
       </div>
     </div>
+      <!-- PC ENGINE (:5050) CONNECTION -->
+    <div class="p-3 rounded-xl border border-warmborder bg-white space-y-2.5 border-emerald-200">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full ${state.pcEngine.connected ? 'bg-emeraldpro pulse-dot' : 'bg-stone-300'}"></span>
+          <div class="text-xs font-bold text-ink">PC Engine (:5050)</div>
+        </div>
+        <span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${state.pcEngine.connected ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-muted'}">${state.pcEngine.connected ? `Connected v${escapeHtml(state.pcEngine.status?.version || '4.5')}` : 'Not Connected'}</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+        <input id="pcEngineUrlIn" type="url" value="${escapeHtml(state.pcEngine.url)}" placeholder="http://127.0.0.1:5050" class="sm:col-span-6 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
+        <input id="pcEnginePinIn" type="password" value="${escapeHtml(state.pcEngine.pin)}" placeholder="6-Digit PIN (studio_config.json)" class="sm:col-span-4 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
+        <button id="pcEngineConnectBtn" class="sm:col-span-2 px-3 py-1.5 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600">Connect PC</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        ${state.pcEngine.connected ? '' : '<button id="pcEngineStartBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">▶ Start PC Engine</button>'}
+        <button id="pcEngineRefreshFilesBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">Refresh</button>
+        ${state.pcEngine.lastJobId ? `<span class="text-[11px] font-mono text-muted">Job ${escapeHtml(state.pcEngine.lastJobId)}: <strong>${escapeHtml(state.pcEngine.jobStatus || 'running')}</strong></span>` : ''}
+      </div>
+      ${state.pcEngine.jobLogs.length ? `<pre class="p-2.5 rounded-xl bg-zinc-900 text-emerald-300 text-[10px] font-mono max-h-24 overflow-y-auto">${escapeHtml(state.pcEngine.jobLogs.slice(-8).join('\n'))}</pre>` : ''}
+      ${state.pcEngine.files.inbox.length ? `
+        <div class="flex flex-wrap gap-1.5 pt-1">
+          ${state.pcEngine.files.inbox.slice(0, 6).map(f => `<button data-pc-dl="inbox/${escapeHtml(f.name)}" class="pc-dl-btn text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">⬇ ${escapeHtml(f.name)} (${f.size_mb}MB)</button>`).join('')}
+        </div>
+      ` : ''}
+    </div>
+
+      </div>
+    </details>
   `;
 }
 
