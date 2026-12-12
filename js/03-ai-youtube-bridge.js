@@ -894,7 +894,7 @@ function launchPaidBridge(target, video = getSelectedVideo(), purpose = 'Full Di
   copyText(prompt, `Full video context copied! Paste into ${target === 'gemini' ? 'Gemini' : 'ChatGPT'}`);
   const url = target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/';
   window.open(url, '_blank', 'noopener,noreferrer');
-  addLog('Paid Bridge', `Dispatched context for "${video.title.slice(0,28)}..." → ${target === 'gemini' ? 'My Gemini' : 'My ChatGPT'}`, 'ink');
+  addLog('Paid Bridge', `Dispatched context for "${String(video?.title || 'Custom topic').slice(0,28)}..." → ${target === 'gemini' ? 'My Gemini' : 'My ChatGPT'}`, 'ink');
 }
 
 function openPasteApplyModal(video = getSelectedVideo()) {
