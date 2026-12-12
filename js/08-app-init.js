@@ -639,14 +639,14 @@ function bindViewEvents() {
           const { needTitle, needDesc, allGood, systemPrompt, userPrompt } = buildProSeoPrompts(v, v.title, v.description, v.tags || [], false);
           if (allGood) return;
           const res = await runMasterAI({ taskType: 'seo', systemPrompt, userPrompt, demoFallbackFn: () => '{}' });
-          const parsed = extractJsonFromAI(res.text);
+          const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags: false, origDesc: v.description || '' });
           let changed = false;
-          if (needTitle && parsed.title) {
-            v.aiSuggestedTitle = String(parsed.title).replace(/\*{2,}/g, '').trim().slice(0, 98);
+          if (r.title) {
+            v.aiSuggestedTitle = r.title;
             changed = true;
           }
-          if (needDesc && parsed.description) {
-            const fullD = mergeChannelKitIntoDescription(parsed.description, v.description || '');
+          if (r.description) {
+            const fullD = r.description;
             v.aiSuggestedDescription = fullD;
             if (!v.optimizedDescription || v.optimizedDescription === v.description) v.optimizedDescription = fullD;
             changed = true;
@@ -772,28 +772,26 @@ function bindViewEvents() {
     });
     if (!aiOk(res)) { showToast('AI unavailable — add a key or retry', 'error'); return; }
     try {
-      const parsed = extractJsonFromAI(res.text);
+      const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags, origDesc: v.description || curDesc });
       const updated = [];
-      if (needTitle && parsed.title) {
-        const t = String(parsed.title).replace(/\*{2,}/g, '').trim().slice(0, 98);
+      if (r.title) {
+        const t = r.title;
         document.getElementById('seoTitleInput').value = t;
         v.optimizedTitle = t;
         updated.push('Title');
       }
       if (!state.seoToggles) state.seoToggles = { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false };
-      if (needDesc && parsed.description) {
-        const d = mergeChannelKitIntoDescription(parsed.description, v.description || curDesc);
+      if (r.description) {
+        const d = r.description;
         document.getElementById('seoDescInput').value = d;
         v.optimizedDescription = d;
         state.seoToggles.afterDesc = true;
         updated.push('Description');
       }
-      if (needDesc && Array.isArray(parsed.hashtags) && parsed.hashtags.length) {
-        v.optimizedHashtags = parsed.hashtags.map(h => `#${String(h).replace(/^#+/, '').replace(/\s+/g, '')}`).filter(h => h.length > 2).slice(0, 3);
-      }
-      if (needDesc && parsed.comment && !state.chapterPinResult?.pinnedComment) state.chapterPinResult = { ...(state.chapterPinResult || {}), pinnedComment: String(parsed.comment).trim() };
-      if (needTags && Array.isArray(parsed.tags) && parsed.tags.length) {
-        v.optimizedTags = trimTagsForYouTube(parsed.tags.map(x => String(x).replace(/^#/, '').trim()).filter(Boolean), 450, 15);
+      if (r.hashtags?.length) v.optimizedHashtags = r.hashtags;
+      if (r.comment && !state.chapterPinResult?.pinnedComment) state.chapterPinResult = { ...(state.chapterPinResult || {}), pinnedComment: r.comment };
+      if (r.tags?.length) {
+        v.optimizedTags = r.tags;
         document.getElementById('seoTagsInput').value = v.optimizedTags.join(', ');
         state.seoToggles.afterTags = true;
         updated.push('Tags');
@@ -3618,15 +3616,17 @@ document.getElementById('runAuditBtn').addEventListener('click', () => {
       vid.healthScore = scoreObj.total;
       const win = evaluateVideoActionWindow(vid, avgV);
       if (win.shouldEdit && fixed < 3 && !aiDown) {
-        const { systemPrompt, userPrompt } = buildProSeoPrompts(vid, vid.title, vid.description || '', vid.tags || [], true);
+        const sp = buildProSeoPrompts(vid, vid.title, vid.description || '', vid.tags || [], true);
+        if (sp.allGood) continue;
+        const { systemPrompt, userPrompt } = sp;
         const res = await runMasterAI({ taskType: 'seo', json: true, maxTokens: 2200, systemPrompt, userPrompt, demoFallbackFn: () => '' });
         if (!aiOk(res)) { aiDown = true; continue; }
         try {
-          const p = extractJsonFromAI(res.text);
-          if (p.title) vid.optimizedTitle = String(p.title).replace(/\*+/g, '').trim().slice(0, 98);
-          if (p.description && !auditSeoMetadata(vid.title, vid.description || '', vid.tags || []).descPassed) vid.optimizedDescription = mergeChannelKitIntoDescription(String(p.description), vid.description || '');
-          if (Array.isArray(p.tags)) vid.optimizedTags = trimTagsForYouTube(p.tags.map(t => String(t).replace(/^#/, '').trim()).filter(Boolean), 450, 15);
-          if (Array.isArray(p.hashtags)) vid.optimizedHashtags = p.hashtags.map(h => `#${String(h).replace(/^#+/, '').replace(/\s+/g, '')}`).slice(0, 3);
+          const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle: sp.needTitle, needDesc: sp.needDesc, needTags: sp.needTags, origDesc: vid.description || '' });
+          if (r.title) vid.optimizedTitle = r.title;
+          if (r.description) vid.optimizedDescription = r.description;
+          if (r.tags?.length) vid.optimizedTags = r.tags;
+          if (r.hashtags?.length) vid.optimizedHashtags = r.hashtags;
           fixed++;
         } catch (e) { /* keep existing */ }
       }

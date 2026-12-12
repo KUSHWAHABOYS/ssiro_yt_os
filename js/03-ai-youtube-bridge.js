@@ -386,28 +386,32 @@ async function runMasterAI({ taskType = 'general', preferredProvider = 'auto', s
 // ============================================================================
 function buildBridgePrompt(video, purpose = 'Full Diagnosis & SEO Fix') {
   if (!video) video = { title: state.thumbLab?.manualTitle || 'My YouTube Channel', type: 'Video', duration: 'N/A', views: 0, ctr: 0, avgRetention: 0, issues: [], description: '', tags: [], transcript: state.clipperLab?.customTranscript || '' };
+  // Same channel links, hashtag count and niche positioning as the in-app SEO writer
+  const kb = typeof getChannelLinkBlocks === 'function' ? getChannelLinkBlocks() : null;
+  const peers = typeof getNichePeerVideos === 'function' ? getNichePeerVideos(video, 5) : [];
+  const trText = String(video.transcript || '');
   return `You are my YouTube Editorial Strategist & Scriptwriter (Claude-style natural, thoughtful human writer — NEVER sound like robotic ChatGPT/AI).
 Task: ${purpose}
 Video Title: ${video.title}
 Video Type: ${video.type} | Duration: ${video.duration}
 Current Metrics: Views=${video.views}, CTR=${video.ctr}%, Avg Retention=${video.avgRetention}%
-Detected Issues: ${video.issues.join(', ')}
+Detected Issues: ${(video.issues || []).join(', ')}
 Current Description:
 ${video.description}
 
-Current Tags: ${video.tags.join(', ')}
-Transcript Excerpt:
-${video.transcript}
+Current Tags: ${(video.tags || []).join(', ')}
+${peers.length ? `Top niche videos on this topic (place my video next to them: reuse the search phrases they share that my video truly covers; never copy titles or use their channel names):\n${peers.map(p => `- "${p.title}" (${p.channel || ''})${p.tags?.length ? ` tags: ${p.tags.slice(0, 8).join(', ')}` : ''}`).join('\n')}\n` : ''}Transcript Excerpt:
+${trText.length > 8000 ? trText.slice(0, 8000) + '\n…' : trText}
 
 WRITING RULES (100% HUMANIZED, ZERO AI VIBES):
 • Write natural, crisp conversational Hindi/Hinglish like an experienced documentary creator speaking directly to thoughtful viewers.
 • NEVER use robotic AI clichés ("आज हम जानेंगे", "प्रमाणित विश्लेषण", "गहन विश्लेषण", "99% लोग", "मुख्य बिंदु", excessive emojis, or markdown ** asterisks).
-• Keep descriptions cleanly spaced (Claude editorial style): a compelling 2-line human story/context opener, Timestamps (00:00) only if the transcript has real timestamps, References only if named in the transcript, a genuine 1-line viewer question, and 3-4 organic #hashtags.
+• Keep descriptions cleanly spaced (Claude editorial style): a compelling 2-line human story/context opener, Timestamps (00:00) only if the transcript has real timestamps, References only if named in the transcript, a genuine 1-line viewer question, then the channel link blocks below exactly once, the disclaimer, and 4-5 organic #hashtags on the very last line.
 • Tags must sound like real searches viewers type on YouTube India.
 
 Please return cleanly:
 1. 3 Natural High-CTR Hindi/Hinglish Titles
-2. Clean, Humanized SEO Description (Chapters only from real timestamps, 3 Hashtags)
+2. Clean, Humanized SEO Description (Chapters only from real timestamps, 4-5 hashtags at the bottom)${kb ? `\n   Copy these blocks exactly, once, near the end:\n${kb.text}\n\n${kb.disclaimer}` : ''}
 3. 10 Real-Search YouTube Tags (comma-separated)
 4. Exact Timestamps to CUT (slow parts) vs EXTRACT as Shorts.`;
 }
@@ -1147,19 +1151,13 @@ async function openFixReviewModal(videoId) {
       demoFallbackFn: () => '{}'
     });
     try {
-      const parsed = extractJsonFromAI(res.text);
-      if (needTitle && parsed.title && document.getElementById('revNewTitleIn')) {
-        document.getElementById('revNewTitleIn').value = String(parsed.title).replace(/\*{2,}/g, '').trim().slice(0, 98);
-      }
-      if (needDesc && parsed.description && document.getElementById('revNewDescIn')) {
-        document.getElementById('revNewDescIn').value = mergeChannelKitIntoDescription(parsed.description, v.description || curD);
-      }
-      if (needTags && Array.isArray(parsed.tags) && parsed.tags.length && document.getElementById('revNewTagsIn')) {
-        document.getElementById('revNewTagsIn').value = trimTagsForYouTube(parsed.tags, 480, 15).join(', ');
-      }
-      if (needDesc && parsed.comment && document.getElementById('revCommentIn')) {
-        document.getElementById('revCommentIn').value = String(parsed.comment).replace(/\*{2,}/g, '').trim();
-      }
+      const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags, origDesc: v.description || curD });
+      const setVal = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
+      setVal('revNewTitleIn', r.title);
+      setVal('revNewDescIn', r.description);
+      setVal('revNewTagsIn', r.tags?.join(', '));
+      setVal('revCommentIn', r.comment);
+      if (r.hashtags?.length) v.optimizedHashtags = r.hashtags;
       if (stTxt) stTxt.textContent = `✅ Draft ready (${res.providerUsed}) — review, then Confirm`;
       refreshReviewBadges();
     } catch (e) {

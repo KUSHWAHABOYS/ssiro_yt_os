@@ -1522,7 +1522,8 @@ function mapYtVideo(it) {
     id: it.id, title: it.snippet.title, channelId: it.snippet.channelId, channel: it.snippet.channelTitle,
     publishedAt: it.snippet.publishedAt, views, comments: Number(it.statistics?.commentCount || 0),
     vph: Math.round(views / ageH), ageDays: Math.round(ageH / 24), durSec: parseIsoDurSec(it.contentDetails?.duration),
-    thumb: it.snippet.thumbnails?.medium?.url || '', desc: String(it.snippet.description || '').slice(0, 600)
+    thumb: it.snippet.thumbnails?.medium?.url || '', desc: String(it.snippet.description || '').slice(0, 600),
+    tags: (it.snippet.tags || []).slice(0, 12)
   };
 }
 async function ytVideosByIds(ids) {
