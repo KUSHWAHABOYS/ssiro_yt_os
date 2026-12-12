@@ -1178,7 +1178,10 @@ const GOOGLE_UNIFIED_SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email',
   'https://www.googleapis.com/auth/userinfo.profile'
 ].join(' ');
-const YT_OAUTH_SCOPES = GOOGLE_UNIFIED_SCOPES;
+// Interactive sign-ins also ask for the revenue report permission (Revenue & Growth tab).
+// Silent refreshes (prompt: 'none') keep the base list, so an account that hasn't granted it yet never fails silently.
+const GOOGLE_CONSENT_SCOPES = GOOGLE_UNIFIED_SCOPES + ' https://www.googleapis.com/auth/yt-analytics-monetary.readonly';
+const YT_OAUTH_SCOPES = GOOGLE_CONSENT_SCOPES;
 
 async function fetchGoogleUserProfile(token) {
   try {
@@ -1484,7 +1487,7 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
   if (state.oauth.clientSecret) { startCodeFlowLogin({ autoSync, keepCurrentTab, addChannel }); return true; }
   if (addChannel) { // no Client Secret: 1-hour session for the new channel, the open channel keeps its login
     const cl = google.accounts.oauth2.initTokenClient({
-      client_id: cid, scope: GOOGLE_UNIFIED_SCOPES, prompt: 'select_account consent',
+      client_id: cid, scope: GOOGLE_CONSENT_SCOPES, prompt: 'select_account consent',
       callback: async (resp) => {
         if (!resp?.access_token) { showToast('Google sign-in cancelled', 'error'); return; }
         stashActiveChannelToken();
@@ -1500,7 +1503,7 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
   const needsAccurateResync = !curCh?.typeVerified || curCh.typeVerified < 3;
   const clientConfig = {
     client_id: cid,
-    scope: GOOGLE_UNIFIED_SCOPES,
+    scope: GOOGLE_CONSENT_SCOPES,
     prompt: fastReconnect ? '' : 'select_account consent',
     callback: async (resp) => {
       if (resp && resp.access_token) {
@@ -1960,12 +1963,27 @@ function isMobileDevice() {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 768;
 }
 
+function orderedAgentModules() {
+  const ids = window.SSIRO_Layout ? SSIRO_Layout.order('nav', AGENT_MODULES.map(m => m.id)) : AGENT_MODULES.map(m => m.id);
+  return ids.map(id => AGENT_MODULES.find(m => m.id === id)).filter(Boolean);
+}
 function renderSidebarNav() {
   // Dots show real state only: red = videos waiting for a fix, green = live bot running.
   let fixN = 0; try { fixN = getAutoFixQueueVideos(state.videos).length; } catch (e) {}
-  const html = AGENT_MODULES.map(m => {
+  // Your own order (drag in "⇅ क्रम बदलें"); new tabs from updates appear in their default place.
+  const L8 = window.SSIRO_Layout, arr = Boolean(L8 && L8.arranging('nav'));
+  const navMods = orderedAgentModules();
+  const html = navMods.map((m, idx) => {
     const isActive = state.activeTab === m.id;
     const dotColor = (m.id === 'seo' || m.id === 'dashboard') && fixN ? 'bg-crimson' : m.id === 'ssiro_smart' && state.ssiroSmart?.running ? 'bg-emeraldpro' : 'bg-transparent';
+    if (arr) return `
+      <div data-ssl-id="${m.id}" class="ssl-nav-item w-full flex items-center gap-2 px-2 py-1.5 rounded-xl">
+        <span class="ssl-grip" data-ssl-grip>⠿</span>
+        <i data-lucide="${m.icon}" class="w-4 h-4 shrink-0 text-muted"></i>
+        <div class="truncate flex-1 min-w-0"><div class="text-xs leading-tight truncate text-ink">${m.label}</div></div>
+        <button type="button" class="ssl-mv" data-ssl-move="-1" ${idx === 0 ? 'disabled' : ''} aria-label="Up">↑</button>
+        <button type="button" class="ssl-mv" data-ssl-move="1" ${idx === navMods.length - 1 ? 'disabled' : ''} aria-label="Down">↓</button>
+      </div>`;
     return `
       <button data-nav-id="${m.id}" class="nav-item ${isActive ? 'active' : 'text-muted hover:bg-stone-100 hover:text-ink'} w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left">
         <div class="flex items-center gap-2.5 min-w-0">
@@ -1979,8 +1997,19 @@ function renderSidebarNav() {
       </button>
     `;
   }).join('');
-  document.getElementById('desktopNavList').innerHTML = html;
-  document.getElementById('mobileNavList').innerHTML = html;
+  const hi8 = !(window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
+  const navTools = `<div class="ssl-nav-tools">
+      <button type="button" class="ssl-btn ssl-btn-xs" data-ssl-toggle="nav">${arr ? '✓ ' + (hi8 ? 'हो गया' : 'Done') : '⇅ ' + (hi8 ? 'क्रम बदलें' : 'Reorder')}</button>
+      ${arr && L8.isCustom('nav') ? `<button type="button" class="ssl-btn ssl-btn-xs ssl-btn-soft" data-ssl-reset="nav">↺ ${hi8 ? 'पहले जैसा' : 'Reset'}</button>` : ''}
+    </div>${arr ? `<div class="ssl-hint px-1 pb-1">${hi8 ? 'खींचकर या ↑ ↓ से जगह बदलें' : 'Drag or use ↑ ↓'}</div>` : ''}`;
+  ['desktopNavList', 'mobileNavList'].forEach(idN => {
+    const el = document.getElementById(idN);
+    if (!el) return;
+    el.innerHTML = `${navTools}<div class="ssl-group ssl-compact${arr ? ' ssl-arranging' : ''}" data-ssl-group="nav">${html}</div>`;
+    if (L8) L8.bind(el);
+  });
+  if (L8) L8._after.nav = () => renderSidebarNav();
+  const sqB = document.getElementById('squadCountBadge'); if (sqB) sqB.textContent = `${AGENT_MODULES.length} Active`;
 
   document.querySelectorAll('[data-nav-id]').forEach(btn => {
     btn.addEventListener('click', () => {

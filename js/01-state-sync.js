@@ -43,6 +43,7 @@ const REVENUE_RPM_PRESETS = {
 const AGENT_MODULES = [
   { id: 'dashboard', label: 'Command Home', sub: 'Overview', icon: 'layout-grid', status: 'Live', hindi: 'यहाँ आपके पूरे चैनल की हेल्थ, कमज़ोर वीडियो के फ़िक्स, लाइव स्ट्रीम कट्स और 24/7 एजेंट की रिपोर्ट एक साथ दिखती है।' },
   { id: 'impact', label: 'Impact & Fixed', sub: 'CTR, ROI & Wait Log', icon: 'trending-up', status: 'ROI', hindi: 'यहाँ उन सभी वीडियो का स्थायी रिकॉर्ड दिखता है जिन पर सॉफ्टवेयर ने काम किया है — 14-दिन का वेट पीरियड, पहले vs बाद का CTR, व्यूज़ और परफॉर्मेंस स्कोर।' },
+  { id: 'revenue', label: 'Revenue & Growth', sub: 'कमाई का पूरा हिसाब', icon: 'indian-rupee', status: 'New', hindi: 'चैनल की असली कमाई (YouTube से): RPM, CPM, हर वीडियो की कमाई और स्थिति, Live/Long/Shorts का हिसाब, आगे की कमाई का अनुमान, कौन से टॉपिक ज़्यादा पैसा देते हैं और कमाई बढ़ाने के ठोस कदम।' },
   { id: 'full_audit', label: 'Channel Full Audit', sub: 'Analytics, Brain & Plan', icon: 'clipboard-check', status: 'Live', hindi: 'यहाँ YouTube का असली एनालिटिक्स डेटा, चैनल का प्रारूप/स्किल मेमोरी, सभी एजेंट्स की रिपोर्ट और आगे बढ़ने का डेली प्लान मिलता है।' },
   { id: 'doctor', label: 'Channel Doctor', sub: 'Retention X-Ray', icon: 'stethoscope', status: 'Active', hindi: 'हर वीडियो का Health Score, Retention Drop-off और Views Velocity देखकर बताता है कि वीडियो क्यों नहीं चल रहा।' },
   { id: 'seo', label: 'SEO Surgeon', sub: 'Title, Desc, Tags', icon: 'wand-2', status: '3 Ready', hindi: 'कमज़ोर टाइटल, डिस्क्रिप्शन, टैग्स, हैशटैग और चैप्टर्स को Before vs After दिखाकर 1-क्लिक में YouTube पर ठीक करता है।' },
@@ -296,6 +297,7 @@ let state = {
   fullAuditReport: null,
   seoToggles: { beforeDesc: false, beforeTags: false, afterDesc: false, afterTags: false },
   channelDescKit: { socialLinks: '', otherChannels: '', disclaimer: '' },
+  uiLayout: {}, // your own order of Agent Squad tabs (nav) and Command Home sections (dash)
   channelKits: {}, // per channel: { socialLinks, otherChannels, disclaimer, confirmed } — each channel only its own links
   seoPushSuccess: null,
   radarQuery: '',
@@ -812,6 +814,7 @@ function applySavedStateObj(saved) {
   if (Array.isArray(saved.planner)) state.planner = saved.planner.slice(0, 300);
   if (saved.uploadPilot && typeof saved.uploadPilot === 'object') state.uploadPilot = saved.uploadPilot;
   if (saved.channelKits && typeof saved.channelKits === 'object') state.channelKits = saved.channelKits;
+  if (saved.uiLayout && typeof saved.uiLayout === 'object') state.uiLayout = saved.uiLayout;
   if (Array.isArray(saved.ideaBank)) state.ideaBank = saved.ideaBank.slice(0, 300);
   if (Array.isArray(saved.compVideos)) state.compVideos = saved.compVideos.slice(0, 60);
   if (saved.compScannedAt) state.compScannedAt = saved.compScannedAt;
@@ -984,7 +987,7 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
 }
 
 // ===== CLOUD SYNC (Google Drive appDataFolder): same Google account → same data on phone & PC. Keys/tokens never synced. =====
-const SYNC_KEYS = ['evidence', 'evidenceScanned', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'channelKits', 'posterHistory', 'thumbConceptLog'];
+const SYNC_KEYS = ['evidence', 'evidenceScanned', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'channelKits', 'posterHistory', 'thumbConceptLog', 'uiLayout'];
 const SYNC_FILE = 'ssiro_sync.json', SYNC_META_KEY = 'ssiro_sync_meta';
 // One short, human message per problem; the same message is logged at most once per 30 min (no red spam on the dashboard)
 function syncLog(prefix, e) {
@@ -1471,6 +1474,7 @@ function saveState() {
     posterHistory: state.posterHistory || [],
     uploadPilot: state.uploadPilot || null,
     channelKits: state.channelKits || {},
+    uiLayout: state.uiLayout || {},
     thumbConceptLog: (state.thumbConceptLog || []).slice(-150),
     ideaBank: state.ideaBank || [],
     compVideos: (state.compVideos || []).slice(0, 60),

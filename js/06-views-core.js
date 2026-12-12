@@ -1,6 +1,19 @@
 // ============================================================================
 // VIEW 1: COMMAND HOME (DAYLIGHT BENTO DASHBOARD)
 // ============================================================================
+// Command Home sections you can reorder (⇅ सेक्शन का क्रम). Ids match the <!--ssl:id--> markers below.
+const DASH_SECTION_TITLES = {
+  channel: { hi: 'चैनल की जानकारी', en: 'Channel info' },
+  google: { hi: 'Google सेवाएँ', en: 'Google services' },
+  picker: { hi: 'वीडियो चुनें', en: 'Video picker' },
+  channels: { hi: 'जुड़े हुए चैनल', en: 'Connected channels' },
+  metrics: { hi: 'मुख्य आँकड़े', en: 'Key numbers' },
+  revenue: { hi: 'कमाई (झलक)', en: 'Earnings snapshot' },
+  main: { hi: 'चुना वीडियो + रिटेंशन', en: 'Selected video + retention' },
+  recent: { hi: 'हाल के वीडियो', en: 'Recent videos' },
+  viral: { hi: 'वायरल वीडियो', en: 'Viral videos' },
+  fixq: { hi: 'फ़िक्स वाले वीडियो', en: 'Videos needing fix' }
+};
 function renderDashboardView() {
   const v = getSelectedVideo();
   if (!v) {
@@ -67,8 +80,8 @@ function renderDashboardView() {
   const countShorts = state.videos.filter(x => x.type === 'Short').length;
   const countLive = state.videos.filter(x => x.type === 'Live' || x.type === 'Live Stream').length;
 
-  return `
-    <!-- 1. CHANNEL INFO BAR (~72px) -->
+  const dashHtml = `
+    <!--ssl:channel--><!-- 1. CHANNEL INFO BAR (~72px) -->
     <div class="bento-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
       <div class="flex items-center gap-3 min-w-0">
         ${(() => {
@@ -103,7 +116,7 @@ function renderDashboardView() {
       </div>
     </div>
 
-    <!-- 2. GOOGLE ECOSYSTEM BAR (~40px) -->
+    <!--ssl:google--><!-- 2. GOOGLE ECOSYSTEM BAR (~40px) -->
     ${(() => {
       const gs = state.googleServices || {};
       const isLive = Boolean(state.oauth.connected && state.oauth.accessToken);
@@ -120,12 +133,12 @@ function renderDashboardView() {
       </div>`;
     })()}
 
-    <!-- 3. QUERY / VIDEO SELECTOR BAR (~48px) -->
+    <!--ssl:picker--><!-- 3. QUERY / VIDEO SELECTOR BAR (~48px) -->
     <select id="dashVideoPicker" aria-label="Pick a video" class="w-full text-[13px] font-medium bg-white border border-warmborder rounded-xl px-3 py-2 truncate focus:outline-none focus:border-ink">
       ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
     </select>
 
-    ${state.savedChannels.length >= 2 ? `
+    <!--ssl:channels-->${state.savedChannels.length >= 2 ? `
       <div class="bento-card p-3.5 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-xs sm:text-sm font-bold text-ink">Connected Channels (${state.savedChannels.length}/${MAX_CONNECTED_CHANNELS})</h2>
@@ -169,7 +182,7 @@ function renderDashboardView() {
       </div>
     ` : ''}
 
-    <!-- 4. METRICS ROW (~88px) -->
+    <!--ssl:metrics--><!-- 4. METRICS ROW (~88px) -->
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
       <div class="bento-card px-4 py-3">
         <div class="text-[11px] font-medium text-muted">Channel Avg CTR</div>
@@ -203,7 +216,9 @@ function renderDashboardView() {
       </button>
     </div>
 
-    <!-- 5. MAIN 2-COLUMN CONTENT ROW (LATEST VIDEO + RETENTION WITH FULL WIDTH) -->
+    <!--ssl:revenue-->${typeof revenueSnapshotCardHtml === 'function' ? revenueSnapshotCardHtml() : ''}
+
+    <!--ssl:main--><!-- 5. MAIN 2-COLUMN CONTENT ROW (LATEST VIDEO + RETENTION WITH FULL WIDTH) -->
     <div class="dash-main-2col">
       <!-- LEFT: LATEST VIDEO (16:9 480x270 THUMBNAIL + RESCUE CONTROLS) -->
       <div class="bento-card p-3.5 sm:p-4 flex flex-col justify-between gap-3 min-w-0">
@@ -337,7 +352,7 @@ function renderDashboardView() {
       for (let i = 0; i < Math.min(3, fixQueue.length); i++) fixSlice.push(fixQueue[(fixIdx + i) % fixQueue.length]);
 
       return `
-        <!-- 1. MOVING CHANNEL VIDEOS FEED (RIGHT BELOW BALANCED BENTO, NO DUPLICATE POSTER) -->
+        <!--ssl:recent--><!-- 1. MOVING CHANNEL VIDEOS FEED (RIGHT BELOW BALANCED BENTO, NO DUPLICATE POSTER) -->
         <div id="dashMovingVideos" class="bento-card p-3.5 sm:p-4 space-y-3">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
@@ -370,7 +385,7 @@ function renderDashboardView() {
           </div>
         </div>
 
-        <!-- 1B. VIRAL VIDEOS COLLAPSIBLE BANNER -->
+        <!--ssl:viral--><!-- 1B. VIRAL VIDEOS COLLAPSIBLE BANNER -->
         ${(() => {
           const avgV = Math.max(200, Math.round(state.videos.reduce((s, x) => s + (Number(x.views) || 0), 0) / Math.max(1, state.videos.length)));
           const viralList = state.videos.filter(x => x.health?.code === 'growing' || (Number(x.views) || 0) >= avgV * 1.5 || x.isViral)
@@ -403,7 +418,7 @@ function renderDashboardView() {
           `;
         })()}
 
-        <!-- 2. VIDEOS NEEDING FIX (COMPACT CARDS + CATEGORY FILTERS + SCORE BARS) -->
+        <!--ssl:fixq--><!-- 2. VIDEOS NEEDING FIX (COMPACT CARDS + CATEGORY FILTERS + SCORE BARS) -->
         ${(() => {
           const fixOpen = state.dashFixOpen !== false;
           const activeFilter = state.dashFixFilter || 'all';
@@ -516,6 +531,7 @@ function renderDashboardView() {
       `;
     })()}
   `;
+  return window.SSIRO_Layout ? SSIRO_Layout.arrangeHtml('dash', dashHtml, DASH_SECTION_TITLES) : dashHtml;
 }
 
 function openAutoFixQueueModal() {

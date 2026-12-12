@@ -78,6 +78,7 @@ function renderAll() {
   const views = {
     dashboard: renderDashboardView,
     impact: renderImpactView,
+    revenue: typeof renderRevenueView === 'function' ? renderRevenueView : renderDashboardView,
     full_audit: renderFullAuditView,
     doctor: renderDoctorView,
     seo: renderSeoView,
@@ -98,6 +99,8 @@ function renderAll() {
   document.querySelectorAll('input, textarea').forEach(el => el.setAttribute('autocomplete', 'off'));
   if (window.lucide) lucide.createIcons();
   bindViewEvents();
+  try { if (window.SSIRO_Layout) SSIRO_Layout.bind(main); } catch (e) {}
+  try { if (state.activeTab === 'revenue' && typeof bindRevenueView === 'function') bindRevenueView(main); } catch (e) { console.warn('revenue view', e); }
   upgradeNativeSelectsToPremium(main);
   closeSsiroSelectPortal();
   main.querySelectorAll('.clean-open-btn').forEach(b => b.addEventListener('click', () => openCleanConfirm(b.getAttribute('data-clean-scope'))));
@@ -3905,7 +3908,7 @@ function renderDesktopStatusBar() {
 function openQuickJumpModal() {
   openModal('Quick Jump (Ctrl+K)', `
     <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-      ${AGENT_MODULES.map(m => `
+      ${(typeof orderedAgentModules === 'function' ? orderedAgentModules() : AGENT_MODULES).map(m => `
         <button type="button" data-qjump="${m.id}" class="qjump-btn p-2.5 rounded-xl border border-warmborder bg-[#F7F6F2] hover:border-crimson text-left transition">
           <div class="text-xs font-bold text-ink truncate">${escapeHtml(m.label)}</div>
           <div class="text-[10px] text-muted truncate">${escapeHtml(m.sub)}</div>
