@@ -1357,3 +1357,11 @@ body.dark-mode .mgr-live { color: #F4F4F5; background: rgba(230, 57, 70, .14); }
   /* Sheets (modals) use the full phone width */
   #modalBox { border-radius: 20px !important; }
 }
+.mgr-ta { height: auto; min-height: 52px; padding: 7px 10px; resize: vertical; line-height: 1.45; }
+/* conversation on: the mic turns into a stop button with a live ring */
+.mgr-mic.is-session { background: #18181B; box-shadow: 0 0 0 4px rgba(230, 57, 70, .35); }
+.ssiro-mgr.mgr-session.mgr-listening .mgr-mic { animation: mgrBreath 1.2s ease-in-out infinite; }
+.mgr-mic.is-session::after { content: ''; position: absolute; width: 14px; height: 14px; border-radius: 3px; background: #E63946; }
+.mgr-mic.is-session > * { display: none; }
+.mgr-mic { position: relative; }
+body.dark-mode .mgr-mic.is-session { background: #F4F4F5 !important; }

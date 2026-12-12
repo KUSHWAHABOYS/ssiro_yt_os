@@ -128,7 +128,7 @@ async function ssiroChatSend(text, { pref = 'auto', speak = false, retryOf = -1,
   try {
     if (!navigator.onLine) throw Object.assign(new Error('offline'), { offline: true });
     res = await runMasterAI({
-      taskType: agent.task, preferredProvider: pref, history, manual: true,
+      taskType: agent.task, preferredProvider: pref, history, manual: true, ...(voice ? { maxTokens: 420, temperature: 0.8 } : {}),
       systemPrompt: (window.SSIRO_MANAGER && SSIRO_MANAGER.systemPrompt && (() => { try { return SSIRO_MANAGER.systemPrompt({ agent, voice, channelSummary }); } catch (e) { return ''; } })()) || `You are ${agent.role} inside SSIRO YT OS (a Hindi history YouTuber's studio: channels on Indian history, archaeology, inscriptions, debates). Live screen: [${typeof getLiveScreenStateSummary === 'function' ? getLiveScreenStateSummary() : ''}]. Context: ${channelSummary}. Reply in clear, natural Hindi (Devanagari; English terms where natural) unless the user writes in English. Be specific and practical, short paragraphs or short numbered points, no ### or *** clutter. If something is a guess, say so.`,
       userPrompt: txt,
       progressLabel: { hi: 'चैट: जवाब बना रहा है', en: 'Chat: writing the answer' }

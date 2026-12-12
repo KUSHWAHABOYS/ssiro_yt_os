@@ -7,8 +7,8 @@
    - Floating button and the panel can both be dragged anywhere; positions are remembered (phone and PC) */
 (() => {
   const LS_POS = 'ssiro_mgr_pos', LS_FAB = 'ssiro_fab_pos', LS_KB = 'ssiro_mgr_kb';
-  const DEF = { name: '', wakeAlt: '', voiceURI: '', rate: 1, pitch: 1, speak: 'voice', handsFree: false, wake: false, notes: [] };
-  const M = { mode: 'idle', rec: null, wakeRec: null, wakeTimer: null, wakeFails: 0, silentTurns: 0, utterQ: 0, setOpen: false };
+  const DEF = { name: '', wakeAlt: '', voiceURI: '', rate: 1, pitch: 1, speak: 'voice', wake: false, say: '', notes: [] };
+  const M = { mode: 'idle', rec: null, wakeRec: null, wakeTimer: null, wakeFails: 0, utterQ: 0, session: false, buf: '', cur: '', gapT: null, restarts: 0, lock: null, setOpen: false };
   const $ = (id) => document.getElementById(id);
   const en = () => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
   const T = (hi, e) => en() ? e : hi;
@@ -158,7 +158,7 @@
       k.brief ? `TODAY'S YOUTUBE BRIEF (${k.web ? 'from web search' : 'general tips, not web news'}, ${k.briefAt ? new Date(k.briefAt).toLocaleDateString('en-IN') : ''}):\n${k.brief}` : `TODAY'S YOUTUBE BRIEF: not fetched yet${k.web === false ? '' : ''}. If asked for latest YouTube news, say the daily update has not run and suggest Refresh in Settings.`,
       c.notes.length ? `THINGS ${user.toUpperCase()} ASKED YOU TO REMEMBER:\n${c.notes.map(x => '• ' + x.t).join('\n')}` : '',
       voice
-        ? `This is a VOICE conversation: reply in natural spoken Hindi (Devanagari, English words only where natural), 2 to 4 short sentences, no lists, no symbols, no markdown, numbers written simply. Ask one short follow-up only if needed.`
+        ? `This is a LIVE VOICE conversation, like a phone call with a smart, warm colleague. Reply in natural spoken Hindi (Devanagari), lively and friendly, a light touch of humour when it fits, address ${user} naturally. Keep it to 1 to 3 short sentences, answer first, then at most one short question back to keep the talk going. No lists, no symbols, no markdown, no emojis, numbers written simply. Write names the way they are spoken, in Devanagari: SSIRO = सिरो, Sanaatan Samiksha = सनातन समीक्षा, Decoding Indology = डिकोडिंग इंडोलॉजी, your own name as ${me}. Never write words in ALL CAPS.`
         : `Reply in clear, natural Hindi (Devanagari; English terms where natural) unless the user writes in English. Short paragraphs or short numbered points, no ### or ***. If something is a guess, say so.`
     ].filter(Boolean).join('\n\n');
   }
@@ -177,8 +177,30 @@
     const vs = allVoices(), want = cfg().voiceURI;
     return (want && vs.find(v => v.voiceURI === want)) || vs.slice().sort((a, b) => rankVoice(b) - rankVoice(a))[0] || null;
   }
+  // Say names like a person, not letter by letter (S-S-I-R-O). Your own list in Settings > Pronunciation wins.
+  const SAY = [
+    [/decoding\s+indology/gi, 'डिकोडिंग इंडोलॉजी'], [/sana+tana?\s+sam[ie]ek?sha/gi, 'सनातन समीक्षा'],
+    [/kushwaha\s+boys(\s+team)?/gi, (m, t) => 'कुशवाहा बॉयज़' + (t ? ' टीम' : '')],
+    [/\bSSIRO\b/gi, 'सिरो'], [/\bdecoding\b/gi, 'डिकोडिंग'], [/\bindology\b/gi, 'इंडोलॉजी'], [/\bsana+tana?\b/gi, 'सनातन'], [/\bindia\b/gi, 'इंडिया'], [/\bsamiksha\b/gi, 'समीक्षा'],
+    [/\bYT\b/g, 'यूट्यूब'], [/\byou\s?tube\b/gi, 'यूट्यूब'], [/\bOS\b/g, 'ओ एस'], [/\bOAuth\b/gi, 'ओ-ऑथ'], [/\bPWA\b/g, 'ऐप'],
+    [/\bshorts\b/gi, 'शॉर्ट्स'], [/\bautopilot\b/gi, 'ऑटोपायलट'], [/\bthumbnails?\b/gi, 'थंबनेल'], [/\blive\b/gi, 'लाइव'],
+    [/\bGemini\b/gi, 'जेमिनाई'], [/\bGroq\b/gi, 'ग्रोक'], [/\bNVIDIA\b/gi, 'एनवीडिया'], [/\bChatGPT\b/gi, 'चैट जी पी टी'],
+    [/\bvs\.?\b/gi, 'बनाम'], [/(\d)\s?%/g, '$1 प्रतिशत'], [/₹\s?(\d)/g, '$1 रुपये ']
+  ];
+  const ACRONYM = new Set(['SEO', 'CTR', 'RPM', 'CPM', 'API', 'PC', 'AI', 'URL', 'PDF', 'PPT', 'FAQ', 'IST', 'USA', 'UK', 'ID', 'OTP', 'GPS', 'BCE', 'CE', 'ASI', 'UNESCO', 'NCERT', 'UPSC', 'ROI', 'KPI', 'FFMPEG', 'HD', 'TV']);
+  function userSay() {
+    return String(cfg().say || '').split(/\n+/).map(l => l.split(/\s*=\s*/)).filter(x => x.length === 2 && x[0].trim() && x[1].trim())
+      .map(([w, say]) => [new RegExp('(^|[^\\p{L}\\p{M}])' + w.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=$|[^\\p{L}\\p{M}])', 'giu'), (m, pre) => pre + say.trim()]);
+  }
+  function sayFix(t) {
+    let x = String(t || '');
+    userSay().forEach(([re, f]) => { x = x.replace(re, f); });
+    SAY.forEach(([re, f]) => { x = x.replace(re, f); });
+    // any other ALL-CAPS word (DECODING, SANATAN…) is read as a word, not spelled out
+    return x.replace(/\b[A-Z][A-Z]{3,}\b/g, w => ACRONYM.has(w) ? w : w.toLowerCase());
+  }
   function speechText(t) {
-    return String(t || '')
+    return sayFix(String(t || ''))
       .replace(/```[\s\S]*?```/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/[*#_`>|~\[\]{}]/g, ' ')
       .replace(/^\s*[-•]\s*/gm, '').replace(/^\s*\d+[.)]\s*/gm, '')
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
@@ -214,42 +236,82 @@
     next();
   }
 
-  /* ---------------- listening ---------------- */
-  function stopListening() { try { M.rec && M.rec.abort(); } catch (e) {} M.rec = null; if (M.mode === 'listening') setMode('idle'); live(''); }
-  function listen() {
-    const R = SR();
-    if (!R) { toast(T('बोलकर पूछना Chrome या Edge में चलता है', 'Voice needs Chrome or Edge'), 'error'); return; }
-    if (CHAT.busy) return;
-    stopSpeaking(); stopListening(); pauseWake();
-    const rec = new R();
-    rec.lang = 'hi-IN'; rec.interimResults = true; rec.maxAlternatives = 1; rec.continuous = false;
-    let finalText = '', got = false;
+  /* ---------------- conversation: one tap, it keeps talking until you say "चलो ठीक है" ---------------- */
+  const IS_ANDROID = /Android/i.test(navigator.userAgent || '');
+  const GAP_MS = 1400; // this much quiet after you speak = your turn is over (a little longer after "और", "कि", "तो")
+  function isClose(t) {
+    const x = norm(t);
+    if (!x || x.split(' ').length > 7) return false;
+    return /(^|\s)(चलो\s+ठीक\s+है|ठीक\s+है\s+बस|अब\s+बस|बस\s+करो|बस\s+करते\s+हैं|काम\s+बंद\s+(करो|करते|कर\s+दो|करें|कर\s+लो)|बंद\s+(करो|कर\s+दो|हो\s+जाओ)|रुक\s+जाओ|शट\s*डाउन|shut\s*down|अलविदा|गुड\s*नाइट|good\s*night|फिर\s+मिलते\s+हैं)(\s|$)/.test(x)
+      || /^(बस|stop|bye|बाय|बाय\s+बाय|ok\s+bye|ओके\s+बाय)$/.test(x);
+  }
+  async function wakeLockOn() { try { if (!M.lock && navigator.wakeLock) M.lock = await navigator.wakeLock.request('screen'); } catch (e) {} }
+  function wakeLockOff() { try { M.lock && M.lock.release(); } catch (e) {} M.lock = null; }
+  function paintMic() {
+    const mic = $('floatMicBtn'), p = panel();
+    mic && mic.classList.toggle('is-session', M.session);
+    p && p.classList.toggle('mgr-session', M.session);
+    mic && mic.setAttribute('aria-label', M.session ? 'End conversation' : 'Talk');
+  }
+  function killRec() { clearTimeout(M.gapT); const r = M.rec; M.rec = null; try { r && r.abort(); } catch (e) {} }
+  function stopListening() { killRec(); M.buf = ''; M.cur = ''; live(''); if (M.mode === 'listening') setMode('idle'); }
+  function startSession(greet) {
+    if (!SR()) { toast(T('बोलकर बात करना Chrome या Edge में चलता है', 'Voice needs Chrome or Edge'), 'error'); return; }
+    pauseWake(); stopSpeaking();
+    M.session = true; M.buf = ''; M.cur = ''; M.restarts = 0;
+    wakeLockOn(); paintMic();
+    badge(T('बातचीत चालू · बंद करने के लिए "चलो ठीक है" बोलें', 'Talking · say "ok bye" to end'));
+    if (greet) speak(greet, hear); else hear();
+  }
+  function endSession(bye) {
+    const was = M.session;
+    M.session = false; stopListening(); wakeLockOff(); paintMic();
+    if (bye && was) speak(bye, () => { badge(T('बातचीत बंद', 'Conversation ended')); resumeWake(2500); });
+    else { stopSpeaking(); setMode('idle'); badge(T('बातचीत बंद', 'Conversation ended')); resumeWake(2500); }
+  }
+  // Listens again and again; the browser stops a mic every few seconds, so it quietly restarts while the conversation is on
+  function hear() {
+    if (!M.session || M.rec || CHAT.busy || M.mode === 'speaking' || M.mode === 'thinking') return;
+    if (document.hidden) { endSession(); return; }
+    const R = SR(); const rec = new R();
+    rec.lang = 'hi-IN'; rec.interimResults = true; rec.maxAlternatives = 1; rec.continuous = !IS_ANDROID;
     rec.onresult = (ev) => {
-      let interim = '';
-      for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        const r = ev.results[i];
-        if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
-      }
-      got = true;
-      live((finalText + ' ' + interim).trim());
+      let t = '';
+      for (let i = 0; i < ev.results.length; i++) t += ev.results[i][0].transcript + ' ';
+      M.cur = t.replace(/\s+/g, ' ').trim();
+      const all = (M.buf + ' ' + M.cur).trim();
+      live(all);
+      clearTimeout(M.gapT);
+      if (all) M.gapT = setTimeout(turnDone, /(\s|^)(और|कि|तो|लेकिन|मतलब|जैसे|यानी|and|so)$/i.test(all) ? GAP_MS + 900 : GAP_MS);
     };
     rec.onerror = (e) => {
-      if (e && (e.error === 'not-allowed' || e.error === 'service-not-allowed')) toast(T('माइक की इजाज़त नहीं मिली: ब्राउज़र सेटिंग में माइक चालू करें', 'Microphone blocked: allow it in browser settings'), 'error');
+      if (e && (e.error === 'not-allowed' || e.error === 'service-not-allowed')) { toast(T('माइक की इजाज़त नहीं मिली: ब्राउज़र सेटिंग में माइक चालू करें', 'Microphone blocked: allow it in browser settings'), 'error'); endSession(); }
     };
     rec.onend = () => {
       if (M.rec !== rec) return;
-      M.rec = null; live('');
-      const said = finalText.trim();
-      if (said) { M.silentTurns = 0; setMode('idle'); ask(said, { voice: true }); return; }
-      setMode('idle');
-      if (cfg().handsFree && isOpen() && ++M.silentTurns < 2) { setTimeout(() => { if (isOpen() && M.mode === 'idle' && !CHAT.busy) listen(); }, 400); return; }
-      M.silentTurns = 0;
-      if (!got) badge(T('कुछ सुनाई नहीं दिया, माइक दबाकर फिर बोलें', 'Heard nothing. Tap the mic and speak'));
-      resumeWake();
+      M.rec = null;
+      M.buf = (M.buf + ' ' + M.cur).replace(/\s+/g, ' ').trim(); M.cur = '';
+      if (!M.session) return;
+      // keep the mic open through silence; back off a little if the browser keeps refusing
+      setTimeout(hear, M.restarts++ > 20 ? 1200 : 120);
     };
     M.rec = rec;
-    try { rec.start(); setMode('listening'); } catch (e) { M.rec = null; setMode('idle'); }
+    try { rec.start(); setMode('listening'); } catch (e) { M.rec = null; setTimeout(hear, 600); }
   }
+  function turnDone() {
+    const said = (M.buf + ' ' + M.cur).replace(/\s+/g, ' ').trim();
+    M.buf = ''; M.cur = ''; killRec(); live('');
+    if (!said || !M.session) return;
+    M.restarts = 0;
+    if (isClose(said)) {
+      const user = (state.oauth && (state.oauth.userName || '').split(' ')[0]) || '';
+      endSession(T(`ठीक है${user ? ' ' + user : ''}, मिलते हैं। ज़रूरत हो तो बस बटन दबा दीजिए।`, 'Okay, talk soon. Tap the button when you need me.'));
+      return;
+    }
+    ask(said, { voice: true });
+  }
+  // old name kept for callers: one tap = start the conversation
+  function listen() { if (M.session) hear(); else startSession(); }
 
   /* "Call by name": listens in the background only while the app is open on screen */
   const norm = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -257,7 +319,7 @@
   function pauseWake() { clearTimeout(M.wakeTimer); const r = M.wakeRec; M.wakeRec = null; try { r && r.abort(); } catch (e) {} }
   function resumeWake(delay = 900) {
     clearTimeout(M.wakeTimer);
-    if (!cfg().wake || !SR() || document.hidden || M.rec || M.mode !== 'idle' || !wakeWords().length) return;
+    if (!cfg().wake || M.session || !SR() || document.hidden || M.rec || M.mode !== 'idle' || !wakeWords().length) return;
     if (document.documentElement.classList.contains('ssiro-auth-locked')) return;
     M.wakeTimer = setTimeout(startWake, delay);
   }
@@ -276,15 +338,15 @@
       let rest = h; words.forEach(w => { rest = rest.replace(w, ' '); });
       rest = rest.replace(/\b(hey|hi|ok|ओके|हे|अरे|सुनो|सुनिए)\b/g, ' ').replace(/\s+/g, ' ').trim();
       openPanel();
-      if (rest.split(' ').length >= 3) ask(rest, { voice: true });
-      else speak(T('जी, बोलिए', 'Yes, tell me'), () => listen());
+      if (rest.split(' ').length >= 3) { M.session = true; wakeLockOn(); paintMic(); ask(rest, { voice: true }); }
+      else startSession(T('जी, बोलिए', 'Yes, tell me'));
     };
     rec.onerror = (e) => { if (e && (e.error === 'not-allowed' || e.error === 'service-not-allowed')) { cfg().wake = false; save(); paintSettings(); toast(T('Call by name बंद: माइक की इजाज़त नहीं मिली', 'Call by name off: microphone blocked'), 'error'); } else M.wakeFails++; };
     rec.onend = () => { if (M.wakeRec === rec) { M.wakeRec = null; resumeWake(Math.min(15000, 900 + M.wakeFails * 2000)); } };
     M.wakeRec = rec;
     try { rec.start(); } catch (e) { M.wakeRec = null; }
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { pauseWake(); stopListening(); } else resumeWake(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { pauseWake(); if (M.session) endSession(); else stopListening(); } else resumeWake(); });
 
   /* ---------------- asking ---------------- */
   function pushLocal(text) {
@@ -317,12 +379,11 @@
     if (/^(?:तुम्हारा|आपका|तेरा)\s+नाम\s+क्या\s+है|^what(?:'s| is) your name/i.test(txt)) return mgrName() ? T(`मेरा नाम ${mgrName()} है।`, `My name is ${mgrName()}.`) : T('अभी मेरा कोई नाम नहीं है। बोलिए "तुम्हारा नाम … है" और मैं याद रख लूँगा।', 'I have no name yet. Say "your name is …" and I will remember it.');
     return '';
   }
-  const STOP_RE = /^(बस|बस\s*करो|रुको|बंद\s*करो|चुप|stop|ठीक\s*है\s*बस|बाय|bye)[\s।.!]*$/i;
 
   async function ask(text, { voice = false } = {}) {
     const txt = String(text || '').trim();
-    if (!txt || CHAT.busy) return;
-    if (voice && STOP_RE.test(txt)) { M.silentTurns = 0; badge(T('ठीक है', 'Okay')); speak(T('ठीक है', 'Okay')); resumeWake(2500); return; }
+    if (!txt || CHAT.busy) { if (M.session) setTimeout(hear, 800); return; }
+    if (voice && isClose(txt)) { endSession(T('ठीक है, मिलते हैं।', 'Okay, bye.')); return; }
     const local = localCommand(txt);
     if (local) {
       state.chatMessages = Array.isArray(state.chatMessages) ? state.chatMessages : [];
@@ -336,16 +397,17 @@
     await ssiroChatSend(txt, { voice });
     const last = (state.chatMessages || []).slice(-1)[0];
     setMode('idle');
-    if (!last || state.chatMessages.length === prev || last.role !== 'assistant') { resumeWake(); return; }
-    if (last.error) { badge(T('जवाब नहीं मिला', 'No answer')); if (voice) speak(last.text); resumeWake(); return; }
+    if (!last || state.chatMessages.length === prev || last.role !== 'assistant') { if (M.session) hear(); else resumeWake(); return; }
+    if (last.error) { badge(T('जवाब नहीं मिला', 'No answer')); if (voice) speak(T('माफ़ कीजिए, अभी जवाब नहीं मिल पाया। फिर से बोलिए।', 'Sorry, no answer right now. Please say it again.'), () => { if (M.session) hear(); }); else resumeWake(); return; }
     badge(T(`${shownName()} · ${last.ai || 'AI'}`, `${shownName()} · ${last.ai || 'AI'}`));
     afterAnswer(last.text, voice);
   }
   function afterAnswer(text, voice) {
     const how = cfg().speak;
     const talk = how === 'always' || (how === 'voice' && voice);
-    if (!talk) { resumeWake(); return; }
-    speak(text, () => { if (cfg().handsFree && isOpen() && voice) setTimeout(() => { if (M.mode === 'idle' && !CHAT.busy) listen(); }, 250); else resumeWake(); });
+    const then = () => { if (M.session) setTimeout(hear, 150); else resumeWake(); };
+    if (!talk && !M.session) { resumeWake(); return; }
+    speak(text, then);
   }
 
   /* ---------------- panel UI ---------------- */
@@ -367,7 +429,6 @@
     const a = $('mgrAvatar'); if (a) a.textContent = (mgrName() || 'S').trim().charAt(0).toUpperCase();
     const t = $('mgrName'); if (t) t.textContent = nm;
     const fab = $('floatingChatFab'); if (fab) { fab.setAttribute('aria-label', nm); fab.title = nm; }
-    const hb = $('mgrHandsBtn'); if (hb) hb.classList.toggle('is-on', Boolean(cfg().handsFree));
     const inp = $('floatChatInput'); if (inp) inp.placeholder = T(`${nm} से पूछें या माइक दबाएँ`, `Ask ${nm} or tap the mic`);
   }
 
@@ -394,9 +455,10 @@
           <option value="voice" ${c.speak === 'voice' ? 'selected' : ''}>When I speak</option>
           <option value="always" ${c.speak === 'always' ? 'selected' : ''}>Always</option>
           <option value="off" ${c.speak === 'off' ? 'selected' : ''}>Off</option></select></div>
-      <div class="mgr-set-row"><div class="mgr-set-l">Hands-free</div><div class="flex-1"></div>${sw('mgrHandsSw', c.handsFree)}</div>
       <div class="mgr-set-row"><div class="mgr-set-l">Call by name</div><div class="flex-1"></div>${sw('mgrWakeSw', c.wake)}</div>
       ${c.wake ? `<div class="mgr-set-row"><div class="mgr-set-l">Name as heard</div><input id="mgrWakeAlt" maxlength="24" value="${esc(c.wakeAlt)}" placeholder="जैसे: सारथी" class="mgr-in flex-1 min-w-0"></div>` : ''}
+      <div class="mgr-set-row items-start"><div class="mgr-set-l pt-1">Pronunciation</div>
+        <textarea id="mgrSayIn" rows="2" placeholder="SSIRO = सिरो" class="mgr-in mgr-ta flex-1 min-w-0">${esc(c.say)}</textarea></div>
       <div class="mgr-set-row"><div class="mgr-set-l">Knowledge</div>
         <div class="flex-1 min-w-0 text-[11px] text-muted truncate">${esc(kbWhen)}${k.brief ? (k.web ? ' · Web news' : ' · Tips only') : ''}</div><button id="mgrKbRefresh" class="mgr-chip-btn">Refresh</button></div>
       <div class="mgr-set-row items-start"><div class="mgr-set-l pt-1">Memory</div>
@@ -406,10 +468,12 @@
         <button id="mgrSetDone" class="mgr-chip-btn mgr-chip-dark ml-auto">Done</button>
       </div>
       <details class="mgr-help"><summary>Help</summary><ul>
-        <li>माइक दबाएँ और हिंदी में बोलें, जवाब आवाज़ में आएगा।</li>
+        <li>माइक एक बार दबाएँ, फिर बस बात करते रहें।</li>
+        <li>"चलो ठीक है" या "काम बंद करो" बोलें, बातचीत बंद।</li>
+        <li>लाल माइक दोबारा दबाने से भी बंद होती है।</li>
         <li>"तुम्हारा नाम … है" बोलें, नाम बदल जाएगा।</li>
         <li>"याद रखो …" बोलें, बात हमेशा याद रहेगी।</li>
-        <li>Hands-free: जवाब के बाद अपने-आप फिर सुनेगा। "बस" बोलें तो रुकेगा।</li>
+        <li>Pronunciation में लिखें: शब्द = कैसे बोले।</li>
         <li>Call by name: ऐप खुला हो तो नाम पुकारें, पैनल खुल जाएगा।</li>
         <li>बटन को देर तक दबाएँ, सीधे बोलना शुरू।</li>
         <li>हर दिन चैनल डेटा और YouTube अपडेट (Gemini key से) ताज़ा होते हैं।</li>
@@ -446,7 +510,7 @@
   }
   function closePanel() {
     const p = panel(); if (!p) return;
-    stopListening(); stopSpeaking();
+    if (M.session) endSession(); else { stopListening(); stopSpeaking(); }
     p.classList.add('hidden'); p.classList.remove('flex');
     toggleSettings(false);
     resumeWake();
@@ -511,7 +575,7 @@
     dragify(fab, fab, {
       key: LS_FAB,
       onTap: () => { isOpen() ? closePanel() : openPanel(); },
-      onLong: () => { try { navigator.vibrate && navigator.vibrate(18); } catch (e) {} openPanel(); listen(); }
+      onLong: () => { try { navigator.vibrate && navigator.vibrate(18); } catch (e) {} openPanel(); startSession(); }
     });
     fab.addEventListener('contextmenu', (e) => e.preventDefault());
     fab.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); isOpen() ? closePanel() : openPanel(); } });
@@ -522,15 +586,10 @@
 
     $('closeFloatChatBtn')?.addEventListener('click', closePanel);
     $('mgrSetBtn')?.addEventListener('click', () => toggleSettings());
-    $('mgrHandsBtn')?.addEventListener('click', () => {
-      const c = cfg(); c.handsFree = !c.handsFree; save(); paintHead(); paintSettings();
-      toast(c.handsFree ? T('Hands-free चालू: बोलते रहिए, "बस" कहें तो रुकेगा', 'Hands-free on: keep talking, say "stop" to end') : T('Hands-free बंद', 'Hands-free off'));
-      if (c.handsFree && M.mode === 'idle') listen(); else if (!c.handsFree) stopListening();
-    });
     $('floatMicBtn')?.addEventListener('click', () => {
-      if (M.mode === 'listening') { try { M.rec && M.rec.stop(); } catch (e) {} return; }
+      if (M.session) { endSession(); return; } // backup stop button
       if (M.mode === 'speaking') { stopSpeaking(); resumeWake(); return; }
-      listen();
+      startSession();
     });
     const send = () => { const inp = $('floatChatInput'); const v = (inp?.value || '').trim(); if (!v) return; inp.value = ''; ask(v, { voice: false }); };
     $('floatSendBtn')?.addEventListener('click', send);
@@ -563,7 +622,6 @@
       if (t.id === 'mgrVoiceSel') { c.voiceURI = t.value; save(); speak(T('यह आवाज़ चुनी गई', 'Voice selected')); }
       else if (t.id === 'mgrRate') { c.rate = Number(t.value) || 1; save(); paintSettings(); }
       else if (t.id === 'mgrSpeakSel') { c.speak = t.value; save(); }
-      else if (t.id === 'mgrHandsSw') { c.handsFree = t.checked; save(); paintHead(); }
       else if (t.id === 'mgrWakeSw') {
         c.wake = t.checked; save(); paintSettings();
         if (c.wake) { if (!SR()) { c.wake = false; save(); paintSettings(); toast(T('इस ब्राउज़र में नहीं चलेगा, Chrome या Edge खोलें', 'Not supported here, use Chrome or Edge'), 'error'); return; } toast(T(`अब "${shownName()}" पुकारें, पैनल खुलेगा`, `Say "${shownName()}" to call me`)); resumeWake(300); } else pauseWake();
@@ -586,6 +644,6 @@
     }
   }
 
-  window.SSIRO_MANAGER = { systemPrompt, name: mgrName, shownName, ask, listen, speak, stopSpeaking, open: openPanel, close: closePanel, refresh: refreshKnowledge, knowledge: knowledgeNow };
+  window.SSIRO_MANAGER = { systemPrompt, sayFix, isClose, name: mgrName, shownName, ask, listen, startSession, endSession, speak, stopSpeaking, open: openPanel, close: closePanel, refresh: refreshKnowledge, knowledge: knowledgeNow };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
