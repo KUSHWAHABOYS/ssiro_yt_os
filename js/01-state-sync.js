@@ -816,6 +816,7 @@ function applySavedStateObj(saved) {
   if (saved.uploadPilot && typeof saved.uploadPilot === 'object') state.uploadPilot = saved.uploadPilot;
   if (saved.channelKits && typeof saved.channelKits === 'object') state.channelKits = saved.channelKits;
   if (saved.uiLayout && typeof saved.uiLayout === 'object') state.uiLayout = saved.uiLayout;
+  if (saved.manager && typeof saved.manager === 'object') state.manager = { ...saved.manager, notes: Array.isArray(saved.manager.notes) ? saved.manager.notes.slice(-40) : [] };
   if (Array.isArray(saved.ideaBank)) state.ideaBank = saved.ideaBank.slice(0, 300);
   if (Array.isArray(saved.compVideos)) state.compVideos = saved.compVideos.slice(0, 60);
   if (saved.compScannedAt) state.compScannedAt = saved.compScannedAt;
@@ -989,7 +990,7 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
 }
 
 // ===== CLOUD SYNC (Google Drive appDataFolder): same Google account → same data on phone & PC. Keys/tokens never synced. =====
-const SYNC_KEYS = ['evidence', 'evidenceScanned', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'channelKits', 'posterHistory', 'thumbConceptLog', 'uiLayout'];
+const SYNC_KEYS = ['evidence', 'evidenceScanned', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'channelKits', 'posterHistory', 'thumbConceptLog', 'uiLayout', 'manager'];
 const SYNC_FILE = 'ssiro_sync.json', SYNC_META_KEY = 'ssiro_sync_meta';
 // One short, human message per problem; the same message is logged at most once per 30 min (no red spam on the dashboard)
 function syncLog(prefix, e) {
@@ -1495,6 +1496,7 @@ function saveState() {
     uploadPilot: state.uploadPilot || null,
     channelKits: state.channelKits || {},
     uiLayout: state.uiLayout || {},
+    manager: state.manager || null,
     thumbConceptLog: (state.thumbConceptLog || []).slice(-150),
     ideaBank: state.ideaBank || [],
     compVideos: (state.compVideos || []).slice(0, 60),

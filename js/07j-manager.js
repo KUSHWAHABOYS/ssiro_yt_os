@@ -1,0 +1,591 @@
+/* ===== SSIRO Manager: your own named voice assistant, inside the floating AI button =====
+   - You give it a name; it calls itself by that name and replies by voice in Hindi
+   - Knows every SSIRO feature, every saved channel's numbers, the latest audit, planner and upload queue
+   - Knowledge refreshes once a day (channel data locally, YouTube news via Gemini web search when a Gemini key exists)
+   - Free: browser speech recognition (hi-IN) + the phone/PC's own voices; answers use your own AI Pool keys
+   - Hands-free talk, "Call by name" while the app is open, "याद रखो …" memory, rename by voice
+   - Floating button and the panel can both be dragged anywhere; positions are remembered (phone and PC) */
+(() => {
+  const LS_POS = 'ssiro_mgr_pos', LS_FAB = 'ssiro_fab_pos', LS_KB = 'ssiro_mgr_kb';
+  const DEF = { name: '', wakeAlt: '', voiceURI: '', rate: 1, pitch: 1, speak: 'voice', handsFree: false, wake: false, notes: [] };
+  const M = { mode: 'idle', rec: null, wakeRec: null, wakeTimer: null, wakeFails: 0, silentTurns: 0, utterQ: 0, setOpen: false };
+  const $ = (id) => document.getElementById(id);
+  const en = () => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
+  const T = (hi, e) => en() ? e : hi;
+  const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(s) : String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
+  const toast = (m, t = 'info') => { try { showToast(m, t); } catch (e) {} };
+  const today = () => new Date().toLocaleDateString('en-CA');
+  const SR = () => window.SpeechRecognition || window.webkitSpeechRecognition;
+  const hasTTS = () => 'speechSynthesis' in window;
+
+  function cfg() {
+    if (!state.manager || typeof state.manager !== 'object') state.manager = { ...DEF };
+    const c = state.manager;
+    Object.keys(DEF).forEach(k => { if (c[k] === undefined) c[k] = Array.isArray(DEF[k]) ? [] : DEF[k]; });
+    if (!Array.isArray(c.notes)) c.notes = [];
+    return c;
+  }
+  const mgrName = () => (cfg().name || '').trim();
+  const shownName = () => mgrName() || 'SSIRO Manager';
+  const save = () => { try { saveState(); } catch (e) {} };
+
+  /* ---------------- knowledge ---------------- */
+  const n = (x) => Number(x || 0).toLocaleString('en-IN');
+  const kbGet = () => { try { return JSON.parse(localStorage.getItem(LS_KB) || '{}') || {}; } catch (e) { return {}; } };
+  const kbSet = (o) => { try { localStorage.setItem(LS_KB, JSON.stringify(o)); } catch (e) {} };
+
+  function channelBlock(title, vids, active) {
+    if (!vids || !vids.length) return `• ${title}${active ? ' (active)' : ''}: no videos synced yet.`;
+    const sc = (v) => { try { return computeVideoPerformanceScore(v); } catch (e) { return 0; } };
+    const total = vids.reduce((a, v) => a + (Number(v.views) || 0), 0);
+    const kind = (re) => vids.filter(v => re.test(String(v.type || ''))).length;
+    const withCtr = vids.filter(v => Number(v.ctr) > 0), withRet = vids.filter(v => Number(v.avgRetention) > 0);
+    const avg = (arr, k) => arr.length ? (arr.reduce((a, v) => a + Number(v[k]), 0) / arr.length).toFixed(1) : '?';
+    const top = [...vids].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 3);
+    const weak = vids.map(v => ({ v, s: sc(v) })).sort((a, b) => a.s - b.s).slice(0, 5);
+    const recent = vids.filter(v => v.publishedAt).sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt)).slice(0, 3);
+    const fixed = vids.filter(v => v.applied).length;
+    return [
+      `• ${title}${active ? ' (active)' : ''}: ${vids.length} videos (Long ${kind(/long/i)}, Shorts ${kind(/short/i)}, Live ${kind(/live/i)}), total views ${n(total)}, avg views ${n(Math.round(total / vids.length))}, avg CTR ${avg(withCtr, 'ctr')}%, avg retention ${avg(withRet, 'avgRetention')}%, fixed by SSIRO ${fixed}.`,
+      `  Top: ${top.map(v => `"${String(v.title).slice(0, 70)}" (${n(v.views)})`).join('; ')}`,
+      `  Weakest: ${weak.map(w => `"${String(w.v.title).slice(0, 70)}" (${n(w.v.views)} views, score ${Math.round(w.s)}${w.v.issues && w.v.issues.length ? ', ' + w.v.issues.slice(0, 2).join('/') : ''})`).join('; ')}`,
+      recent.length ? `  Latest uploads: ${recent.map(v => `"${String(v.title).slice(0, 60)}" (${String(v.publishedAt).slice(0, 10)}, ${n(v.views)})`).join('; ')}` : ''
+    ].filter(Boolean).join('\n');
+  }
+
+  function buildKnowledge() {
+    const mods = (typeof AGENT_MODULES !== 'undefined' ? AGENT_MODULES : []).map(m => `• ${m.label} (${m.sub}): ${m.hindi}`).join('\n');
+    const extra = [
+      `• ${shownName()} (this manager, floating AI button): voice + text assistant; drag the button or panel anywhere; Settings has name, voice, speed, Hands-free, Call by name, memory.`,
+      '• Channels sheet (header): switch, add (same or other Google ID), sync, log out.',
+      '• Light / Dark theme, Ctrl+K Quick Jump (PC), Update Software button.',
+      '• PC Engine (local, port 5050): FFmpeg cutting, heavy jobs on the PC; Chrome Bridge extension: paid ChatGPT/Gemini web bridge and bot login.',
+      '• Drive Sync: encrypted backup of settings and work to the user\'s own Google Drive; 24x7 runner: background jobs while the app is open.'
+    ].join('\n');
+    const chans = (state.savedChannels || []).filter(Boolean);
+    const chBlock = chans.length
+      ? chans.map(c => channelBlock(c.title || 'Channel', c.id === state.selectedChannel ? state.videos : c.videos, c.id === state.selectedChannel)).join('\n')
+      : channelBlock(state.oauth && state.oauth.channelTitle || 'Channel', state.videos, true);
+    const keys = (typeof getActiveProviders === 'function' ? getActiveProviders() : []).map(p => p.name.split(' (')[0]);
+    let jobs = '';
+    try { const st = window.SSIRO_24x7 && SSIRO_24x7.status(); if (st) jobs = Object.entries(st.jobs || {}).slice(0, 10).map(([id, j]) => `${id}: ${j.ok ? 'ok' : 'failed'}${j.msg ? ' (' + String(j.msg).slice(0, 50) + ')' : ''}`).join('; ') + (st.paused ? ' [paused]' : ''); } catch (e) {}
+    const plan = (state.planner || []).filter(Boolean).slice(0, 6).map(p => `${p.title || p.topic || p.name || 'item'}${p.date ? ' (' + String(p.date).slice(0, 10) + ')' : ''}${p.status ? ' [' + p.status + ']' : ''}`).join('; ');
+    const comments = Array.isArray(state.comments) ? state.comments.length : 0;
+    const audit = String(state.fullAuditReport || '').replace(/\s+/g, ' ').slice(0, 1400);
+    // Upload Autopilot's Creator Memory (recurring weak points found while it checks every video) + its watch progress
+    const ids = chans.length ? chans.map(c => [c.id, c.title || 'Channel']) : [[state.selectedChannel, (state.oauth && state.oauth.channelTitle) || 'Channel']];
+    const creator = ids.map(([id, t]) => {
+      let weak = '', watch = '';
+      try { weak = typeof window.uapCreatorWeakText === 'function' ? window.uapCreatorWeakText(id, 6) : ''; } catch (e) {}
+      try { const w = typeof uapWatchStats === 'function' ? uapWatchStats(id) : null; if (w && w.total) watch = `watching ${w.total} videos, deep-checked ${w.checked}, ${w.left} left (growing ${w.by.growing}, stable ${w.by.stable}, slowing ${w.by.slowing}, dead ${w.by.dead})`; } catch (e) {}
+      return weak || watch ? `${t}: ${watch}${weak ? '\n' + weak.split('\n').map(l => '  - ' + l).join('\n') : ''}` : '';
+    }).filter(Boolean).join('\n');
+    return {
+      date: today(), at: Date.now(),
+      features: mods + '\n' + extra,
+      channels: chBlock,
+      status: `YouTube: ${state.oauth && state.oauth.connected ? 'connected' : 'not connected'}; AI keys working: ${keys.join(', ') || 'none'}; 24x7 jobs: ${jobs || 'none'}; comments loaded: ${comments}.`,
+      planner: plan || 'empty',
+      audit: audit || 'no audit yet',
+      creator: creator || 'not built yet (Upload Autopilot adds weak points as it checks videos)'
+    };
+  }
+
+  async function webBrief() {
+    const ask = `Today is ${today()}. Find the latest (last 30 days) YouTube changes useful for a Hindi-language Indian history and archaeology YouTuber who goes live daily and cuts Shorts: algorithm, search and SEO, Shorts, live streams, monetisation, YouTube Studio features. Give 5 to 7 short bullet points in simple Hindi (Devanagari), each starting with the month it was announced. Only real announcements you found. No guesses.`;
+    const g = (state.providers || []).find(p => p.id === 'gemini' && p.enabled !== false && String(p.apiKey || '').trim().length > 6);
+    if (g && navigator.onLine) {
+      for (const model of [g.model, 'gemini-flash-latest'].filter((x, i, a) => x && a.indexOf(x) === i)) {
+        try {
+          const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 45000);
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+            method: 'POST', signal: ac.signal,
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': g.apiKey.trim() },
+            body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: ask }] }], tools: [{ google_search: {} }] })
+          });
+          clearTimeout(to);
+          if (!r.ok) continue;
+          const j = await r.json();
+          const c = j && j.candidates && j.candidates[0];
+          const text = c && c.content && (c.content.parts || []).map(p => p.text || '').join('').trim();
+          if (text) return { text: text.slice(0, 2500), web: Boolean(c.groundingMetadata) };
+        } catch (e) { /* try next */ }
+      }
+    }
+    try {
+      const res = await runMasterAI({ taskType: 'general', systemPrompt: 'You are a YouTube growth expert. Reply in simple Hindi (Devanagari), 5 short bullet points.', userPrompt: 'Give 5 practical, evergreen YouTube SEO and growth tips for a Hindi Indian-history channel that goes live daily and cuts Shorts. No claims about recent announcements.', maxTokens: 700, quiet: true });
+      if (aiOk(res)) return { text: res.text.slice(0, 2000), web: false };
+    } catch (e) {}
+    return null;
+  }
+
+  async function refreshKnowledge({ withWeb = true, force = false } = {}) {
+    const old = kbGet();
+    const k = buildKnowledge();
+    if (old.date === k.date && old.brief && !force) { k.brief = old.brief; k.web = old.web; k.briefAt = old.briefAt; }
+    else if (withWeb) {
+      const b = await webBrief();
+      if (b) { k.brief = b.text; k.web = b.web; k.briefAt = Date.now(); }
+      else if (old.brief) { k.brief = old.brief; k.web = old.web; k.briefAt = old.briefAt; }
+    }
+    kbSet(k);
+    paintSettings();
+    return k;
+  }
+  function knowledgeNow() {
+    const k = kbGet();
+    // channel numbers change all day: rebuild the local part every time (free, instant); keep the daily brief
+    const fresh = buildKnowledge();
+    return { ...fresh, brief: k.brief || '', web: k.web, briefAt: k.briefAt || 0 };
+  }
+
+  function systemPrompt({ agent, voice, channelSummary } = {}) {
+    const c = cfg(), k = knowledgeNow();
+    const me = shownName();
+    const user = (state.oauth && (state.oauth.userName || '').split(' ')[0]) || 'Babu';
+    const role = agent && agent.id && agent.id !== 'main' ? `For this question act as the ${agent.role} part of yourself, but you are still ${me}.` : '';
+    let screen = '';
+    try { screen = typeof getLiveScreenStateSummary === 'function' ? getLiveScreenStateSummary() : ''; } catch (e) {}
+    return [
+      `You are "${me}", the personal AI manager of SSIRO YT OS, working for ${user}, a Hindi-language Indian history and archaeology YouTuber (channels on history, inscriptions, archaeology, live debates). Your name is ${me}: use it when you introduce yourself, never call yourself ChatGPT, Gemini or an assistant. ${role}`,
+      `You know this whole app and every channel. Use only the data below for numbers; if something is missing, say plainly that the app has not synced it yet. If asked about a feature that is not in the feature list, say clearly that SSIRO does not have it yet, explain what it would do and how it could be added.`,
+      `APP FEATURES:\n${k.features}`,
+      `CHANNELS (updated now):\n${k.channels}`,
+      `APP STATUS: ${k.status}\nLive screen: ${screen}\n${channelSummary ? 'Quick context: ' + channelSummary : ''}`,
+      `PLANNER: ${k.planner}`,
+      `LATEST CHANNEL AUDIT: ${k.audit}`,
+      `CREATOR WEAK POINTS (Upload Autopilot's Creator Memory, from checking transcripts and videos): ${k.creator}. When the user asks where they are going wrong or what to improve, use these.`,
+      k.brief ? `TODAY'S YOUTUBE BRIEF (${k.web ? 'from web search' : 'general tips, not web news'}, ${k.briefAt ? new Date(k.briefAt).toLocaleDateString('en-IN') : ''}):\n${k.brief}` : `TODAY'S YOUTUBE BRIEF: not fetched yet${k.web === false ? '' : ''}. If asked for latest YouTube news, say the daily update has not run and suggest Refresh in Settings.`,
+      c.notes.length ? `THINGS ${user.toUpperCase()} ASKED YOU TO REMEMBER:\n${c.notes.map(x => '• ' + x.t).join('\n')}` : '',
+      voice
+        ? `This is a VOICE conversation: reply in natural spoken Hindi (Devanagari, English words only where natural), 2 to 4 short sentences, no lists, no symbols, no markdown, numbers written simply. Ask one short follow-up only if needed.`
+        : `Reply in clear, natural Hindi (Devanagari; English terms where natural) unless the user writes in English. Short paragraphs or short numbered points, no ### or ***. If something is a guess, say so.`
+    ].filter(Boolean).join('\n\n');
+  }
+
+  /* ---------------- speaking (phone/PC voices) ---------------- */
+  function allVoices() { try { return hasTTS() ? speechSynthesis.getVoices() : []; } catch (e) { return []; } }
+  function rankVoice(v) {
+    let s = 0;
+    if (/^hi/i.test(v.lang)) s += 100; else if (/^en-IN/i.test(v.lang)) s += 40; else if (/^en/i.test(v.lang)) s += 10;
+    if (/natural|neural|online|swara|madhur|wavenet/i.test(v.name)) s += 25;
+    if (/google/i.test(v.name)) s += 15;
+    if (v.localService === false) s += 3;
+    return s;
+  }
+  function pickVoice() {
+    const vs = allVoices(), want = cfg().voiceURI;
+    return (want && vs.find(v => v.voiceURI === want)) || vs.slice().sort((a, b) => rankVoice(b) - rankVoice(a))[0] || null;
+  }
+  function speechText(t) {
+    return String(t || '')
+      .replace(/```[\s\S]*?```/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/[*#_`>|~\[\]{}]/g, ' ')
+      .replace(/^\s*[-•]\s*/gm, '').replace(/^\s*\d+[.)]\s*/gm, '')
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
+      .replace(/\s+/g, ' ').trim().slice(0, 1600);
+  }
+  function chunks(t) {
+    const parts = t.split(/(?<=[।.!?])\s+/), out = [];
+    let cur = '';
+    parts.forEach(p => {
+      if ((cur + ' ' + p).length > 170 && cur) { out.push(cur); cur = p; } else cur = cur ? cur + ' ' + p : p;
+    });
+    if (cur) out.push(cur);
+    return out.flatMap(c => c.length > 220 ? c.match(/.{1,200}(\s|$)/g) : [c]).filter(x => x && x.trim());
+  }
+  function stopSpeaking() { M.utterQ++; try { if (hasTTS()) speechSynthesis.cancel(); } catch (e) {} if (M.mode === 'speaking') setMode('idle'); }
+  function speak(text, onDone) {
+    const t = speechText(text);
+    if (!hasTTS() || !t) { onDone && onDone(); return; }
+    stopSpeaking();
+    const my = ++M.utterQ, v = pickVoice(), c = cfg();
+    const list = chunks(t);
+    setMode('speaking');
+    let i = 0;
+    const next = () => {
+      if (my !== M.utterQ) return;
+      if (i >= list.length) { setMode('idle'); onDone && onDone(); return; }
+      const u = new SpeechSynthesisUtterance(list[i++]);
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'hi-IN';
+      u.rate = Number(c.rate) || 1; u.pitch = Number(c.pitch) || 1;
+      u.onend = next; u.onerror = next;
+      try { speechSynthesis.speak(u); } catch (e) { next(); }
+    };
+    next();
+  }
+
+  /* ---------------- listening ---------------- */
+  function stopListening() { try { M.rec && M.rec.abort(); } catch (e) {} M.rec = null; if (M.mode === 'listening') setMode('idle'); live(''); }
+  function listen() {
+    const R = SR();
+    if (!R) { toast(T('बोलकर पूछना Chrome या Edge में चलता है', 'Voice needs Chrome or Edge'), 'error'); return; }
+    if (CHAT.busy) return;
+    stopSpeaking(); stopListening(); pauseWake();
+    const rec = new R();
+    rec.lang = 'hi-IN'; rec.interimResults = true; rec.maxAlternatives = 1; rec.continuous = false;
+    let finalText = '', got = false;
+    rec.onresult = (ev) => {
+      let interim = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const r = ev.results[i];
+        if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
+      }
+      got = true;
+      live((finalText + ' ' + interim).trim());
+    };
+    rec.onerror = (e) => {
+      if (e && (e.error === 'not-allowed' || e.error === 'service-not-allowed')) toast(T('माइक की इजाज़त नहीं मिली: ब्राउज़र सेटिंग में माइक चालू करें', 'Microphone blocked: allow it in browser settings'), 'error');
+    };
+    rec.onend = () => {
+      if (M.rec !== rec) return;
+      M.rec = null; live('');
+      const said = finalText.trim();
+      if (said) { M.silentTurns = 0; setMode('idle'); ask(said, { voice: true }); return; }
+      setMode('idle');
+      if (cfg().handsFree && isOpen() && ++M.silentTurns < 2) { setTimeout(() => { if (isOpen() && M.mode === 'idle' && !CHAT.busy) listen(); }, 400); return; }
+      M.silentTurns = 0;
+      if (!got) badge(T('कुछ सुनाई नहीं दिया, माइक दबाकर फिर बोलें', 'Heard nothing. Tap the mic and speak'));
+      resumeWake();
+    };
+    M.rec = rec;
+    try { rec.start(); setMode('listening'); } catch (e) { M.rec = null; setMode('idle'); }
+  }
+
+  /* "Call by name": listens in the background only while the app is open on screen */
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+  function wakeWords() { const c = cfg(); return [c.name, c.wakeAlt].map(norm).filter(w => w && w.length >= 2); }
+  function pauseWake() { clearTimeout(M.wakeTimer); const r = M.wakeRec; M.wakeRec = null; try { r && r.abort(); } catch (e) {} }
+  function resumeWake(delay = 900) {
+    clearTimeout(M.wakeTimer);
+    if (!cfg().wake || !SR() || document.hidden || M.rec || M.mode !== 'idle' || !wakeWords().length) return;
+    if (document.documentElement.classList.contains('ssiro-auth-locked')) return;
+    M.wakeTimer = setTimeout(startWake, delay);
+  }
+  function startWake() {
+    if (M.wakeRec || M.rec || M.mode !== 'idle' || !cfg().wake) return;
+    const R = SR(); if (!R) return;
+    const rec = new R();
+    rec.lang = 'hi-IN'; rec.interimResults = true; rec.continuous = true;
+    const words = wakeWords();
+    rec.onresult = (ev) => {
+      let heard = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) heard += ' ' + ev.results[i][0].transcript;
+      const h = norm(heard);
+      if (!words.some(w => h.includes(w))) return;
+      M.wakeFails = 0; pauseWake();
+      let rest = h; words.forEach(w => { rest = rest.replace(w, ' '); });
+      rest = rest.replace(/\b(hey|hi|ok|ओके|हे|अरे|सुनो|सुनिए)\b/g, ' ').replace(/\s+/g, ' ').trim();
+      openPanel();
+      if (rest.split(' ').length >= 3) ask(rest, { voice: true });
+      else speak(T('जी, बोलिए', 'Yes, tell me'), () => listen());
+    };
+    rec.onerror = (e) => { if (e && (e.error === 'not-allowed' || e.error === 'service-not-allowed')) { cfg().wake = false; save(); paintSettings(); toast(T('Call by name बंद: माइक की इजाज़त नहीं मिली', 'Call by name off: microphone blocked'), 'error'); } else M.wakeFails++; };
+    rec.onend = () => { if (M.wakeRec === rec) { M.wakeRec = null; resumeWake(Math.min(15000, 900 + M.wakeFails * 2000)); } };
+    M.wakeRec = rec;
+    try { rec.start(); } catch (e) { M.wakeRec = null; }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { pauseWake(); stopListening(); } else resumeWake(); });
+
+  /* ---------------- asking ---------------- */
+  function pushLocal(text) {
+    if (!Array.isArray(state.chatMessages)) state.chatMessages = [];
+    state.chatMessages.push({ role: 'assistant', at: Date.now(), agent: { hi: shownName(), en: shownName() }, ai: '', text });
+    save(); try { chatRepaint(true); } catch (e) {}
+  }
+  function localCommand(txt) {
+    const c = cfg();
+    const nm = txt.match(/^(?:अब\s+(?:से\s+)?)?(?:तुम्हारा|तेरा|आपका|your)\s+(?:नया\s+)?(?:नाम|name)\s+(?:अब\s+)?(?:is\s+|होगा\s+)?["'“]?([^"'”।.!?]{2,24}?)["'”]?\s*(?:है|होगा|रहेगा|रखो|रख\s*दो|रखता\s*हूँ|रखती\s*हूँ)?\s*[।.!]?$/i)
+      || txt.match(/^(?:call yourself|अपना नाम)\s+["'“]?([^"'”।.!?]{2,24}?)["'”]?\s*(?:रखो|रख\s*लो|बताओ)?\s*[।.!]?$/i);
+    if (nm && !/क्या|what|\?/i.test(txt)) {
+      const name = nm[1].trim().replace(/\s+/g, ' ');
+      if (name && !/^(क्या|कौन)/.test(name)) {
+        c.name = name; save(); paintHead(); paintSettings();
+        return T(`ठीक है, अब से मेरा नाम ${name} है।`, `Done, my name is ${name} from now on.`);
+      }
+    }
+    const rem = txt.match(/^(?:याद\s*रखो|याद\s*रखना|याद\s*कर\s*लो|remember(?:\s+that)?)[\s:,-]+(.{3,300})$/i);
+    if (rem) {
+      c.notes.push({ t: rem[1].trim(), at: Date.now() }); c.notes = c.notes.slice(-40); save(); paintSettings();
+      return T('ठीक है, याद रख लिया।', 'Got it, I will remember that.');
+    }
+    const fg = txt.match(/^(?:भूल\s*जाओ|forget)[\s:,-]+(.{2,120})$/i);
+    if (fg) {
+      const q = norm(fg[1]); const before = c.notes.length;
+      c.notes = c.notes.filter(x => !norm(x.t).includes(q)); save(); paintSettings();
+      return before === c.notes.length ? T('यह बात मेरी याद में नहीं मिली।', 'I did not find that in my memory.') : T('ठीक है, भूल गया।', 'Done, forgotten.');
+    }
+    if (/^(?:तुम्हारा|आपका|तेरा)\s+नाम\s+क्या\s+है|^what(?:'s| is) your name/i.test(txt)) return mgrName() ? T(`मेरा नाम ${mgrName()} है।`, `My name is ${mgrName()}.`) : T('अभी मेरा कोई नाम नहीं है। बोलिए "तुम्हारा नाम … है" और मैं याद रख लूँगा।', 'I have no name yet. Say "your name is …" and I will remember it.');
+    return '';
+  }
+  const STOP_RE = /^(बस|बस\s*करो|रुको|बंद\s*करो|चुप|stop|ठीक\s*है\s*बस|बाय|bye)[\s।.!]*$/i;
+
+  async function ask(text, { voice = false } = {}) {
+    const txt = String(text || '').trim();
+    if (!txt || CHAT.busy) return;
+    if (voice && STOP_RE.test(txt)) { M.silentTurns = 0; badge(T('ठीक है', 'Okay')); speak(T('ठीक है', 'Okay')); resumeWake(2500); return; }
+    const local = localCommand(txt);
+    if (local) {
+      state.chatMessages = Array.isArray(state.chatMessages) ? state.chatMessages : [];
+      state.chatMessages.push({ role: 'user', text: txt, at: Date.now() });
+      pushLocal(local);
+      afterAnswer(local, voice);
+      return;
+    }
+    setMode('thinking');
+    const prev = (state.chatMessages || []).length;
+    await ssiroChatSend(txt, { voice });
+    const last = (state.chatMessages || []).slice(-1)[0];
+    setMode('idle');
+    if (!last || state.chatMessages.length === prev || last.role !== 'assistant') { resumeWake(); return; }
+    if (last.error) { badge(T('जवाब नहीं मिला', 'No answer')); if (voice) speak(last.text); resumeWake(); return; }
+    badge(T(`${shownName()} · ${last.ai || 'AI'}`, `${shownName()} · ${last.ai || 'AI'}`));
+    afterAnswer(last.text, voice);
+  }
+  function afterAnswer(text, voice) {
+    const how = cfg().speak;
+    const talk = how === 'always' || (how === 'voice' && voice);
+    if (!talk) { resumeWake(); return; }
+    speak(text, () => { if (cfg().handsFree && isOpen() && voice) setTimeout(() => { if (M.mode === 'idle' && !CHAT.busy) listen(); }, 250); else resumeWake(); });
+  }
+
+  /* ---------------- panel UI ---------------- */
+  const panel = () => $('floatingChatDrawer');
+  const isOpen = () => { const p = panel(); return p && !p.classList.contains('hidden'); };
+  function badge(t) { const b = $('floatingAgentBadge'); if (b) b.textContent = t; }
+  function live(t) { const l = $('mgrLive'); if (!l) return; l.textContent = t; l.classList.toggle('hidden', !t); }
+  function setMode(m) {
+    M.mode = m;
+    const p = panel(), fab = $('floatingChatFab');
+    ['listening', 'thinking', 'speaking'].forEach(k => { p && p.classList.toggle('mgr-' + k, m === k); fab && fab.classList.toggle('mgr-' + k, m === k); });
+    const mic = $('floatMicBtn');
+    if (mic) { mic.classList.toggle('is-on', m === 'listening' || m === 'speaking'); mic.setAttribute('aria-label', m === 'listening' ? 'Stop' : m === 'speaking' ? 'Stop speaking' : 'Talk'); }
+    const txt = { listening: T('सुन रहा हूँ…', 'Listening…'), thinking: T('सोच रहा हूँ…', 'Thinking…'), speaking: T('बोल रहा हूँ… रोकने के लिए माइक दबाएँ', 'Speaking… tap mic to stop'), idle: '' }[m];
+    if (txt) badge(txt); else if (!$('floatingAgentBadge')?.textContent) badge(T('तैयार', 'Ready'));
+  }
+  function paintHead() {
+    const nm = shownName();
+    const a = $('mgrAvatar'); if (a) a.textContent = (mgrName() || 'S').trim().charAt(0).toUpperCase();
+    const t = $('mgrName'); if (t) t.textContent = nm;
+    const fab = $('floatingChatFab'); if (fab) { fab.setAttribute('aria-label', nm); fab.title = nm; }
+    const hb = $('mgrHandsBtn'); if (hb) hb.classList.toggle('is-on', Boolean(cfg().handsFree));
+    const inp = $('floatChatInput'); if (inp) inp.placeholder = T(`${nm} से पूछें या माइक दबाएँ`, `Ask ${nm} or tap the mic`);
+  }
+
+  function voiceOptions() {
+    const vs = allVoices().slice().sort((a, b) => rankVoice(b) - rankVoice(a));
+    const cur = cfg().voiceURI;
+    const auto = `<option value="">Auto (best Hindi voice)</option>`;
+    return auto + vs.slice(0, 40).map(v => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === cur ? 'selected' : ''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join('');
+  }
+  const sw = (id, on) => `<label class="mgr-switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span></span></label>`;
+  function paintSettings() {
+    const box = $('mgrSettings'); if (!box || !M.setOpen) return;
+    const c = cfg(), k = kbGet();
+    const kbWhen = k.at ? new Date(k.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'never';
+    box.innerHTML = `
+      <div class="mgr-set-row"><div class="mgr-set-l">Name</div>
+        <div class="flex gap-1.5 flex-1 min-w-0"><input id="mgrNameIn" maxlength="24" value="${esc(c.name)}" placeholder="e.g. Sarthi" class="mgr-in flex-1 min-w-0"><button id="mgrNameSave" class="mgr-chip-btn">Save</button></div></div>
+      <div class="mgr-set-row"><div class="mgr-set-l">Voice</div>
+        <div class="flex gap-1.5 flex-1 min-w-0"><select id="mgrVoiceSel" class="mgr-in flex-1 min-w-0">${voiceOptions()}</select><button id="mgrVoiceTest" class="mgr-chip-btn">Test</button></div></div>
+      <div class="mgr-set-row"><div class="mgr-set-l">Speed</div>
+        <input id="mgrRate" type="range" min="0.8" max="1.4" step="0.05" value="${Number(c.rate) || 1}" class="flex-1 mgr-range"><span class="text-[11px] text-muted w-9 text-right">${(Number(c.rate) || 1).toFixed(2)}x</span></div>
+      <div class="mgr-set-row"><div class="mgr-set-l">Speak replies</div>
+        <select id="mgrSpeakSel" class="mgr-in flex-1 min-w-0">
+          <option value="voice" ${c.speak === 'voice' ? 'selected' : ''}>When I speak</option>
+          <option value="always" ${c.speak === 'always' ? 'selected' : ''}>Always</option>
+          <option value="off" ${c.speak === 'off' ? 'selected' : ''}>Off</option></select></div>
+      <div class="mgr-set-row"><div class="mgr-set-l">Hands-free</div><div class="flex-1"></div>${sw('mgrHandsSw', c.handsFree)}</div>
+      <div class="mgr-set-row"><div class="mgr-set-l">Call by name</div><div class="flex-1"></div>${sw('mgrWakeSw', c.wake)}</div>
+      ${c.wake ? `<div class="mgr-set-row"><div class="mgr-set-l">Name as heard</div><input id="mgrWakeAlt" maxlength="24" value="${esc(c.wakeAlt)}" placeholder="जैसे: सारथी" class="mgr-in flex-1 min-w-0"></div>` : ''}
+      <div class="mgr-set-row"><div class="mgr-set-l">Knowledge</div>
+        <div class="flex-1 min-w-0 text-[11px] text-muted truncate">${esc(kbWhen)}${k.brief ? (k.web ? ' · Web news' : ' · Tips only') : ''}</div><button id="mgrKbRefresh" class="mgr-chip-btn">Refresh</button></div>
+      <div class="mgr-set-row items-start"><div class="mgr-set-l pt-1">Memory</div>
+        <div class="flex-1 min-w-0 space-y-1">${c.notes.length ? c.notes.slice().reverse().map((x, i) => `<div class="mgr-note"><span class="flex-1 min-w-0 break-words">${esc(x.t)}</span><button data-mgr-forget="${c.notes.length - 1 - i}" aria-label="Forget" class="mgr-x">×</button></div>`).join('') : `<div class="text-[11px] text-muted pt-1">Empty</div>`}</div></div>
+      <div class="flex gap-1.5 pt-1">
+        <button id="floatClearChatBtn" class="mgr-chip-btn mgr-chip-danger">Clear chat</button>
+        <button id="mgrSetDone" class="mgr-chip-btn mgr-chip-dark ml-auto">Done</button>
+      </div>
+      <details class="mgr-help"><summary>Help</summary><ul>
+        <li>माइक दबाएँ और हिंदी में बोलें, जवाब आवाज़ में आएगा।</li>
+        <li>"तुम्हारा नाम … है" बोलें, नाम बदल जाएगा।</li>
+        <li>"याद रखो …" बोलें, बात हमेशा याद रहेगी।</li>
+        <li>Hands-free: जवाब के बाद अपने-आप फिर सुनेगा। "बस" बोलें तो रुकेगा।</li>
+        <li>Call by name: ऐप खुला हो तो नाम पुकारें, पैनल खुल जाएगा।</li>
+        <li>बटन को देर तक दबाएँ, सीधे बोलना शुरू।</li>
+        <li>हर दिन चैनल डेटा और YouTube अपडेट (Gemini key से) ताज़ा होते हैं।</li>
+      </ul></details>
+      <details class="mgr-help"><summary>Limits</summary><ul>
+        <li>ऐप बंद या स्क्रीन बंद हो तो नाम से नहीं जागेगा।</li>
+        <li>Android पर Call by name में बीच-बीच में बीप आ सकती है।</li>
+        <li>iPhone पर बोलकर पूछना कम चलता है, टाइप करके पूछें।</li>
+        <li>आवाज़ फ़ोन/PC की अपनी है। Edge में Swara/Madhur सबसे साफ़।</li>
+        <li>जवाब आपकी AI Pool keys से आते हैं, कोई खर्च नहीं।</li>
+      </ul></details>`;
+  }
+  function toggleSettings(force) {
+    M.setOpen = typeof force === 'boolean' ? force : !M.setOpen;
+    const box = $('mgrSettings'), msgs = $('floatChatMessages');
+    if (box) box.classList.toggle('hidden', !M.setOpen);
+    if (msgs) msgs.classList.toggle('hidden', M.setOpen);
+    $('mgrSetBtn')?.classList.toggle('is-on', M.setOpen);
+    paintSettings();
+    requestAnimationFrame(clampPanel);
+  }
+
+  function openPanel() {
+    const p = panel(); if (!p) return;
+    if (!isOpen()) {
+      p.classList.remove('hidden'); p.classList.add('flex');
+      try { renderFloatingChat(); } catch (e) {}
+      paintHead();
+      placePanel();
+      if (window.lucide) try { lucide.createIcons(); } catch (e) {}
+      if (!mgrName()) { toggleSettings(true); setTimeout(() => $('mgrNameIn')?.focus(), 80); }
+      if (kbGet().date !== today()) refreshKnowledge().catch(() => {});
+    }
+  }
+  function closePanel() {
+    const p = panel(); if (!p) return;
+    stopListening(); stopSpeaking();
+    p.classList.add('hidden'); p.classList.remove('flex');
+    toggleSettings(false);
+    resumeWake();
+  }
+
+  /* panel position: drag by the header, remembered per screen size */
+  const posKey = () => LS_POS + (window.innerWidth < 640 ? '_m' : '_d');
+  function clampTo(el, x, y) {
+    const w = el.offsetWidth, h = el.offsetHeight, m = 8;
+    return { x: Math.max(m, Math.min(window.innerWidth - w - m, x)), y: Math.max(m, Math.min(window.innerHeight - h - m, y)) };
+  }
+  function setXY(el, x, y) { const c = clampTo(el, x, y); el.style.left = c.x + 'px'; el.style.top = c.y + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; return c; }
+  function placePanel() {
+    const p = panel(); if (!p) return;
+    let s = null; try { s = JSON.parse(localStorage.getItem(posKey()) || 'null'); } catch (e) {}
+    if (s && isFinite(s.x) && isFinite(s.y)) { setXY(p, s.x, s.y); return; }
+    const fab = $('floatingChatFab'), r = fab ? fab.getBoundingClientRect() : null;
+    const w = p.offsetWidth, h = p.offsetHeight;
+    if (window.innerWidth < 640) setXY(p, (window.innerWidth - w) / 2, window.innerHeight - h - 76);
+    else if (r) setXY(p, r.left + r.width / 2 > window.innerWidth / 2 ? r.right - w : r.left, r.top - h - 12 > 8 ? r.top - h - 12 : r.bottom + 12);
+    else setXY(p, window.innerWidth - w - 24, window.innerHeight - h - 80);
+  }
+  function clampPanel() { const p = panel(); if (!p || !isOpen() || !p.style.left) return; setXY(p, parseFloat(p.style.left) || 8, parseFloat(p.style.top) || 8); }
+
+  function dragify(el, handle, { onTap, onLong, key, ignore } = {}) {
+    let st = null, longT = null;
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      if (ignore && e.target.closest(ignore)) return;
+      const r = el.getBoundingClientRect();
+      st = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, moved: false, long: false };
+      try { handle.setPointerCapture(e.pointerId); } catch (er) {}
+      if (onLong) longT = setTimeout(() => { if (st && !st.moved) { st.long = true; onLong(); } }, 550);
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!st || e.pointerId !== st.id) return;
+      const dx = e.clientX - st.sx, dy = e.clientY - st.sy;
+      if (!st.moved && Math.hypot(dx, dy) < 6) return;
+      st.moved = true; clearTimeout(longT);
+      el.classList.add('mgr-dragging');
+      setXY(el, st.ox + dx, st.oy + dy);
+    });
+    const end = (e) => {
+      if (!st || (e && e.pointerId !== st.id)) return;
+      clearTimeout(longT);
+      el.classList.remove('mgr-dragging');
+      const s = st; st = null;
+      if (s.moved) { if (key) try { localStorage.setItem(typeof key === 'function' ? key() : key, JSON.stringify({ x: parseFloat(el.style.left), y: parseFloat(el.style.top) })); } catch (er) {} }
+      else if (!s.long && onTap) onTap(e);
+    };
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', (e) => { if (st && e.pointerId === st.id) { clearTimeout(longT); el.classList.remove('mgr-dragging'); st = null; } });
+  }
+
+  /* ---------------- wire up ---------------- */
+  function init() {
+    const fab = $('floatingChatFab'), p = panel(), head = $('mgrHead');
+    if (!fab || !p || !head) return;
+    cfg();
+    // floating button: tap = open/close, drag = move, long press = talk now
+    try { const s = JSON.parse(localStorage.getItem(LS_FAB) || 'null'); if (s && isFinite(s.x)) requestAnimationFrame(() => setXY(fab, s.x, s.y)); } catch (e) {}
+    dragify(fab, fab, {
+      key: LS_FAB,
+      onTap: () => { isOpen() ? closePanel() : openPanel(); },
+      onLong: () => { try { navigator.vibrate && navigator.vibrate(18); } catch (e) {} openPanel(); listen(); }
+    });
+    fab.addEventListener('contextmenu', (e) => e.preventDefault());
+    fab.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); isOpen() ? closePanel() : openPanel(); } });
+    // panel: drag by header, double-tap header = back to default place
+    dragify(p, head, { key: posKey, ignore: 'button, input, select, textarea, a, label' });
+    head.addEventListener('dblclick', (e) => { if (e.target.closest('button')) return; try { localStorage.removeItem(posKey()); } catch (er) {} placePanel(); });
+    window.addEventListener('resize', () => { clampPanel(); if (fab.style.left) setXY(fab, parseFloat(fab.style.left), parseFloat(fab.style.top)); });
+
+    $('closeFloatChatBtn')?.addEventListener('click', closePanel);
+    $('mgrSetBtn')?.addEventListener('click', () => toggleSettings());
+    $('mgrHandsBtn')?.addEventListener('click', () => {
+      const c = cfg(); c.handsFree = !c.handsFree; save(); paintHead(); paintSettings();
+      toast(c.handsFree ? T('Hands-free चालू: बोलते रहिए, "बस" कहें तो रुकेगा', 'Hands-free on: keep talking, say "stop" to end') : T('Hands-free बंद', 'Hands-free off'));
+      if (c.handsFree && M.mode === 'idle') listen(); else if (!c.handsFree) stopListening();
+    });
+    $('floatMicBtn')?.addEventListener('click', () => {
+      if (M.mode === 'listening') { try { M.rec && M.rec.stop(); } catch (e) {} return; }
+      if (M.mode === 'speaking') { stopSpeaking(); resumeWake(); return; }
+      listen();
+    });
+    const send = () => { const inp = $('floatChatInput'); const v = (inp?.value || '').trim(); if (!v) return; inp.value = ''; ask(v, { voice: false }); };
+    $('floatSendBtn')?.addEventListener('click', send);
+    $('floatChatInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+
+    // settings (re-drawn often: one delegated listener)
+    const box = $('mgrSettings');
+    box?.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const c = cfg();
+      if (b.id === 'mgrNameSave') {
+        const v = ($('mgrNameIn')?.value || '').trim().slice(0, 24);
+        if (!v) { toast(T('नाम लिखें', 'Type a name'), 'error'); return; }
+        c.name = v; save(); paintHead(); paintSettings();
+        toast(T(`नाम सेव: ${v}`, `Name saved: ${v}`), 'success');
+        speak(T(`नमस्ते, मैं ${v} हूँ। आपके चैनल और पूरे SSIRO का ध्यान अब मैं रखूँगा।`, `Hi, I am ${v}. I will look after your channels and SSIRO.`));
+      } else if (b.id === 'mgrVoiceTest') {
+        speak(T(`नमस्ते, मैं ${shownName()} हूँ। ऐसे बोलूँगा।`, `Hello, I am ${shownName()}. This is how I sound.`));
+      } else if (b.id === 'mgrKbRefresh') {
+        b.disabled = true; b.textContent = '…';
+        refreshKnowledge({ force: true }).then(k => toast(k.web ? T('जानकारी ताज़ा हुई (वेब से)', 'Knowledge refreshed (web)') : T('चैनल डेटा ताज़ा हुआ। वेब न्यूज़ के लिए Gemini key चाहिए', 'Channel data refreshed. Web news needs a Gemini key'), 'success')).catch(() => toast(T('ताज़ा नहीं हो पाया', 'Refresh failed'), 'error'));
+      } else if (b.id === 'floatClearChatBtn') {
+        state.chatMessages = []; save(); try { renderFloatingChat(); } catch (er) {} if (state.activeTab === 'chat') try { renderAll(); } catch (er) {}
+        toast(T('चैट साफ़', 'Chat cleared'));
+      } else if (b.id === 'mgrSetDone') toggleSettings(false);
+      else if (b.hasAttribute('data-mgr-forget')) { c.notes.splice(Number(b.getAttribute('data-mgr-forget')), 1); save(); paintSettings(); }
+    });
+    box?.addEventListener('change', (e) => {
+      const c = cfg(), t = e.target;
+      if (t.id === 'mgrVoiceSel') { c.voiceURI = t.value; save(); speak(T('यह आवाज़ चुनी गई', 'Voice selected')); }
+      else if (t.id === 'mgrRate') { c.rate = Number(t.value) || 1; save(); paintSettings(); }
+      else if (t.id === 'mgrSpeakSel') { c.speak = t.value; save(); }
+      else if (t.id === 'mgrHandsSw') { c.handsFree = t.checked; save(); paintHead(); }
+      else if (t.id === 'mgrWakeSw') {
+        c.wake = t.checked; save(); paintSettings();
+        if (c.wake) { if (!SR()) { c.wake = false; save(); paintSettings(); toast(T('इस ब्राउज़र में नहीं चलेगा, Chrome या Edge खोलें', 'Not supported here, use Chrome or Edge'), 'error'); return; } toast(T(`अब "${shownName()}" पुकारें, पैनल खुलेगा`, `Say "${shownName()}" to call me`)); resumeWake(300); } else pauseWake();
+      } else if (t.id === 'mgrWakeAlt') { c.wakeAlt = t.value.trim().slice(0, 24); save(); pauseWake(); resumeWake(); }
+      else if (t.id === 'mgrNameIn') { /* saved by the Save button */ }
+    });
+    box?.addEventListener('keydown', (e) => { if (e.target.id === 'mgrNameIn' && e.key === 'Enter') { e.preventDefault(); $('mgrNameSave')?.click(); } });
+
+    if (hasTTS()) try { speechSynthesis.addEventListener('voiceschanged', () => paintSettings()); } catch (e) {}
+    paintHead(); setMode('idle'); badge(T('तैयार', 'Ready'));
+    setTimeout(() => { paintHead(); resumeWake(1500); }, 2500); // settings arrive after loadState()
+
+    if (window.SSIRO_24x7 && SSIRO_24x7.register) {
+      SSIRO_24x7.register('manager_brief', {
+        label: { hi: 'Manager daily knowledge', en: 'Manager daily knowledge' },
+        everyMin: 360, firstDelayMin: 8, ai: true,
+        when: () => kbGet().date === today() && kbGet().brief ? 'Done today' : true,
+        run: async () => { const k = await refreshKnowledge({ force: kbGet().date !== today() }); return k.brief ? (k.web ? 'Updated (web news)' : 'Updated (tips, no web)') : 'Channel data updated'; }
+      });
+    }
+  }
+
+  window.SSIRO_MANAGER = { systemPrompt, name: mgrName, shownName, ask, listen, speak, stopSpeaking, open: openPanel, close: closePanel, refresh: refreshKnowledge, knowledge: knowledgeNow };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();

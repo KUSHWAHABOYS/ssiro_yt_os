@@ -226,30 +226,31 @@
     <div id="ssiroSelectCard" class="fixed bg-white border border-warmborder rounded-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col fade-in"></div>
   </div>
 
-  <!-- FLOATING GLOBAL AI CHATBOT WIDGET (AVAILABLE ON EVERY SCREEN) -->
-  <button id="floatingChatFab" class="fixed bottom-20 lg:bottom-6 right-5 z-40 w-12 h-12 rounded-full bg-crimson text-white shadow-2xl hover:bg-red-600 flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing" title="Drag anywhere &amp; tap for AI" aria-label="AI Assistant">
-    <i data-lucide="bot" class="w-5 h-5 pointer-events-none"></i>
+  <!-- SSIRO MANAGER: floating AI button + draggable voice/text panel (js/07j-manager.js) -->
+  <button id="floatingChatFab" type="button" class="mgr-fab fixed bottom-20 lg:bottom-6 right-5 z-40 select-none touch-none" title="AI Manager" aria-label="AI Manager">
+    <span class="mgr-fab-ring"></span>
+    <i data-lucide="sparkles" class="w-5 h-5 pointer-events-none relative"></i>
   </button>
 
-  <div id="floatingChatDrawer" class="fixed bottom-28 lg:bottom-16 left-4 right-4 sm:right-auto sm:w-96 max-w-[calc(100vw-2rem)] max-h-[70vh] bg-white border border-warmborder rounded-2xl shadow-2xl z-40 hidden flex-col overflow-hidden fade-in">
-    <div class="px-4 py-3 border-b border-warmborder flex items-center justify-between bg-[#F7F6F2]">
-      <div>
-        <div class="text-xs font-bold text-ink">Global Multi-Agent Chatbot</div>
-        <div id="floatingAgentBadge" class="text-[10px] text-muted">Active: Master Manager</div>
+  <div id="floatingChatDrawer" class="ssiro-mgr fixed z-40 hidden flex-col overflow-hidden bg-white border border-warmborder shadow-2xl" role="dialog" aria-label="AI Manager">
+    <div id="mgrHead" class="mgr-head relative flex items-center gap-2.5 px-3 pt-3 pb-2.5 border-b border-warmborder select-none touch-none">
+      <span class="mgr-grip"></span>
+      <div id="mgrAvatar" class="mgr-avatar">S</div>
+      <div class="min-w-0 flex-1">
+        <div id="mgrName" class="text-[13px] font-bold text-ink truncate leading-tight">SSIRO Manager</div>
+        <div id="floatingAgentBadge" class="text-[10.5px] text-muted truncate leading-tight mt-0.5">Ready</div>
       </div>
-      <div class="flex items-center gap-1.5">
-        <button id="floatSpeakToggleBtn" class="text-[10px] font-bold px-2 py-1 rounded-lg bg-stone-100 text-muted" title="Voice Guide Output (TTS)">🔊 OFF</button>
-        <button id="floatClearChatBtn" class="text-[10px] font-bold px-2 py-1 rounded-lg bg-red-50 text-crimson">Clear</button>
-        <button id="closeFloatChatBtn" class="p-1 rounded-lg hover:bg-stone-200 text-muted"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
+      <button id="mgrHandsBtn" type="button" class="mgr-ic" title="Hands-free" aria-label="Hands-free"><i data-lucide="headphones" class="w-4 h-4"></i></button>
+      <button id="mgrSetBtn" type="button" class="mgr-ic" title="Settings" aria-label="Settings"><i data-lucide="settings-2" class="w-4 h-4"></i></button>
+      <button id="closeFloatChatBtn" type="button" class="mgr-ic" title="Close" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
     </div>
-    <div id="floatChatMessages" class="p-3 space-y-2.5 overflow-y-auto scrollbar-thin flex-1 max-h-72 text-xs"></div>
-    <div class="p-2.5 border-t border-warmborder flex gap-1.5 items-center bg-white">
-      <button id="floatMicBtn" class="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-ink shrink-0" title="Voice Command (Auto-Wipes After Reply)">
-        <i data-lucide="mic" class="w-4 h-4"></i>
-      </button>
-      <input id="floatChatInput" type="text" autocomplete="off" placeholder="Speak or ask any agent..." class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
-      <button id="floatSendBtn" class="px-3 py-2 rounded-xl bg-crimson text-white text-xs font-bold shrink-0">Send</button>
+    <div id="mgrSettings" class="mgr-settings hidden flex-1 overflow-y-auto scrollbar-thin p-3 space-y-2"></div>
+    <div id="floatChatMessages" class="p-3 space-y-2.5 overflow-y-auto scrollbar-thin flex-1 min-h-[180px] text-xs"></div>
+    <div id="mgrLive" class="mgr-live hidden"></div>
+    <div class="mgr-bar flex gap-2 items-center p-2.5 border-t border-warmborder">
+      <button id="floatMicBtn" type="button" class="mgr-mic shrink-0" aria-label="Talk"><i data-lucide="mic" class="w-5 h-5 pointer-events-none"></i></button>
+      <input id="floatChatInput" type="text" autocomplete="off" enterkeyhint="send" placeholder="Ask or tap the mic" class="mgr-input flex-1 min-w-0" />
+      <button id="floatSendBtn" type="button" class="mgr-send shrink-0" aria-label="Send"><i data-lucide="arrow-up" class="w-4 h-4 pointer-events-none"></i></button>
     </div>
   </div>
 
@@ -293,6 +294,7 @@
   <script defer src="./js/07g-comment-monitor.js?v=124"></script>
   <script defer src="./js/07h-revenue.js?v=124"></script>
   <script defer src="./js/07i-chat.js?v=124"></script>
+  <script defer src="./js/07j-manager.js?v=124"></script>
   <script defer src="./js/08-app-init.js?v=124"></script>
 </body>
 </html>

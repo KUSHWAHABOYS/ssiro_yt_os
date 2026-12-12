@@ -3534,17 +3534,7 @@ document.getElementById('openHelpBtn').addEventListener('click', () => {
 // ============================================================================
 // GLOBAL FLOATING CHATBOT + EPHEMERAL VOICE COMMAND (AUTO-WIPES AFTER REPLY)
 // ============================================================================
-let floatVoiceSpeakEnabled = false;
-function speakHindiGuide(text) {
-  try {
-    if (!floatVoiceSpeakEnabled || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(String(text).replace(/[*#`]/g, '').slice(0, 320));
-    u.lang = 'hi-IN';
-    u.rate = 1.02;
-    window.speechSynthesis.speak(u);
-  } catch (e) { /* safe fallback */ }
-}
+function speakHindiGuide(text) { try { window.SSIRO_MANAGER && SSIRO_MANAGER.speak(text); } catch (e) {} }
 
 function getLiveScreenStateSummary() {
   const activeKeys = getActiveProviders().map(p => `${p.name} (${p.model})`);
@@ -3589,97 +3579,7 @@ function startEphemeralVoiceCommand(micBtn, onTranscriptReady) {
   rec.start();
 }
 
-async function sendGlobalFloatingChat(customText) {
-  const inp = document.getElementById('floatChatInput');
-  const txt = (customText || inp?.value || '').trim();
-  if (!txt || CHAT.busy) return;
-  if (inp && !customText) inp.value = '';
-  const badge = document.getElementById('floatingAgentBadge');
-  const ag = chatAgentFor(txt);
-  if (badge) badge.textContent = chatT(`${ag.hi} काम कर रहा है…`, `${ag.en} working…`);
-  await ssiroChatSend(txt, { speak: true });
-  const last = (state.chatMessages || []).slice(-1)[0];
-  if (badge) badge.textContent = last && !last.error ? chatT(`आख़िरी: ${ag.hi}${last.ai ? ' (' + last.ai + ')' : ''}`, `Last: ${ag.en}${last.ai ? ' (' + last.ai + ')' : ''}`) : chatT('तैयार', 'Ready');
-}
-
-(() => {
-  const fab = document.getElementById('floatingChatFab');
-  let dragging = false, moved = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
-
-  const onDown = (cx, cy) => {
-    const r = fab.getBoundingClientRect();
-    dragging = true; moved = false;
-    startX = cx; startY = cy;
-    origLeft = r.left; origTop = r.top;
-    fab.style.right = 'auto';
-    fab.style.bottom = 'auto';
-    fab.style.left = `${origLeft}px`;
-    fab.style.top = `${origTop}px`;
-  };
-  const onMove = (cx, cy) => {
-    if (!dragging) return;
-    const dx = cx - startX, dy = cy - startY;
-    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) moved = true;
-    const maxL = window.innerWidth - fab.offsetWidth - 6;
-    const maxT = window.innerHeight - fab.offsetHeight - 6;
-    fab.style.left = `${Math.max(6, Math.min(maxL, origLeft + dx))}px`;
-    fab.style.top = `${Math.max(6, Math.min(maxT, origTop + dy))}px`;
-  };
-  const onUp = () => {
-    if (!dragging) return;
-    dragging = false;
-    if (!moved) {
-      const dr = document.getElementById('floatingChatDrawer');
-      dr.classList.toggle('hidden');
-      dr.classList.toggle('flex');
-      renderFloatingChat();
-      if (window.lucide) lucide.createIcons();
-    }
-  };
-
-  let lastTouch = 0;
-  fab.addEventListener('mousedown', (e) => { if (Date.now() - lastTouch < 800) return; e.preventDefault(); onDown(e.clientX, e.clientY); });
-  window.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
-  window.addEventListener('mouseup', onUp);
-
-  fab.addEventListener('touchstart', (e) => { lastTouch = Date.now(); const t = e.touches[0]; if (t) onDown(t.clientX, t.clientY); }, { passive: true });
-  window.addEventListener('touchmove', (e) => { if (!dragging) return; const t = e.touches[0]; if (t) onMove(t.clientX, t.clientY); }, { passive: true });
-  window.addEventListener('touchend', () => { lastTouch = Date.now(); onUp(); });
-  // after a drag the button sits at a fixed left/top: keep it on screen when the phone rotates or the window shrinks
-  window.addEventListener('resize', () => {
-    if (!fab.style.left || fab.style.left === 'auto') return;
-    const maxL = window.innerWidth - fab.offsetWidth - 6, maxT = window.innerHeight - fab.offsetHeight - 6;
-    fab.style.left = `${Math.max(6, Math.min(maxL, parseFloat(fab.style.left) || 6))}px`;
-    fab.style.top = `${Math.max(6, Math.min(maxT, parseFloat(fab.style.top) || 6))}px`;
-  });
-})();
-document.getElementById('closeFloatChatBtn').addEventListener('click', () => {
-  const dr = document.getElementById('floatingChatDrawer');
-  dr.classList.add('hidden');
-  dr.classList.remove('flex');
-});
-document.getElementById('floatClearChatBtn').addEventListener('click', () => {
-  state.chatMessages = [];
-  renderFloatingChat();
-  if (state.activeTab === 'chat') renderAll();
-});
-document.getElementById('floatSendBtn').addEventListener('click', () => sendGlobalFloatingChat());
-document.getElementById('floatChatInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendGlobalFloatingChat(); } });
-document.getElementById('floatSpeakToggleBtn').addEventListener('click', () => {
-  floatVoiceSpeakEnabled = !floatVoiceSpeakEnabled;
-  const b = document.getElementById('floatSpeakToggleBtn');
-  b.textContent = floatVoiceSpeakEnabled ? '🔊 ON' : '🔊 OFF';
-  b.className = floatVoiceSpeakEnabled
-    ? 'text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700'
-    : 'text-[10px] font-bold px-2 py-1 rounded-lg bg-stone-100 text-muted';
-  if (!floatVoiceSpeakEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
-});
-document.getElementById('floatMicBtn').addEventListener('click', () => {
-  startEphemeralVoiceCommand(document.getElementById('floatMicBtn'), async (spoken) => {
-    await sendGlobalFloatingChat(spoken);
-    // Voice buffer discarded immediately after response!
-  });
-});
+// Floating AI button, its panel, voice and dragging live in js/07j-manager.js (SSIRO Manager)
 
 // INIT
 loadState();

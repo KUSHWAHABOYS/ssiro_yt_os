@@ -15,7 +15,8 @@ const CHAT_AGENTS = [
   { re: /(audit|retention|doctor|रिटेंशन|व्यू|views)/i, id: 'doctor', hi: 'चैनल डॉक्टर', en: 'Channel doctor', task: 'reasoning', role: 'Channel Doctor Agent' }
 ];
 const CHAT_MAIN_AGENT = { id: 'main', hi: 'SSIRO मैनेजर', en: 'SSIRO manager', task: 'general', role: 'Master Manager Agent' };
-const chatAgentFor = (q) => CHAT_AGENTS.find(a => a.re.test(q)) || CHAT_MAIN_AGENT;
+const chatMgrName = () => { try { return (window.SSIRO_MANAGER && SSIRO_MANAGER.name()) || ''; } catch (e) { return ''; } };
+const chatAgentFor = (q) => CHAT_AGENTS.find(a => a.re.test(q)) || (chatMgrName() ? { ...CHAT_MAIN_AGENT, hi: chatMgrName(), en: chatMgrName() } : CHAT_MAIN_AGENT);
 const CHAT_SUGGEST = [
   { hi: 'मेरे सबसे कमज़ोर 5 वीडियो कौन से हैं?', en: 'Which are my 5 weakest videos?' },
   { hi: 'सबसे कमज़ोर वीडियो का टाइटल और 30-सेकंड हुक सुधारो', en: 'Fix the title and 30-sec hook of my weakest video' },
@@ -83,7 +84,7 @@ function chatRepaint(forceBottom = false) {
   ['sendChatBtn', 'floatSendBtn'].forEach(id => {
     const b = document.getElementById(id); if (!b) return;
     b.disabled = CHAT.busy; b.classList.toggle('opacity-60', CHAT.busy);
-    b.textContent = CHAT.busy ? '…' : chatT('भेजें', 'Send');
+    if (id === 'sendChatBtn') b.textContent = CHAT.busy ? '…' : chatT('भेजें', 'Send'); // the floating send button is an icon
   });
 }
 function chatTypingTick() {
@@ -91,7 +92,7 @@ function chatTypingTick() {
 }
 function chatAutoGrow(el) { if (!el || el.tagName !== 'TEXTAREA') return; el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 120) + 'px'; }
 
-async function ssiroChatSend(text, { pref = 'auto', speak = false, retryOf = -1 } = {}) {
+async function ssiroChatSend(text, { pref = 'auto', speak = false, retryOf = -1, voice = false } = {}) {
   const txt = String(text || '').trim();
   if (!txt || CHAT.busy) return;
   if (!Array.isArray(state.chatMessages)) state.chatMessages = [];
@@ -128,7 +129,7 @@ async function ssiroChatSend(text, { pref = 'auto', speak = false, retryOf = -1 
     if (!navigator.onLine) throw Object.assign(new Error('offline'), { offline: true });
     res = await runMasterAI({
       taskType: agent.task, preferredProvider: pref, history, manual: true,
-      systemPrompt: `You are ${agent.role} inside SSIRO YT OS (a Hindi history YouTuber's studio: channels on Indian history, archaeology, inscriptions, debates). Live screen: [${typeof getLiveScreenStateSummary === 'function' ? getLiveScreenStateSummary() : ''}]. Context: ${channelSummary}. Reply in clear, natural Hindi (Devanagari; English terms where natural) unless the user writes in English. Be specific and practical, short paragraphs or short numbered points, no ### or *** clutter. If something is a guess, say so.`,
+      systemPrompt: (window.SSIRO_MANAGER && SSIRO_MANAGER.systemPrompt && (() => { try { return SSIRO_MANAGER.systemPrompt({ agent, voice, channelSummary }); } catch (e) { return ''; } })()) || `You are ${agent.role} inside SSIRO YT OS (a Hindi history YouTuber's studio: channels on Indian history, archaeology, inscriptions, debates). Live screen: [${typeof getLiveScreenStateSummary === 'function' ? getLiveScreenStateSummary() : ''}]. Context: ${channelSummary}. Reply in clear, natural Hindi (Devanagari; English terms where natural) unless the user writes in English. Be specific and practical, short paragraphs or short numbered points, no ### or *** clutter. If something is a guess, say so.`,
       userPrompt: txt,
       progressLabel: { hi: 'चैट: जवाब बना रहा है', en: 'Chat: writing the answer' }
     });
@@ -136,7 +137,7 @@ async function ssiroChatSend(text, { pref = 'auto', speak = false, retryOf = -1 
   clearInterval(CHAT.timer); CHAT.busy = false; CHAT.agent = null;
   if (res && aiOk(res)) {
     push({ agent: { hi: agent.hi, en: agent.en }, ai: aiShortName(res.providerUsed), text: res.text });
-    if (speak && typeof speakHindiGuide === 'function') { try { speakHindiGuide(res.text); } catch (e) {} }
+    if (speak && window.SSIRO_MANAGER) { try { SSIRO_MANAGER.speak(res.text); } catch (e) {} }
   } else {
     const noKey = /^Demo/.test(res?.providerUsed || '') || (typeof getActiveProviders === 'function' && getActiveProviders().length === 0);
     const offline = res?.providerUsed === 'offline' || !navigator.onLine;
