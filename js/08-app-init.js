@@ -69,7 +69,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v184';
+const APP_VERSION = 'v186';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -78,6 +78,7 @@ function renderAll() {
   renderHeaderAndPoolStatus();
   renderLiveLog();
   try { renderDesktopStatusBar(); } catch (e) {}
+  try { window.SSIRO_Device?.syncPc(); } catch (e) {}
 
   const main = document.getElementById('mainContent');
   const views = {
@@ -2332,7 +2333,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         <div id="bdPhotosGrid" class="space-y-2">
           <div class="text-[11px] text-muted">⏳ Preparing reference photos...</div>
         </div>
-        <details class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-muted">
+        <details class="desk-only p-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-muted">
           <summary class="cursor-pointer font-bold text-ink">Chrome Bridge Extension Setup</summary>
           <p class="mt-1 leading-relaxed">Open <code>chrome://extensions</code> → enable Developer Mode → click <strong>Load unpacked</strong> and select the <code>chrome-bridge-extension</code> folder to auto-attach prompts and photos inside ChatGPT and Gemini.</p>
         </details>

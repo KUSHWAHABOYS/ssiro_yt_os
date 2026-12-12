@@ -922,6 +922,7 @@ const revMoneyTick = (v) => revMoney(v, { short: true });
 function revDrawCharts() {
   const u = revUi(), chId = revChannelId(), data = chId ? revCacheGet(chId) : null;
   if (!data || !(data.days || []).length) return;
+  if (!window.Chart) { window.ssiroLoadChart(revDrawCharts); return; }
   const C = revColors(), rows = revVideos(data);
   const lbl = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
   const moneyTip = { callbacks: { label: (c) => `${c.dataset.label}: ${c.dataset.yAxisID === 'y2' ? revMoney(c.raw) : (c.dataset.isViews ? revNum(c.raw) : revMoney(c.raw))}` } };

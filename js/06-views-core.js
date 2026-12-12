@@ -1639,7 +1639,7 @@ function renderClipperView() {
 
     ${typeof csHtml === 'function' ? csHtml() : ''}
 
-    <details id="clipMoreTools" class="bento-card overflow-hidden" ${cl.moreOpen ? 'open' : ''}>
+    <details id="clipMoreTools" class="bento-card overflow-hidden pc-only" ${cl.moreOpen ? 'open' : ''}>
       <summary class="cursor-pointer select-none px-4 py-3 flex items-center justify-between gap-2">
         <span class="text-xs font-bold text-ink">🧰 Manual Cut &amp; PC Engine</span>
         <span class="text-[10px] font-semibold text-muted">Manual Cut · PC Engine</span>

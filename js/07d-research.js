@@ -114,7 +114,7 @@ function renderResearchView() {
     const au = RS.auto, left = rsAutoQueue().length, autoN = rsList().filter(e => e.auto).length;
     const shown = list.slice(0, 120);
     body = `
-      <div class="bento-card p-4 sm:p-5 space-y-2">
+      <div class="bento-card pc-only p-4 sm:p-5 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-bold text-ink">⚡ ${rsT('मेरे वीडियो से प्रमाण अपने-आप भरें', 'Auto-fill from my videos')}</h2>
           ${au?.running ? `<button data-rs="autostop" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-white border border-warmborder text-crimson">■ ${rsT('रोकें', 'Stop')}</button>`

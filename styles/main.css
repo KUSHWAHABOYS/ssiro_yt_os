@@ -1583,3 +1583,26 @@ body.dark-mode .plm-a-merge .plm-act{background:rgba(139,92,246,.2);color:#A78BF
 body.dark-mode .plm-a-delete .plm-act{background:rgba(230,57,70,.2);color:#F87171}
 body.dark-mode .plm-new{color:#34D399}
 body.dark-mode .plm-warn{color:#FBBF24}
+
+/* ===== v186: phone without PC Engine — hide what can't work there ===== */
+.pc-hint { display: none !important; }
+body.ssiro-no-pc .pc-only, body.ssiro-handheld .desk-only { display: none !important; }
+body.ssiro-no-pc .pc-hint { display: block !important; }
+body.ssiro-no-pc .cs-grid3.cs-pc3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* ===== v186: dark mode — light segmented bars and fixed-white fields ===== */
+body.dark-mode .bg-\[\#F1F0EC\], body.dark-mode .bg-\[\#FCFBF8\], body.dark-mode .bg-slate-50 { background-color: var(--bg-subtle) !important; color: var(--text-ink); }
+body.dark-mode .bg-\[\#FBFAF7\]\/95 { background-color: rgba(20, 24, 36, .95) !important; }
+body.dark-mode .bg-\[\#E7E5DF\] { background-color: var(--border-warm) !important; }
+body.dark-mode .ps-stage { background: radial-gradient(circle at 30% 20%, #1E2433, #111522); }
+body.dark-mode .ps-seg { background: var(--bg-subtle); }
+body.dark-mode .ps-seg button { color: var(--text-muted); }
+body.dark-mode .ps-seg button.on { background: var(--bg-surface); color: var(--text-ink); }
+body.dark-mode .ps-tpl { background: var(--bg-surface); border-color: var(--border-warm); }
+body.dark-mode .ps-tpl.on { border-color: #E63946; }
+body.dark-mode .ps-tpl span { color: var(--text-ink); }
+body.dark-mode .ps-in { background: var(--bg-surface); color: var(--text-ink); border-color: var(--border-warm); }
+body.dark-mode .ps-in:focus { border-color: var(--text-ink); }
+body.dark-mode .ps-lbl { color: var(--text-muted); }
+body.dark-mode .rep-autogrow { background: var(--bg-surface) !important; color: var(--text-ink) !important; }
+body.dark-mode .border-stone-200 { border-color: var(--border-warm) !important; }

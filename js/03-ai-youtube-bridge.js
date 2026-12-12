@@ -1535,7 +1535,7 @@ function renderRetentionChart(canvasId, video) {
     return;
   }
 
-  if (!window.Chart) return;
+  if (!window.Chart) { window.ssiroLoadChart(() => renderRetentionChart(canvasId, video)); return; }
   const isDark = document.body.classList.contains('dark-mode');
   const chart = new Chart(ctx, {
     type: 'line',
@@ -1644,7 +1644,8 @@ async function ensureVideoRealRetentionCurve(video, canvasId = '') {
 
 function renderAuditAnalyticsChart(canvasId, dailyRows = []) {
   const ctx = document.getElementById(canvasId);
-  if (!ctx || !window.Chart || !dailyRows.length) return;
+  if (!ctx || !dailyRows.length) return;
+  if (!window.Chart) { window.ssiroLoadChart(() => renderAuditAnalyticsChart(canvasId, dailyRows)); return; }
   const chart = new Chart(ctx, {
     type: 'line',
     data: {
@@ -1687,7 +1688,8 @@ function renderAuditAnalyticsChart(canvasId, dailyRows = []) {
 
 function renderSeoRevenueChart(canvasId, videos, activeVideoId, nicheKey, currency) {
   const ctx = document.getElementById(canvasId);
-  if (!ctx || !window.Chart || !videos?.length) return;
+  if (!ctx || !videos?.length) return;
+  if (!window.Chart) { window.ssiroLoadChart(() => renderSeoRevenueChart(canvasId, videos, activeVideoId, nicheKey, currency)); return; }
   const isInr = currency !== 'USD';
   const sym = isInr ? '₹' : '$';
   const sorted = [...videos].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 5);

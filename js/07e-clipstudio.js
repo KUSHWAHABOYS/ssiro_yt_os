@@ -657,7 +657,7 @@ Return STRICT JSON only:
     let status = '';
     if (T.busy) status = `<div class="cs-note"><span class="cs-spin"></span>ट्रांसक्रिप्ट ला रहा है…</div>`;
     else if (!L.length) status = `<div class="cs-note ${T.err ? 'is-err' : ''}">${T.err ? 'ट्रांसक्रिप्ट नहीं मिला: ' + esc(T.err) : 'ट्रांसक्रिप्ट अभी नहीं है।'}
-        <div class="text-[11px] mt-1">PC Engine चालू करें, या अपने चैनल के वीडियो के लिए YouTube से साइन-इन रखें।</div>
+        <div class="text-[11px] mt-1">${window.SSIRO_Device && SSIRO_Device.noPc() ? 'अपने चैनल के वीडियो के लिए YouTube से साइन-इन रखें।' : 'PC Engine चालू करें, या अपने चैनल के वीडियो के लिए YouTube से साइन-इन रखें।'}</div>
         <button data-cs="trload" data-id="${g.id}" class="cs-btn mt-2">↻ दोबारा लाएँ</button></div>`;
     const sw = L.length ? L[startIdx(L, g.start)] : null, ew = L.length ? L[endIdx(L, g.end)] : null;
     const words = (txt, first) => { const w = String(txt || '').split(' '); return w.length > 9 ? (first ? w.slice(0, 9).join(' ') + ' …' : '… ' + w.slice(-9).join(' ')) : txt; };
@@ -669,9 +669,9 @@ Return STRICT JSON only:
       </div>
       ${status}
       <div class="cs-edges">${edgeBox(g, 's', L, T)}${edgeBox(g, 'e', L, T)}</div>
-      <div class="cs-grid3">
+      <div class="cs-grid3 cs-pc3">
         <button data-cs="reset" data-id="${g.id}" class="cs-btn" ${g.orig ? '' : 'disabled'}>↺ AI समय</button>
-        <button data-cs="prev" data-id="${g.id}" data-mode="full" class="cs-btn" ${(CS.prev[g.id] || {}).busy ? 'disabled' : ''}>${(CS.prev[g.id] || {}).busy ? 'बन रही है…' : '⬇ फ़ुल क्लिप'}</button>
+        <button data-cs="prev" data-id="${g.id}" data-mode="full" class="cs-btn pc-only" ${(CS.prev[g.id] || {}).busy ? 'disabled' : ''}>${(CS.prev[g.id] || {}).busy ? 'बन रही है…' : '⬇ फ़ुल क्लिप'}</button>
         <button data-cs="edit" data-id="${g.id}" class="cs-btn is-dark">✓ ठीक है</button>
       </div>
       ${L.length ? `<div class="text-[10px] text-muted text-right">ट्रांसक्रिप्ट: ${esc(T.source || '')}</div>` : ''}
@@ -686,7 +686,7 @@ Return STRICT JSON only:
   }
   function edHtml(g) {
     return `<div class="cs-ed">
-      <div class="cs-note">🔒 यहाँ YouTube वीडियो नहीं चलता। क्लिप देखनी हो तो ⬇ फ़ुल क्लिप दबाएँ।</div>
+      <div class="cs-note pc-only">🔒 यहाँ YouTube वीडियो नहीं चलता। क्लिप देखनी हो तो ⬇ फ़ुल क्लिप दबाएँ।</div>
       <div data-part="ed-${g.id}" class="space-y-2.5">${edBodyHtml(g)}</div>
     </div>`;
   }
@@ -711,15 +711,15 @@ Return STRICT JSON only:
     const cap = parseInt(cl().compressTargetMb) || 0;
     return `<div class="bento-card p-3.5 space-y-2.5 ${on ? 'ring-1 ring-emerald-300' : ''}" data-card="${g.id}">
       <div data-part="head-${g.id}">${headHtml(g)}</div>
-      <div class="cs-grid3">
+      <div class="cs-grid3 cs-pc3">
         <button data-cs="edit" data-id="${g.id}" class="cs-btn ${ed ? 'is-on' : 'is-dark'}">${ed ? 'बंद करें' : '✂ शुरू-अंत'}</button>
-        <button data-cs="prev" data-id="${g.id}" data-mode="full" class="cs-btn" ${pv.busy ? 'disabled' : ''}>${pv.busy ? 'बन रही है…' : '⬇ फ़ुल क्लिप'}</button>
+        <button data-cs="prev" data-id="${g.id}" data-mode="full" class="cs-btn pc-only" ${pv.busy ? 'disabled' : ''}>${pv.busy ? 'बन रही है…' : '⬇ फ़ुल क्लिप'}</button>
         <button data-cs="open" data-id="${g.id}" class="cs-btn ${open ? 'is-on' : ''}">📦 पैकेज</button>
       </div>
       ${isLong && L > 1500 ? `<div class="flex items-center gap-2"><select data-cs="part" data-id="${g.id}" class="px-2 py-1 rounded-lg text-[11px] border border-warmborder bg-white">
           ${[[0, 'पूरी एक फ़ाइल'], [20, '20 मिनट के भाग'], [30, '30 मिनट के भाग'], [45, '45 मिनट के भाग']].map(([v, n]) => `<option value="${v}" ${(CS.partMin[g.id] || 0) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
           <span class="text-[10px] text-muted">${parts.length > 1 ? parts.length + ' भाग · ' : ''}${qualityHint(Math.max(...parts.map(p => p.len)), cap)}</span></div>` : ''}
-      <div data-part="full-${g.id}">${fullHtml(g)}</div>
+      <div data-part="full-${g.id}" class="pc-only">${fullHtml(g)}</div>
       ${ed ? edHtml(g) : ''}
       ${open ? `<div data-part="pkg-${g.id}">${pkgHtml(g)}</div>` : ''}
     </div>`;
@@ -770,10 +770,10 @@ Return STRICT JSON only:
       <div class="bento-card p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="text-sm font-bold text-ink">Smart Clip Studio</div>
-          <div class="flex items-center gap-2"><span class="inline-flex items-center gap-1.5 text-[11px] font-semibold ${connected ? 'text-emerald-700' : 'text-muted'}"><span class="w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-500' : 'bg-stone-300'}"></span>PC Engine ${connected ? 'connected' : 'off'}</span>
+          <div class="flex items-center gap-2 pc-only"><span class="inline-flex items-center gap-1.5 text-[11px] font-semibold ${connected ? 'text-emerald-700' : 'text-muted'}"><span class="w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-500' : 'bg-stone-300'}"></span>PC Engine ${connected ? 'connected' : 'off'}</span>
           ${connected || (window.SSIRO_Device && SSIRO_Device.kind() !== 'desktop') ? '' : `<button data-cs="engine" ${CS.engineBusy ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white disabled:opacity-60">${CS.engineBusy ? 'Starting…' : '▶ Start'}</button>`}</div>
         </div>
-        ${!connected && window.SSIRO_Device && SSIRO_Device.needsPc('clip') ? SSIRO_Device.pcOnlyNotice('क्लिप का प्रीव्यू और सेव (काटना)', 'Clip preview and saving (cutting)') : ''}
+        <div class="pc-hint cs-note">📱 फ़ोन पर: AI क्लिप चुनना, शुरू-अंत और पैकेज। काटना और सेव PC पर।</div>
         <div class="flex flex-col sm:flex-row gap-2">
           <input data-cs="url" value="${esc(CS.url)}" placeholder="https://www.youtube.com/watch?v=… (finished live / video)" class="flex-1 px-3.5 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
           <button data-cs="analyze" ${CS.status === 'analyzing' ? 'disabled' : ''} class="px-5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 disabled:opacity-60 shrink-0">${CS.status === 'analyzing' ? 'AI is working…' : '✨ Analyze with AI'}</button>
@@ -785,17 +785,17 @@ Return STRICT JSON only:
             <button data-cs="model" data-v="nvidia" class="px-2.5 py-1 rounded-md font-bold ${CS.model === 'nvidia' ? 'bg-white shadow-sm text-emerald-700' : 'text-muted'}">NVIDIA / Multi-AI</button></div>
           <label class="flex items-center gap-1 text-muted">Video length <input data-cs="length" value="${esc(CS.length)}" placeholder="min" class="w-14 px-2 py-1 rounded-lg border border-warmborder text-xs" /></label>
         </div>
-        <div class="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
+        <div class="pc-only flex flex-wrap items-center gap-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder">
           <span class="text-[11px] font-bold text-ink shrink-0">📁 Save to</span>
           <input data-cs="outdir" value="${esc(outShown)}" class="flex-1 min-w-[160px] px-2.5 py-1 rounded-lg border border-warmborder text-[11px] font-mono bg-white" />
           <button data-cs="outsave" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-ink text-white">Set</button>
           <button data-cs="browse" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder">Browse…</button>
         </div>
-        ${settingsHtml()}
+        <div class="pc-only">${settingsHtml()}</div>
         ${CS.status === 'analyzing' ? `<div class="flex items-center gap-2 text-[11px] text-ink p-2.5 rounded-xl bg-amber-50"><span class="w-3 h-3 rounded-full border-2 border-amber-500 border-t-transparent animate-spin shrink-0"></span><span class="flex-1">${esc(CS.note)}</span><button data-cs="stop" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-crimson shrink-0">■ Stop</button></div>` : ''}
         ${CS.err ? `<div class="text-[11px] p-2.5 rounded-xl bg-red-50 text-crimson break-words">${esc(CS.err)}</div>` : ''}
       </div>
-      ${A ? `<div data-part="summary">${summaryHtml()}</div>` + (segs.length ? segs.map(segHtml).join('') : `<div class="bento-card p-4 text-[12px] text-muted text-center">इस फ़िल्टर में कोई क्लिप नहीं</div>`) + `<div data-part="export">${exportHtml()}</div>` : ''}
+      ${A ? `<div data-part="summary">${summaryHtml()}</div>` + (segs.length ? segs.map(segHtml).join('') : `<div class="bento-card p-4 text-[12px] text-muted text-center">इस फ़िल्टर में कोई क्लिप नहीं</div>`) + `<div data-part="export" class="pc-only">${exportHtml()}</div>` : ''}
     </div>`;
   }
   function render() {

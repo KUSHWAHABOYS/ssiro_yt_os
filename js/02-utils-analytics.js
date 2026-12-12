@@ -1,6 +1,18 @@
 // ============================================================================
 // UTILITY HELPERS (TOAST, MODAL, CLIPBOARD, DOWNLOAD, LOGGING)
 // ============================================================================
+// Chart.js (200 KB) loads only when a chart is first drawn, so start-up stays light on phones.
+window.ssiroLoadChart = function (then) {
+  if (window.Chart) { if (then) try { then(); } catch (e) {} return; }
+  const q = window.ssiroLoadChart.q || (window.ssiroLoadChart.q = []);
+  if (then) q.push(then);
+  if (window.ssiroLoadChart.started) return;
+  window.ssiroLoadChart.started = true;
+  const s = document.createElement('script'); s.src = './vendor/chart.umd.min.js'; s.async = true;
+  s.onload = () => { const list = q.splice(0); list.forEach(f => { try { f(); } catch (e) {} }); };
+  s.onerror = () => { window.ssiroLoadChart.started = false; q.length = 0; };
+  document.head.appendChild(s);
+};
 function showToast(msg, type = 'success') {
   const c = document.getElementById('toastContainer');
   const el = document.createElement('div');

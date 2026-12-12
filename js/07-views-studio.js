@@ -3060,7 +3060,7 @@ function renderAiKeysCard() {
     <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
       ${state.providers.filter(p => main.includes(p.id)).map(renderAiKeyRow).join('')}
     </div>
-    ${oll ? `<div class="ak-line">
+    ${oll ? `<div class="ak-line desk-only">
       <div class="min-w-0"><div class="ak-key-name">⚡ ${escapeHtml(oll.name)}</div><div class="ak-key-sub">${en ? 'On your PC, no key' : 'PC पर, बिना key'}${olLive ? ` · ${escapeHtml(oll.model)}` : ''}</div></div>
       <span class="ak-pill is-${olLive ? 'ok' : 'warn'} shrink-0"><span></span>${olLive ? (en ? 'Running' : 'चालू') : (en ? 'Not found' : 'नहीं मिला')}</span>
       <button id="installOllamaBtn" class="ak-btn shrink-0">${olLive ? (en ? 'Refresh' : 'फिर देखें') : (en ? 'Install' : 'इंस्टॉल')}</button>
@@ -3072,7 +3072,7 @@ function renderAiKeysCard() {
       <li>${akT('Keys सिर्फ़ इसी डिवाइस पर, encrypt होकर रहती हैं।', 'Keys stay encrypted on this device only.')}</li>
       <li>${akT('एक AI व्यस्त हो या फ़्री सीमा पूरी हो, तो ऐप अपने-आप अगले पर चला जाता है। ऊपर वाला क्रम यही दिखाता है।', 'If one AI is busy or out of free limit, the app moves to the next by itself. The order above shows this.')}</li>
       <li>${akT('आख़िरी जवाब', 'Last answer')}: <b>${last ? `${escapeHtml(aiShortName ? aiShortName(last.name) : last.name)} · ${aikAgo(last.at)} · ${(last.ms / 1000).toFixed(1)}s` : akT('अभी कोई नहीं', 'none yet')}</b></li>
-      <li>${akT('Ollama PC पर चलने वाला मुफ़्त AI है — इंटरनेट वाले AI व्यस्त हों तो आख़िरी सहारा।', 'Ollama is a free AI on your PC — the last backup when online AIs are busy.')}</li>
+      <li class="desk-only">${akT('Ollama PC पर चलने वाला मुफ़्त AI है — इंटरनेट वाले AI व्यस्त हों तो आख़िरी सहारा।', 'Ollama is a free AI on your PC — the last backup when online AIs are busy.')}</li>
     </ul>`, 'कैसे काम करता है?', 'How it works')}
   </div>`;
 }
@@ -3185,7 +3185,7 @@ function renderAutopilotView() {
     ${panel('247', window.SSIRO_24x7 ? SSIRO_24x7.cardHtml() : `<div class="bento-card p-4 ak-sub">${akT('24x7 कुछ सेकंड में शुरू होगा।', '24x7 starts in a few seconds.')}</div>`)}
     ${panel('more', `
       ${window.SSIRO_Device ? SSIRO_Device.cardHtml() : ''}
-      <div class="bento-card p-4 sm:p-5">
+      <div class="bento-card p-4 sm:p-5 desk-only">
         <div class="ak-row">
           <div class="min-w-0"><div class="ak-title"><i data-lucide="scissors" class="w-4 h-4"></i>PC Clipper</div><div class="ak-sub">${akT('PC पर क्लिप काटने की फ़ाइल', 'Clip-cutting file for the PC')}</div></div>
           <button id="dlClipperKitBtn" class="ak-btn shrink-0"><i data-lucide="download" class="w-3.5 h-3.5"></i>.py</button>

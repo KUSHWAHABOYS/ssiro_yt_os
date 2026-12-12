@@ -145,6 +145,7 @@
     b.classList.toggle('ssiro-low', t === 'low' || t === 'phone');
     b.classList.toggle('ssiro-lite', lite);
     b.classList.toggle('ssiro-reduce-motion', reducedMotion());
+    syncPc();
     mem.auto = { lite: autoLite(), tier: t, at: Date.now() }; save();
     if (hasState()) {
       state.deviceAuto = Object.assign({}, state.deviceAuto || {}, { lite: autoLite(), liteChoice: mem.user.lite || 'auto', skipLocalAiProbe: skipLocalProbe() });
@@ -153,6 +154,13 @@
         gpu: String(h.gpu || '').slice(0, 60), installed: !!(i.standalone || i.isElectron), electron: !!i.isElectron,
         engine: i.engine && i.engine.ok ? { ok: true, ffmpeg: i.engine.ffmpeg, ytdlp: i.engine.ytdlp, ollama: i.engine.ollama } : { ok: false }, at: i.at || 0 };
     }
+  }
+  // Phone / tablet: PC-only parts (.pc-only) hide while no PC Engine is reachable; .desk-only (Chrome extension, .exe/.py downloads) always hide there
+  function noPc() { return kind() !== 'desktop' && !engineOk(); }
+  function syncPc() {
+    const b = document.body; if (!b) return;
+    b.classList.toggle('ssiro-no-pc', noPc());
+    b.classList.toggle('ssiro-handheld', kind() !== 'desktop');
   }
   // Phone / tablet without a reachable PC Engine: localhost Ollama can't exist there, so the app doesn't probe it
   function skipLocalProbe() { return kind() !== 'desktop' && !engineOk(); }
@@ -418,7 +426,7 @@ body.ssiro-reduce-motion *:not(.animate-spin):not(.spin){animation-duration:.01m
     autoShow();
   }
 
-  window.SSIRO_Device = { detect, tier: () => tier(), info: () => last, kind, apply, liteOn, needsPc, pcOnlyNotice, showPcOnly, blockIfNoPc,
+  window.SSIRO_Device = { detect, tier: () => tier(), info: () => last, kind, apply, syncPc, noPc, liteOn, needsPc, pcOnlyNotice, showPcOnly, blockIfNoPc,
     skipLocalProbe, pickOllamaModel, openGuide, guideHtml, cardHtml, paint, steps, summary, progress };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
