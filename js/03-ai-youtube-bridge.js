@@ -735,6 +735,12 @@ function lightThumbUrl(vid) {
 function cleanBytes(o) { try { return new Blob([JSON.stringify(o ?? null)]).size; } catch (e) { return 0; } }
 function fmtBytes(b) { return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
 function allVideoLists() { return [state.videos || [], ...(state.savedChannels || []).map(c => c.videos || [])]; }
+// Own videos never open on the watch page or play inside the app (own plays can hurt the channel): they open in YouTube Studio.
+const isYtId = (id) => /^[\w-]{11}$/.test(String(id || ''));
+function isOwnVideoId(id) { return isYtId(id) && allVideoLists().some(l => l.some(v => v && v.id === id)); }
+function studioVideoUrl(id) { return isYtId(id) ? `https://studio.youtube.com/video/${encodeURIComponent(id)}/edit` : ''; }
+function ytOpenUrl(id, type) { if (!isYtId(id)) return ''; return isOwnVideoId(id) ? studioVideoUrl(id) : (type === 'Short' ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`); }
+function ytOpenLabel(id) { return isOwnVideoId(id) ? 'Studio' : 'YouTube'; }
 const SEO_WORK_FIELDS = ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'optimizedHashtags', 'aiSuggestedTitle', 'aiSuggestedDescription'];
 const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotsComposed', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx', 'deepBrief', 'titleCheck', 'linkSource'];
 function hasSeoDraft(v) {

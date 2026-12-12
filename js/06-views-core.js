@@ -764,7 +764,7 @@ function renderImpactView() {
         ${enriched.map(({ rec, liveVid, st }) => {
           const pctWait = Math.min(100, Math.round((st.daysSinceFix / st.cooldownDays) * 100));
           const titleDisplay = liveVid?.title || rec.afterTitle || rec.videoTitle;
-          const ytUrl = rec.videoId && !/^(vid_|studio_|custom)/.test(rec.videoId) ? `https://www.youtube.com/watch?v=${rec.videoId}` : '';
+          const ytUrl = studioVideoUrl(rec.videoId);
           const im = rec.impact;
           const b = im?.before, a = im?.after;
           const iv = st.impact || {};
@@ -812,7 +812,7 @@ function renderImpactView() {
                 ${rec.aiAnalysis ? `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-ink leading-relaxed">${escapeHtml(rec.aiAnalysis)}</div>` : ''}
                 <div class="text-[10px] ${rec.impactError ? 'text-crimson' : 'text-muted'}">${rec.impactError ? `Check failed: ${escapeHtml(rec.impactError)}` : checked ? `Analytics check: ${fmtImpactWhen(checked)}` : im?.source === 'analytics' ? '' : 'No Analytics data yet — estimated from view count'}</div>
                 <div class="grid ${st.verdict === 'needs_recheck' && liveVid ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5">
-                  ${ytUrl ? `<a href="${escapeHtml(ytUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-1.5 rounded-lg bg-white border border-warmborder hover:border-ink text-[11px] font-bold text-ink inline-flex items-center justify-center gap-1"><i data-lucide="external-link" class="w-3 h-3"></i>YouTube</a>` : '<span></span>'}
+                  ${ytUrl ? `<a href="${escapeHtml(ytUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-1.5 rounded-lg bg-white border border-warmborder hover:border-ink text-[11px] font-bold text-ink inline-flex items-center justify-center gap-1"><i data-lucide="external-link" class="w-3 h-3"></i>Studio</a>` : '<span></span>'}
                   ${st.verdict === 'needs_recheck' && liveVid ? `<button type="button" data-impact-recheck="${escapeHtml(rec.videoId)}" class="impact-recheck-btn px-2 py-1.5 rounded-lg bg-crimson text-white text-[11px] font-bold">Fix again</button>` : ''}
                   <button type="button" data-impact-archive="${escapeHtml(rec.videoId)}" class="impact-archive-btn px-2 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink text-[11px] font-bold inline-flex items-center justify-center gap-1"><i data-lucide="${rec.archived ? 'archive-restore' : 'archive'}" class="w-3 h-3"></i>${rec.archived ? 'Restore' : 'Archive'}</button>
                   <button type="button" data-impact-delete="${escapeHtml(rec.videoId)}" class="impact-delete-btn px-2 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-crimson text-[11px] font-bold inline-flex items-center justify-center gap-1"><i data-lucide="trash-2" class="w-3 h-3"></i>हटाएँ</button>
@@ -1057,7 +1057,7 @@ function openDoctorVideoModal(v) {
     </div>
     <div class="grid grid-cols-3 gap-2">
       <button type="button" id="runDoctorAiBtn" class="px-2 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 inline-flex items-center justify-center gap-1.5"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i>AI X-Ray</button>
-      ${vidUrl ? `<a href="${escapeHtml(vidUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink inline-flex items-center justify-center gap-1.5"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>YouTube</a>` : '<span></span>'}
+      ${realId ? `<a href="${escapeHtml(ytOpenUrl(v.id, vType))}" target="_blank" rel="noopener noreferrer" class="px-2 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink inline-flex items-center justify-center gap-1.5"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>${ytOpenLabel(v.id)}</a>` : '<span></span>'}
       <button type="button" id="docFullStatusBtn" class="px-2 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink hover:border-ink inline-flex items-center justify-center gap-1.5"><i data-lucide="layout-list" class="w-3.5 h-3.5"></i>Status</button>
     </div>
   `);
@@ -1328,7 +1328,7 @@ function renderSeoView() {
           <div class="text-[11px] font-semibold text-emerald-700 pt-1">Updated Video: ${escapeHtml(pushOk.videoTitle)} (${escapeHtml(pushOk.time || '')})</div>
         </div>
         <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-          ${pushOk.ytUrl ? `<a href="${escapeHtml(pushOk.ytUrl)}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 shadow-xs transition">▶ Check Live on YouTube</a>` : ''}
+          ${studioVideoUrl(v.id) ? `<a href="${escapeHtml(studioVideoUrl(v.id))}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600 shadow-xs transition">Open in Studio</a>` : ''}
           <button type="button" id="reopenSeoEditorBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder hover:border-ink text-ink transition">Edit Again / Re-Open SEO Editor</button>
         </div>
       </div>

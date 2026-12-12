@@ -1,9 +1,9 @@
 /* ===== Clip Studio: link -> Gemini watches & listens -> timestamped long/short clips -> local preview -> cut & save with packages ===== */
 (function () {
   const LS = 'ssiro_clipstudio';
-  const CS = { url: '', length: '', model: 'fast', outDir: '', status: 'idle', err: '', note: '', analysis: null, sel: {}, filter: 'all', open: {}, partMin: {}, prev: {}, job: null, logs: [], results: [], outFolder: '', busy: '', tr: {}, play: {}, edit: {}, win: {}, showDel: false };
+  const CS = { url: '', length: '', model: 'fast', outDir: '', status: 'idle', err: '', note: '', analysis: null, sel: {}, filter: 'all', open: {}, partMin: {}, prev: {}, job: null, logs: [], results: [], outFolder: '', busy: '', tr: {}, edit: {}, win: {}, showDel: false };
   window.CS = CS;
-  try { Object.assign(CS, JSON.parse(localStorage.getItem(LS) || '{}'), { status: 'idle', busy: '', err: '', note: '', job: null, logs: [], prev: {}, tr: {}, play: {}, edit: {}, win: {}, open: {} }); if (CS.analysis) CS.status = 'ready'; } catch (e) {}
+  try { Object.assign(CS, JSON.parse(localStorage.getItem(LS) || '{}'), { status: 'idle', busy: '', err: '', note: '', job: null, logs: [], prev: {}, tr: {}, edit: {}, win: {}, open: {} }); if (CS.analysis) CS.status = 'ready'; } catch (e) {}
   const save = () => { try { localStorage.setItem(LS, JSON.stringify({ url: CS.url, length: CS.length, model: CS.model, outDir: CS.outDir, analysis: CS.analysis, sel: CS.sel, filter: CS.filter, partMin: CS.partMin, results: CS.results, outFolder: CS.outFolder })); } catch (e) {} };
   const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s ?? '')) : String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
   const tc = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
@@ -396,10 +396,10 @@ Return STRICT JSON only:
     return items;
   }
 
-  // ---------- preview: instant YouTube player (phone + PC) and full-clip file from PC Engine ----------
+  // ---------- preview: only a local file made by the PC Engine. Never a YouTube player in the app (own plays must not hit the channel). ----------
   async function preview(id, mode) {
     const g = seg(id); if (!g) return;
-    if (!(await ensureEngine())) { CS.prev[id] = { err: 'फ़ुल क्लिप PC Engine से बनती है। PC पर Engine चालू करें। तुरंत देखने के लिए ✂ शुरू-अंत में ▶ पूरी दबाएँ।' }; patch(id); return; }
+    if (!(await ensureEngine())) { CS.prev[id] = { err: 'फ़ुल क्लिप PC Engine से बनती है। PC पर Engine चालू करें।' }; patch(id); return; }
     CS.prev[id] = { busy: true, mode }; patch(id);
     try {
       const { job_id } = await pc('/api/clip_preview', { url: CS.analysis.url, ranges: g.ranges, mode });
@@ -407,19 +407,8 @@ Return STRICT JSON only:
       CS.prev[id] = { token: j.token, mode, s: g.start, e: g.end };
     } catch (e) { CS.prev[id] = { err: e.message }; showToast('Preview: ' + e.message.slice(0, 80), 'error'); }
     patch(id);
-  }
-  const ytEmbed = (s, e) => { const v = vid(CS.analysis?.url || ''); return v ? `https://www.youtube-nocookie.com/embed/${v}?start=${Math.max(0, Math.floor(s))}&end=${Math.ceil(e)}&autoplay=1&playsinline=1&rel=0&modestbranding=1` : ''; };
-  function play(id, s, e) {
-    const g = seg(id); if (!g) return;
-    const src = ytEmbed(s, e); if (!src) { showToast('YouTube लिंक नहीं मिला', 'error'); return; }
-    CS.play[id] = { s, e };
-    const box = document.getElementById('csPl-' + id);
-    if (box) {
-      const f = box.querySelector('iframe');
-      if (f) f.src = src;
-      else box.innerHTML = `<iframe src="${src}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="Preview"></iframe>`;
-      const n = document.getElementById('csPlNote-' + id); if (n) n.textContent = `${tc(s)} → ${tc(e)}`;
-    } else render();
+    const box = document.querySelector(`[data-part="full-${id}"]`);
+    if (box && CS.prev[id]?.token) { const r = box.getBoundingClientRect(); if (r.top < 0 || r.top > window.innerHeight - 80) box.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   }
 
   // ---------- start / end: one place that changes them (ranges, header, package and export all follow) ----------
@@ -635,14 +624,12 @@ Return STRICT JSON only:
     const tag = st === 'edge' ? `<span class="cs-line-tag">${side === 's' ? 'शुरू' : 'अंत'}</span>` : '';
     return `<div class="cs-line is-${st}">
       <button data-cs="pick" data-id="${g.id}" data-side="${side}" data-j="${j}" class="cs-line-main" title="${side === 's' ? 'यहाँ से शुरू करें' : 'यहाँ ख़त्म करें'}"><span class="cs-line-t">${tc(L[j].t)}</span><span class="cs-line-x">${tag}${esc(L[j].text)}</span></button>
-      <button data-cs="hear" data-id="${g.id}" data-t="${L[j].t}" class="cs-line-play" title="यहाँ से सुनें" aria-label="सुनें">▶</button>
     </div>`;
   }
   function edgeBox(g, side, L, T) {
     const w = CS.win[g.id] || (CS.win[g.id] = { sb: 4, sa: 5, eb: 5, ea: 4 });
     const isS = side === 's', t = isS ? g.start : g.end;
-    const head = `<div class="cs-edge-head"><span class="cs-edge-k">${isS ? 'शुरू' : 'अंत'}</span><span class="cs-edge-time">${tc(t)}</span>
-      <button data-cs="hearedge" data-id="${g.id}" data-side="${side}" class="cs-mini">▶ ${isS ? 'शुरू सुनें' : 'अंत सुनें'}</button></div>`;
+    const head = `<div class="cs-edge-head"><span class="cs-edge-k">${isS ? 'शुरू' : 'अंत'}</span><span class="cs-edge-time">${tc(t)}</span></div>`;
     const step = `<div class="cs-grid4">
       <button data-cs="line" data-id="${g.id}" data-side="${side}" data-d="-1" class="cs-btn" ${L.length ? '' : 'disabled'}>− लाइन</button>
       <button data-cs="nudge" data-id="${g.id}" data-f="${isS ? 'start' : 'end'}" data-d="-5" class="cs-btn">−5s</button>
@@ -682,8 +669,9 @@ Return STRICT JSON only:
       </div>
       ${status}
       <div class="cs-edges">${edgeBox(g, 's', L, T)}${edgeBox(g, 'e', L, T)}</div>
-      <div class="cs-grid2">
-        <button data-cs="reset" data-id="${g.id}" class="cs-btn" ${g.orig ? '' : 'disabled'}>↺ AI वाला समय</button>
+      <div class="cs-grid3">
+        <button data-cs="reset" data-id="${g.id}" class="cs-btn" ${g.orig ? '' : 'disabled'}>↺ AI समय</button>
+        <button data-cs="prev" data-id="${g.id}" data-mode="full" class="cs-btn" ${(CS.prev[g.id] || {}).busy ? 'disabled' : ''}>${(CS.prev[g.id] || {}).busy ? 'बन रही है…' : '⬇ फ़ुल क्लिप'}</button>
         <button data-cs="edit" data-id="${g.id}" class="cs-btn is-dark">✓ ठीक है</button>
       </div>
       ${L.length ? `<div class="text-[10px] text-muted text-right">ट्रांसक्रिप्ट: ${esc(T.source || '')}</div>` : ''}
@@ -692,19 +680,13 @@ Return STRICT JSON only:
         <dt>± लाइन</dt><dd>एक वाक्य पहले या बाद</dd>
         <dt>±5s</dt><dd>5 सेकंड खिसकाएँ</dd>
         <dt>↓ और आगे</dt><dd>आगे की बातचीत भी दिखे</dd>
-        <dt>▶</dt><dd>उस जगह से सुनें (YouTube प्लेयर, PC की ज़रूरत नहीं)</dd>
-        <dt>फ़ुल क्लिप</dt><dd>PC पर 360p फ़ाइल बनती है, देखें और डाउनलोड करें। HD फ़ाइल नीचे "काटें और सेव करें" से बनती है।</dd></dl>`) : ''}`;
+        <dt>फ़ुल क्लिप</dt><dd>PC Engine वीडियो डाउनलोड करके 360p क्लिप बनाता है, वही यहाँ चलती है</dd>
+        <dt>YouTube</dt><dd>ऐप में YouTube प्लेयर कभी नहीं चलता</dd>
+        <dt>HD फ़ाइल</dt><dd>नीचे "काटें और सेव करें" से</dd></dl>`) : ''}`;
   }
   function edHtml(g) {
-    const p = CS.play[g.id];
     return `<div class="cs-ed">
-      <div class="cs-player" id="csPl-${g.id}">${p ? `<iframe src="${ytEmbed(p.s, p.e)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="Preview"></iframe>`
-        : `<button data-cs="playall" data-id="${g.id}" class="cs-player-cta">▶ क्लिप चलाएँ</button>`}</div>
-      <div class="flex items-center justify-between gap-2"><div class="cs-grid3 flex-1">
-        <button data-cs="hearedge" data-id="${g.id}" data-side="s" class="cs-btn">▶ शुरू</button>
-        <button data-cs="hearedge" data-id="${g.id}" data-side="e" class="cs-btn">▶ अंत</button>
-        <button data-cs="playall" data-id="${g.id}" class="cs-btn">▶ पूरी</button></div>
-        <span id="csPlNote-${g.id}" class="text-[10px] font-mono text-muted shrink-0">${p ? tc(p.s) + ' → ' + tc(p.e) : ''}</span></div>
+      <div class="cs-note">🔒 यहाँ YouTube वीडियो नहीं चलता। क्लिप देखनी हो तो ⬇ फ़ुल क्लिप दबाएँ।</div>
       <div data-part="ed-${g.id}" class="space-y-2.5">${edBodyHtml(g)}</div>
     </div>`;
   }
@@ -837,7 +819,7 @@ Return STRICT JSON only:
     set('[data-part="summary"]', summaryHtml);
     set('[data-part="export"]', exportHtml);
     const card = r.querySelector(`[data-card="${id}"]`); if (card) card.classList.toggle('ring-1', !!CS.sel[id]), card.classList.toggle('ring-emerald-300', !!CS.sel[id]);
-    const pb = card && card.querySelector('[data-cs="prev"]'); if (pb) { const pv = CS.prev[id] || {}; pb.disabled = !!pv.busy; pb.textContent = pv.busy ? 'बन रही है…' : '⬇ फ़ुल क्लिप'; }
+    if (card) { const pv = CS.prev[id] || {}; card.querySelectorAll('[data-cs="prev"]').forEach(pb => { pb.disabled = !!pv.busy; pb.textContent = pv.busy ? 'बन रही है…' : '⬇ फ़ुल क्लिप'; }); }
   }
   window.csHtml = () => `<div id="clipStudioRoot">${html()}</div>`;
   window.csRender = render;
@@ -858,7 +840,7 @@ Return STRICT JSON only:
     else if (a === 'open') { CS.open[id] = !CS.open[id]; render(); }
     else if (a === 'edit') {
       CS.edit[id] = !CS.edit[id];
-      if (!CS.edit[id]) { delete CS.play[id]; render(); const c = document.querySelector(`[data-card="${id}"]`); if (c && c.getBoundingClientRect().top < 0) c.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+      if (!CS.edit[id]) { render(); const c = document.querySelector(`[data-card="${id}"]`); if (c && c.getBoundingClientRect().top < 0) c.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
       else { render(); loadTr(seg(id)); }
     }
     else if (a === 'trload') loadTr(seg(id), null, null, true);
@@ -886,9 +868,6 @@ Return STRICT JSON only:
       }
       patch(id);
     }
-    else if (a === 'hear') { const s0 = parseFloat(t.dataset.t); play(id, s0, s0 + 25); }
-    else if (a === 'hearedge') { const g = seg(id); if (t.dataset.side === 's') play(id, g.start, Math.min(g.end, g.start + 25)); else play(id, Math.max(g.start, g.end - 25), g.end); }
-    else if (a === 'playall') { const g = seg(id); play(id, g.start, g.end); }
     else if (a === 'reset') { const g = seg(id); resetBounds(g); patch(id); showToast('AI वाला समय वापस'); }
     else if (a === 'fullclose') { delete CS.prev[id]; patch(id); }
     else if (a === 'fav') { const g = seg(id); g.fav = !g.fav; save(); patch(id); }
@@ -896,7 +875,7 @@ Return STRICT JSON only:
     else if (a === 'del') {
       const g = seg(id);
       if (!confirm('यह क्लिप लिस्ट से हटाएँ?\n\n' + (g.title || '') + '\n' + tc(g.start) + ' → ' + tc(g.end) + '\n\n(बाद में "हटाई गई क्लिप" से वापस ला सकते हैं)')) return;
-      g.deleted = true; CS.sel[id] = false; delete CS.edit[id]; delete CS.play[id]; save(); render(); showToast('क्लिप हटाई गई');
+      g.deleted = true; CS.sel[id] = false; delete CS.edit[id]; save(); render(); showToast('क्लिप हटाई गई');
     }
     else if (a === 'undel') { const g = seg(id); g.deleted = false; save(); render(); }
     else if (a === 'showdel') { CS.showDel = !CS.showDel; render(); }

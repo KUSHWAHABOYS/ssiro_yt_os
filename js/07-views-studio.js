@@ -1845,8 +1845,8 @@ function renderRadarView() {
               ${it.angle ? `<p class="text-[11px] text-ink/80">${escapeHtml(it.angle)}</p>` : ''}
               ${it.why ? `<p class="text-[10px] text-emerald-700"><b>${rdT('क्यों यह विषय', 'Why this topic')}:</b> ${escapeHtml(it.why)}</p>` : ''}
               ${it.evidence ? `<p class="text-[10px] text-sky-700"><b>${rdT('प्रमाण', 'Evidence')}:</b> ${escapeHtml(it.evidence)}</p>` : ''}
-              ${it.ref ? `<a href="https://www.youtube.com/watch?v=${escapeHtml(it.ref.id)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-muted hover:underline">↗ "${escapeHtml(String(it.ref.title || '').slice(0, 70))}" — ${escapeHtml(it.ref.channel || '')} • ${fmtCount(it.ref.views)} views · ${it.ref.vph}/hr</a>` : ''}
-              ${it.own ? `<a href="https://www.youtube.com/watch?v=${escapeHtml(it.own.id)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-muted hover:underline">🏆 ${rdT('आपका वीडियो', 'Your video')}: "${escapeHtml(String(it.own.title || '').slice(0, 60))}" • ${fmtCount(it.own.perDay)}/${rdT('दिन', 'day')}${it.own.x ? ` · ${it.own.x}×` : ''}</a>` : ''}
+              ${it.ref ? `<a href="${escapeHtml(ytOpenUrl(it.ref.id))}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-muted hover:underline">↗ "${escapeHtml(String(it.ref.title || '').slice(0, 70))}" — ${escapeHtml(it.ref.channel || '')} • ${fmtCount(it.ref.views)} views · ${it.ref.vph}/hr</a>` : ''}
+              ${it.own ? `<a href="${escapeHtml(studioVideoUrl(it.own.id))}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-muted hover:underline">🏆 ${rdT('आपका वीडियो', 'Your video')}: "${escapeHtml(String(it.own.title || '').slice(0, 60))}" • ${fmtCount(it.own.perDay)}/${rdT('दिन', 'day')}${it.own.x ? ` · ${it.own.x}×` : ''}</a>` : ''}
             </div>
             <div class="flex gap-1.5">
               <button data-idea-script="${i}" class="idea-script-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white">📝 ${rdT('स्क्रिप्ट', 'Script')}</button>
@@ -2778,7 +2778,7 @@ function renderRepurposeView() {
       <div class="pt-2 border-t border-warmborder/60 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-1.5 min-w-0 flex-1">
           <span class="text-[10px] font-bold text-muted shrink-0">Share Link:</span>
-          <a id="repActiveVideoAnchor" href="${escapeHtml(vidUrl)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-mono text-blue-600 underline truncate min-w-0">${escapeHtml(vidUrl)}</a>
+          <span id="repActiveVideoAnchor" class="text-[11px] font-mono text-ink/80 truncate min-w-0 select-all">${escapeHtml(vidUrl)}</span>
           ${!isRealVid ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">Demo URL</span>' : ''}
         </div>
         <button type="button" id="copyRepVidUrlBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-[#F7F6F2] border border-warmborder hover:border-ink text-ink shrink-0">Copy Link</button>

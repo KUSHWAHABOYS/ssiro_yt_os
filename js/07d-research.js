@@ -23,11 +23,12 @@ function rsMatch(text, limit = 3, minHit = 2) {
   }).filter(x => x.hit >= minHit).sort((x, y) => y.s - x.s).slice(0, limit).map(x => x.e);
 }
 const rsVidUrl = (e) => `https://www.youtube.com/watch?v=${encodeURIComponent(e.videoId)}${e.t > 0 ? '&t=' + Math.round(e.t) + 's' : ''}`;
+const rsOpenUrl = (e) => (typeof isOwnVideoId === 'function' && isOwnVideoId(e.videoId)) ? studioVideoUrl(e.videoId) : rsVidUrl(e);
 const rsCite = (e) => `${e.title} — ${e.source}${e.ref ? ', ' + e.ref : ''}${e.videoId ? ' · ' + rsVidUrl(e) : ''}`;
 // Vault entries as a numbered list for the AI (V1, V2 …) and the way back from "V3" to the entry
 const rsAiList = (list) => list.map((e, i) => `V${i + 1}. ${e.title} — ${e.source}${e.ref ? ', ' + e.ref : ''}${e.note ? ' (' + String(e.note).slice(0, 120) + ')' : ''}`).join('\n');
 const rsPick = (ids, list) => [...new Set((Array.isArray(ids) ? ids : [ids]).map(x => String(x || '').match(/V\s*(\d+)/i)?.[1]).filter(Boolean))].map(n => list[Number(n) - 1]).filter(Boolean);
-const rsCiteHtml = (e) => `<div class="text-[10px] text-ink/80 leading-snug">📌 ${escapeHtml(e.title)} — <b>${escapeHtml(e.source)}</b>${e.ref ? ', ' + escapeHtml(e.ref) : ''}${e.videoId ? ` <a href="${escapeHtml(rsVidUrl(e))}" target="_blank" rel="noopener noreferrer" class="text-crimson font-semibold">▶ ${rsT('वीडियो', 'video')}${e.t > 0 ? ' ' + Math.floor(e.t / 60) + ':' + String(Math.round(e.t % 60)).padStart(2, '0') : ''}</a>` : ''}</div>`;
+const rsCiteHtml = (e) => `<div class="text-[10px] text-ink/80 leading-snug">📌 ${escapeHtml(e.title)} — <b>${escapeHtml(e.source)}</b>${e.ref ? ', ' + escapeHtml(e.ref) : ''}${e.videoId ? ` <a href="${escapeHtml(rsOpenUrl(e))}" target="_blank" rel="noopener noreferrer" class="text-crimson font-semibold">▶ ${rsT('वीडियो', 'video')}${e.t > 0 ? ' ' + Math.floor(e.t / 60) + ':' + String(Math.round(e.t % 60)).padStart(2, '0') : ''}</a>` : ''}</div>`;
 const rsSafeJson = (t) => { try { return extractJsonFromAI(t); } catch (e) { return null; } };
 const rsRender = () => { if (state.activeTab === 'research') renderAll(); };
 
@@ -147,7 +148,7 @@ function renderResearchView() {
           <button data-rs="del" data-id="${e.id}" class="text-muted hover:text-crimson text-xs shrink-0">✕</button></div>
         <div class="text-[11px] text-ink/80">${escapeHtml(e.source)}${e.ref ? ' · ' + escapeHtml(e.ref) : ''}</div>
         ${e.note ? `<div class="text-[11px] text-muted">${escapeHtml(e.note)}</div>` : ''}
-        ${e.videoId ? `<a href="${escapeHtml(rsVidUrl(e))}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-crimson font-semibold">▶ ${escapeHtml(rsVidTitle(e))}${e.t > 0 ? ' · ' + Math.floor(e.t / 60) + ':' + String(Math.round(e.t % 60)).padStart(2, '0') : ''}</a>` : ''}
+        ${e.videoId ? `<a href="${escapeHtml(rsOpenUrl(e))}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-crimson font-semibold">▶ ${escapeHtml(rsVidTitle(e))}${e.t > 0 ? ' · ' + Math.floor(e.t / 60) + ':' + String(Math.round(e.t % 60)).padStart(2, '0') : ''}</a>` : ''}
       </div>`).join('') || `<div class="bento-card p-5 text-center space-y-1.5"><div class="text-2xl">🗄</div><div class="text-xs font-bold text-ink">${RS.q ? rsT('इस खोज से कोई प्रमाण नहीं मिला', 'Nothing matches this search') : rsT('Vault अभी खाली है', 'The Vault is empty')}</div><div class="text-[11px] text-muted leading-relaxed">${RS.q ? rsT('दूसरा शब्द आज़माएँ (जैसे स्थान, राजा या ग्रंथ का नाम)।', 'Try another word (a place, king or text).') : rsT('ऊपर "वीडियो पढ़ें" दबाएँ या हाथ से प्रमाण जोड़ें। डिबेट तैयारी, फ़ैक्ट-चेक और Script Architect इन्हीं प्रमाणों से स्रोत लगाते हैं।', 'Press "Read videos" above or add evidence by hand. Debate prep, fact-check and Script Architect cite from these entries.')}</div></div>`}`;
   } else if (RS.tab === 'debate') {
     const d = RS.debate, ev = RS.topic.trim() ? rsMatch(RS.topic, 6, 1) : [];
