@@ -160,29 +160,54 @@ function weeklyReportData() {
   const late = plan.filter(x => x.stage < 5 && x.date < today);
   return { pub, grow, growAll, fix, due, late };
 }
-function weeklyReportText() {
-  const r = weeklyReportData(), L = [];
-  L.push(`Weekly report ${plToday()}`, `Published (7d): ${r.pub.length}`, `Growing: ${r.growAll}`, `Need fix: ${r.fix.length}`);
+// Last 7 days vs the 7 days before, from YouTube Analytics daily rows (trailing empty days = Analytics delay, skipped)
+function weeklyCompare(ra) {
+  const rows = (ra?.dailyRows || []).slice();
+  while (rows.length && !rows[rows.length - 1].views && !rows[rows.length - 1].watchMin) rows.pop();
+  if (rows.length < 7) return null;
+  const cur = rows.slice(-7), prev = rows.length >= 14 ? rows.slice(-14, -7) : null;
+  const tot = (a, k) => a.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+  const mk = (k, div = 1) => { const c = tot(cur, k) / div, p = prev ? tot(prev, k) / div : null; return { cur: c, prev: p, pct: p ? Math.round((c - p) / p * 100) : null }; };
+  return { from: cur[0].day, to: cur[cur.length - 1].day, views: mk('views'), watch: mk('watchMin', 60), subs: mk('subs') };
+}
+function weeklyReportText(ra) {
+  const r = weeklyReportData(), w = weeklyCompare(ra), L = [];
+  L.push(`Weekly report ${plToday()}`);
+  if (w) L.push(`${w.from} → ${w.to}`, `Views: ${Math.round(w.views.cur)}${w.views.pct != null ? ` (${w.views.pct >= 0 ? '+' : ''}${w.views.pct}%)` : ''}`, `Watch hours: ${Math.round(w.watch.cur)}${w.watch.pct != null ? ` (${w.watch.pct >= 0 ? '+' : ''}${w.watch.pct}%)` : ''}`, `New subscribers: ${Math.round(w.subs.cur)}${w.subs.pct != null ? ` (${w.subs.pct >= 0 ? '+' : ''}${w.subs.pct}%)` : ''}`);
+  L.push(`Published (7d): ${r.pub.length}`, `Growing: ${r.growAll}`, `Need fix: ${r.fix.length}`);
   if (r.grow.length) L.push('Growing: ' + r.grow.map(v => v.title).join(' | '));
   if (r.due.length) L.push('Due this week: ' + r.due.map(x => `${x.title} (${x.date})`).join(' | '));
   if (r.late.length) L.push('Overdue: ' + r.late.map(x => x.title).join(' | '));
   return L.join('\n');
 }
-function renderWeeklyReportCard() {
-  const r = weeklyReportData();
-  const tile = (k, v) => `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-center"><div class="text-lg font-extrabold text-ink">${v}</div><div class="text-[10px] text-muted">${k}</div></div>`;
+function renderWeeklyReportCard(ra) {
+  if (ra === undefined) { const ch = (state.savedChannels || []).find(x => x.id === state.selectedChannel); ra = ch?.realAnalytics; }
+  const r = weeklyReportData(), w = weeklyCompare(ra);
+  const fd = (d) => { try { return new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); } catch (e) { return d; } };
+  const big = (label, m, unit = '') => `<div class="fa-kpi"><div class="fa-kpi-l">${label}</div><div class="fa-kpi-v">${fmtCount(Math.round(m.cur))}${unit}</div>${faPct(m.pct)}</div>`;
+  const small = (label, val, attr = '', cls = '') => `<${attr ? 'button type="button"' : 'div'} ${attr} class="fa-tile ${attr ? 'fa-tile-btn' : ''} ${cls}"><div class="fa-tile-v">${val}</div><div class="fa-tile-l">${label}</div></${attr ? 'button' : 'div'}>`;
   const next = [];
   if (r.late.length) next.push(`Finish overdue: ${escapeHtml(r.late[0].title)}`);
-  if (r.fix.length) next.push(`Fix ${Math.min(3, r.fix.length)} weak videos in SEO / Thumbs`);
+  if (r.fix.length) next.push(`Fix ${Math.min(3, r.fix.length)} weak videos (Channel Doctor)`);
   if (!r.pub.length && !r.due.length) next.push('Nothing planned — add a video in Planner');
-  if (r.grow.length) next.push(`Promote: ${escapeHtml(r.grow[0].title.slice(0, 50))}`);
+  if (r.grow.length) next.push(`Promote: ${escapeHtml(r.grow[0].title.slice(0, 60))}`);
   return `
     <div class="bento-card p-4 sm:p-5 space-y-3">
-      <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-bold text-ink">🗓 Weekly Report</h2>
-        <button data-pl-act="wr-copy" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-warmborder text-ink">Copy</button></div>
-      <div class="grid grid-cols-4 gap-1.5">${tile('Published', r.pub.length)}${tile('Growing', r.growAll)}${tile('Need fix', r.fix.length)}${tile('Due', r.due.length)}</div>
-      ${r.grow.length ? `<div class="space-y-1"><div class="text-[10px] font-bold text-muted">GROWING</div>${r.grow.map(v => `<div class="text-[11px] font-semibold text-ink truncate">↑ ${escapeHtml(v.title)}</div>`).join('')}</div>` : ''}
-      ${next.length ? `<div class="space-y-1"><div class="text-[10px] font-bold text-muted">NEXT</div>${next.map(t => `<div class="text-[11px] font-semibold text-ink">→ ${t}</div>`).join('')}</div>` : ''}
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0"><h2 class="text-sm font-bold text-ink">Weekly Report</h2>
+          <div class="text-[10px] text-muted">${w ? `${escapeHtml(fd(w.from))} – ${escapeHtml(fd(w.to))} · vs previous 7 days` : 'Last 7 days'}</div></div>
+        <button data-pl-act="wr-copy" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-warmborder text-ink shrink-0">Copy</button>
+      </div>
+      ${w ? `<div class="grid grid-cols-3 gap-2">${big('Views', w.views)}${big('Watch hours', w.watch)}${big('New subs', w.subs)}</div>`
+        : `<div class="fa-empty"><span>हफ़्ते के नंबर के लिए Google लॉगिन करके ↻ Refresh दबाएँ</span></div>`}
+      <div class="grid grid-cols-4 gap-1.5">
+        ${small('Published', r.pub.length)}
+        ${small('Growing', r.growAll, 'data-audit-doc="Growing"')}
+        ${small('Need fix', r.fix.length, 'data-audit-doc="FixQueue"')}
+        ${small(r.late.length ? 'Overdue' : 'Planned', r.late.length || r.due.length, 'data-quick-go="planner"', 'quick-go-btn')}
+      </div>
+      ${r.grow.length ? `<div class="space-y-1"><div class="fa-sub">Top growing</div>${r.grow.map(v => `<div class="text-[11px] font-semibold text-ink truncate">↑ ${escapeHtml(v.title)}</div>`).join('')}</div>` : ''}
+      ${next.length ? `<div class="space-y-1"><div class="fa-sub">Next steps</div>${next.map(t => `<div class="text-[11px] font-semibold text-ink">→ ${t}</div>`).join('')}</div>` : ''}
     </div>`;
 }
 
@@ -250,7 +275,7 @@ if (!window.__plannerBound) {
       const title = String(it.topic || '').trim();
       if (!title || ibList().some(x => x.title === title)) { showToast('Already saved', 'info'); return; }
       ibList().unshift({ id: plId(), title, angle: it.angle || '', src: 'radar' }); done('Saved to Idea Bank');
-    } else if (act === 'wr-copy') { try { navigator.clipboard.writeText(weeklyReportText()); showToast('Copied'); } catch (err) {} }
+    } else if (act === 'wr-copy') { try { navigator.clipboard.writeText(weeklyReportText((state.savedChannels || []).find(x => x.id === state.selectedChannel)?.realAnalytics)); showToast('Copied'); } catch (err) {} }
   });
   document.addEventListener('change', (e) => {
     const inp = e.target.closest?.('[data-pl-date]'); if (!inp || !inp.value) return;

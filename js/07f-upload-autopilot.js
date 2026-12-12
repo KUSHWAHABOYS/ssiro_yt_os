@@ -871,13 +871,13 @@ function uapItemCard(chId, it) {
   const c = uapCh(chId), d = it.draft;
   const img = UAP_IMG[it.id];
   const tc = it.thumbCheck;
-  const thumbLabel = it.ownThumb && tc?.verdict === 'good' ? 'आपका थंबनेल ✓ फ़ाइनल' : it.ownThumb ? 'आपका थंबनेल (कमियाँ)' : it.st.thumb === 'set' ? 'थंबनेल लगा' : it.st.thumb === 'ready' ? 'थंबनेल तैयार' : it.st.thumb === 'pending' ? 'थंबनेल बाकी' : it.st.thumb === 'na' ? 'Short' : 'थंबनेल';
+  const thumbLabel = it.ownThumb && tc?.verdict === 'good' ? 'Your thumbnail ✓' : it.ownThumb ? 'Your thumbnail (weak)' : it.st.thumb === 'set' ? 'Thumbnail set' : it.st.thumb === 'ready' ? 'Thumbnail ready' : it.st.thumb === 'pending' ? 'Thumbnail pending' : it.st.thumb === 'na' ? 'Short' : 'Thumbnail';
   const sched = it.publishAt && new Date(it.publishAt).getTime() > Date.now();
   const left = [];
-  if (!d) left.push(it.st.transcript === 'wait' ? 'YouTube के कैप्शन का इंतज़ार (हर 30 मिनट में फिर देखेगा)' : 'टाइटल बनना बाकी');
-  if (it.kind !== 'short' && !['set'].includes(it.st.thumb)) left.push(it.st.thumb === 'ready' ? 'थंबनेल YouTube पर लगाना बाकी' : 'थंबनेल बनाना बाकी');
-  if (d && !it.st.applied) left.push('टाइटल/डिस्क्रिप्शन YouTube पर लगाना बाकी');
-  if (!sched) left.push('शेड्यूल बाकी');
+  if (!d) left.push(it.st.transcript === 'wait' ? 'Waiting for YouTube captions (rechecks every 30 min)' : 'Title not written yet');
+  if (it.kind !== 'short' && !['set'].includes(it.st.thumb)) left.push(it.st.thumb === 'ready' ? 'Thumbnail not on YouTube yet' : 'Thumbnail not made yet');
+  if (d && !it.st.applied) left.push('Title/description not on YouTube yet');
+  if (!sched) left.push('Not scheduled');
   return `
   <div class="bento-card p-3.5 space-y-2.5" data-uap-item="${escapeHtml(it.id)}">
     <div class="flex gap-3">
@@ -890,59 +890,59 @@ function uapItemCard(chId, it) {
           ${d?.kind === 'debate' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-crimson">Debate</span>' : ''}
         </div>
       </div>
-      <button data-uap-act="ignore" data-id="${escapeHtml(it.id)}" title="इस वीडियो को छोड़ें" class="text-muted hover:text-crimson text-xs self-start">✕</button>
+      <button data-uap-act="ignore" data-id="${escapeHtml(it.id)}" title="Skip this video" class="text-muted hover:text-crimson text-xs self-start">✕</button>
     </div>
     <div class="flex flex-wrap gap-1">
-      ${uapStepChip('ट्रांसक्रिप्ट', it.st.transcript)}${uapStepChip('टाइटल/टैग', it.st.seo)}${uapStepChip(thumbLabel, it.st.thumb)}${uapStepChip('YouTube पर', it.st.applied)}${uapStepChip(sched ? 'शेड्यूल ' + uapIst(it.publishAt) : 'शेड्यूल', sched ? 'done' : '')}
+      ${uapStepChip('Transcript', it.st.transcript)}${uapStepChip('Title/Tags', it.st.seo)}${uapStepChip(thumbLabel, it.st.thumb)}${uapStepChip('On YouTube', it.st.applied)}${uapStepChip(sched ? 'Scheduled ' + uapIst(it.publishAt) : 'Schedule', sched ? 'done' : '')}
     </div>
-    ${left.length ? `<div class="text-[11px] font-semibold ${left.some(x => x.includes('थंबनेल बनाना')) ? 'text-crimson' : 'text-amber-800'}">बाकी: ${left.map(escapeHtml).join(' · ')}</div>` : '<div class="text-[11px] font-bold text-emerald-700">✓ सब तैयार</div>'}
+    ${left.length ? `<div class="text-[11px] font-semibold ${left.some(x => x.includes('not made')) ? 'text-crimson' : 'text-amber-800'}">Pending: ${left.map(escapeHtml).join(' · ')}</div>` : '<div class="text-[11px] font-bold text-emerald-700">✓ All ready</div>'}
     ${it.err ? `<div class="text-[11px] text-crimson">⚠ ${escapeHtml(it.err)}</div>` : ''}
     ${uapThumbNote(it)}
     ${d ? `
     <div class="space-y-2">
       <input data-uap-field="title" data-id="${escapeHtml(it.id)}" value="${escapeHtml(d.title)}" maxlength="100" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-semibold bg-white" />
       ${(d.alts || []).length ? `<div class="flex flex-wrap gap-1">${d.alts.map((a, i) => `<button data-uap-act="alt" data-id="${escapeHtml(it.id)}" data-i="${i}" class="px-2 py-1 rounded-lg text-[10px] font-semibold bg-stone-100 text-ink text-left">↺ ${escapeHtml(a)}</button>`).join('')}</div>` : ''}
-      ${d.why ? `<div class="text-[10px] text-muted">दूसरे AI की राय: ${escapeHtml(d.why)}</div>` : ''}
-      ${d.claim ? `<div class="text-[10px] text-muted">दावा: ${escapeHtml(d.claim)}${d.counter ? ` · जवाब: ${escapeHtml(d.counter)}` : ''}</div>` : ''}
-      <details class="text-[11px]"><summary class="cursor-pointer font-bold text-ink">डिस्क्रिप्शन, टैग, हैशटैग</summary>
+      ${d.why ? `<div class="text-[10px] text-muted">Second AI: ${escapeHtml(d.why)}</div>` : ''}
+      ${d.claim ? `<div class="text-[10px] text-muted">Claim: ${escapeHtml(d.claim)}${d.counter ? ` · Answer: ${escapeHtml(d.counter)}` : ''}</div>` : ''}
+      <details class="text-[11px]"><summary class="cursor-pointer font-bold text-ink">Description, tags, hashtags</summary>
         <div class="mt-2 space-y-1.5">
           <textarea data-uap-field="body" data-id="${escapeHtml(it.id)}" rows="7" class="w-full px-3 py-2 rounded-xl border border-warmborder text-[11px] bg-white">${escapeHtml(d.body)}</textarea>
           <input data-uap-field="tags" data-id="${escapeHtml(it.id)}" value="${escapeHtml((d.tags || []).join(', '))}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-[11px] bg-white" />
           <input data-uap-field="hashtags" data-id="${escapeHtml(it.id)}" value="${escapeHtml((d.hashtags || []).join(' '))}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-[11px] bg-white" />
-          ${typeof channelKitFor === "function" && channelKitFor(chId)?.promoText ? `<label class="flex items-center gap-1.5 text-[10px]"><input type="checkbox" data-uap-field="promo" data-id="${escapeHtml(it.id)}" ${(it.promo ?? channelKitFor(chId).promoOn) ? 'checked' : ''}> इस वीडियो में प्रमोशन जोड़ें</label>` : ''}
-          <div class="text-[10px] text-muted">चैनल के लिंक (फ़ुटर) और हैशटैग नीचे अपने-आप जुड़ेंगे। ${d.by ? `AI: ${escapeHtml(d.by)}` : ''}</div>
+          ${typeof channelKitFor === "function" && channelKitFor(chId)?.promoText ? `<label class="flex items-center gap-1.5 text-[10px]"><input type="checkbox" data-uap-field="promo" data-id="${escapeHtml(it.id)}" ${(it.promo ?? channelKitFor(chId).promoOn) ? 'checked' : ''}> Add promotion to this video</label>` : ''}
+          <div class="text-[10px] text-muted">Channel links and hashtags are added at the end automatically. ${d.by ? `AI: ${escapeHtml(d.by)}` : ''}</div>
         </div>
       </details>
       ${it.kind !== 'short' && !it.ownThumb ? `
       <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
-        <div class="text-[11px] font-bold text-ink">🖼 थंबनेल ${d.thumbText ? `· "${escapeHtml(d.thumbText)}"` : ''}</div>
+        <div class="text-[11px] font-bold text-ink">🖼 Thumbnail ${d.thumbText ? `· "${escapeHtml(d.thumbText)}"` : ''}</div>
         <div class="flex flex-wrap gap-1.5">
-          <button data-uap-act="gen-thumb" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-ink text-white">${img ? '↻ नया बनाओ' : '✨ बनाओ'}</button>
-          <button data-uap-act="copy-prompt" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">📋 प्रॉम्प्ट कॉपी</button>
-          <button data-uap-act="open-lab" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">Thumbnail Lab में खोलो</button>
-          ${[0, 1, 2].filter(i => sanitizeImageUrl(state.thumbLab?.slots?.[i])).map(i => `<button data-uap-act="use-slot" data-id="${escapeHtml(it.id)}" data-i="${i}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">Lab ${'ABC'[i]} लो</button>`).join('')}
-          <label class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder cursor-pointer">⬆ अपनी इमेज<input type="file" accept="image/*" data-uap-file="${escapeHtml(it.id)}" class="hidden"></label>
+          <button data-uap-act="gen-thumb" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-ink text-white">${img ? '↻ Make new' : '✨ Make'}</button>
+          <button data-uap-act="copy-prompt" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">📋 Copy prompt</button>
+          <button data-uap-act="open-lab" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">Open in Thumbnail Lab</button>
+          ${[0, 1, 2].filter(i => sanitizeImageUrl(state.thumbLab?.slots?.[i])).map(i => `<button data-uap-act="use-slot" data-id="${escapeHtml(it.id)}" data-i="${i}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">Use Lab ${'ABC'[i]}</button>`).join('')}
+          <label class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder cursor-pointer">⬆ My image<input type="file" accept="image/*" data-uap-file="${escapeHtml(it.id)}" class="hidden"></label>
         </div>
-        ${it.st.thumb === 'pending' ? `<div class="text-[10px] text-crimson font-semibold">प्रॉम्प्ट तैयार, इमेज बाकी</div>${helpToggle('uap_img', '"Thumbnail Lab में खोलो" → हरा ChatGPT बटन (फ़्री) → बनी इमेज Lab स्लॉट में आएगी → यहाँ "Lab A/B/C लो"। या प्रॉम्प्ट कॉपी करके "अपनी इमेज" लगाएँ। (फ़्री API key से इमेज नहीं बनती।)', 'इमेज कैसे बनाएँ?')}` : ''}
+        ${it.st.thumb === 'pending' ? `<div class="text-[10px] text-crimson font-semibold">Prompt ready, image pending</div>${helpToggle('uap_img', '<ul class="fa-bullets"><li><b>Open in Thumbnail Lab</b> → हरा ChatGPT बटन (फ़्री)</li><li>बनी इमेज Lab में आएगी → यहाँ <b>Use Lab A/B/C</b></li><li>या <b>Copy prompt</b> → इमेज बनाकर <b>My image</b></li><li>फ़्री API key से इमेज नहीं बनती</li></ul>', 'How to make the image?')}` : ''}
       </div>` : ''}
-      <div class="text-[11px] text-ink"><b>सुझाया समय:</b> ${it.slot ? escapeHtml(uapIst(it.slot)) : '—'}${it.slotReason ? `<div class="text-[10px] text-muted">${escapeHtml(it.slotReason)}</div>` : ''}</div>
+      <div class="text-[11px] text-ink"><b>Best time:</b> ${it.slot ? escapeHtml(uapIst(it.slot)) : '—'}${it.slotReason ? `<div class="text-[10px] text-muted">${escapeHtml(it.slotReason)}</div>` : ''}</div>
       <div class="flex flex-wrap gap-1.5">
-        <button data-uap-act="review" data-id="${escapeHtml(it.id)}" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white">YouTube पर लगाओ…</button>
+        <button data-uap-act="review" data-id="${escapeHtml(it.id)}" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white">Apply to YouTube…</button>
         <input type="datetime-local" data-uap-field="when" data-id="${escapeHtml(it.id)}" value="${it.slot ? uapLocalInput(it.slot) : ''}" class="px-2 py-1 rounded-lg border border-warmborder text-[10px] bg-white" />
-        ${sched ? `<button data-uap-act="unschedule" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">शेड्यूल हटाओ</button>` : ''}
-        <button data-uap-act="publish" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">अभी पब्लिक</button>
-        <button data-uap-act="redo" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">↻ टाइटल फिर से</button>
+        ${sched ? `<button data-uap-act="unschedule" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">Unschedule</button>` : ''}
+        <button data-uap-act="publish" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">Publish now</button>
+        <button data-uap-act="redo" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">↻ Rewrite title</button>
       </div>
-    </div>` : `<button data-uap-act="process" data-id="${escapeHtml(it.id)}" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white">अभी पढ़कर टाइटल बनाओ</button>`}
+    </div>` : `<button data-uap-act="process" data-id="${escapeHtml(it.id)}" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-ink text-white">Read & write title</button>`}
   </div>`;
 }
 const uapKitOk = (chId) => Boolean(state.channelKits?.[chId]?.confirmed);
 function uapThumbNote(it) {
   const tc = it.thumbCheck;
   if (!tc || it.kind === 'short') return '';
-  if (tc.unchecked) return `<div class="text-[10px] text-muted">लगा हुआ थंबनेल AI से जाँचा नहीं जा सका (Gemini/OpenRouter key चाहिए या वीडियो प्राइवेट है) <button data-uap-act="rethumb" data-id="${escapeHtml(it.id)}" class="underline font-bold">फिर जाँचो</button></div>`;
-  if (!tc.designed) return it.isFix ? '<div class="text-[10px] text-crimson font-semibold">थंबनेल वीडियो का सादा फ़्रेम है — नया थंबनेल बनाना बेहतर होगा (Thumbnail Lab)।</div>' : '';
-  return `<div class="text-[11px] ${tc.verdict === 'good' ? 'text-emerald-700' : 'text-amber-800'} font-semibold">🖼 ${tc.verdict === 'good' ? `आपका थंबनेल ठीक है (${tc.score}/100) — फ़ाइनल` : `आपका थंबनेल ${tc.score}/100, कमियाँ: ${tc.issues.map(escapeHtml).join(' · ') || '—'}`} <button data-uap-act="rethumb" data-id="${escapeHtml(it.id)}" class="underline text-muted font-normal">फिर जाँचो</button></div>`;
+  if (tc.unchecked) return `<div class="text-[10px] text-muted">Thumbnail not checked (needs Gemini/OpenRouter key, or video is private) <button data-uap-act="rethumb" data-id="${escapeHtml(it.id)}" class="underline font-bold">Check again</button></div>`;
+  if (!tc.designed) return it.isFix ? '<div class="text-[10px] text-crimson font-semibold">Thumbnail is a plain video frame — make a new one (Thumbnail Lab)</div>' : '';
+  return `<div class="text-[11px] ${tc.verdict === 'good' ? 'text-emerald-700' : 'text-amber-800'} font-semibold">🖼 ${tc.verdict === 'good' ? `Your thumbnail is good (${tc.score}/100)` : `Your thumbnail ${tc.score}/100 · weak: ${tc.issues.map(escapeHtml).join(' · ') || '—'}`} <button data-uap-act="rethumb" data-id="${escapeHtml(it.id)}" class="underline text-muted font-normal">Check again</button></div>`;
 }
 function uapFixCard(chId, it) {
   const d = it.draft || {};
@@ -953,27 +953,27 @@ function uapFixCard(chId, it) {
       <div class="min-w-0 flex-1 text-[11px] space-y-0.5">
         ${changed ? `<div class="text-muted line-through truncate">${escapeHtml(it.title)}</div>` : ''}
         <div class="font-bold text-ink leading-snug">${escapeHtml(it.fixState === 'review' ? (d.title || it.title) : it.title)}</div>
-        <div class="text-muted">${fmtViewsUap(it.views)} व्यू · ${escapeHtml((it.reasons || [])[0] || '')}</div>
-        ${d.weak ? `<div class="text-muted">बदलेगा: ${d.weak.length ? escapeHtml(d.weak.join(', ')) : 'सिर्फ़ लिंक/हैशटैग'}${d.keepTitle ? ' · टाइटल पहले से अच्छा, वही रहेगा' : ''}</div>` : ''}
+        <div class="text-muted">${fmtViewsUap(it.views)} views · ${escapeHtml((it.reasons || [])[0] || '')}</div>
+        ${d.weak ? `<div class="text-muted">Will change: ${d.weak.length ? escapeHtml(d.weak.join(', ')) : 'links/hashtags only'}${d.keepTitle ? ' · title already good, kept' : ''}</div>` : ''}
       </div>
     </div>
     ${it.err ? `<div class="text-[10px] text-crimson">⚠ ${escapeHtml(it.err)}</div>` : ''}
     ${uapThumbNote(it)}
     ${it.fixState === 'review' && d.title ? `
     <input data-uap-field="title" data-id="${escapeHtml(it.id)}" value="${escapeHtml(d.title)}" maxlength="100" class="w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] font-semibold bg-white" />
-    <details class="text-[11px]"><summary class="cursor-pointer font-bold text-ink">डिस्क्रिप्शन, टैग, हैशटैग</summary>
+    <details class="text-[11px]"><summary class="cursor-pointer font-bold text-ink">Description, tags, hashtags</summary>
       <textarea data-uap-field="body" data-id="${escapeHtml(it.id)}" rows="6" class="mt-1.5 w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white">${escapeHtml(d.body || '')}</textarea>
       <input data-uap-field="tags" data-id="${escapeHtml(it.id)}" value="${escapeHtml((d.tags || []).join(', '))}" class="w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white" />
       <input data-uap-field="hashtags" data-id="${escapeHtml(it.id)}" value="${escapeHtml((d.hashtags || []).join(' '))}" class="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white" />
     </details>
     <div class="flex gap-1.5">
-      <button data-uap-act="fix-apply" data-id="${escapeHtml(it.id)}" class="px-3 py-1 rounded-lg text-[10px] font-bold bg-crimson text-white">YouTube पर लगाओ</button>
-      <button data-uap-act="fix-skip" data-id="${escapeHtml(it.id)}" class="px-3 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">छोड़ो</button>
-    </div>` : it.fixState === 'done' ? '<div class="text-[10px] font-bold text-emerald-700">✓ YouTube पर अपडेट हुआ (रिकॉर्ड में Undo)</div>'
-      : it.fixState === 'approved' ? '<div class="text-[10px] font-bold text-ink">🕒 कतार में — अगले स्लॉट में लगेगा</div>'
-      : it.fixState === 'ok' ? '<div class="text-[10px] font-bold text-emerald-700">✓ हर तरफ़ से ठीक — कोई बदलाव नहीं</div>'
-      : it.fixState === 'run' ? '<div class="text-[10px] text-amber-800 animate-pulse">⏳ AI ठीक कर रहा है…</div>' : ''}
-    ${it.policy?.length && it.fixState === 'review' ? `<div class="text-[10px] text-crimson">⛔ पॉलिसी जाँच: ${it.policy.map(escapeHtml).join(' · ')} — ठीक करके फिर लगाएँ</div>` : ''}
+      <button data-uap-act="fix-apply" data-id="${escapeHtml(it.id)}" class="px-3 py-1 rounded-lg text-[10px] font-bold bg-crimson text-white">Apply to YouTube</button>
+      <button data-uap-act="fix-skip" data-id="${escapeHtml(it.id)}" class="px-3 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">Skip</button>
+    </div>` : it.fixState === 'done' ? '<div class="text-[10px] font-bold text-emerald-700">✓ Updated on YouTube (Undo in History)</div>'
+      : it.fixState === 'approved' ? '<div class="text-[10px] font-bold text-ink">🕒 Queued — goes in the next slot</div>'
+      : it.fixState === 'ok' ? '<div class="text-[10px] font-bold text-emerald-700">✓ Already good — no change</div>'
+      : it.fixState === 'run' ? '<div class="text-[10px] text-amber-800 animate-pulse">⏳ AI is fixing…</div>' : ''}
+    ${it.policy?.length && it.fixState === 'review' ? `<div class="text-[10px] text-crimson">⛔ Policy check: ${it.policy.map(escapeHtml).join(' · ')}</div>` : ''}
   </div>`;
 }
 const fmtViewsUap = (n) => { n = Number(n) || 0; return n >= 100000 ? (n / 100000).toFixed(1) + 'L' : n >= 1000 ? (n / 1000).toFixed(1) + 'K' : String(n); };
@@ -988,22 +988,22 @@ function uapFixSection(chId) {
   const cands = uapFixCandidates(chId).length;
   const plan = c.fixPerDay ? uapFixPlan(chId) : null;
   const hm = (t) => new Date(t).toLocaleTimeString('hi-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
-  const slotsHtml = plan?.slots?.length ? `<div class="flex flex-wrap gap-1.5">${plan.slots.map(x => `<span class="px-2 py-0.5 rounded-full text-[10px] border ${x.done ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : x.at <= Date.now() ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-white border-warmborder text-muted'}">${hm(x.at)} · ${x.done ? `${x.got || 0} फ़िक्स${x.ok ? `, ${x.ok} ठीक मिले` : ''}` : `${x.n} वीडियो`}</span>`).join('')}</div>` : (c.fixPerDay ? '<div class="text-[10px] text-muted">आज के स्लॉट खत्म — कल सुबह 10 बजे से फिर</div>' : '');
+  const slotsHtml = plan?.slots?.length ? `<div class="flex flex-wrap gap-1.5">${plan.slots.map(x => `<span class="px-2 py-0.5 rounded-full text-[10px] border ${x.done ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : x.at <= Date.now() ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-white border-warmborder text-muted'}">${hm(x.at)} · ${x.done ? `${x.got || 0} fixed${x.ok ? `, ${x.ok} already good` : ''}` : `${x.n} videos`}</span>`).join('')}</div>` : (c.fixPerDay ? '<div class="text-[10px] text-muted">Slots done for today — next from 10 AM tomorrow</div>' : '');
   return `<div class="bento-card p-4 space-y-2.5">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-sm font-bold text-ink">🛠 रोज़ का फ़िक्स (कमज़ोर पुराने वीडियो)</h2>
-      <button data-uap-act="fix-now" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-ink text-white ${UAP_UI.busy[chId] ? 'opacity-60 pointer-events-none' : ''}">अभी जाँचो</button>
+      <h2 class="text-sm font-bold text-ink">🛠 Daily Fix (weak old videos)</h2>
+      <button data-uap-act="fix-now" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-ink text-white ${UAP_UI.busy[chId] ? 'opacity-60 pointer-events-none' : ''}">Check now</button>
     </div>
-    <div class="text-xs font-bold ${fixedToday.length ? 'text-emerald-700' : 'text-ink'}">${fixedToday.length ? `✅ आज ${fixedToday.length} वीडियो फ़िक्स हुए — नीचे अपडेट देख लें` : 'आज अभी कोई वीडियो फ़िक्स नहीं हुआ'}${review.length ? ` · <span class="text-crimson">${review.length} आपकी हाँ का इंतज़ार</span>` : ''}${running.length ? ` · ${running.length} चल रहे` : ''}</div>
-    <div class="text-[10px] text-muted">रोज़ ${c.fixPerDay || 0} वीडियो · ${c.mode === 'auto' ? 'ऑटोमैटिक' : 'आपकी हाँ के बाद'} · कतार में ${cands}</div>
-    ${helpToggle('uap_fix', 'Home की "Videos Needing Fix" सूची से सबसे कमज़ोर वीडियो पहले (बढ़ रहे वीडियो कभी नहीं)। टाइटल, डिस्क्रिप्शन, टैग, हैशटैग ठीक होते हैं; जो हर तरफ़ से ठीक है उसे छेड़ा नहीं जाता। थंबनेल सिर्फ़ जाँचा जाता है। हर बदलाव से पहले YouTube पॉलिसी जाँच। एक वीडियो 45 दिन में एक बार। स्लॉट 1-3 घंटे के फ़ासले पर, ताकि बदलाव इंसानी रफ़्तार से हों।', 'कैसे काम करता है?')}
-    <div class="text-[10px] font-bold text-ink">आज का प्लान</div>
+    <div class="text-xs font-bold ${fixedToday.length ? 'text-emerald-700' : 'text-ink'}">${fixedToday.length ? `✅ ${fixedToday.length} fixed today` : 'No video fixed today'}${review.length ? ` · <span class="text-crimson">${review.length} waiting for you</span>` : ''}${running.length ? ` · ${running.length} running` : ''}</div>
+    <div class="text-[10px] text-muted">${c.fixPerDay || 0}/day · ${c.mode === 'auto' ? 'Automatic' : 'Asks first'} · ${cands} in queue</div>
+    ${helpToggle('uap_fix', '<ul class="fa-bullets"><li>सबसे कमज़ोर पुराने वीडियो पहले, Growing वाले कभी नहीं</li><li>टाइटल, डिस्क्रिप्शन, टैग, हैशटैग ठीक होते हैं</li><li>जो पहले से ठीक है, उसे छेड़ा नहीं जाता</li><li>हर बदलाव से पहले YouTube पॉलिसी जाँच</li><li>एक वीडियो 45 दिन में एक बार</li><li>बदलाव 1-3 घंटे के फ़ासले पर</li></ul>', 'How does it work?')}
+    <div class="text-[10px] font-bold text-ink">Today's plan</div>
     ${slotsHtml}
-    ${okToday.length ? `<div class="text-[10px] text-emerald-700">✓ आज ${okToday.length} वीडियो जाँचे जो हर तरफ़ से ठीक थे — उन्हें छेड़ा नहीं</div>` : ''}
-    ${approved.length ? `<div class="text-[10px] text-ink">🕒 ${approved.length} वीडियो आपकी हाँ के बाद कतार में</div>` : ''}
-    ${review.length > 1 ? `<button data-uap-act="fix-apply-all" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white">सभी ${review.length} YouTube पर लगाओ</button>` : ''}
+    ${okToday.length ? `<div class="text-[10px] text-emerald-700">✓ ${okToday.length} checked today, already good — not touched</div>` : ''}
+    ${approved.length ? `<div class="text-[10px] text-ink">🕒 ${approved.length} approved, in queue</div>` : ''}
+    ${review.length > 1 ? `<button data-uap-act="fix-apply-all" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white">Apply all ${review.length} to YouTube</button>` : ''}
     <div class="space-y-2">${[...running, ...review, ...approved, ...Object.values(c.fixItems).filter(it => it.fixState === 'done' && isToday(it.fixedAt || 0))].map(it => uapFixCard(chId, it)).join('')}</div>
-    <label class="flex items-center gap-1.5 text-[11px]">रोज़ कितने वीडियो <input type="number" min="0" max="10" data-uap-set="fixPerDay" value="${c.fixPerDay || 0}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"> <span class="text-muted">(0 = बंद)</span></label>
+    <label class="flex items-center gap-1.5 text-[11px]">Videos per day <input type="number" min="0" max="10" data-uap-set="fixPerDay" value="${c.fixPerDay || 0}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"> <span class="text-muted">(0 = off)</span></label>
   </div>`;
 }
 function uapLocalInput(iso) { const p = uapIstParts(new Date(iso)); return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}T${String(p.h).padStart(2, '0')}:${String(p.min).padStart(2, '0')}`; }
@@ -1011,7 +1011,7 @@ function uapFromLocalInput(v) { const m = String(v || '').match(/^(\d{4})-(\d{2}
 
 function renderUploadAutopilotView() {
   const chans = state.savedChannels || [];
-  if (!chans.length) return `${moduleHeader('uploads')}<div class="bento-card p-5 text-center text-xs text-muted space-y-2"><div>पहले YouTube चैनल जोड़ें।</div><button data-uap-act="connect" class="px-4 py-2 rounded-full text-xs font-bold bg-crimson text-white">Connect YouTube</button></div>`;
+  if (!chans.length) return `${moduleHeader('uploads')}<div class="bento-card p-5 text-center text-xs text-muted space-y-2"><div>Connect a YouTube channel first.</div><button data-uap-act="connect" class="px-4 py-2 rounded-full text-xs font-bold bg-crimson text-white">Connect YouTube</button></div>`;
   if (!UAP_UI.ch || !chans.some(x => x.id === UAP_UI.ch)) UAP_UI.ch = state.selectedChannel && chans.some(x => x.id === state.selectedChannel) ? state.selectedChannel : chans[0].id;
   const chId = UAP_UI.ch, ch = uapChannel(chId), c = uapCh(chId);
   const plan = uapPlan(chId);
@@ -1022,76 +1022,76 @@ function renderUploadAutopilotView() {
   const thumbLeft = items.filter(it => it.draft && it.kind !== 'short' && !['set', 'ready'].includes(it.st.thumb)).length;
   const waiting = items.filter(it => !it.draft).length;
   const sched = items.filter(it => it.publishAt && new Date(it.publishAt).getTime() > Date.now()).length;
-  const wdName = ['रवि', 'सोम', 'मंगल', 'बुध', 'गुरु', 'शुक्र', 'शनि'];
+  const wdName = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const titleOf = (id) => { const it = c.items[id]; return it ? (it.draft?.title || it.title) : ''; };
   return `<div id="uapRoot" class="space-y-3">
     ${moduleHeader('uploads')}
     <div class="flex flex-wrap gap-1.5">${chans.map(x => `<button data-uap-act="ch" data-ch="${escapeHtml(x.id)}" class="px-3 py-1.5 rounded-xl text-[11px] font-bold ${x.id === chId ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">${escapeHtml(x.title)}${Object.values(uapCh(x.id).items).filter(it => !it.done && !it.ignored).length ? ` · ${Object.values(uapCh(x.id).items).filter(it => !it.done && !it.ignored).length}` : ''}</button>`).join('')}
-      ${state.oauth.clientId && chans.length < MAX_CONNECTED_CHANNELS ? '<button data-uap-act="add-ch" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-dashed border-ink text-ink">＋ चैनल जोड़ें</button>' : ''}
+      ${state.oauth.clientId && chans.length < MAX_CONNECTED_CHANNELS ? '<button data-uap-act="add-ch" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-dashed border-ink text-ink">＋ Add channel</button>' : ''}
     </div>
 
     <div class="bento-card p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="text-sm font-bold text-ink truncate">${escapeHtml(ch?.title || '')}</div>
-          <div class="text-[11px] ${login ? 'text-emerald-700' : 'text-crimson'} font-semibold">${login ? '● लॉगिन है' : '● लॉगिन नहीं — "चैनल जोड़ें" से इस चैनल को Google पर चुनें'}${c.lastScanAt ? ` · आख़िरी जाँच ${new Date(c.lastScanAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : ''}</div>
+          <div class="text-[11px] ${login ? 'text-emerald-700' : 'text-crimson'} font-semibold">${login ? '● Signed in' : '● Not signed in — tap "Add channel" and pick this channel'}${c.lastScanAt ? ` · Last check ${new Date(c.lastScanAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : ''}</div>
         </div>
-        <button data-uap-act="run" class="px-4 py-2 rounded-full text-xs font-bold bg-crimson text-white ${UAP_UI.busy[chId] ? 'opacity-60 pointer-events-none' : ''}">${UAP_UI.busy[chId] ? '⏳ चल रहा है' : '↻ अभी जाँचो'}</button>
+        <button data-uap-act="run" class="px-4 py-2 rounded-full text-xs font-bold bg-crimson text-white ${UAP_UI.busy[chId] ? 'opacity-60 pointer-events-none' : ''}">${UAP_UI.busy[chId] ? '⏳ Running' : '↻ Check now'}</button>
       </div>
       ${UAP_UI.msg[chId] ? `<div class="text-[11px] font-semibold ${UAP_UI.msg[chId].startsWith('⚠') ? 'text-crimson' : 'text-amber-800 animate-pulse'}">${escapeHtml(UAP_UI.msg[chId])}</div>` : ''}
       <div class="grid grid-cols-2 gap-1.5">
-        <button data-uap-act="mode" data-mode="ask" class="py-2 rounded-xl text-[11px] font-bold ${c.mode !== 'auto' ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">✋ पहले मुझसे पूछो</button>
-        <button data-uap-act="mode" data-mode="auto" class="py-2 rounded-xl text-[11px] font-bold ${c.mode === 'auto' ? 'bg-emerald-600 text-white' : 'bg-white border border-warmborder text-ink'}">⚡ पूरी तरह ऑटोमैटिक</button>
+        <button data-uap-act="mode" data-mode="ask" class="py-2 rounded-xl text-[11px] font-bold ${c.mode !== 'auto' ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">✋ Ask me first</button>
+        <button data-uap-act="mode" data-mode="auto" class="py-2 rounded-xl text-[11px] font-bold ${c.mode === 'auto' ? 'bg-emerald-600 text-white' : 'bg-white border border-warmborder text-ink'}">⚡ Fully automatic</button>
       </div>
-      <div class="text-[10px] text-muted">${c.mode === 'auto' ? 'तैयार होते ही अपने-आप लगेगा · पब्लिक वीडियो कभी नहीं छुए जाते' : 'हर बदलाव पहले आपको दिखेगा'}</div>
-      ${helpToggle('uap_mode', c.mode === 'auto' ? 'टाइटल/डिस्क्रिप्शन/टैग तभी लगते हैं जब टाइटल तारीख़/फ़ाइल-नाम जैसा हो या डिस्क्रिप्शन खाली हो। थंबनेल लगेगा और सुझाए समय पर शेड्यूल होगा।' : 'AI पढ़ना, टाइटल और थंबनेल बनाना अपने-आप होता रहेगा; YouTube पर लगाने से पहले आपकी हाँ ली जाएगी।', 'यह मोड क्या करता है?')}
-      ${c.verified === false ? '<div class="text-[11px] font-semibold text-crimson">⚠ यह चैनल फ़ोन-वेरिफ़ाइड नहीं है, YouTube कस्टम थंबनेल नहीं लगाने देगा: youtube.com/verify पर एक बार वेरिफ़ाई करें।</div>' : ''}
-      ${window.SSIRO_Quota ? `${SSIRO_Quota.meterHtml()}${helpToggle('uap_quota', 'टाइटल लगाना/शेड्यूल/थंबनेल ≈ 50 यूनिट, कैप्शन पढ़ना ≈ 250। डेली फ़िक्स काली लकीर पर अपने-आप रुक जाता है, ताकि लाइव और आपके काम के लिए कोटा बचा रहे।', 'कोटा क्या है?')}` : `<div>
-        <div class="flex justify-between text-[10px] text-muted"><span>आज का YouTube API कोटा (इस सेक्शन का)</span><span>${q.used.toLocaleString()} / ${UAP_QUOTA_DAY.toLocaleString()}</span></div>
+      <div class="text-[10px] text-muted">${c.mode === 'auto' ? 'Applies by itself when ready · public videos never touched' : 'You see every change first'}</div>
+      ${helpToggle('uap_mode', c.mode === 'auto' ? '<ul class="fa-bullets"><li>टाइटल तभी बदलता है जब वह तारीख़/फ़ाइल-नाम जैसा हो</li><li>या डिस्क्रिप्शन खाली हो</li><li>थंबनेल लगेगा और सही समय पर शेड्यूल होगा</li></ul>' : '<ul class="fa-bullets"><li>AI वीडियो पढ़कर टाइटल और थंबनेल अपने-आप बनाता है</li><li>YouTube पर लगाने से पहले आपसे पूछेगा</li></ul>', 'What does this mode do?')}
+      ${c.verified === false ? '<div class="text-[11px] font-semibold text-crimson">⚠ Channel not phone-verified — custom thumbnails blocked. Verify once at youtube.com/verify</div>' : ''}
+      ${window.SSIRO_Quota ? `${SSIRO_Quota.meterHtml()}${helpToggle('uap_quota', '<ul class="fa-bullets"><li>YouTube रोज़ सीमित यूनिट देता है</li><li>टाइटल/शेड्यूल/थंबनेल ≈ 50 यूनिट, कैप्शन पढ़ना ≈ 250</li><li>Daily Fix काली लकीर पर रुक जाता है, ताकि लाइव के लिए कोटा बचे</li></ul>', 'What is quota?')}` : `<div>
+        <div class="flex justify-between text-[10px] text-muted"><span>Today's YouTube API quota (this tab)</span><span>${q.used.toLocaleString()} / ${UAP_QUOTA_DAY.toLocaleString()}</span></div>
         <div class="h-1.5 rounded-full bg-stone-100 overflow-hidden"><div class="h-full ${q.used > 7000 ? 'bg-crimson' : 'bg-emerald-600'}" style="width:${Math.min(100, q.used / UAP_QUOTA_DAY * 100)}%"></div></div>
-        <div class="text-[10px] text-muted mt-0.5">टाइटल लगाना/शेड्यूल/थंबनेल ≈ 50 यूनिट, कैप्शन पढ़ना ≈ 250। कोटा रोज़ दोपहर 1:30 IST पर नया होता है। ऑटो मोड 7,000 पर रुक जाता है।</div>
+        <div class="text-[10px] text-muted mt-0.5">Resets daily at 1:30 PM IST · auto mode stops at 7,000</div>
       </div>`}
     </div>
 
     <div class="bento-card p-3.5 ${items.length ? '' : 'text-center'}">
-      ${items.length ? `<div class="text-xs font-bold text-ink">${items.length} वीडियो प्रोसेस में: ${ready} तैयार · ${sched} शेड्यूल${thumbLeft ? ` · <span class="text-crimson animate-pulse">${thumbLeft} थंबनेल बाकी</span>` : ''}${waiting ? ` · ${waiting} पढ़ना बाकी` : ''}</div>` : `<div class="text-xs font-semibold text-muted">अभी कोई वीडियो प्रोसेस में नहीं है। अनलिस्टेड या प्राइवेट वीडियो अपलोड करें, यह खुद पकड़ लेगा (हर 10 मिनट में जाँच)।</div>`}
-      <div class="text-[10px] text-muted">${c.lastScanAt ? `आखिरी जाँच ${Math.max(0, Math.round((Date.now() - c.lastScanAt) / 60000))} मिनट पहले` : 'अभी जाँच नहीं हुई'} · ऐप (फ़ोन या PC पर) खुला रहे तो हर 10 मिनट में अपने-आप जाँचता है</div>
+      ${items.length ? `<div class="text-xs font-bold text-ink">${items.length} in progress: ${ready} ready · ${sched} scheduled${thumbLeft ? ` · <span class="text-crimson animate-pulse">${thumbLeft} thumbnails pending</span>` : ''}${waiting ? ` · ${waiting} to read` : ''}</div>` : `<div class="text-xs font-semibold text-muted">No video in progress. Upload as Unlisted or Private — it picks it up by itself.</div>`}
+      <div class="text-[10px] text-muted">${c.lastScanAt ? `Last check ${Math.max(0, Math.round((Date.now() - c.lastScanAt) / 60000))} min ago` : 'Not checked yet'} · checks every 10 min while the app is open</div>
     </div>
 
     <div class="space-y-2.5">${items.map(it => uapItemCard(chId, it)).join('')}</div>
 
     <div class="bento-card p-4 space-y-2.5">
-      <h2 class="text-sm font-bold text-ink">🗓 अगले 7 दिन का टाइम-टेबल</h2>
+      <h2 class="text-sm font-bold text-ink">🗓 Next 7 Days</h2>
       <div class="text-[10px] text-muted">${escapeHtml(plan.tm.long.reason)}<br>${escapeHtml(plan.tm.short.reason)}</div>
       <div class="space-y-1">${plan.days.map(dd => `
         <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px]">
-          <div class="font-bold text-ink">${wdName[dd.wd]} ${dd.d}/${dd.m} <span class="text-muted font-semibold">· 🔴 लाइव ${uapHmLabel(c.liveTime)}</span></div>
-          ${dd.slots.length ? dd.slots.map(s => `<div class="flex gap-1.5"><span class="shrink-0 font-semibold text-ink">${new Date(s.at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })} ${s.kind === 'long' ? '🎬 वीडियो' : '📱 Short'}</span><span class="truncate ${s.item ? 'text-ink' : 'text-muted'}">${s.item ? escapeHtml(titleOf(s.item)) : 'खाली — कोई वीडियो तैयार नहीं'}</span></div>`).join('') : '<div class="text-muted">सिर्फ़ लाइव</div>'}
+          <div class="font-bold text-ink">${wdName[dd.wd]} ${dd.d}/${dd.m} <span class="text-muted font-semibold">· 🔴 Live ${uapHmLabel(c.liveTime)}</span></div>
+          ${dd.slots.length ? dd.slots.map(s => `<div class="flex gap-1.5"><span class="shrink-0 font-semibold text-ink">${new Date(s.at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })} ${s.kind === 'long' ? '🎬 Video' : '📱 Short'}</span><span class="truncate ${s.item ? 'text-ink' : 'text-muted'}">${s.item ? escapeHtml(titleOf(s.item)) : 'Empty — nothing ready'}</span></div>`).join('') : '<div class="text-muted">Live only</div>'}
         </div>`).join('')}</div>
       <div class="flex flex-wrap items-center gap-2 text-[11px]">
-        <label class="flex items-center gap-1">लाइव <input type="time" data-uap-set="liveTime" value="${escapeHtml(c.liveTime)}" class="px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"></label>
-        <label class="flex items-center gap-1">हफ़्ते में वीडियो <input type="number" min="1" max="7" data-uap-set="longPerWeek" value="${c.longPerWeek}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"></label>
-        <label class="flex items-center gap-1">रोज़ Shorts <input type="number" min="0" max="3" data-uap-set="shortsPerDay" value="${c.shortsPerDay}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"></label>
+        <label class="flex items-center gap-1">Live <input type="time" data-uap-set="liveTime" value="${escapeHtml(c.liveTime)}" class="px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"></label>
+        <label class="flex items-center gap-1">Videos/week <input type="number" min="1" max="7" data-uap-set="longPerWeek" value="${c.longPerWeek}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"></label>
+        <label class="flex items-center gap-1">Shorts/day <input type="number" min="0" max="3" data-uap-set="shortsPerDay" value="${c.shortsPerDay}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"></label>
       </div>
     </div>
 
     ${uapFixSection(chId)}
 
     <details class="bento-card p-4 text-[11px]" ${UAP_UI.openSettings || !uapKitOk(chId) ? 'open' : ''}>
-      <summary class="cursor-pointer text-sm font-bold text-ink" data-uap-act="tog-settings">⚙ डिस्क्रिप्शन के लिंक (सिर्फ़ इसी चैनल के)${uapKitOk(chId) ? '' : ' <span class="text-crimson animate-pulse">· जाँचना बाकी</span>'}</summary>
+      <summary class="cursor-pointer text-sm font-bold text-ink" data-uap-act="tog-settings">⚙ Description Links (this channel)${uapKitOk(chId) ? '' : ' <span class="text-crimson animate-pulse">· check needed</span>'}</summary>
       <div class="mt-2">${typeof channelKitEditorHtml === 'function' ? channelKitEditorHtml(chId) : ''}</div>
-      <label class="flex items-center gap-2 mt-2"><input type="checkbox" data-uap-set="paused" ${c.paused ? 'checked' : ''}> इस चैनल पर अपने-आप जाँच बंद रखें</label>
+      <label class="flex items-center gap-2 mt-2"><input type="checkbox" data-uap-set="paused" ${c.paused ? 'checked' : ''}> Pause auto-check on this channel</label>
     </details>
 
     <details class="bento-card p-4" ${UAP_UI.openLog ? 'open' : ''}>
-      <summary class="cursor-pointer text-sm font-bold text-ink" data-uap-act="tog-log">📜 बदलावों का रिकॉर्ड (${c.log.length})</summary>
+      <summary class="cursor-pointer text-sm font-bold text-ink" data-uap-act="tog-log">📜 Change History (${c.log.length})</summary>
       <div class="mt-2 space-y-1">${c.log.length ? c.log.slice(0, 40).map((e, i) => `
         <div class="flex items-center gap-2 text-[11px] p-1.5 rounded-lg ${e.undone ? 'opacity-50' : ''}">
           <span class="shrink-0 text-muted">${new Date(e.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>
-          <span class="shrink-0 font-bold ${e.auto ? 'text-emerald-700' : 'text-ink'}">${({ meta: e.fix ? 'फ़िक्स' : 'टाइटल/टैग', thumb: 'थंबनेल', schedule: 'शेड्यूल', publish: 'पब्लिक', undo: 'वापस' })[e.kind] || e.kind}${e.auto ? ' (ऑटो)' : ''}</span>
+          <span class="shrink-0 font-bold ${e.auto ? 'text-emerald-700' : 'text-ink'}">${({ meta: e.fix ? 'Fix' : 'Title/Tags', thumb: 'Thumbnail', schedule: 'Schedule', publish: 'Public', undo: 'Undo' })[e.kind] || e.kind}${e.auto ? ' (auto)' : ''}</span>
           <span class="flex-1 min-w-0 truncate">${escapeHtml(e.title || e.videoId)}${e.at && e.kind === 'schedule' && e.at ? '' : ''}</span>
           ${!e.undone && ((e.kind === 'meta' && e.before) || e.kind === 'schedule') ? `<button data-uap-act="undo" data-i="${i}" class="shrink-0 px-2 py-0.5 rounded-md bg-white border border-warmborder font-bold">↶ Undo</button>` : ''}
-        </div>`).join('') : '<div class="text-[11px] text-muted">अभी कोई बदलाव नहीं</div>'}</div>
+        </div>`).join('') : '<div class="text-[11px] text-muted">No changes yet</div>'}</div>
     </details>
   </div>`;
 }
@@ -1101,26 +1101,26 @@ function uapReviewModal(chId, it) {
   const img = UAP_IMG[it.id];
   const sched = it.publishAt && new Date(it.publishAt).getTime() > Date.now();
   const when = it._when || it.slot || '';
-  openModal('YouTube पर ये बदलाव जाएँगे', `
+  openModal('Apply to YouTube', `
     <div class="space-y-2.5 text-[11px] text-ink">
       <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
         <div class="text-muted line-through">${escapeHtml(it.title)}</div>
         <div class="font-bold">→ ${escapeHtml(d.title)}</div>
       </div>
       <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder whitespace-pre-wrap max-h-40 overflow-y-auto">${escapeHtml(uapFullDescription(chId, it).slice(0, 1200))}</div>
-      <div>${(d.tags || []).length} टैग · ${escapeHtml((d.hashtags || []).join(' '))}</div>
-      <label class="flex items-center gap-2"><input type="checkbox" id="uapRvMeta" ${it.st.applied ? '' : 'checked'}> टाइटल, डिस्क्रिप्शन, टैग लगाओ</label>
-      ${it.kind !== 'short' ? `<label class="flex items-center gap-2 ${img ? '' : 'opacity-50'}"><input type="checkbox" id="uapRvThumb" ${img && it.st.thumb !== 'set' ? 'checked' : ''} ${img ? '' : 'disabled'}> थंबनेल लगाओ ${img ? `<img src="${img}" class="w-16 h-9 rounded object-cover">` : '(अभी इमेज नहीं)'}</label>` : ''}
-      <label class="flex items-center gap-2"><input type="checkbox" id="uapRvSched" ${sched ? '' : 'checked'}> ${when ? `${escapeHtml(uapIst(when))} पर शेड्यूल करो (वीडियो प्राइवेट होकर उस समय अपने-आप पब्लिक होगी)` : 'शेड्यूल (समय चुनें)'}</label>
-      ${it.privacy === 'public' ? '<div class="text-crimson font-bold">यह वीडियो पब्लिक है।</div>' : ''}
+      <div>${(d.tags || []).length} tags · ${escapeHtml((d.hashtags || []).join(' '))}</div>
+      <label class="flex items-center gap-2"><input type="checkbox" id="uapRvMeta" ${it.st.applied ? '' : 'checked'}> Title, description, tags</label>
+      ${it.kind !== 'short' ? `<label class="flex items-center gap-2 ${img ? '' : 'opacity-50'}"><input type="checkbox" id="uapRvThumb" ${img && it.st.thumb !== 'set' ? 'checked' : ''} ${img ? '' : 'disabled'}> Thumbnail ${img ? `<img src="${img}" class="w-16 h-9 rounded object-cover">` : '(no image yet)'}</label>` : ''}
+      <label class="flex items-center gap-2"><input type="checkbox" id="uapRvSched" ${sched ? '' : 'checked'}> ${when ? `Schedule for ${escapeHtml(uapIst(when))} (goes public by itself then)` : 'Schedule (pick a time)'}</label>
+      ${it.privacy === 'public' ? '<div class="text-crimson font-bold">This video is public.</div>' : ''}
       <div class="flex gap-2 pt-1">
-        <button id="uapRvGo" class="flex-1 py-2 rounded-xl text-xs font-bold bg-crimson text-white">✓ लगाओ</button>
-        <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder">रुको</button>
+        <button id="uapRvGo" class="flex-1 py-2 rounded-xl text-xs font-bold bg-crimson text-white">✓ Apply</button>
+        <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder">Cancel</button>
       </div>
-      <div class="text-[10px] text-muted">टाइटल/डिस्क्रिप्शन और शेड्यूल को बाद में "बदलावों का रिकॉर्ड" से वापस कर सकते हैं।</div>
+      <div class="text-[10px] text-muted">Title/description and schedule can be undone later in Change History.</div>
     </div>`);
   const go = document.getElementById('uapRvGo');
-  go?.addEventListener('click', () => withButtonLoading(go, 'लगा रहा है…', async () => {
+  go?.addEventListener('click', () => withButtonLoading(go, 'Applying…', async () => {
     const doMeta = document.getElementById('uapRvMeta')?.checked, doThumb = document.getElementById('uapRvThumb')?.checked, doSched = document.getElementById('uapRvSched')?.checked;
     const done = [];
     try {

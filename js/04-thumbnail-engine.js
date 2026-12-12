@@ -1888,7 +1888,7 @@ async function fetchRealChannelAnalytics(token, days = 28) {
     const authHdr = { 'Authorization': `Bearer ${token}` };
     const endD = new Date().toISOString().slice(0, 10);
     const start28 = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-    const start14 = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
+    const start14 = new Date(Date.now() - 28 * 86400000).toISOString().slice(0, 10); // 28 daily rows → weekly report (last 7 vs previous 7)
     const sumUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${start28}&endDate=${endD}&metrics=views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,subscribersGained,subscribersLost,likes,comments,shares`;
     const dailyUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${start14}&endDate=${endD}&dimensions=day&sort=day&metrics=views,estimatedMinutesWatched,subscribersGained`;
     const [sumRes, dayRes] = await Promise.all([
@@ -1901,7 +1901,7 @@ async function fetchRealChannelAnalytics(token, days = 28) {
     let dailyRows = [];
     if (dayRes.ok) {
       const dayData = await dayRes.json();
-      dailyRows = (dayData.rows || []).slice(-14).map(r => ({
+      dailyRows = (dayData.rows || []).slice(-28).map(r => ({
         day: r[0],
         views: Number(r[1] || 0),
         watchMin: Number(r[2] || 0),

@@ -403,32 +403,95 @@ function buildRuleBasedAudit(ch, brain, sum, dg) {
     contentPlan
   };
 }
+// One audit run, used by the "Run Audit" button and the weekly 24x7 job.
+async function runChannelFullAudit(curAuditCh, opts = {}) {
+  if (!curAuditCh || !state.videos?.length) return null;
+  if (state.oauth.connected && state.oauth.accessToken) {
+    const fresh = await fetchRealChannelAnalytics(state.oauth.accessToken, 28);
+    if (fresh) curAuditCh.realAnalytics = fresh; // keep the last good copy if this fetch fails
+  }
+  const brain = analyzeChannelDnaAndSkill(curAuditCh, state.videos);
+  brain.customNotes = curAuditCh.channelBrain?.customNotes || brain.customNotes || '';
+  curAuditCh.channelBrain = brain;
+  const sum = curAuditCh.realAnalytics?.summary;
+  await refreshVideoHealthAnalytics();
+  const dg = channelHealthDigest(state.videos);
+  const line = (x) => `"${x.title.slice(0, 60)}" [${x.type}] ${x.health?.label || ''}${x.a28 ? ` views28d=${x.a28.v28} prev28d=${x.a28.p28}${x.a28.imp28 != null ? ` impr=${x.a28.imp28}` : ''}${x.a28.ctr28 != null ? ` ctr=${x.a28.ctr28}%` : ''}${x.a28.avp28 != null ? ` avgViewed=${x.a28.avp28}%` : ''}` : ` views=${x.views}`} seo=${x.health?.seo ?? '-'}`;
+  const topVids = [...dg.by.growing, ...dg.by.stable].sort((a, b) => (b.a28?.v28 || b.views || 0) - (a.a28?.v28 || a.views || 0)).slice(0, 5).map(line).join('\n');
+  const weakVids = dg.queue.slice(0, 6).map(x => `${line(x)} reasons=${(x.health?.tags || []).join('/')}`).join('\n');
+  const wk = (typeof weeklyCompare === 'function') ? weeklyCompare(curAuditCh.realAnalytics) : null;
+  const statsPrompt = `Channel: ${curAuditCh.title} | Format: ${brain.dominantFormat} | Lang: ${brain.languageTone} | Goal: ${brain.customNotes || 'Channel Growth'}\n` +
+    (sum ? `Real 28d channel analytics: ${sum.views} views, ${sum.watchHours} watch hours, avg viewed ${sum.avgRetentionPct}%, +${sum.subsGained}/-${sum.subsLost} subs.\n` : 'No channel analytics (approx only).\n') +
+    (wk ? `Last 7 days: ${Math.round(wk.views.cur)} views (${wk.views.pct ?? 'n/a'}% vs previous 7), ${Math.round(wk.watch.cur)} watch hours (${wk.watch.pct ?? 'n/a'}%), ${Math.round(wk.subs.cur)} new subs.\n` : '') +
+    `Video status counts: growing ${dg.by.growing.length}, stable ${dg.by.stable.length}, slowing ${dg.by.slowing.length}, dead ${dg.by.dead.length}, new ${dg.by.new.length}. Channel CTR ${dg.ctr ?? 'n/a'}%. Fixed videos under 14-day tracking: ${dg.tracking}.\n` +
+    `Top videos:\n${topVids || '-'}\nWeak videos needing fix:\n${weakVids || 'NONE — channel is healthy'}\nRetention-only problems: ${dg.contentOnly.length}`;
+  const res = await runMasterAI({
+    taskType: 'reasoning',
+    json: true,
+    quiet: Boolean(opts.quiet),
+    systemPrompt: 'You are a Chief YouTube Strategist for a Hindi history/research channel. Use ONLY the real numbers given; never invent metrics. If there are no weak videos, say plainly the channel is healthy and do not invent problems. Keep every item short (one line). Return STRICT JSON ONLY: {"currentStatus":{"summary":"1-2 crisp simple Hindi sentences","strengths":["..."],"weaknesses":["..."]},"immediateFixes":[{"title":"short English label","impact":"CTR/Impressions/Retention","action":"short simple Hindi action naming the video"}],"contentPlan":[{"format":"Long Video/Short","topic":"...","hook":"..."}]}',
+    userPrompt: statsPrompt,
+    demoFallbackFn: () => JSON.stringify(buildRuleBasedAudit(curAuditCh, brain, sum, dg))
+  });
+  if (/^(Demo|API Error)/.test(res.providerUsed || '')) { res.providerUsed = 'Rule-based (real data)'; res.text = JSON.stringify(buildRuleBasedAudit(curAuditCh, brain, sum, dg)); }
+  state.fullAuditReport = `[Multi-Agent Audit via ${res.providerUsed}]\n\n${res.text}`;
+  const todayD = new Date().toISOString().slice(0, 10);
+  curAuditCh.auditHistory = (curAuditCh.auditHistory || []).filter(x => x.date !== todayD);
+  curAuditCh.auditHistory.push({ date: todayD, avgHealth: brain.avgHealth, avgSeo: brain.avgSeo, views28d: sum?.views || 0, focus: brain.weakAreas[0] ? brain.weakAreas[0].slice(0, 28) : 'Growth Steady' });
+  if (curAuditCh.auditHistory.length > 60) curAuditCh.auditHistory = curAuditCh.auditHistory.slice(-60);
+  curAuditCh.lastAuditAt = Date.now();
+  curAuditCh.lastAuditBy = opts.by || 'manual';
+  saveState();
+  addLog('Full Audit', `${opts.by === 'auto' ? 'Weekly auto audit' : 'Audit'} saved for ${curAuditCh.title}`, 'emerald');
+  return res;
+}
+// Weekly audit in the 24x7 runner: skipped when an audit already ran in the last 6 days.
+function registerWeeklyAuditJob() {
+  if (!window.SSIRO_24x7 || window.__ssiroAuditJob) return;
+  window.__ssiroAuditJob = true;
+  SSIRO_24x7.register('weekly_audit', {
+    label: { hi: 'Weekly Channel Audit', en: 'Weekly Channel Audit' },
+    everyMin: 720, firstDelayMin: 20, ai: true,
+    when: () => {
+      const ch = (state.savedChannels || []).find(x => x.id === state.selectedChannel);
+      if (!ch || !state.videos?.length) return 'No channel';
+      const last = ch.lastAuditAt || 0;
+      return Date.now() - last >= 6.5 * 86400000 ? true : 'Done this week';
+    },
+    run: async () => {
+      const ch = (state.savedChannels || []).find(x => x.id === state.selectedChannel);
+      await runChannelFullAudit(ch, { by: 'auto', quiet: true });
+      try { if (state.activeTab === 'full_audit') renderAll(); } catch (e) {}
+      return 'Weekly audit saved';
+    }
+  });
+}
+
+// Whole-channel health summary only. The per-video list lives in Channel Doctor (tap a status to open it there).
 function renderAuditHealthSection(dg) {
-  const rows = dg.queue.slice(0, 6);
+  const SEG = [['growing', 'Growing', 'Growing', 'bg-emerald-500'], ['stable', 'Stable', 'Stable', 'bg-blue-400'], ['slowing', 'Slowing', 'Slowing', 'bg-amber-400'], ['dead', 'Dead', 'Dead', 'bg-red-500'], ['new', 'New', 'New', 'bg-stone-400']];
+  const total = SEG.reduce((a, [k]) => a + dg.by[k].length, 0);
+  const q = dg.queue.length;
   return `
     <div class="bento-card p-4 sm:p-5 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center justify-between gap-2">
         <h2 class="text-sm font-bold text-ink">Video Health</h2>
-        <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${dg.real ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${dg.real ? 'Analytics · 28d vs prev 28d' : 'Approx'}</span>
+        <span class="fa-pill ${dg.real ? 'fa-pill-ok' : 'fa-pill-warn'}">${dg.real ? '28d vs previous 28d' : 'Approx'}</span>
       </div>
-      <div class="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
-        ${['growing', 'stable', 'slowing', 'dead', 'new'].map(k => `<div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-[10px] text-muted">${HEALTH_META[k].label}</div><div class="text-base font-extrabold text-ink">${dg.by[k].length}</div></div>`).join('')}
+      ${total ? `<div class="flex h-2 w-full rounded-full overflow-hidden bg-stone-100">${SEG.map(([k, , , bg]) => dg.by[k].length ? `<span class="${bg} h-full" style="width:${(dg.by[k].length / total * 100).toFixed(2)}%"></span>` : '').join('')}</div>` : ''}
+      <div class="grid grid-cols-5 gap-1.5">
+        ${SEG.map(([k, label, f, bg]) => `<button type="button" data-audit-doc="${f}" class="fa-tile fa-tile-btn"><div class="fa-tile-v">${dg.by[k].length}</div><div class="fa-tile-l"><span class="inline-block w-1.5 h-1.5 rounded-full ${bg} mr-1 align-middle"></span>${label}</div></button>`).join('')}
       </div>
-      ${rows.length ? `
-        <div class="space-y-2">
-          ${rows.map(v => `
-            <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex items-start gap-2.5">
-              <img src="${escapeHtml(lightThumbUrl(v) || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`)}" alt="" loading="lazy" class="w-16 aspect-video rounded-lg object-cover shrink-0 bg-black" />
-              <div class="min-w-0 flex-1">
-                <div class="text-[11px] font-bold text-ink line-clamp-1">${escapeHtml(v.title)}</div>
-                <div class="text-[10px] text-muted leading-snug line-clamp-2">${escapeHtml(v.health?.label || '')} · ${escapeHtml((v.health?.reasons || []).slice(0, 2).join(' · '))}</div>
-              </div>
-              <button type="button" data-dash-fix-now="${escapeHtml(v.id)}" class="dash-fix-now-btn shrink-0 px-2.5 py-1 rounded-lg bg-crimson text-white text-[10px] font-bold">Fix</button>
-            </div>`).join('')}
-          ${dg.queue.length > rows.length ? `<button type="button" data-quick-go="dashboard" class="quick-go-btn text-[11px] font-bold text-crimson">+${dg.queue.length - rows.length} more → Command Home</button>` : ''}
-        </div>
-      ` : `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-bold text-emerald-800">✅ All good — no fixes needed${dg.tracking ? ` · ${dg.tracking} tracking` : ''}</div>`}
-      ${dg.contentOnly.length ? `<div class="text-[11px] text-muted">${dg.contentOnly.length} videos: early drop-off — fix hook</div>` : ''}
+      ${q ? `<button type="button" data-audit-doc="FixQueue" class="fa-cta"><span><b>${q}</b> video${q > 1 ? 's' : ''} need a fix${dg.tracking ? ` · ${dg.tracking} tracking` : ''}</span><span>Open Channel Doctor →</span></button>`
+        : `<div class="fa-ok">✅ No video needs a fix${dg.tracking ? ` · ${dg.tracking} tracking` : ''}</div>`}
+      ${helpToggle('fa_health', `<ul class="fa-bullets">
+        <li><b>Growing</b>: पिछले 28 दिन में व्यू 25%+ बढ़े</li>
+        <li><b>Stable</b>: व्यू ठीक चल रहे, कुछ न बदलें</li>
+        <li><b>Slowing</b>: व्यू पहले से या चैनल के औसत से काफ़ी कम</li>
+        <li><b>Dead</b>: 28 दिन में लगभग कोई व्यू नहीं</li>
+        <li><b>New</b>: 7 दिन से नया, YouTube अभी टेस्ट कर रहा</li>
+        <li>किसी पर टैप करें → Channel Doctor में वही वीडियो खुलेंगे</li>
+      </ul>`, 'What do these mean?')}
     </div>`;
 }
 

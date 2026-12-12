@@ -394,44 +394,16 @@ function bindViewEvents() {
   const deepAuditBtn = document.getElementById('runDeepFullAuditBtn');
   if (deepAuditBtn) deepAuditBtn.addEventListener('click', () => withButtonLoading(deepAuditBtn, 'Auditing...', async () => {
     if (!curAuditCh) return;
-    if (state.oauth.connected && state.oauth.accessToken && !curAuditCh.realAnalytics) {
-      curAuditCh.realAnalytics = await fetchRealChannelAnalytics(state.oauth.accessToken, 28);
-    }
-    const brain = analyzeChannelDnaAndSkill(curAuditCh, state.videos);
-    brain.customNotes = curAuditCh.channelBrain?.customNotes || brain.customNotes || '';
-    curAuditCh.channelBrain = brain;
-    const sum = curAuditCh.realAnalytics?.summary;
-    await refreshVideoHealthAnalytics();
-    const dg = channelHealthDigest(state.videos);
-    const line = (x) => `"${x.title.slice(0, 60)}" [${x.type}] ${x.health?.label || ''}${x.a28 ? ` views28d=${x.a28.v28} prev28d=${x.a28.p28}${x.a28.imp28 != null ? ` impr=${x.a28.imp28}` : ''}${x.a28.ctr28 != null ? ` ctr=${x.a28.ctr28}%` : ''}${x.a28.avp28 != null ? ` avgViewed=${x.a28.avp28}%` : ''}` : ` views=${x.views}`} seo=${x.health?.seo ?? '-'}`;
-    const topVids = [...dg.by.growing, ...dg.by.stable].sort((a, b) => (b.a28?.v28 || b.views || 0) - (a.a28?.v28 || a.views || 0)).slice(0, 5).map(line).join('\n');
-    const weakVids = dg.queue.slice(0, 6).map(x => `${line(x)} reasons=${(x.health?.tags || []).join('/')}`).join('\n');
-    const statsPrompt = `Channel: ${curAuditCh.title} | Format: ${brain.dominantFormat} | Lang: ${brain.languageTone} | Goal: ${brain.customNotes || 'Channel Growth'}\n` +
-      (sum ? `Real 28d channel analytics: ${sum.views} views, ${sum.watchHours} watch hours, avg viewed ${sum.avgRetentionPct}%, +${sum.subsGained}/-${sum.subsLost} subs.\n` : 'No channel analytics (approx only).\n') +
-      `Video status counts: growing ${dg.by.growing.length}, stable ${dg.by.stable.length}, slowing ${dg.by.slowing.length}, dead ${dg.by.dead.length}, new ${dg.by.new.length}. Channel CTR ${dg.ctr ?? 'n/a'}%. Fixed videos under 14-day tracking: ${dg.tracking}.\n` +
-      `Top videos:\n${topVids || '-'}\nWeak videos needing fix:\n${weakVids || 'NONE — channel is healthy'}\nRetention-only problems: ${dg.contentOnly.length}`;
-    const res = await runMasterAI({
-      taskType: 'reasoning',
-      json: true,
-      systemPrompt: 'You are a Chief YouTube Strategist for a Hindi history/research channel. Use ONLY the real numbers given; never invent metrics. If there are no weak videos, say plainly the channel is healthy and do not invent problems. Return STRICT JSON ONLY: {"currentStatus":{"summary":"1-2 crisp Hindi sentences","strengths":["..."],"weaknesses":["..."]},"immediateFixes":[{"title":"...","impact":"CTR/Impressions/Retention","action":"specific Hindi action naming the video"}],"contentPlan":[{"format":"Long Video/Short","topic":"...","hook":"..."}]}',
-      userPrompt: statsPrompt,
-      demoFallbackFn: () => JSON.stringify(buildRuleBasedAudit(curAuditCh, brain, sum, dg))
-    });
-    if (/^(Demo|API Error)/.test(res.providerUsed || '')) { res.providerUsed = 'Rule-based (real data)'; res.text = JSON.stringify(buildRuleBasedAudit(curAuditCh, brain, sum, dg)); }
-    state.fullAuditReport = `[Multi-Agent Audit via ${res.providerUsed}]\n\n${res.text}`;
-    const todayD = new Date().toISOString().slice(0, 10);
-    curAuditCh.auditHistory = (curAuditCh.auditHistory || []).filter(x => x.date !== todayD);
-    curAuditCh.auditHistory.push({
-      date: todayD,
-      avgHealth: brain.avgHealth,
-      avgSeo: brain.avgSeo,
-      views28d: sum?.views || 0,
-      focus: brain.weakAreas[0] ? brain.weakAreas[0].slice(0, 28) : 'Growth Steady'
-    });
-    saveState();
-    addLog('Full Audit', `Saved daily audit & trained Channel Brain for ${curAuditCh.title}`, 'emerald');
-    showToast(`✅ Daily audit saved (${todayD})`);
+    await runChannelFullAudit(curAuditCh, { by: 'manual' });
+    showToast('✅ Audit saved');
     renderAll();
+  }));
+  // Tap a health status / "need fix" → open Channel Doctor with that filter (one place for the per-video list)
+  document.querySelectorAll('[data-audit-doc]').forEach(btn => btn.addEventListener('click', () => {
+    state.doctorFilter = btn.getAttribute('data-audit-doc') || 'All';
+    state.doctorType = 'All'; state.doctorQ = '';
+    state.activeTab = 'doctor'; saveState(); renderAll();
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
   }));
 
   // Doctor events
@@ -3834,7 +3806,7 @@ document.addEventListener('keydown', (e) => {
 initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); if (new URLSearchParams(location.search).get('preview') === '1' && typeof DEFAULT_VIDEOS !== 'undefined' && !state.videos.length) { state.videos = DEFAULT_VIDEOS.map(x => ({ ...x })); if (typeof applyVideoStatsAndHealth === 'function') applyVideoStatsAndHealth(state.videos); state.selectedVideoId = state.videos[0].id; state.theme = 'dark'; } try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup().then(() => renderDesktopStatusBar()); } catch (e) {} try { renderAll(); renderDesktopStatusBar(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { await detectOllamaOnStartup(); renderAll(); renderDesktopStatusBar(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
-  .then(() => { setTimeout(() => { try { if (typeof testAllProviders === 'function' && (Date.now() - Number(localStorage.getItem('ssiro_keys_tested_at') || 0) > 6 * 3600000 || state.providers.some(p => p.apiKey && p.status !== 'ok'))) testAllProviders({ silent: true }); } catch (e) {} }, 2500); setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); if (window.SSIRO_24x7) SSIRO_24x7.register('tracking', { label: { hi: 'वीडियो हेल्थ + फ़िक्स का असर (Analytics)', en: 'Video health + fix impact (Analytics)' }, everyMin: 360, firstDelayMin: 60, when: () => (state.oauth.connected || state.oauth.refreshToken) && state.videos?.length ? true : 'YouTube लॉगिन नहीं', run: async () => { await runBackgroundTracking(); return 'हेल्थ और असर अपडेट'; } }); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
+  .then(() => { setTimeout(() => { try { if (typeof testAllProviders === 'function' && (Date.now() - Number(localStorage.getItem('ssiro_keys_tested_at') || 0) > 6 * 3600000 || state.providers.some(p => p.apiKey && p.status !== 'ok'))) testAllProviders({ silent: true }); } catch (e) {} }, 2500); setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); registerWeeklyAuditJob(); if (window.SSIRO_24x7) SSIRO_24x7.register('tracking', { label: { hi: 'वीडियो हेल्थ + फ़िक्स का असर (Analytics)', en: 'Video health + fix impact (Analytics)' }, everyMin: 360, firstDelayMin: 60, when: () => (state.oauth.connected || state.oauth.refreshToken) && state.videos?.length ? true : 'YouTube लॉगिन नहीं', run: async () => { await runBackgroundTracking(); return 'हेल्थ और असर अपडेट'; } }); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
 setInterval(() => { if (state.oauth.refreshToken) ensureFreshToken(); }, 10 * 60000);
 // Published drafts (applied SEO, thumbnail 30 min after push) are cleaned while the app stays open, not only at start-up.
 setInterval(() => { try { if (typeof autoSenseClean === 'function') autoSenseClean({ silent: true }); } catch (e) {} }, 15 * 60000);
