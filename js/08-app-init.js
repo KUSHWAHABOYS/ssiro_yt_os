@@ -2964,6 +2964,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
     const cid = (state.oauth.clientId || '').trim();
     if (!cid) { showToast('Add Google Client ID first', 'error'); return; }
     if (!window.google?.accounts?.oauth2) { showToast('Google Sign-In loading...', 'info'); return; }
+    if (state.oauth.clientSecret) { smBotCodeLogin(cid); return; }
     const cl = google.accounts.oauth2.initTokenClient({
       client_id: cid,
       scope: 'https://www.googleapis.com/auth/youtube.force-ssl',
@@ -2971,6 +2972,7 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
       callback: (resp) => {
         if (resp?.access_token) {
           state.ssiroSmart.botToken = resp.access_token;
+          state.ssiroSmart.botTokenExp = Date.now() + Math.max(300, Number(resp.expires_in) || 3500) * 1000;
           showToast('Moderator Bot OAuth Connected!');
           renderAll();
         }
@@ -2978,6 +2980,41 @@ Rules: 5-8 beats sized for ${bp.minutes || fmt.min} minutes; only well-establish
     });
     cl.requestAccessToken();
   });
+
+  // Permanent bot login (code flow + refresh token) when a Client Secret is saved.
+  function smBotCodeLogin(cid, retried = false) {
+    const cl = google.accounts.oauth2.initCodeClient({
+      client_id: cid, scope: 'https://www.googleapis.com/auth/youtube.force-ssl', ux_mode: 'popup', select_account: true,
+      error_callback: (err) => { if (err?.type === 'popup_failed_to_open') showToast('Popup blocked — tap Bot Login again', 'error'); },
+      callback: async (resp) => {
+        if (!resp?.code) { showToast('Bot sign-in cancelled', 'error'); return; }
+        try {
+          const r = await fetch('https://oauth2.googleapis.com/token', {
+            method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ code: resp.code, client_id: cid, client_secret: state.oauth.clientSecret, redirect_uri: 'postmessage', grant_type: 'authorization_code' })
+          });
+          const j = await r.json();
+          if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
+          if (!j.refresh_token && !retried) { // no fresh consent: drop the old grant and ask once more
+            let botCh = '';
+            try { const cr = await __origFetch('https://www.googleapis.com/youtube/v3/channels?part=id&mine=true', { headers: { Authorization: `Bearer ${j.access_token}` } }); botCh = (await cr.json())?.items?.[0]?.id || ''; } catch (e) {}
+            // Never revoke the channel owner's own grant (that would sign the main account out).
+            if (botCh && botCh !== state.selectedChannel) {
+              try { google.accounts.oauth2.revoke(j.access_token, () => smBotCodeLogin(cid, true)); return; } catch (e) {}
+            }
+          }
+          const sm = state.ssiroSmart;
+          sm.botToken = j.access_token;
+          sm.botTokenExp = Date.now() + Math.max(300, Number(j.expires_in) || 3500) * 1000;
+          if (j.refresh_token) sm.botRefreshToken = j.refresh_token;
+          saveState();
+          showToast(sm.botRefreshToken ? '✅ Moderator bot signed in permanently' : 'Moderator bot connected');
+          renderAll();
+        } catch (e) { showToast(`❌ Bot login: ${e.message || e}`, 'error'); }
+      }
+    });
+    cl.requestCode();
+  }
 
   const smDetectBtn = document.getElementById('smDetectLiveBtn');
   if (smDetectBtn) smDetectBtn.addEventListener('click', () => withButtonLoading(smDetectBtn, 'Checking...', async () => {

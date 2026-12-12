@@ -2075,12 +2075,40 @@ async function smHandleSpeech(spoken) {
   } catch (e) { console.warn('smArchive', e); }
 }
 function smToken() { return state.ssiroSmart.botToken || state.oauth.accessToken; }
+// Moderator bot stays signed in: its refresh token gets a new 1-hour token before the old one ends.
+let __smRtBusy = null;
+function smEnsureBotToken(force = false) {
+  const sm = state.ssiroSmart, o = state.oauth;
+  if (!sm.botRefreshToken || !o.clientId || !o.clientSecret) return Promise.resolve(Boolean(sm.botToken));
+  if (!force && sm.botToken && Date.now() < (sm.botTokenExp || 0) - 5 * 60000) return Promise.resolve(true);
+  if (__smRtBusy) return __smRtBusy;
+  __smRtBusy = (async () => {
+    try {
+      const r = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: o.clientId, client_secret: o.clientSecret, refresh_token: sm.botRefreshToken, grant_type: 'refresh_token' })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.access_token) {
+        sm.botToken = j.access_token;
+        sm.botTokenExp = Date.now() + Math.max(300, Number(j.expires_in) || 3500) * 1000;
+        if (j.refresh_token) { sm.botRefreshToken = j.refresh_token; saveState(); }
+        return true;
+      }
+      if (j.error === 'invalid_grant') { sm.botRefreshToken = ''; sm.botToken = ''; saveState(); showToast('Moderator login expired — reconnect bot', 'error'); }
+      return Boolean(sm.botToken);
+    } catch (e) { return Boolean(sm.botToken); }
+    finally { setTimeout(() => { __smRtBusy = null; }, 0); }
+  })();
+  return __smRtBusy;
+}
 function smQuotaAdd(u) {
   const sm = state.ssiroSmart; const day = new Date().toISOString().slice(0, 10);
   if (sm.quotaDay !== day) { sm.quotaDay = day; sm.quotaUsed = 0; }
   sm.quotaUsed += u;
 }
 async function smPostChat(text) {
+  await smEnsureBotToken();
   const sm = state.ssiroSmart; const tok = smToken();
   if (!tok || !sm.liveChatId) { showToast('Detect live first', 'info'); return false; }
   if ((sm.quotaUsed || 0) + 50 > (sm.quotaBudget || 5000)) return false; // never overspend the live budget
@@ -2091,10 +2119,12 @@ async function smPostChat(text) {
   }).catch(() => null);
   smQuotaAdd(50);
   sm.lastReplyAt = Date.now();
-  if (r && r.status === 401 && sm.botToken) showToast('Moderator login expired — reconnect bot', 'error');
+  if (r && r.status === 401 && sm.botToken && !sm.botRefreshToken) showToast('Moderator login expired — reconnect bot', 'error');
+  if (r && r.status === 401 && sm.botRefreshToken) smEnsureBotToken(true);
   return Boolean(r && r.ok);
 }
 async function smTimeout(channelId, seconds = 300) {
+  await smEnsureBotToken();
   const sm = state.ssiroSmart; const tok = smToken();
   if (!tok || !sm.liveChatId || !channelId) return false;
   const r = await fetch('https://www.googleapis.com/youtube/v3/liveChat/bans?part=snippet', {
@@ -2220,8 +2250,9 @@ function smStop() {
   stopSsiroSmartLoops();
   smRerender();
 }
-function smStart() {
+async function smStart() {
   const sm = state.ssiroSmart;
+  await smEnsureBotToken();
   if (!sm.liveChatId || !smToken()) { showToast('Detect live first', 'info'); return; }
   stopSsiroSmartLoops();
   sm.running = true; sm.skipBacklog = true; sm.nextPageToken = ''; sm.voiceLinks = {}; sm.startedAt = Date.now(); sm.endAt = 0; sm.sched = null; sm.greeters = [];
@@ -2268,7 +2299,7 @@ function renderSsiroSmartView() {
             <input id="smBotNameIn" type="text" value="${escapeHtml(sm.botName)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-bold" />
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button id="smConnectBotBtn" class="py-2 px-3 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600">${sm.botToken ? '✓ Bot' : 'Bot Login'}</button>
+            <button id="smConnectBotBtn" class="py-2 px-3 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600">${(sm.botToken || sm.botRefreshToken) ? '✓ Bot' : 'Bot Login'}</button>
             <button id="smDetectLiveBtn" class="py-2 px-3 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink">Detect Live</button>
           </div>
           <div>

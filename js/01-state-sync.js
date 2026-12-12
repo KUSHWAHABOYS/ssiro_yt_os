@@ -321,6 +321,8 @@ let state = {
   ssiroSmart: {
     botName: 'SSIRO Smart',
     botToken: '',
+    botTokenExp: 0,
+    botRefreshToken: '',
     liveVideoInput: '',
     liveChatId: '',
     nextPageToken: '',
@@ -815,7 +817,7 @@ function applySavedStateObj(saved) {
     };
   }
   if (saved.ssiroSmartMeta && typeof saved.ssiroSmartMeta === 'object') {
-    state.ssiroSmart = { ...state.ssiroSmart, ...saved.ssiroSmartMeta, running: false, botToken: '' };
+    state.ssiroSmart = { ...state.ssiroSmart, ...saved.ssiroSmartMeta, running: false, botToken: '', botTokenExp: 0, botRefreshToken: vdec(saved.ssiroSmartMeta.botRefreshToken || '', 'bot_rt') };
   }
   if (saved.pcEngineUrl) state.pcEngine.url = saved.pcEngineUrl;
   if (Array.isArray(saved.savedChannels) && saved.savedChannels.length) {
@@ -1313,6 +1315,7 @@ function saveState() {
     },
     ssiroSmartMeta: {
       botName: state.ssiroSmart.botName,
+      botRefreshToken: venc(state.ssiroSmart.botRefreshToken, 'bot_rt'),
       channelKnowledge: (state.ssiroSmart.channelKnowledge || '').slice(0, 1500),
       quickText: (state.ssiroSmart.quickText || '').slice(0, 2000),
       promoText: (state.ssiroSmart.promoText || '').slice(0, 1500),
