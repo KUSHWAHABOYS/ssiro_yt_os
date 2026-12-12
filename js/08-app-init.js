@@ -940,7 +940,12 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
 
   // Clipper events
   const clipPick = document.getElementById('clipperVideoPicker');
-  if (clipPick) clipPick.addEventListener('change', e => { state.selectedVideoId = e.target.value; renderAll(); });
+  if (clipPick) clipPick.addEventListener('change', e => {
+    state.selectedVideoId = e.target.value;
+    const pv = (state.videos || []).find(x => x.id === e.target.value);
+    if (pv && /^[\w-]{11}$/.test(pv.id) && typeof window.csSetUrl === 'function') window.csSetUrl('https://www.youtube.com/watch?v=' + pv.id, String(pv.duration || '').split(':').reduce((a, n) => a * 60 + (parseInt(n, 10) || 0), 0));
+    renderAll();
+  });
   const dlClip = document.getElementById('downloadAutoClipperBtn');
   if (dlClip) dlClip.addEventListener('click', () => downloadFile('ssiro_auto_clipper.py', generateAutoClipperPython(v), 'text/x-python'));
   const copyFf = document.getElementById('copyFfmpegCmdBtn');

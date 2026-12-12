@@ -562,6 +562,8 @@ Return STRICT JSON only:
   }
   window.csHtml = () => `<div id="clipStudioRoot">${html()}</div>`;
   window.csRender = render;
+  window.csPc = pc; window.csEnsureEngine = ensureEngine;
+  window.csSetUrl = (u, secs) => { CS.url = u; CS.length = secs > 0 ? String(Math.round(secs / 60)) : ''; CS.err = ''; save(); render(); };
 
   // ---------- events (delegated, installed once) ----------
   const seg = (id) => CS.analysis?.segments.find(x => x.id === id);

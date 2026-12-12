@@ -1451,25 +1451,6 @@ function renderClipperView() {
   const v = getSelectedVideo() || { id: 'custom_clip', title: state.clipperLab.localVideoName || 'Custom Transcript / Video', transcript: state.clipperLab.customTranscript || '', clips: [] };
   if (!Array.isArray(v.clips)) v.clips = [];
   const cl = state.clipperLab;
-  const keepClips = v.clips.filter(c => c.kind !== 'cut');
-  const ffmpegOneLiner = keepClips.map((c, i) =>
-    c.kind === 'short'
-      ? `ffmpeg -ss ${c.start} -to ${c.end} -i input.mp4 -vf "crop=ih*9/16:ih,scale=1080:1920" -c:v libx264 -c:a aac short_${i+1}.mp4`
-      : c.kind === 'master_debate'
-      ? `ffmpeg -ss ${c.start} -to ${c.end} -i input.mp4 -c copy master_debate_full.mp4`
-      : `ffmpeg -ss ${c.start} -to ${c.end} -i input.mp4 -c copy debate_part_${i+1}.mp4`
-  ).join('\n');
-
-  const skillOptions = [
-    { id: 'sanatan-samiksha-debate-shorts', name: 'Debate Shorts' },
-    { id: 'dhruv-rathee-explainer-editor', name: 'Explainer' },
-    { id: 'decoding-indology-ssiro-master-editor', name: 'Decoding Indology' },
-    { id: 'aiwalisarkar-documentary', name: 'Evidence Board' },
-    { id: 'fact-check-news-ticker', name: 'Fact-Check' },
-    { id: 'podcast-highlight-cut', name: 'Podcast Cut' },
-    { id: 'sanskrit-history-map-overlay', name: 'History Map' }
-  ];
-
   return `
     ${moduleHeader('clipper', `
       <select id="clipperVideoPicker" class="w-full sm:w-auto sm:max-w-[320px] text-[13px] font-medium bg-white border border-warmborder rounded-xl px-3 py-2 truncate">
@@ -1481,8 +1462,8 @@ function renderClipperView() {
 
     <details id="clipMoreTools" class="bento-card overflow-hidden" ${cl.moreOpen ? 'open' : ''}>
       <summary class="cursor-pointer select-none px-4 py-3 flex items-center justify-between gap-2">
-        <span class="text-xs font-bold text-ink">🧰 More Tools</span>
-        <span class="text-[10px] font-semibold text-muted">Manual Cut · Local Video · PC Engine</span>
+        <span class="text-xs font-bold text-ink">🧰 Manual Cut &amp; PC Engine</span>
+        <span class="text-[10px] font-semibold text-muted">Manual Cut · PC Engine</span>
       </summary>
       <div class="p-3 space-y-3 border-t border-warmborder">
     <!-- MANUAL CUT: LINK + TIMESTAMPS -->
@@ -1508,144 +1489,6 @@ function renderClipperView() {
             <button id="pcEngineExtractBtn" class="py-1.5 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600">✂ Cut on PC</button>
             <button id="pcEngineAnalyzeBtn" class="py-1.5 rounded-lg text-[11px] font-bold bg-emeraldpro text-white hover:bg-emerald-600">Subtitles</button>
           </div>
-        </div>
-      </div>
-    </div>
-    <!-- 3-GATE PROTOCOL, MULTI-SKILL & SMART BLEEP CONTROL PANEL -->
-    <div class="p-3 rounded-xl border border-warmborder bg-white space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="text-xs font-bold text-ink">AI Style &amp; Bleep</div>
-        <div class="flex flex-wrap items-center gap-3">
-          <label class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
-            <input id="clipAutoRecCb" type="checkbox" ${cl.autoRecommendStyle ? 'checked' : ''} class="rounded" />
-            AI Auto-Style
-          </label>
-          <label class="flex items-center gap-1.5 text-[11px] font-bold text-crimson cursor-pointer">
-            <input id="clipSmartBleepCb" type="checkbox" ${cl.smartBleep ? 'checked' : ''} class="rounded" />
-            Smart Bleep (No Cut)
-          </label>
-        </div>
-      </div>
-
-      <div class="space-y-2.5">
-        <div>
-          <label class="text-[10px] font-bold uppercase text-muted block mb-1.5">Target Platform</label>
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            ${[
-              { id: 'yt_shorts', title: 'YT Shorts', sub: '9:16 • ≤3m' },
-              { id: 'yt_debate_part', title: 'Debate Part', sub: '16:9 • Long' },
-              { id: 'ig_reels', title: 'IG Reels', sub: '9:16 • ≤90s' },
-              { id: 'fb_video', title: 'Facebook', sub: '4:5 / 9:16' }
-            ].map(pl => `
-              <button type="button" data-clip-plat="${pl.id}" class="clip-plat-pill p-2.5 rounded-xl border text-left transition ${cl.platform === pl.id ? 'border-crimson bg-red-50/40 ring-1 ring-crimson/30' : 'border-warmborder bg-[#F7F6F2] hover:border-ink'}">
-                <div class="text-xs font-bold text-ink">${pl.title}</div>
-                <div class="text-[10px] ${cl.platform === pl.id ? 'text-crimson font-semibold' : 'text-muted'}">${pl.sub}</div>
-              </button>
-            `).join('')}
-          </div>
-        </div>
-        <div>
-          <label class="text-[10px] font-bold uppercase text-muted block mb-1">Custom Note</label>
-          <input id="clipCustomNoteIn" type="text" value="${escapeHtml(cl.customEditNote)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs bg-white focus:outline-none focus:border-ink" />
-        </div>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-1.5 pt-1">
-        <span class="text-[10px] font-bold uppercase text-muted mr-1">Skills:</span>
-        ${skillOptions.map(sk => {
-          const active = cl.selectedSkills.includes(sk.id);
-          return `<button data-toggle-skill="${sk.id}" class="toggle-skill-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ${active ? 'bg-ink text-white' : 'bg-stone-100 text-muted hover:text-ink'}">${active ? '✓ ' : '+ '}${sk.name}</button>`;
-        }).join('')}
-      </div>
-    </div>
-
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <div class="lg:col-span-7 p-4 rounded-xl border border-warmborder bg-white space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-bold text-ink">Clip Preview &amp; Storyboard</h2>
-          <div class="flex items-center gap-1.5">
-            <label class="cursor-pointer text-xs font-semibold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">
-              Load Video
-              <input id="clipLocalVideoIn" type="file" accept="video/*" class="hidden" />
-            </label>
-            <button id="analyzeTranscriptBtn" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-crimson text-white hover:bg-red-600">✨ Find Clips</button>
-          </div>
-        </div>
-        ${cl.localVideoUrl ? `
-          <div class="rounded-xl overflow-hidden bg-black border border-warmborder space-y-1">
-            <video id="clipPreviewPlayer" src="${cl.localVideoUrl}" controls class="w-full max-h-64 bg-black"></video>
-            <div class="px-3 py-1.5 bg-zinc-900 text-[11px] text-zinc-300 flex items-center justify-between">
-              <span class="truncate">Loaded: ${escapeHtml(cl.localVideoName)}</span>
-              <span id="clipPreviewRangeLabel" class="text-emerald-400 font-mono">${cl.previewRange ? `${cl.previewRange.start} → ${cl.previewRange.end}` : 'Click Preview on any clip'}</span>
-            </div>
-          </div>
-        ` : ''}
-
-        <div class="space-y-3">
-          ${v.clips.length ? v.clips.map(c => {
-            const m = c.metrics || { hook: c.score, info: Math.max(70, c.score - 4), heat: Math.max(68, c.score - 6), reupload: c.score };
-            const sb = cl.storyboards[c.id];
-            return `
-            <div class="p-3.5 rounded-xl border ${c.kind === 'cut' ? 'bg-red-50/60 border-red-200' : c.kind === 'short' ? 'bg-emerald-50/60 border-emerald-200' : 'bg-amber-50/60 border-amber-200'} space-y-2.5">
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md ${c.kind === 'cut' ? 'bg-crimson text-white' : c.kind === 'short' ? 'bg-emeraldpro text-white' : c.kind === 'master_debate' ? 'bg-ink text-white' : 'bg-amberpro text-white'}">${c.kind === 'cut' ? 'CUT / REMOVE' : c.kind === 'short' ? 'SHORT (FLEX ≤3m)' : c.kind === 'master_debate' ? 'STAGE 1: FULL DEBATE' : 'STAGE 2: DEBATE PART'}</span>
-                    <span class="text-xs font-bold text-ink">${escapeHtml(c.label)}</span>
-                  </div>
-                  <p class="text-[11px] text-muted mt-1">${escapeHtml(c.reason)}</p>
-                </div>
-                <div class="shrink-0 text-right">
-                  <div class="text-xs font-mono font-bold text-ink">${c.start} — ${c.end}</div>
-                  <div class="text-[10px] text-muted">Score: ${c.score}/100</div>
-                </div>
-              </div>
-
-              ${c.kind !== 'cut' ? `
-                <!-- CLIP SUMMARY & RE-UPLOAD VALUE CHART -->
-                <div class="p-2.5 rounded-xl bg-white/90 border border-warmborder space-y-2">
-                  <div class="text-[11px] text-ink leading-snug"><strong>Summary:</strong> ${escapeHtml(c.summary || 'High-retention segment')}</div>
-                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-center">
-                    <div class="p-1.5 rounded-lg bg-[#F7F6F2]"><div class="text-[9px] text-muted">Hook</div><div class="text-[11px] font-extrabold text-ink">${m.hook}%</div></div>
-                    <div class="p-1.5 rounded-lg bg-[#F7F6F2]"><div class="text-[9px] text-muted">Info</div><div class="text-[11px] font-extrabold text-ink">${m.info}%</div></div>
-                    <div class="p-1.5 rounded-lg bg-[#F7F6F2]"><div class="text-[9px] text-muted">Debate Heat</div><div class="text-[11px] font-extrabold text-crimson">${m.heat}%</div></div>
-                    <div class="p-1.5 rounded-lg bg-emerald-50"><div class="text-[9px] text-emerald-700">Re-Upload</div><div class="text-[11px] font-extrabold text-emerald-700">${m.reupload}%</div></div>
-                  </div>
-                </div>
-
-                ${sb ? `<div class="p-3 rounded-xl bg-white/95 border border-warmborder text-[11px] leading-relaxed text-ink">${formatAiRichHtml(sb)}</div>` : ''}
-
-                <div class="flex flex-wrap gap-1.5 pt-0.5">
-                  <button data-preview-clip="${c.id}" class="preview-clip-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emeraldpro text-white hover:bg-emerald-600">▶ Preview</button>
-                  <button data-browser-cut="${c.id}" class="browser-cut-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-crimson text-white hover:bg-red-600">✂ Cut &amp; Download (No CMD)</button>
-                  <button data-sb-clip="${c.id}" class="sb-clip-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder hover:bg-stone-100 text-ink">AI Build Storyboard</button>
-                  <button data-handoff-clip="${c.id}" class="handoff-clip-btn px-3 py-1 rounded-lg text-[11px] font-bold bg-ink text-white hover:bg-zinc-800">Send to AI</button>
-                </div>
-              ` : ''}
-            </div>
-          `;}).join('') : `<div class="p-4 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs text-muted text-center">No clips yet</div>`}
-        </div>
-
-        <div class="pt-2">
-          <label class="text-xs font-bold text-ink block mb-1.5">Transcript with timestamps</label>
-          <textarea id="clipperTranscriptInput" rows="4" class="w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs font-mono focus:outline-none focus:border-ink">${escapeHtml(v.transcript)}</textarea>
-        </div>
-      </div>
-
-      <div class="lg:col-span-5 p-4 rounded-xl border border-warmborder bg-white flex flex-col justify-between gap-4">
-        <div class="space-y-3">
-          <h2 class="text-sm font-bold text-ink">Export Tools</h2>
-          <pre id="ffmpegCmdPre" class="${ffmpegOneLiner ? '' : 'hidden '}p-3 rounded-xl bg-zinc-900 text-emerald-300 text-[11px] font-mono overflow-x-auto whitespace-pre-wrap max-h-44 overflow-y-auto">${escapeHtml(ffmpegOneLiner)}</pre>
-        </div>
-        <div class="space-y-2">
-          <button id="downloadAutoClipperBtn" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition flex items-center justify-center gap-2">
-            <i data-lucide="download" class="w-4 h-4"></i> Get Clipper
-          </button>
-          <div class="grid grid-cols-2 gap-2">
-            <button id="copyFfmpegCmdBtn" class="py-2 px-3 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink transition">📋 FFmpeg</button>
-            <button id="downloadCleanupBatBtn" class="py-2 px-3 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600 transition">Clean .bat</button>
-          </div>
-          <button id="clearPreviewMemBtn" class="w-full py-1.5 px-3 rounded-xl text-[11px] font-semibold text-crimson hover:bg-red-50 transition">Clear Preview</button>
         </div>
       </div>
     </div>

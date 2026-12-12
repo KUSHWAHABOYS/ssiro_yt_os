@@ -1,5 +1,10 @@
 // ===== Research: Evidence Vault (own-channel evidence) + Debate Prep + Fact-check =====
-const RS = { tab: 'vault', q: '', topic: '', script: '', busy: false, debate: null, facts: null };
+const RS = { tab: 'vault', q: '', topic: '', script: '', busy: false, debate: null, facts: null, auto: null, autoTried: false };
+const rsScanned = () => (state.evidenceScanned = Array.isArray(state.evidenceScanned) ? state.evidenceScanned : []);
+const rsSecs = (d) => String(d || '').split(':').reduce((a, n) => a * 60 + (parseInt(n, 10) || 0), 0);
+// Own long videos and lives that haven't been read yet, newest first (Shorts skipped)
+const rsAutoQueue = () => { const done = new Set(rsScanned()); return (state.videos || []).filter(v => /^[\w-]{11}$/.test(v.id || '') && !done.has(v.id) && v.type !== 'Short' && rsSecs(v.duration) >= 300)
+  .sort((a, b) => new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0)); };
 const rsList = () => (state.evidence = Array.isArray(state.evidence) ? state.evidence : []);
 const rsId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 const RS_STOP = new Set(['और', 'का', 'की', 'के', 'में', 'है', 'हैं', 'से', 'को', 'यह', 'वह', 'पर', 'ही', 'भी', 'the', 'and', 'for', 'was', 'are', 'that', 'this', 'with', 'from']);
@@ -9,7 +14,55 @@ function rsMatch(text, limit = 3) {
   return rsList().map(e => { const b = rsTok(`${e.title} ${e.source} ${e.note || ''}`); const hit = b.filter(w => a.has(w)).length; return { e, s: hit }; })
     .filter(x => x.s >= 2).sort((x, y) => y.s - x.s).slice(0, limit).map(x => x.e);
 }
-const rsCite = (e) => `${e.title} — ${e.source}${e.ref ? ', ' + e.ref : ''}${e.videoId ? ' · https://www.youtube.com/watch?v=' + e.videoId : ''}`;
+const rsVidUrl = (e) => `https://www.youtube.com/watch?v=${encodeURIComponent(e.videoId)}${e.t > 0 ? '&t=' + Math.round(e.t) + 's' : ''}`;
+const rsCite = (e) => `${e.title} — ${e.source}${e.ref ? ', ' + e.ref : ''}${e.videoId ? ' · ' + rsVidUrl(e) : ''}`;
+
+async function rsAutoFill(max = 10, quiet = false) {
+  if (RS.auto?.running) return;
+  const queue = rsAutoQueue().slice(0, max);
+  if (!queue.length) { if (!quiet) showToast('All videos already read', 'info'); return; }
+  if (typeof window.csEnsureEngine !== 'function' || !(await window.csEnsureEngine())) { if (!quiet) showToast('Start PC Engine to read transcripts', 'error'); return; }
+  const run = RS.auto = { running: true, i: 0, n: queue.length, added: 0, cur: '' };
+  const rerender = () => { if (state.activeTab === 'research') renderAll(); };
+  rerender();
+  for (const v of queue) {
+    if (RS.auto !== run || !run.running) break;
+    run.i++; run.cur = v.title || v.id; rerender();
+    let tr;
+    try { tr = await window.csPc('/api/yt_transcript', { url: 'https://www.youtube.com/watch?v=' + v.id, groq_key: '', start_sec: 0, end_sec: 0 }, 180000); }
+    catch (e) { if (e.status === 404 || e.status === 400) { rsScanned().push(v.id); saveState(); continue; } run.err = String(e.message || e).slice(0, 120); break; }
+    if (!tr?.items?.length) { rsScanned().push(v.id); saveState(); continue; }
+    let lines = tr.items.map(x => `[${x.tc}] ${x.text}`), text = lines.join('\n');
+    if (text.length > 60000) { const step = Math.ceil(text.length / 60000); text = lines.filter((_, i) => i % step === 0).join('\n'); }
+    let items = null;
+    try {
+      const res = await runMasterAI({ taskType: 'reasoning', json: true, maxTokens: 3000, demoFallbackFn: () => '',
+        systemPrompt: 'You read the timestamped transcript of a Hindi history video by the channel owner. List the pieces of evidence he cites: a claim together with a concrete named source (inscription, text/book with chapter or page, archaeological site/report, scholar, museum object). Skip anything without a named source. Never invent sources, pages or dates. Return STRICT JSON: {"items":[{"claim":"the claim in short Hindi","source":"source as named","ref":"page/line/verse/location if said, else empty","tc":"timestamp from the transcript where it is said"}]}. At most 12 items.',
+        userPrompt: `VIDEO: ${v.title || ''}\nTRANSCRIPT:\n${text}` });
+      if (!res.text || /^Demo Mode/i.test(res.providerUsed || '')) { run.err = 'Add an AI key in 24/7 Kit'; break; }
+      items = extractJsonFromAI(res.text)?.items;
+    } catch (e) { run.err = String(e.message || e).slice(0, 120); break; }
+    if (!Array.isArray(items)) { run.err = 'AI reply could not be read'; break; }
+    const have = new Set(rsList().filter(x => x.videoId === v.id).map(x => x.title));
+    for (const it of items.slice(0, 12)) {
+      const title = String(it.claim || '').trim().slice(0, 400), source = String(it.source || '').trim().slice(0, 200);
+      if (!title || !source || have.has(title)) continue;
+      rsList().push({ id: rsId(), title, source, ref: String(it.ref || '').trim().slice(0, 120), note: '', videoId: v.id, videoTitle: v.title || '', t: rsSecs(it.tc), auto: true });
+      have.add(title); run.added++;
+    }
+    rsScanned().push(v.id); saveState(); rerender();
+  }
+  run.running = false; run.cur = '';
+  if (!quiet || run.added) showToast(run.err ? run.err : `Vault: ${run.added} new entries`, run.err ? 'error' : 'success');
+  rerender();
+}
+// New uploads are read on their own once per session, when PC Engine is on
+setInterval(() => { try {
+  if (RS.autoTried || RS.auto?.running || !state.pcEngine?.connected) return;
+  RS.autoTried = true;
+  const fresh = rsAutoQueue().filter(v => Date.now() - new Date(v.publishedAt || 0).getTime() < 30 * 86400000);
+  if (fresh.length) rsAutoFill(3, true);
+} catch (e) {} }, 60000);
 
 function renderResearchView() {
   const tabs = [['vault', '🗄 Vault'], ['debate', '⚔ Debate'], ['fact', '✔ Fact-check']];
@@ -18,7 +71,22 @@ function renderResearchView() {
   if (RS.tab === 'vault') {
     const q = rsTok(RS.q), list = rsList().filter(e => !q.length || q.every(w => rsTok(`${e.title} ${e.source} ${e.ref || ''} ${e.note || ''}`).includes(w)));
     const vids = (state.videos || []).slice(0, 200);
+    const au = RS.auto, left = rsAutoQueue().length, autoN = rsList().filter(e => e.auto).length;
     body = `
+      <div class="bento-card p-4 sm:p-5 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-ink">⚡ Auto-fill from my videos</h2>
+          ${au?.running ? `<button data-rs="autostop" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-white border border-warmborder text-crimson">■ Stop</button>`
+            : left ? `<button data-rs="auto" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-crimson text-white">⚡ Read ${Math.min(10, left)} videos</button>` : ''}
+        </div>
+        <div class="grid grid-cols-3 gap-1.5 text-center">
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-base font-extrabold text-ink">${rsScanned().length}</div><div class="text-[10px] text-muted">Read</div></div>
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-base font-extrabold text-ink">${left}</div><div class="text-[10px] text-muted">Left</div></div>
+          <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder"><div class="text-base font-extrabold text-ink">${autoN}</div><div class="text-[10px] text-muted">Auto entries</div></div>
+        </div>
+        ${au?.running ? `<div class="flex items-center gap-2 text-[11px] text-ink p-2 rounded-xl bg-amber-50"><span class="w-3 h-3 rounded-full border-2 border-amber-500 border-t-transparent animate-spin shrink-0"></span><span class="truncate">${au.i}/${au.n} · ${escapeHtml(au.cur)} · +${au.added}</span></div>` : ''}
+        ${au && !au.running && au.err ? `<div class="text-[11px] p-2 rounded-xl bg-red-50 text-crimson">${escapeHtml(au.err)}</div>` : ''}
+      </div>
       <div class="bento-card p-4 sm:p-5 space-y-2">
         <h2 class="text-sm font-bold text-ink">+ New evidence</h2>
         <input id="rsTitle" class="${inp}" placeholder="Claim / finding" />
@@ -30,12 +98,12 @@ function renderResearchView() {
       </div>
       <input data-rs-f="q" value="${escapeHtml(RS.q)}" class="${inp}" placeholder="Search ${rsList().length} entries" />
       ${list.map(e => `<div class="bento-card p-3.5 space-y-1.5">
-        <div class="flex items-start gap-2"><div class="flex-1 min-w-0 text-xs font-bold text-ink leading-snug">${escapeHtml(e.title)}</div>
+        <div class="flex items-start gap-2"><div class="flex-1 min-w-0 text-xs font-bold text-ink leading-snug">${e.auto ? '<span class="mr-1 px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[9px] font-bold align-middle">AUTO</span>' : ''}${escapeHtml(e.title)}</div>
           <button data-rs="copy" data-id="${e.id}" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder shrink-0">Copy</button>
           <button data-rs="del" data-id="${e.id}" class="text-muted hover:text-crimson text-xs shrink-0">✕</button></div>
         <div class="text-[11px] text-ink/80">${escapeHtml(e.source)}${e.ref ? ' · ' + escapeHtml(e.ref) : ''}</div>
         ${e.note ? `<div class="text-[11px] text-muted">${escapeHtml(e.note)}</div>` : ''}
-        ${e.videoId ? `<a href="https://www.youtube.com/watch?v=${escapeHtml(e.videoId)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-crimson font-semibold">▶ ${escapeHtml(e.videoTitle || 'Video')}</a>` : ''}
+        ${e.videoId ? `<a href="${escapeHtml(rsVidUrl(e))}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-crimson font-semibold">▶ ${escapeHtml(e.videoTitle || 'Video')}${e.t > 0 ? ' · ' + Math.floor(e.t / 60) + ':' + String(Math.round(e.t % 60)).padStart(2, '0') : ''}</a>` : ''}
       </div>`).join('') || '<div class="bento-card p-5 text-center text-xs text-muted">Empty</div>'}`;
   } else if (RS.tab === 'debate') {
     const d = RS.debate, ev = RS.topic ? rsMatch(RS.topic, 5) : [];
@@ -105,6 +173,8 @@ if (!window.__rsBound) {
       saveState(); renderAll(); showToast('Saved');
     } else if (a === 'del') { state.evidence = rsList().filter(x => x.id !== id); saveState(); renderAll(); }
     else if (a === 'copy') { const x = rsList().find(y => y.id === id); if (x) { try { navigator.clipboard.writeText(rsCite(x)); showToast('Copied'); } catch (err) {} } }
+    else if (a === 'auto') rsAutoFill(10);
+    else if (a === 'autostop') { if (RS.auto) RS.auto.running = false; RS.auto = { ...(RS.auto || {}), running: false }; renderAll(); }
     else if (a === 'copydebate') { const d = RS.debate || {}; const t = (d.questions || []).map((x, i) => `Q${i + 1}. ${x.q || ''}\n${x.answer || ''}${x.gap ? '\nNeed: ' + x.gap : ''}`).join('\n\n') + ((d.weak || []).length ? '\n\nWeak points:\n' + d.weak.map(w => '- ' + w).join('\n') : ''); try { navigator.clipboard.writeText(t); showToast('Copied'); } catch (err) {} }
     else if (a === 'debate') rsDebate();
     else if (a === 'fact') rsFact();
