@@ -671,13 +671,13 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
   };
   it.fixState = 'run';
   const PG = window.SSIRO_Progress;
-  const job = PG ? PG.begin(`वीडियो फ़िक्स: ${String(it.title).slice(0, 34)}`) : null;
+  const job = PG ? PG.begin({ hi: `वीडियो फ़िक्स: ${String(it.title).slice(0, 34)}`, en: `Fixing video: ${String(it.title).slice(0, 34)}` }) : null;
   try {
     // 1. audit first: a video that is fine on every angle is left alone
-    job?.step('जाँच रहा है कि वीडियो में कहाँ कमी है', 0, 20);
+    job?.step({ hi: 'AI जाँच रहा है कि वीडियो में कहाँ कमी है', en: 'AI is checking where the video is weak' }, 0, 20);
     const { aud, gaps } = uapFixGaps(chId, it);
     if (it.kind !== 'short') {
-      job?.step('थंबनेल देख रहा है', 20, 35);
+      job?.step({ hi: 'AI थंबनेल देख रहा है', en: 'AI is looking at the thumbnail' }, 20, 35);
       try { it.thumbCheck = await uapCheckThumb(it); it.st.thumb = it.thumbCheck?.designed ? 'set' : (it.thumbCheck && !it.thumbCheck.unchecked ? 'pending' : ''); } catch (e) {}
     } else it.st.thumb = 'na';
     const thumbOk = it.kind === 'short' || !it.thumbCheck || it.thumbCheck.unchecked || it.thumbCheck.verdict === 'good';
@@ -685,16 +685,16 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
       it.fixState = 'ok'; it.fixedAt = Date.now();
       if (!c.okMarks) c.okMarks = {};
       c.okMarks[it.id] = Date.now();
-      job?.done(thumbOk ? 'हर तरफ़ से ठीक है, कोई बदलाव नहीं' : 'टेक्स्ट ठीक है; थंबनेल की कमियाँ सूची में');
+      job?.done(thumbOk ? { hi: 'हर तरफ़ से ठीक है, कोई बदलाव नहीं', en: 'Fine on every angle, no change' } : { hi: 'टेक्स्ट ठीक है; थंबनेल की कमियाँ सूची में', en: 'Text is fine; thumbnail notes listed' });
       return thumbOk ? 'ok' : 'thumb';
     }
     // 2. only now spend quota on the transcript and AI
-    job?.step('वीडियो की बातें (ट्रांसक्रिप्ट) पढ़ रहा है', 35, 50);
+    job?.step({ hi: 'AI वीडियो की बातें (ट्रांसक्रिप्ट) पढ़ रहा है', en: 'AI is reading the transcript' }, 35, 50);
     let tr = '';
     try { if (uapCanSpend(260, auto)) tr = await uapTranscript(chId, it, { auto }); } catch (e) { if (e.code === 'nologin') throw e; }
     it.trSnippet = String(tr || '').slice(0, 8000);
     it.transcript = tr || `(No transcript.) Title: ${it.title}\nDescription: ${it.description}`;
-    job?.step(`कमज़ोर हिस्सा लिख रहा है: ${gaps.join(', ')}`, 50, 85);
+    job?.step({ hi: `AI कमज़ोर हिस्सा लिख रहा है: ${gaps.join(', ')}`, en: `AI is rewriting the weak parts: ${gaps.map(g => ({ 'टाइटल': 'title', 'डिस्क्रिप्शन': 'description', 'टैग': 'tags', 'लिंक/फ़ुटर': 'links/footer' }[g] || g)).join(', ')}` }, 50, 85);
     await uapWriteSeo(chId, it, { fix: true });
     it.transcript = '';
     if (it.draft) {
@@ -705,12 +705,12 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
     }
     it.fixState = 'review';
     if (auto && uapKitOk(chId)) {
-      job?.step('YouTube पॉलिसी जाँच और फिर YouTube पर लगा रहा है', 85, 98);
+      job?.step({ hi: 'AI YouTube पॉलिसी जाँच रहा है, फिर YouTube पर लगा रहा है', en: 'AI is running the policy check, then updating YouTube' }, 85, 98);
       await uapApplyMeta(chId, it, { auto: true, allowPublic: true });
-      job?.done('YouTube पर अपडेट हुआ');
+      job?.done({ hi: 'YouTube पर अपडेट हुआ', en: 'Updated on YouTube' });
       return 'fixed';
     }
-    job?.done('तैयार — आपकी हाँ का इंतज़ार');
+    job?.done({ hi: 'तैयार — आपकी हाँ का इंतज़ार', en: 'Ready — waiting for your OK' });
     return 'draft';
   } catch (e) { job?.fail(String(e.message || e).slice(0, 90)); throw e; }
 }
