@@ -264,6 +264,11 @@
       if (uid.length < 3) { errBox.textContent = 'Enter a valid User ID or Email (min 3 chars).'; return; }
       if (pw.length < 4) { errBox.textContent = 'Password must be at least 4 characters.'; return; }
 
+      if (setupMode && getCreds()) { // changing the ID needs the current password, else anyone could reset it
+        const cur = prompt('Current password');
+        const old = getCreds();
+        if (!cur || !(await verifyCreds(old.id || old.displayId || '', cur))) { errBox.textContent = 'Current password is wrong.'; return; }
+      }
       if (setupMode || !getCreds()) {
         await saveCreds(uid, pw);
         if (typeof state !== 'undefined' && state?.oauth) {
@@ -304,6 +309,21 @@
     isAuthenticated,
     refreshGate: applyGateVisibility,
     onAuthenticated(method = 'google', id = '') {
+      // Google unlock: from the locked gate only known Gmail IDs may enter; new IDs are learned only while unlocked.
+      if (method === 'google' && typeof state !== 'undefined') {
+        const em = String(state?.oauth?.userEmail || '').toLowerCase();
+        let allow = []; try { allow = JSON.parse(localStorage.getItem('ssiro_auth_allow') || '[]'); } catch (e) {}
+        if (em && !allow.includes(em)) {
+          if (allow.length && document.documentElement.classList.contains('ssiro-auth-locked')) {
+            try { if (state.oauth.accessToken && window.google?.accounts?.oauth2?.revoke) google.accounts.oauth2.revoke(state.oauth.accessToken, () => {}); } catch (e) {}
+            Object.assign(state.oauth, { accessToken: '', refreshToken: '', tokenExpiresAt: 0, connected: false });
+            try { saveState(); } catch (e) {}
+            const eb = document.getElementById('gateErrBox'); if (eb) eb.textContent = 'This Google account is not allowed.';
+            return;
+          }
+          allow.push(em); localStorage.setItem('ssiro_auth_allow', JSON.stringify(allow.slice(-4)));
+        }
+      }
       setSession({ method, id: id || (typeof state !== 'undefined' ? (state?.oauth?.userEmail || state?.oauth?.channelTitle || 'user') : 'user') });
       applyGateVisibility();
       try { if (typeof renderAll === 'function') renderAll(); } catch (e) {}
