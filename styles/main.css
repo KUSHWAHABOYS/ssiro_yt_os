@@ -1604,6 +1604,18 @@ body.dark-mode .ps-tpl span { color: var(--text-ink); }
 body.dark-mode .ps-in { background: var(--bg-surface); color: var(--text-ink); border-color: var(--border-warm); }
 body.dark-mode .ps-in:focus { border-color: var(--text-ink); }
 body.dark-mode .ps-lbl { color: var(--text-muted); }
+body.dark-mode .ps-fonts { background: var(--bg-surface); border-color: var(--border-warm); }
+body.dark-mode .ps-fonts > summary { color: var(--text-ink); }
+body.dark-mode .ps-fonts > summary .ps-cur, body.dark-mode .ps-fonts > summary .ps-chev { color: var(--text-muted); }
+body.dark-mode .ps-chip { background: var(--bg-subtle); border-color: var(--border-warm); color: var(--text-ink); }
+body.dark-mode .ps-chip.on { border-color: #E63946; background: rgba(230,57,70,.14); }
+body.dark-mode .ps-chip small { color: var(--text-muted); }
+body.dark-mode .ps-ai { background: var(--text-ink); color: var(--bg-surface); }
+body.dark-mode .ps-idea { background: var(--bg-subtle); border-color: var(--border-warm); color: var(--text-ink); }
+body.dark-mode .ps-idea.on { border-color: #E63946; background: rgba(230,57,70,.14); }
+body.dark-mode .ps-idea .m { color: var(--text-muted); }
+body.dark-mode .ps-idea .m i { color: #F0707A; }
+body.dark-mode .ps-skel { background: linear-gradient(90deg, var(--bg-subtle), var(--bg-surface), var(--bg-subtle)); background-size: 200% 100%; }
 body.dark-mode .rep-autogrow { background: var(--bg-surface) !important; color: var(--text-ink) !important; }
 body.dark-mode .border-stone-200 { border-color: var(--border-warm) !important; }
 

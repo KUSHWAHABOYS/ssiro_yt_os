@@ -812,6 +812,7 @@ function applySavedStateObj(saved) {
   if (Array.isArray(saved.radarResults)) state.radarResults = saved.radarResults;
   if (Array.isArray(saved.competitors)) state.competitors = saved.competitors.slice(0, 8);
   if (Array.isArray(saved.posterHistory)) state.posterHistory = saved.posterHistory.slice(-60);
+  if (saved.posterIdeas && typeof saved.posterIdeas === 'object' && !Array.isArray(saved.posterIdeas)) state.posterIdeas = Object.fromEntries(Object.entries(saved.posterIdeas).slice(-12));
   if (Array.isArray(saved.thumbConceptLog)) state.thumbConceptLog = saved.thumbConceptLog.slice(-150);
   if (Array.isArray(saved.evidence)) state.evidence = saved.evidence.slice(0, 3000);
   if (Array.isArray(saved.evidenceScanned)) state.evidenceScanned = saved.evidenceScanned.slice(-3000);
@@ -993,7 +994,7 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
 }
 
 // ===== CLOUD SYNC (Google Drive appDataFolder): same Google account → same data on phone & PC. Keys/tokens never synced. =====
-const SYNC_KEYS = ['evidence', 'evidenceScanned', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'channelKits', 'posterHistory', 'thumbConceptLog', 'uiLayout', 'manager'];
+const SYNC_KEYS = ['evidence', 'evidenceScanned', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'channelKits', 'posterHistory', 'posterIdeas', 'thumbConceptLog', 'uiLayout', 'manager'];
 const SYNC_FILE = 'ssiro_sync.json', SYNC_META_KEY = 'ssiro_sync_meta';
 // One short, human message per problem; the same message is logged at most once per 30 min (no red spam on the dashboard)
 function syncLog(prefix, e) {
@@ -1016,6 +1017,7 @@ function syncPayload() {
   if (o.videoXray) o.videoXray = Object.fromEntries(Object.entries(o.videoXray).slice(-15));
   if (Array.isArray(o.thumbConceptLog)) o.thumbConceptLog = o.thumbConceptLog.slice(-150);
   if (Array.isArray(o.posterHistory)) o.posterHistory = o.posterHistory.slice(-60);
+  if (o.posterIdeas && typeof o.posterIdeas === 'object') o.posterIdeas = Object.fromEntries(Object.entries(o.posterIdeas).slice(-12));
   if (Array.isArray(o.compVideos)) o.compVideos = o.compVideos.slice(0, 60);
   if (Array.isArray(o.radarResults)) o.radarResults = o.radarResults.slice(0, 15);
   // Secrets travel only inside the password-encrypted blob (never plain in Drive).
@@ -1496,6 +1498,7 @@ function saveState() {
     evidence: state.evidence || [],
     evidenceScanned: state.evidenceScanned || [],
     posterHistory: state.posterHistory || [],
+    posterIdeas: state.posterIdeas || {},
     uploadPilot: state.uploadPilot || null,
     channelKits: state.channelKits || {},
     uiLayout: state.uiLayout || {},
