@@ -790,6 +790,7 @@ function bindRefAndBrandEvents() {
 }
 
 function renderThumbnailView() {
+  if (typeof thumbFreshCheck === 'function' && thumbFreshCheck(state.thumbLab)) { try { saveState(); } catch (e) {} }
   const v = getSelectedVideo() || { id: 'custom_thumb', title: state.thumbLab.manualTitle || state.thumbLab.docName || '', ctr: 0, views: 0, duration: '00:00', thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: 'NONE', thumbTextNew: 'NEW', transcript: '', description: '' };
   const tl = state.thumbLab;
   const activeTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || 'Your Video Title');
@@ -1002,7 +1003,7 @@ function renderThumbnailView() {
       <div class="tlx-col">
         <!-- 1. TOPIC -->
         <section id="thumbStep1" class="tlx-card">
-          <div class="tlx-head"><h3>${tlxIco('file-text')}Topic</h3></div>
+          <div class="tlx-head"><h3>${tlxIco('file-text')}Topic</h3>${(tl.manualTitle || tl.docName || tl.docText || thumbHasResults(tl)) ? `<button type="button" id="tlNewTopicBtn" class="tlx-btn sq sm" title="New topic" aria-label="New topic">${tlxIco('rotate-ccw')}</button>` : ''}</div>
           <div class="tlx-seg">
             ${[['title', 'Title'], ['doc', 'Document'], ['video', 'My Video']].map(([m, l]) => `<button type="button" data-tl-mode="${m}" class="tl-mode-btn ${seg(tl.inputMode === m)}">${l}</button>`).join('')}
           </div>

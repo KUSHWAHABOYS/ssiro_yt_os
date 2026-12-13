@@ -2182,17 +2182,17 @@ function renderHeaderAndPoolStatus() {
   const rawAuthLabel = hdrCh?.title || state.oauth.channelTitle || state.oauth.userEmail || 'Google';
   const hdrAv = sanitizeImageUrl(hdrCh?.avatar || state.oauth.userAvatar || '');
   const displayLabel = isAuthLive
-    ? escapeHtml(rawAuthLabel.slice(0, 22))
+    ? escapeHtml(rawAuthLabel.slice(0, 40))
     : 'Connect Google';
   const mobLabel = isAuthLive
-    ? escapeHtml(rawAuthLabel.split('@')[0].slice(0, 14))
+    ? escapeHtml(rawAuthLabel.split('@')[0].slice(0, 40))
     : 'Google';
   const authCls = `inline-flex items-center gap-1.5 text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-xl border transition whitespace-nowrap shrink-0 ${isAuthLive ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-crimson text-white border-crimson hover:bg-red-600'}`;
   [[authDeskBtn, 'hidden lg:'], [authMobBtn, 'lg:hidden ']].forEach(([btn, vis]) => {
     if (!btn) return;
     const isMob = vis.includes('lg:hidden');
     btn.innerHTML = isAuthLive
-      ? `${hdrAv ? `<img src="${escapeHtml(hdrAv)}" alt="" class="w-4 h-4 rounded-full object-cover shrink-0" />` : '<span class="w-2 h-2 rounded-full bg-emeraldpro shrink-0"></span>'}<span class="truncate ${isMob ? 'max-w-[82px] text-[11px]' : 'max-w-[130px]'}">${isMob ? mobLabel : displayLabel}</span>`
+      ? `${hdrAv ? `<img src="${escapeHtml(hdrAv)}" alt="" class="w-4 h-4 rounded-full object-cover shrink-0" />` : '<span class="w-2 h-2 rounded-full bg-emeraldpro shrink-0"></span>'}<span class="${isMob ? `hdr-ch-name ${rawAuthLabel.split('@')[0].length > 18 ? 'long' : ''}` : 'truncate max-w-[200px]'}">${isMob ? mobLabel : displayLabel}</span>`
       : `<span>🔑 ${isMob ? 'Google' : 'Connect Google'}</span>`;
     btn.title = isAuthLive ? `${rawAuthLabel} · ${state.oauth.userEmail || ''} (चैनल बदलें / जोड़ें)` : 'Continue with Google';
     btn.setAttribute('aria-label', btn.title);

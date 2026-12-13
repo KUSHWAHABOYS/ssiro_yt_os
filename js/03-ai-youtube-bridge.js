@@ -746,7 +746,7 @@ function studioVideoUrl(id) { return isYtId(id) ? `https://studio.youtube.com/vi
 function ytOpenUrl(id, type) { if (!isYtId(id)) return ''; return isOwnVideoId(id) ? studioVideoUrl(id) : (type === 'Short' ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`); }
 function ytOpenLabel(id) { return isOwnVideoId(id) ? 'Studio' : 'YouTube'; }
 const SEO_WORK_FIELDS = ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'optimizedHashtags', 'aiSuggestedTitle', 'aiSuggestedDescription'];
-const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotsComposed', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx', 'deepBrief', 'titleCheck', 'linkSource'];
+const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotsComposed', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx', 'deepBrief', 'titleCheck', 'linkSource', 'aiSummary'];
 function hasSeoDraft(v) {
   if (!v) return false;
   const same = (a, b) => String(a || '').trim() === String(b || '').trim();
@@ -770,12 +770,56 @@ function clearThumbWork({ removeFace = false } = {}) {
   const tl = state.thumbLab;
   const before = measureWork('thumbnail');
   THUMB_WORK_FIELDS.forEach(f => { delete tl[f]; });
-  Object.assign(tl, { manualTitle: '', docName: '', docText: '', detected: null, researchInsights: null, hooksPreview: [], lockedHookIdx: 'all', hookLocked: false, intentAuto: '', intentLock: false, intent: 'auto', formatLock: false, activeVar: 'A', customLockedHook: '', concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], generatedImages: {}, slots: [null, null, null], winnerSlot: 0, handoffVideoId: null, handoffBanner: '', arenaReview: null, wikiQuery: '', photoSearchStatus: '', wikiImages: [], selectedWikiUrls: [], wikiDataUrlCache: {}, photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '', deepBrief: null, titleCheck: null, linkSource: null, lastWorkAt: 0, doneAt: 0 });
+  Object.assign(tl, { aiSummary: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', resultsFor: '', resultsAt: 0, personSceneContext: null, manualTitle: '', docName: '', docText: '', detected: null, researchInsights: null, hooksPreview: [], lockedHookIdx: 'all', hookLocked: false, intentAuto: '', intentLock: false, intent: 'auto', formatLock: false, activeVar: 'A', customLockedHook: '', concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], generatedImages: {}, slots: [null, null, null], winnerSlot: 0, handoffVideoId: null, handoffBanner: '', arenaReview: null, wikiQuery: '', photoSearchStatus: '', wikiImages: [], selectedWikiUrls: [], wikiDataUrlCache: {}, photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '', deepBrief: null, titleCheck: null, linkSource: null, lastWorkAt: 0, doneAt: 0 });
   if (removeFace) tl.hostPhoto = null;
   state.customThumbPreview = null;
   allVideoLists().flat().forEach(v => { if (String(v.thumbUrl || '').startsWith('data:')) v.thumbUrl = lightThumbUrl(v); });
   freeBlobCache();
   return before;
+}
+// Which topic the Thumbnail Lab results belong to (title typed, document, or picked video)
+function thumbTopicKey(tl = state.thumbLab) {
+  if (tl.inputMode === 'video') return `video:${state.selectedVideoId || ''}`;
+  return `${tl.inputMode || 'title'}:${String(tl.manualTitle || '').trim() || String(tl.docName || '').trim()}`;
+}
+function thumbHasResults(tl = state.thumbLab) {
+  return Boolean(tl.aiSummary || tl.deepBrief || tl.titleCheck || tl.concepts?.length || tl.variants?.length || tl.hooksPreview?.length || (tl.wikiImages || []).length || (tl.photoMissing || []).length || (tl.slots || []).some(Boolean));
+}
+// New topic = the old topic's results go away. Only what the creator typed / picked now stays
+// (title, own brief, document, face, style settings, and own photos added after the last Create).
+function dropThumbResults(tl = state.thumbLab) {
+  const since = tl.resultsAt || 0;
+  const keepOwn = (tl.wikiImages || []).filter(w => w.source === 'My photo' && (w.addedAt || 0) > since);
+  const keepUrls = new Set(keepOwn.map(w => w.url));
+  const cache = {}; keepUrls.forEach(u => { if (tl.wikiDataUrlCache?.[u]) cache[u] = tl.wikiDataUrlCache[u]; });
+  ['slotsRaw', 'slotsComposed', 'handoffVideoId', 'handoffProgress', '_lastPromptCtx'].forEach(f => { delete tl[f]; });
+  if (tl.docAutoKey) tl.docText = '';
+  Object.assign(tl, {
+    aiSummary: '', deepBrief: null, titleCheck: null, linkSource: tl.linkSource && thumbLinkVideoId(tl.manualTitle) === tl.linkSource.id ? tl.linkSource : null,
+    detected: null, researchInsights: null, hooksPreview: [], customLockedHook: '', hookLocked: false, lockedHookIdx: 'all',
+    concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], activeVar: 'A', generatedImages: {}, slots: [null, null, null], winnerSlot: 0,
+    arenaReview: null, handoffBanner: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', intentAuto: '', personSceneContext: null,
+    wikiQuery: '', photoSearchStatus: '', wikiImages: keepOwn, selectedWikiUrls: (tl.selectedWikiUrls || []).filter(u => keepUrls.has(u)), wikiDataUrlCache: cache,
+    photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '',
+    resultsFor: '', resultsAt: 0, doneAt: 0
+  });
+}
+// Called before the Thumbs tab is drawn: finished work (pushed live) or a changed topic starts clean
+function thumbFreshCheck(tl = state.thumbLab) {
+  // the app no longer writes its own summary into the brief box; clear one left from before
+  if (tl.docAutoKey) { tl.docText = ''; tl.docAutoKey = ''; }
+  if (tl.doneAt) { clearThumbWork(); return true; }
+  if (tl.lastWorkAt && Date.now() - tl.lastWorkAt > 12 * 3600000 && (thumbHasResults(tl) || tl.manualTitle || tl.docText || tl.docName)) { clearThumbWork(); return true; }
+  if (!thumbHasResults(tl)) return false;
+  if (!tl.resultsFor) {
+    // older saves: results made for another title than the one in the box now
+    const typed = String(tl.manualTitle || tl.docName || '').trim();
+    if (tl.inputMode !== 'video' && tl.autoSetupKey && tl.autoSetupKey !== typed && !(tl.linkSource && tl.autoSetupKey === tl.linkSource.title)) { dropThumbResults(tl); return true; }
+    tl.resultsFor = thumbTopicKey(tl); tl.resultsAt = tl.resultsAt || Date.now();
+    return false;
+  }
+  if (tl.resultsFor !== thumbTopicKey(tl)) { dropThumbResults(tl); return true; }
+  return false;
 }
 function clearSeoWork(mode = 'video', videoId = null) {
   const before = measureWork('seo');

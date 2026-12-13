@@ -1523,7 +1523,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const topicTitle = tl.inputMode === 'video' ? (v?.title || '') : link ? link.title : (tl.manualTitle || tl.docName || 'Your Topic');
     const sourceFacts = tl.inputMode === 'video'
       ? [v?.description && `Description:\n${String(v.description).slice(0, 1500)}`, v?.transcript && `Transcript:\n${v.transcript}`].filter(Boolean).join('\n\n') || (v?.title || '')
-      : link ? link.facts : (tl.docText || tl.manualTitle || '');
+      : link ? link.facts : (tl.docText || tl.aiSummary || tl.manualTitle || '');
     const fmtFlag = tl.formatId === 'debate' ? 'debate' : tl.overrideFormat;
     const cls = autoClassifyTopicClient(`${topicTitle} ${sourceFacts.slice(0, 500)}`, fmtFlag, tl.selectedFont);
     return { tl, topicTitle, sourceFacts, cls };
@@ -1665,6 +1665,22 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     tl.manualTitle = e.target.value; tl.autoSetupDone = false;
     // The brief the AI wrote for the OLD title must not be used as facts for the new one
     if (tl.docAutoKey && tl.docAutoKey !== tl.manualTitle) { tl.docText = ''; tl.docAutoKey = ''; }
+    // A new title = a new topic: the old topic's angle, title score, ideas and photos go away
+    if (tl.resultsFor && tl.resultsFor !== thumbTopicKey(tl)) {
+      dropThumbResults(tl);
+      document.getElementById('thumbAutoSetupCard')?.classList.add('hidden');
+      tl.__needsRedraw = true;
+    }
+  });
+  if (tlTitleIn) tlTitleIn.addEventListener('change', () => {
+    if (!state.thumbLab.__needsRedraw) return;
+    state.thumbLab.__needsRedraw = false;
+    const y = window.scrollY; saveState(); renderAll(); window.scrollTo(0, y);
+  });
+  // New topic: everything of the old topic goes (your face and style settings stay)
+  document.getElementById('tlNewTopicBtn')?.addEventListener('click', () => {
+    clearThumbWork(); saveState(); renderAll(); window.scrollTo(0, 0);
+    showToast('New topic — start fresh', 'info');
   });
   const tlBriefIn = document.getElementById('tlTopicBriefIn');
   if (tlBriefIn) tlBriefIn.addEventListener('input', e => { state.thumbLab.docText = e.target.value; state.thumbLab.docAutoKey = ''; });
@@ -1677,6 +1693,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const file = e.target.files?.[0];
     if (!file) return;
     state.thumbLab.docName = file.name;
+    if (state.thumbLab.resultsFor && state.thumbLab.resultsFor !== thumbTopicKey(state.thumbLab)) dropThumbResults(state.thumbLab);
     showToast(`Reading ${file.name}...`, 'info');
     try {
       const ext = file.name.split('.').pop().toLowerCase();
@@ -1947,6 +1964,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     let ctx = await getActiveThumbContextAsync();
     const tl = ctx.tl;
     if (!ctx.topicTitle && !ctx.sourceFacts) { showToast('पहले Title / PDF / Video चुनें', 'error'); return false; }
+    if (tl.resultsFor && tl.resultsFor !== thumbTopicKey(tl)) { dropThumbResults(tl); ctx = getActiveThumbContext(); }
+    tl.resultsFor = thumbTopicKey(tl); tl.resultsAt = Date.now();
     const staleAuto = (tl.docAutoKey && tl.docAutoKey !== tl.manualTitle) || (!tl.docAutoKey && tl.docText && tl.docText === tl.aiSummary && tl.autoSetupKey && tl.autoSetupKey !== tl.manualTitle);
     if (tl.inputMode === 'title' && !tl.linkSource && staleAuto) { tl.docText = ''; tl.docAutoKey = ''; ctx = getActiveThumbContext(); }
     // Step progress on the button that was pressed, so a long run never looks frozen
@@ -1970,8 +1989,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     } catch (e) {}
     // 1. summary / description
     if (plan.summary) {
+      // kept as facts for the AI only; the brief box keeps just what the creator typed
       tl.aiSummary = String(plan.summary).trim();
-      if ((tl.inputMode !== 'doc' || !tl.docText) && !ctx.tl.linkSource) { tl.docText = tl.aiSummary; tl.docAutoKey = ctx.topicTitle; }
     }
     // 2. format + intent + face expression
     // the creator's own Format / Intent pick always wins; AI only fills what is on Auto
@@ -2096,7 +2115,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       for (const f of files) {
         const d = await compressImageFile(f, 1000, 0.88);
         tl.wikiDataUrlCache[d] = d;
-        tl.wikiImages.unshift({ url: d, thumb: d, title: 'My photo', source: 'My photo' });
+        tl.wikiImages.unshift({ url: d, thumb: d, title: 'My photo', source: 'My photo', addedAt: Date.now() });
         tl.selectedWikiUrls.unshift(d);
       }
       tl.selectedWikiUrls = tl.selectedWikiUrls.slice(0, 3);
