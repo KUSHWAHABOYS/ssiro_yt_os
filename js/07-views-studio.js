@@ -553,8 +553,10 @@ function rankRefsForTopic(title, facts = '', tl = state.thumbLab) {
     return { r, s: +s.toFixed(1) };
   }).filter(x => x.s > 0).sort((a, b) => b.s - a.s);
 }
+// Design Reference is switched off in Thumbnail Lab (the image AI did not follow it). Saved references stay untouched in IndexedDB.
+const THUMB_REF_ENABLED = false;
 function getActiveRef(tl = state.thumbLab) {
-  if (!tl.refId) return null;
+  if (!THUMB_REF_ENABLED || !tl.refId) return null;
   if (tl.refId === 'auto') {
     const ctx = tl._lastPromptCtx || {};
     return rankRefsForTopic(ctx.title || tl.manualTitle || '', ctx.facts || tl.docText || '', tl)[0]?.r || null;
@@ -564,7 +566,7 @@ function getActiveRef(tl = state.thumbLab) {
 // Learned ideas from saved references (never the raw image, never a copy).
 // Uses the chosen ref (or the best matches) and only refs that already have Design DNA.
 function refInsights(tl = state.thumbLab, title = '', facts = '', max = 3) {
-  if (!tl || tl.refId === 'none' || !tl.refId) return [];
+  if (!THUMB_REF_ENABLED || !tl || tl.refId === 'none' || !tl.refId) return [];
   const chosen = tl.refId !== 'auto' ? REF_STATE.list.find(r => r.id === tl.refId) : null;
   const ranked = rankRefsForTopic(title || tl.manualTitle || '', facts || tl.docText || '', tl).map(x => x.r);
   const out = [];
@@ -847,7 +849,7 @@ function renderThumbnailView() {
   // ---------- Assets: Photos ----------
   const photoBody = `
     <div class="tlx-row">
-      <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery || '')}" placeholder="e.g. Ashoka Pillar, Nalanda" class="tlx-in grow" />
+      <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery || '')}" placeholder="e.g. Buddha, Ashoka" class="tlx-in grow" />
       <button type="button" id="wikiSearchBtn" class="tlx-btn pri sq" title="Search" aria-label="Search">${tlxIco('search')}</button>
       <label class="tlx-btn sq" title="Add my photo" aria-label="Add my photo">${tlxIco('image-plus')}<input id="tlOwnPhotoInput" type="file" accept="image/*" multiple class="hidden" /></label>
     </div>
@@ -855,6 +857,17 @@ function renderThumbnailView() {
       ${[['all', 'All'], ['sculpture', 'Sculpture'], ['portrait', 'Person'], ['monument', 'Monument'], ['manuscript', 'Text / Proof'], ['scene', 'Scene']].map(([ck, cl]) => `<button type="button" data-photo-cat="${ck}" class="photo-cat-pill tlx-chip ${(tl.photoCategory || 'all') === ck ? 'on' : ''}">${cl}</button>`).join('')}
     </div>
     ${tl.photoSearchStatus ? `<div class="tlx-meta">Query: ${escapeHtml(tl.photoSearchStatus)}</div>` : ''}
+    ${(tl.photoMissing || []).length ? `
+      <div class="tlx-miss">
+        <div class="tlx-sub">Not found</div>
+        ${tl.photoMissing.map((m, i) => `
+          <div class="tlx-miss-row">
+            <span class="tlx-miss-name">${escapeHtml(m.label && m.label !== m.name ? `${m.label} · ${m.name}` : m.name)}</span>
+            <button type="button" data-ai-make="${i}" class="ai-make-btn tlx-chip ${m.ai !== false ? 'on' : ''}" title="Make with AI" aria-label="Make with AI">${tlxIco('sparkles')}AI</button>
+            <button type="button" data-miss-del="${i}" class="miss-del-btn tlx-btn sq sm" title="Remove" aria-label="Remove">${tlxIco('x')}</button>
+          </div>`).join('')}
+        ${infoToggle('<ul><li>इनकी असली फ़ोटो नहीं मिली</li><li>AI चालू रहे तो प्रॉम्प्ट में AI को इसे बनाने का निर्देश जाएगा</li><li>AI बंद करें तो यह थंबनेल में नहीं आएगा</li></ul>', 'Not found')}
+      </div>` : ''}
     ${tl.personSceneContext?.secondPersonName ? `<div class="tlx-meta">Scene: ${escapeHtml(String(tl.personSceneContext.mode || '').replace(/_/g, ' '))} · ${escapeHtml(tl.personSceneContext.secondPersonName)}</div>` : ''}
     ${wikiSel.length ? `
       <div class="tlx-sub tlx-row"><span class="grow">Attached · ${wikiSel.length}</span><button type="button" id="tlClearWikiBtn" class="tlx-link danger">Clear</button></div>
@@ -867,6 +880,7 @@ function renderThumbnailView() {
           <button type="button" data-wiki-toggle="${i}" class="wiki-pick-btn tlx-photo ${s ? 'on' : ''}" title="${escapeHtml(img.title)} (${escapeHtml(img.source || 'Free')})">
             <img src="${escapeHtml(img.thumb)}" alt="" loading="lazy" />
             <span class="tlx-photo-tick">${s ? '✓' : '+'}</span>
+            ${img.subject && (tl.photoSubjects || []).length > 1 ? `<span class="tlx-photo-cap">${escapeHtml(img.subject)}</span>` : ''}
           </button>`; }).join('')}
       </div>
       <button type="button" id="dlRefSheetBtn" class="tlx-link">${tlxIco('download')}Reference sheet (PNG)</button>` : ''}
@@ -1049,8 +1063,7 @@ function renderThumbnailView() {
         <section id="thumbAssetsSection" class="tlx-card tlx-assets">
           <div class="tlx-head"><h3>${tlxIco('images')}Assets</h3></div>
           ${tlxAcc({ id: 'thumbMyFaceSection', key: 'myFaceAccOpen', icon: 'scan-face', title: 'My Face', status: hp.photo ? (bank.length ? `${bank.length} saved` : 'Ready') : 'None', ok: Boolean(hp.photo), open: Boolean(tl.myFaceAccOpen), body: faceBody })}
-          ${tlxAcc({ id: 'thumbPhotosSection', key: 'photosAccOpen', icon: 'search', title: 'Topic Photos', status: wikiSel.length ? `${wikiSel.length} attached` : 'None', ok: Boolean(wikiSel.length), open: Boolean(tl.photosAccOpen), body: photoBody })}
-          ${renderRefLibraryCard(activeTitle, tl.docText || v.transcript || '')}
+          ${tlxAcc({ id: 'thumbPhotosSection', key: 'photosAccOpen', icon: 'search', title: 'Topic Photos', status: `${wikiSel.length ? `${wikiSel.length} attached` : 'None'}${(tl.photoMissing || []).some(m => m.ai !== false) ? ` · ${(tl.photoMissing || []).filter(m => m.ai !== false).length} AI` : ''}`, ok: Boolean(wikiSel.length), open: Boolean(tl.photosAccOpen), body: photoBody })}
           <div id="thumbBrandSection">${renderBrandKitCard()}</div>
         </section>
       </div>
@@ -1065,6 +1078,7 @@ function renderThumbnailView() {
             <span title="Font">${tlxIco('type')}<b>${escapeHtml(getThumbFontName(tl).split('/')[0].trim())}</b></span>
             <span title="Face" class="${hp.photo ? 'ok' : ''}">${tlxIco('scan-face')}<b>${hp.photo ? '✓' : '–'}</b></span>
             <span title="Photos" class="${wikiSel.length ? 'ok' : ''}">${tlxIco('images')}<b>${wikiSel.length}</b></span>
+            ${(tl.photoMissing || []).some(m => m.ai !== false) ? `<span title="AI-made">${tlxIco('sparkles')}<b>${(tl.photoMissing || []).filter(m => m.ai !== false).length}</b></span>` : ''}
           </div>
           <div class="tlx-row">
             <button type="button" id="runAgentThumbPipelineBtn" class="tlx-btn pri grow tlx-cta">${tlxIco('sparkles')}<span>${tl.autoSetupDone && hasConcepts ? 'Update' : 'Create'}</span></button>

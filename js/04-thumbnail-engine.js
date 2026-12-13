@@ -240,6 +240,135 @@ async function fetchWikiArticleLeadImages(names = [], lang = 'en') {
   } catch (e) { return []; }
 }
 
+// ---- Entity-aware photo search (0 AI tokens) ----
+// 1) work out WHICH real thing the user asked for (Buddha -> "Gautama Buddha" article, अशोक -> "Ashoka")
+// 2) take photos only from that thing's own Wikipedia article, its Commons category and Commons files named after it
+// (the old full-text search matched any file that merely mentioned the word -> random pictures)
+const PHOTO_FILE_JUNK_RE = /(^|[\s_\-(.,])(map|maps|locator|location map|flag|logo|icon|coat of arms|emblem|seal|signature|diagram|chart|graph|infographic|banner|screenshot|clipart|wordmark|pictogram|symbol|timeline|family tree|qr|stamp|postage|banknote|disambig|edit-clear|question book|wiktionary|wikisource|wikiquote|commons-logo)([\s_\-).,]|$)/i;
+const HI_ENTITY_MAP = [
+  [/बुद्ध|तथागत/, 'Gautama Buddha'], [/अशोक/, 'Ashoka'], [/चाणक्य|कौटिल्य/, 'Chanakya'], [/चन्द्रगुप्त\s*मौर्य|चंद्रगुप्त\s*मौर्य/, 'Chandragupta Maurya'],
+  [/समुद्रगुप्त/, 'Samudragupta'], [/पुष्यमित्र/, 'Pushyamitra Shunga'], [/कनिष्क/, 'Kanishka'], [/हर्षवर्धन|हर्षवर्द्धन/, 'Harsha'],
+  [/महावीर/, 'Mahavira'], [/कबीर/, 'Kabir'], [/अम्बेडकर|अंबेडकर|आंबेडकर/, 'B. R. Ambedkar'], [/शंकराचार्य/, 'Adi Shankara'],
+  [/शिवाजी/, 'Shivaji'], [/महाराणा\s*प्रताप/, 'Maharana Pratap'], [/अकबर/, 'Akbar'], [/पाणिनि/, 'Pāṇini'], [/पतंजलि/, 'Patanjali'],
+  [/वाल्मीकि/, 'Valmiki'], [/वेदव्यास|व्यास/, 'Vyasa'], [/नालंदा/, 'Nalanda'], [/सांची|साँची/, 'Sanchi'], [/सारनाथ/, 'Sarnath'],
+  [/बोधगया|बोध\s*गया/, 'Bodh Gaya'], [/अजंता/, 'Ajanta Caves'], [/एलोरा/, 'Ellora Caves'], [/हड़प्पा|हड़प्पा/, 'Harappa'], [/मोहनजोदड़ो|मोहनजोदड़ो/, 'Mohenjo-daro']
+];
+const photoEnc = encodeURIComponent;
+async function photoJson(url, ms = 8000) {
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), ms);
+  try { const r = await fetch(url, { signal: ctrl.signal }); return r.ok ? await r.json() : null; } catch (e) { return null; } finally { clearTimeout(tid); }
+}
+const wikiApiQ = (lang, q) => photoJson(`https://${lang}.wikipedia.org/w/api.php?origin=*&format=json&formatversion=2&${q}`);
+const commonsApiQ = (q) => photoJson(`https://commons.wikimedia.org/w/api.php?origin=*&format=json&formatversion=2&${q}`);
+const cleanPhotoFileName = (t = '') => String(t || '').replace(/^File:/i, '').replace(/\.[a-z0-9]{3,4}$/i, '').replace(/_/g, ' ').trim();
+
+// One part of the request -> one real subject {name, lang, label}
+async function resolveOnePhotoSubject(part, kind = '') {
+  const label = String(part || '').trim();
+  if (!label) return null;
+  const isHi = /[ऀ-ॿ]/.test(label);
+  const pick = (pages = []) => pages.filter(p => p && !p.missing && !(p.pageprops && 'disambiguation' in p.pageprops)).sort((a, b) => (a.index || 0) - (b.index || 0))[0] || null;
+  if (isHi) {
+    const mapped = HI_ENTITY_MAP.find(([re]) => re.test(label));
+    if (mapped) return { name: mapped[1], lang: 'en', label, kind };
+    const d = await wikiApiQ('hi', `action=query&generator=search&gsrsearch=${photoEnc(label)}&gsrlimit=3&prop=langlinks|pageprops&lllang=en&ppprop=disambiguation`);
+    const pages = d?.query?.pages || [];
+    const withEn = pick(pages.filter(p => p.langlinks?.[0]?.title));
+    if (withEn) return { name: withEn.langlinks[0].title, lang: 'en', label, kind };
+    const hiOnly = pick(pages);
+    return hiOnly ? { name: hiOnly.title, lang: 'hi', label, kind } : null;
+  }
+  const exact = await wikiApiQ('en', `action=query&redirects=1&titles=${photoEnc(label)}&prop=pageprops&ppprop=disambiguation`);
+  const ex = pick(exact?.query?.pages || []);
+  if (ex) return { name: ex.title, lang: 'en', label, kind };
+  const s = await wikiApiQ('en', `action=query&generator=search&gsrsearch=${photoEnc(label)}&gsrlimit=4&prop=pageprops&ppprop=disambiguation`);
+  const hit = pick(s?.query?.pages || []);
+  return hit ? { name: hit.title, lang: 'en', label, kind } : null;
+}
+// "Buddha, Ashoka" / "बुद्ध और अशोक" / [{name,kind}] -> unique real subjects (max 4)
+async function resolvePhotoSubjects(input) {
+  const parts = Array.isArray(input)
+    ? input.map(x => (typeof x === 'string' ? { name: x, kind: '' } : { name: String(x?.name || ''), kind: String(x?.kind || '') }))
+    : String(input || '').split(/\s*(?:,|\||;|\+|\/|\bvs\.?\s|\bversus\b|\sऔर\s|\sबनाम\s|\sएवं\s)\s*/i).map(name => ({ name, kind: '' }));
+  const list = parts.map(p => ({ ...p, name: p.name.trim() })).filter(p => p.name.length > 1).slice(0, 4);
+  const res = await Promise.all(list.map(p => resolveOnePhotoSubject(p.name, p.kind).catch(() => null)));
+  const out = [];
+  res.forEach((r, i) => {
+    const s = r || { name: list[i].name, lang: /[ऀ-ॿ]/.test(list[i].name) ? 'hi' : 'en', label: list[i].name, kind: list[i].kind, unresolved: true };
+    if (!out.some(o => o.name.toLowerCase() === s.name.toLowerCase())) out.push(s);
+  });
+  return out;
+}
+// All usable photos of ONE subject, best first
+async function collectSubjectPhotos(subj, hintTok = []) {
+  const lang = subj.lang || 'en';
+  const nameTok = photoTokens(`${subj.name} ${subj.label && !/[ऀ-ॿ]/.test(subj.label) ? subj.label : ''}`);
+  const found = new Map();
+  const add = (p, tier, source) => {
+    const ii = p?.imageinfo?.[0];
+    const fname = cleanPhotoFileName(p?.title);
+    if (!ii || !fname) return;
+    const url = ii.thumburl || ii.url;
+    if (!url || !isValidPhotoMimeOrExt(url, ii.mime) || /gif$/i.test(ii.mime || '')) return;
+    if ((ii.width || 0) < 360 || (ii.height || 0) < 260) return;
+    if (PHOTO_FILE_JUNK_RE.test(fname) || PHOTO_JUNK_RE.test(fname)) return;
+    const low = fname.toLowerCase();
+    const core = nameTok.reduce((n, w) => n + (low.includes(w) ? 1 : 0), 0);
+    const hint = hintTok.reduce((n, w) => n + (low.includes(w) ? 1 : 0), 0);
+    const score = tier + core * 8 + hint * 4;
+    const key = String(p.title).toLowerCase();
+    if (!found.has(key) || found.get(key).rel < score) found.set(key, { url, thumb: url, title: fname.slice(0, 80), source, subject: subj.name, rel: score, exact: tier >= 100 });
+  };
+  const II = 'prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960';
+  let realTitle = subj.name, qid = '';
+  if (!subj.unresolved) {
+    const pg = await wikiApiQ(lang, `action=query&redirects=1&titles=${photoEnc(subj.name)}&prop=pageimages|pageprops&piprop=thumbnail|name&pithumbsize=960&ppprop=wikibase_item`);
+    const page = (pg?.query?.pages || [])[0];
+    if (page && !page.missing) {
+      realTitle = page.title; qid = page.pageprops?.wikibase_item || '';
+      const lead = page.pageimage || '';
+      if (page.thumbnail?.source && (page.thumbnail.width || 0) >= 240 && !PHOTO_FILE_JUNK_RE.test(cleanPhotoFileName(lead)) && !/\.svg/i.test(lead)) {
+        found.set(`file:${lead}`.toLowerCase(), { url: page.thumbnail.source, thumb: page.thumbnail.source, title: cleanPhotoFileName(lead || realTitle).slice(0, 80), source: lang === 'hi' ? 'Hindi Wiki article' : 'Wikipedia article', subject: subj.name, rel: 200, exact: true });
+      }
+    }
+  }
+  const short = realTitle.replace(/\s*\(.*?\)\s*/g, ' ').replace(/["]/g, '').trim();
+  const lastTok = photoTokens(short).filter(w => /^[a-z]/.test(w)).pop() || '';
+  const [inArticle, inCat, byName] = await Promise.all([
+    subj.unresolved ? null : wikiApiQ(lang, `action=query&redirects=1&generator=images&titles=${photoEnc(realTitle)}&gimlimit=60&${II}`),
+    (async () => {
+      let cat = '';
+      if (qid) { const wd = await photoJson(`https://www.wikidata.org/w/api.php?origin=*&format=json&action=wbgetclaims&entity=${photoEnc(qid)}&property=P373`); cat = wd?.claims?.P373?.[0]?.mainsnak?.datavalue?.value || ''; }
+      if (!cat && lang === 'en' && !subj.unresolved) cat = realTitle;
+      return cat ? commonsApiQ(`action=query&generator=categorymembers&gcmtitle=${photoEnc('Category:' + cat)}&gcmtype=file&gcmlimit=50&${II}`) : null;
+    })(),
+    /[a-z]/i.test(short) ? commonsApiQ(`action=query&generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=${photoEnc(`intitle:"${short}" filetype:bitmap`)}&${II}`) : null
+  ]);
+  (inArticle?.query?.pages || []).forEach(p => add(p, 70, 'Wikipedia article'));
+  (inCat?.query?.pages || []).forEach(p => add(p, 60, 'Commons category'));
+  (byName?.query?.pages || []).forEach(p => add(p, 45, 'Commons'));
+  if (found.size < 6 && lastTok && lastTok.length > 3 && short.includes(' ')) {
+    const more = await commonsApiQ(`action=query&generator=search&gsrnamespace=6&gsrlimit=15&gsrsearch=${photoEnc(`intitle:${lastTok} filetype:bitmap`)}&${II}`);
+    (more?.query?.pages || []).forEach(p => add(p, 25, 'Commons'));
+  }
+  return [...found.values()].sort((a, b) => b.rel - a.rel).slice(0, 10);
+}
+// Remember title + subject of a picked photo, so the prompt can name it even after a new search
+function rememberPhotoMeta(tl, url) {
+  if (!url || String(url).startsWith('data:')) return;
+  const w = (tl.wikiImages || []).find(x => x.url === url);
+  if (!w) return;
+  tl.photoMeta = { ...(tl.photoMeta || {}), [url]: { t: String(w.title || '').slice(0, 80), s: String(w.subject || '').slice(0, 60) } };
+}
+function photoMetaFor(tl, url) {
+  const w = (tl.wikiImages || []).find(x => x.url === url);
+  if (w) return { title: w.title || '', subject: w.subject || '', own: w.source === 'My photo' };
+  const m = (tl.photoMeta || {})[url];
+  if (m) return { title: m.t || '', subject: m.s || '', own: false };
+  return { title: String(url).startsWith('data:') ? 'My photo' : '', subject: '', own: String(url).startsWith('data:') };
+}
+
 async function resolveVisualSearchQueries(rawQuery, category = 'all', allowAi = true) {
   const raw = String(rawQuery || '').trim();
   const hasNonAscii = /[^\x00-\x7F]/.test(raw);
@@ -957,7 +1086,6 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const formatRule = (assetCase === 'full' ? play.full : assetCase === 'host' ? play.host : play.none) + (!hasHost && hasOpp ? ' The attached person photo is the second subject; do not invent the creator.' : '');
 
   const imgLines = [];
-  const designRef = tl.refId && tl.refId !== 'none' ? getActiveRef(tl) : null;
   const bkP = getBrandKit();
   const typo = bkP.enabled ? brandTypographyLine() : `${fontName} Bold`;
   if (hostPick.chart) imgLines.push(`- ${hostPick.photo ? 'One attached image' : 'The FIRST attached image'} is a PHOTO CHART of the same creator from many angles and expressions. Use it to keep his identity exact${hostPick.photo ? '' : `, and take from it the head angle and expression that best fit this layout (${THUMB_EXPRESSION_BY_INTENT[{ confident: 'debate', curious: 'documentary', smile: 'tribute', shock: 'shock' }[hostPick.want] || ''] || hostPick.want || 'confident'})`}. Never place the chart grid itself in the thumbnail.`);
@@ -968,9 +1096,27 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   if (evidenceCount) imgLines.push(`- The other attached image(s) are REAL EVIDENCE / REFERENCE photos (${evidenceCount} photo(s)). MANDATORY ASSET LOCK: you MUST use every attached evidence/reference photo directly in the thumbnail — NEVER skip, ignore, or replace them with AI-invented objects. Only colour-grade, light-match, and composite them cleanly AS-IS.`);
   if (evidenceCount) {
     // say what each evidence photo is and where it goes, so it is placed with intent (not pasted at random)
-    const evNames = (tl.selectedWikiUrls || []).slice(0, 3).map(u => String((tl.wikiImages || []).find(w => w.url === u)?.title || '').replace(/\.[a-z]{3,4}$/i, '').replace(/[_]+/g, ' ').trim());
+    const evNames = (tl.selectedWikiUrls || []).slice(0, 3).map(u => { const m = photoMetaFor(tl, u); const t = String(m.title || '').replace(/\.[a-z]{3,4}$/i, '').replace(/[_]+/g, ' ').trim(); return m.subject && !t.toLowerCase().includes(m.subject.toLowerCase()) ? `${m.subject} — ${t}` : t; });
     const roles = ['HERO EVIDENCE: large and pin-sharp in the main subject area of the layout, lit by the key light', 'SUPPORTING: smaller, set beside or behind the hero as a framed inset or soft background layer', 'SUPPORTING: small inset or faded background texture, never competing with the hero'];
     imgLines.push(`- Evidence placement (in the order attached): ${evNames.map((n, i) => `photo ${i + 1}${n ? ` = "${n.slice(0, 60)}"` : ''} → ${roles[i]}`).join('; ')}. Keep every evidence photo clear of the headline area and of faces; one hero only, so the eye lands on it first.`);
+  }
+  // Found vs not found: the image AI must know what it HAS (attached) and what it must MAKE (no real photo found)
+  const aiMake = (tl.photoMissing || []).filter(m => m.ai !== false).slice(0, 3);
+  const gotSubjects = [...new Set((tl.selectedWikiUrls || []).slice(0, 3).map(u => photoMetaFor(tl, u).subject).filter(Boolean))];
+  if (gotSubjects.length || aiMake.length) {
+    imgLines.push(`- PHOTO CHECKLIST: ${gotSubjects.length ? `found and attached as real photos — ${gotSubjects.join(', ')}.` : (evidenceCount ? `${evidenceCount} real photo(s) attached.` : 'no real photo of the topic is attached.')}${aiMake.length ? ` NOT found (no real photo available) — ${aiMake.map(m => m.name).join(', ')}: you must CREATE these (rules below).` : ''}`);
+    const KIND_LOOK = {
+      person: 'as this person is shown in authentic art of their own period (period-correct clothes, ornaments, hair and beard), like a carved stone statue or a realistic museum painting brought to life',
+      deity: 'as in classical Indian temple sculpture, dignified and true to the iconography',
+      inscription: 'a weathered ancient stone surface with carved old script; do not write readable invented words or fake translations',
+      site: 'the real place as it really looks, realistic photograph style',
+      artifact: 'a realistic museum photograph of the real object',
+      book: 'an old manuscript or book shown realistically; no readable invented text'
+    };
+    aiMake.forEach((m, i) => {
+      const role = !evidenceCount && i === 0 ? 'the HERO of the layout (large, sharp, key light on it)' : 'a supporting element (beside or behind the hero, smaller)';
+      imgLines.push(`- CREATE "${m.name}": no photo of it is attached, so generate it yourself, photorealistic and historically faithful — ${KIND_LOOK[m.kind] || 'period-correct and true to known historical and archaeological sources'}. Respectful, premium, never cartoonish, never a modern-looking person, never the face of a real living person. Place it as ${role}. No text label on it.`);
+    });
   }
   if (!hasHost) imgLines.push('- No creator photo is attached: do NOT invent a presenter. Make the evidence or the historical subject the hero.');
   if (tl.personSceneContext?.secondPersonName) imgLines.push(`- Context: second subject = ${tl.personSceneContext.secondPersonName} (${tl.personSceneContext.mode}).`);
@@ -1017,7 +1163,7 @@ OUTPUT: generate exactly ONE finished thumbnail image now. Do not ask questions,
 
 3. ATTACHED IMAGES
 ${imgLines.join('\n')}
-- Use EVERY attached person and evidence/reference photo — do NOT ignore any attached photo and do NOT invent replacement objects/scenes from scratch. Composite them so the result looks like ONE real photograph: same light direction, same colour temperature, clean edges, no cut-out halos.${refPromptBlock(designRef, tl, title, tl._lastPromptCtx?.facts || tl.docText || '')}
+- Use EVERY attached person and evidence/reference photo — do NOT ignore any attached photo and do NOT invent replacement objects/scenes from scratch (only the items marked CREATE above are made by you). Composite them so the result looks like ONE real photograph: same light direction, same colour temperature, clean edges, no cut-out halos.
 
 4. ART DIRECTION — you decide the final layout using these rules in order
 - ONE focal point: the creator's expressive face OR the key evidence fills 35–50% of the frame height.
@@ -1400,6 +1546,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
 
   const pre = (explicitQuery && typeof explicitQuery === 'object') ? explicitQuery : null;
   if (pre) explicitQuery = '';
+  const typedQ = (!pre && typeof explicitQuery === 'string' && explicitQuery.trim() && explicitQuery.trim() !== titleStr) ? explicitQuery.trim() : '';
   if (pre && Array.isArray(pre.queries) && pre.queries.filter(Boolean).length) {
     queries = pre.queries.map(q => String(q || '').trim()).filter(Boolean).slice(0, 3);
     bookQuery = String(pre.bookQuery || '').trim();
@@ -1438,96 +1585,49 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
     queries = [extractWikiSearchKeywords(`${brief?.keyEvidence || ''} ${titleStr} ${fullMat.slice(0, 220)}`, tl.photoCategory || 'all')];
   }
   if (tl.personSceneContext?.secondPersonName && !subjects.some(x => x.name.toLowerCase() === tl.personSceneContext.secondPersonName.toLowerCase())) subjects.push({ name: tl.personSceneContext.secondPersonName, kind: 'person' });
-  if (bookQuery && !subjects.some(x => x.kind === 'book')) subjects.push({ name: bookQuery, kind: 'book' });
-  tl.photoSubjects = subjects;
-  tl.wikiQuery = queries[0];
+  tl.wikiQuery = typedQ || queries[0];
 
+  // 1. WHAT is needed: what the user typed wins; else the AI's subjects; else the best query
+  const hintTok = photoTokens(`${queries.join(' ')} ${PHOTO_CATEGORY_HINTS[tl.photoCategory || 'all'] || ''}`);
+  if (!typedQ && bookQuery && !subjects.some(x => x.kind === 'book')) subjects.push({ name: bookQuery, kind: 'book' });
+  let resolved = [];
+  try { resolved = await resolvePhotoSubjects(typedQ || (subjects.length ? subjects : queries[0])); } catch (e) { resolved = []; }
+  subjects = resolved.slice(0, 4);
+  tl.photoSubjects = subjects.map(s => ({ name: s.name, kind: s.kind || '', label: s.label || s.name }));
+
+  // 2. photos of each subject from its own article / Commons category / Commons file names (no random full-text hits)
+  const perSubject = await Promise.all(subjects.map(s => collectSubjectPhotos(s, hintTok).catch(() => [])));
   const candidates = [];
   const seenUrls = new Set();
-  const addCand = (url, title, source, exact = false) => {
-    if (!url || seenUrls.has(url)) return;
-    if (!isValidPhotoMimeOrExt(url)) return;
-    if (!exact && PHOTO_JUNK_RE.test(String(title || ''))) return;
-    seenUrls.add(url);
-    candidates.push({ url, thumb: url, title: String(title || '').slice(0, 48), source, exact });
-  };
-
-  await Promise.all([
-    (async () => {
-      const lead = await fetchWikiArticleLeadImages(subjects.map(x => x.name));
-      lead.forEach(x => addCand(x.url, x.title, x.source, true));
-    })(),
-    ...queries.map(async (q) => {
-      try {
-        const wmUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(`${q} filetype:bitmap -logo -map -flag -icon`)}&gsrlimit=6&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiextmetadatafilter=LicenseShortName|Artist&iiurlwidth=800&format=json&origin=*`;
-        const r = await fetch(wmUrl);
-        if (r.ok) {
-          const d = await r.json();
-          Object.values(d?.query?.pages || {}).forEach(p => {
-            const ii = p?.imageinfo?.[0];
-            if (!ii || !ii.thumburl || (ii.width || 0) < 280 || (ii.height || 0) < 200) return;
-            if (!isValidPhotoMimeOrExt(ii.thumburl, ii.mime)) return;
-            const lic = String(ii.extmetadata?.LicenseShortName?.value || '').slice(0, 40);
-            const by = String(ii.extmetadata?.Artist?.value || '').replace(/<[^>]*>/g, '').trim().slice(0, 60);
-            addCand(ii.thumburl, (p.title || '').replace(/^File:/, ''), lic ? `Wikimedia • ${lic}${by ? ' • ' + by : ''}` : 'Wikimedia');
-          });
-        }
-      } catch (e) {}
-      try {
-        const wpUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=4&prop=pageimages&pithumbsize=800&format=json&origin=*`;
-        const r2 = await fetch(wpUrl);
-        if (r2.ok) {
-          const d2 = await r2.json();
-          Object.values(d2?.query?.pages || {}).forEach(p => {
-            if (p?.thumbnail?.source && (p.thumbnail.width || 0) >= 260) addCand(p.thumbnail.source, p.title, 'Wikipedia');
-          });
-        }
-      } catch (e) {}
-      if (/[\u0900-\u097f]/.test(q)) try {
-        const hwpUrl = `https://hi.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=3&prop=pageimages&pithumbsize=800&format=json&origin=*`;
-        const r3 = await fetch(hwpUrl);
-        if (r3.ok) {
-          const d3 = await r3.json();
-          Object.values(d3?.query?.pages || {}).forEach(p => {
-            if (p?.thumbnail?.source && (p.thumbnail.width || 0) >= 260) addCand(p.thumbnail.source, p.title, 'Hindi Wiki');
-          });
-        }
-      } catch (e) {}
-    }),
-    (async () => {
-      const bq = bookQuery; // only when a book is really central (else random covers)
-      if (!bq) return;
-      try {
-        const r4 = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(bq)}&limit=4`);
-        if (r4.ok) {
-          const d4 = await r4.json();
-          (d4.docs || []).forEach(doc => {
-            if (doc.cover_i) addCand(`https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`, doc.title || 'Book Cover', 'Book Cover');
-          });
-        }
-      } catch (e) {}
-    })()
-  ]);
-
-  // Relevance ranking (0 tokens): prefer candidates whose title shares words with the search queries
-  // core = the subject's proper nouns; exact article images rank first; photos matching no subject word are dropped
-  const coreTok = photoTokens(subjects.map(x => x.name).join(' ') || queries[0]);
-  const extraTok = photoTokens(queries.join(' ')).filter(w => !coreTok.includes(w));
-  candidates.forEach((c, i) => { const r = photoRelScore(c.title, coreTok, extraTok); c.rel = r.score + (c.exact ? 10 : 0); c.core = r.core + (c.exact ? 1 : 0); c._i = i; });
-  candidates.sort((a, b) => (b.rel - a.rel) || (a._i - b._i));
-  if (candidates.filter(c => c.core > 0).length >= 2) { for (let i = candidates.length - 1; i >= 0; i--) if (!candidates[i].core) candidates.splice(i, 1); }
-  else if (candidates.filter(c => c.rel > 0).length >= 3) { for (let i = candidates.length - 1; i >= 0; i--) if (!candidates[i].rel) candidates.splice(i, 1); }
-
-  if (!candidates.length) {
-    const fallbackRes = await fetchFreeInternetPhotos(queries[0], { category: tl.photoCategory || 'all', allowAi: false }).catch(() => []);
-    tl.wikiImages = fallbackRes;
-    return fallbackRes;
+  const pushCand = (c) => { if (c && c.url && !seenUrls.has(c.url)) { seenUrls.add(c.url); candidates.push(c); } };
+  for (let r = 0; r < 10 && candidates.length < 12; r++) perSubject.forEach(list => { if (list[r] && candidates.length < 12) pushCand(list[r]); });
+  if (bookQuery && !typedQ) {
+    try {
+      const d4 = await photoJson(`https://openlibrary.org/search.json?q=${photoEnc(bookQuery)}&limit=2`);
+      (d4?.docs || []).forEach(doc => { if (doc.cover_i) pushCand({ url: `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`, thumb: `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`, title: doc.title || 'Book cover', source: 'Book Cover', subject: (subjects.find(x => x.kind === 'book') || {}).name || bookQuery, rel: 50 }); });
+    } catch (e) {}
   }
 
-  // White-scan filter (0 tokens) + DataURL pre-cache for 1-click Chrome Bridge
+  const neededNames = subjects.map(s => s.name);
+  const setMissing = (haveSubjects) => {
+    const prev = new Map((tl.photoMissing || []).map(m => [String(m.name).toLowerCase(), m.ai]));
+    const nowLow = new Set(subjects.map(s => s.name.toLowerCase()));
+    // earlier "not found" items of this topic stay (a new search for something else must not drop them)
+    const keep = (tl.photoMissing || []).filter(m => !nowLow.has(String(m.name).toLowerCase()));
+    tl.photoMissing = keep.concat(subjects.filter(s => !haveSubjects.has(s.name.toLowerCase())).map(s => ({ name: s.name, label: s.label || s.name, kind: s.kind || '', ai: prev.has(s.name.toLowerCase()) ? prev.get(s.name.toLowerCase()) !== false : true }))).slice(-6);
+  };
+
+  if (!candidates.length) {
+    tl.wikiImages = [];
+    setMissing(new Set());
+    tl.photoSearchStatus = `${neededNames.join(' | ') || queries[0] || ''} • no real photo found`;
+    return [];
+  }
+
+  // 3. download (white/blank scan) so the AI can look at them
   const loaded = [];
   if (!tl.wikiDataUrlCache) tl.wikiDataUrlCache = {};
-  const dlResults = await Promise.all(candidates.slice(0, 8).map(c => Promise.race([
+  const dlResults = await Promise.all(candidates.map(c => Promise.race([
     (async () => {
       try {
         const dataUrl = await urlToCompressedDataUrl(c.url, 900);
@@ -1547,14 +1647,12 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
     new Promise(res => setTimeout(() => res(c), 12000))
   ])));
   dlResults.filter(Boolean).forEach(r => loaded.push(r));
+  let finalList = loaded.length ? loaded : candidates.slice(0, 12);
 
-  const finalList = loaded.length ? loaded : candidates.slice(0, 8);
-  let pickedIndices = finalList.slice(0, 3).map((_, idx) => idx);
-
-  // Batched AI Vision contact-sheet pick (any vision-capable provider via AI Manager)
+  // 4. AI eye (any vision provider): does each photo REALLY show the asked subject? Wrong ones are removed.
+  let pickedIndices = [];
   const withImg = finalList.filter(x => x.img);
-  if (withImg.length) pickedIndices = withImg.slice(0, 3).map(x => finalList.indexOf(x));
-  if (withImg.length > 1 && getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id))) {
+  if (withImg.length && getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id))) {
     try {
       const cols = Math.min(4, withImg.length);
       const rows = Math.ceil(withImg.length / cols);
@@ -1564,36 +1662,53 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
       sctx.fillStyle = '#090b10'; sctx.fillRect(0, 0, sheet.width, sheet.height);
       withImg.forEach((item, idx) => {
         const x = (idx % cols) * 320, y = Math.floor(idx / cols) * 240;
-        sctx.drawImage(item.img, x + 4, y + 4, 312, 232);
-        sctx.fillStyle = '#FFD700'; sctx.fillRect(x + 8, y + 8, 28, 24);
-        sctx.fillStyle = '#000'; sctx.font = 'bold 16px sans-serif'; sctx.fillText(String(idx + 1), x + 16, y + 26);
+        const sc = Math.min(312 / item.img.width, 232 / item.img.height);
+        const dw = item.img.width * sc, dh = item.img.height * sc;
+        sctx.drawImage(item.img, x + 4 + (312 - dw) / 2, y + 4 + (232 - dh) / 2, dw, dh);
+        sctx.fillStyle = '#FFD700'; sctx.fillRect(x + 8, y + 8, 30, 24);
+        sctx.fillStyle = '#000'; sctx.font = 'bold 16px sans-serif'; sctx.fillText(String(idx + 1), x + 14, y + 26);
       });
-      const spHint = tl.personSceneContext?.secondPersonName
-        ? `Prioritize a clear portrait/statue of "${tl.personSceneContext.secondPersonName}" (${tl.personSceneContext.mode}) first, plus an authentic book/monument.`
-        : 'Pick ONLY sharp, authentic statues, historical portraits, temples, artifacts, inscriptions or book covers.';
-      const subjHint = subjects.length ? ` Each picked photo must clearly show one of these: ${subjects.map(x => `${x.name}${x.kind ? ` (${x.kind})` : ''}`).join(', ')}. Reject anything that shows a different subject, a map, a logo or a generic stock scene.` : '';
+      const subjList = subjects.map(s => `"${s.name}"${s.kind ? ` (${s.kind})` : ''}`).join(', ');
       const vres = await runMasterAI({
-        taskType: 'vision', json: true, maxTokens: 300, timeoutMs: 30000,
-        systemPrompt: 'You select reference photos for a YouTube thumbnail. Return STRICT JSON ONLY: {"pick":[numbers]}',
-        userPrompt: `Video topic: "${titleStr}". The contact sheet shows numbered photos 1-${withImg.length}. ${spHint}${subjHint} Reject blurry, watermarked, text-heavy, modern-unrelated or duplicate photos. Return up to 3 numbers, best first.`,
+        taskType: 'vision', json: true, maxTokens: 500, timeoutMs: 30000,
+        systemPrompt: 'You check reference photos for a YouTube history thumbnail. Return STRICT JSON ONLY: {"photos":{"1":"<exact subject name from the list, or none>"},"pick":[numbers, best first]}',
+        userPrompt: `Video topic: "${titleStr || typedQ}". Subjects asked for: ${subjList}. The contact sheet shows numbered photos 1-${withImg.length}. For EVERY number say which listed subject the photo clearly and really shows (a statue, relief, painting or real photo of that person; the real pillar, inscription, site, object or book), or "none" if it shows anything else (another person, an unrelated modern scene, a map, a logo, a plain text page, a different building). Then "pick" up to 3 of the matching photos that work best in a thumbnail (sharp, no watermark, not text-heavy), covering different subjects first.`,
         images: [{ dataUrl: sheet.toDataURL('image/jpeg', 0.82), label: 'Numbered contact sheet' }],
         demoFallbackFn: () => '{}'
       });
       const pj = extractJsonFromAI(vres.text || '');
-      if (Array.isArray(pj?.pick) && pj.pick.length) {
-        const valid = pj.pick.map(n => Number(n) - 1).filter(n => n >= 0 && n < withImg.length);
-        if (valid.length) pickedIndices = valid.slice(0, 3).map(n => finalList.indexOf(withImg[n])).filter(i => i >= 0);
+      const verdict = pj && typeof pj.photos === 'object' && pj.photos ? pj.photos : null;
+      if (verdict && Object.keys(verdict).length >= Math.ceil(withImg.length / 2)) {
+        const byLow = new Map(subjects.map(s => [s.name.toLowerCase(), s.name]));
+        const bad = new Set();
+        withImg.forEach((item, idx) => {
+          const v = String(verdict[String(idx + 1)] ?? '').trim();
+          if (!v) return;
+          if (/^none$/i.test(v)) { bad.add(item); return; }
+          const hit = byLow.get(v.toLowerCase()) || subjects.find(s => v.toLowerCase().includes(s.name.toLowerCase()) || s.name.toLowerCase().includes(v.toLowerCase()))?.name;
+          if (hit) { item.subject = hit; item.checked = true; }
+        });
+        const pickNums = Array.isArray(pj.pick) ? pj.pick.map(n => Number(n) - 1).filter(n => n >= 0 && n < withImg.length && !bad.has(withImg[n])) : [];
+        const pickedItems = pickNums.map(n => withImg[n]);
+        finalList = finalList.filter(x => !bad.has(x));
+        pickedIndices = pickedItems.slice(0, 3).map(x => finalList.indexOf(x)).filter(i => i >= 0);
       }
     } catch (e) {}
   }
+  if (!pickedIndices.length) {
+    // no AI eye: one best photo per subject (article photos first)
+    const seenSubj = new Set();
+    finalList.forEach((x, i) => { if (pickedIndices.length < 3 && !seenSubj.has(x.subject)) { seenSubj.add(x.subject); pickedIndices.push(i); } });
+  }
 
-  tl.wikiImages = finalList.map(x => ({ url: x.url, thumb: x.dataUrl || x.thumb, title: x.title, source: x.source }));
+  tl.wikiImages = finalList.map(x => ({ url: x.url, thumb: x.dataUrl || x.thumb, title: x.title, source: x.source, subject: x.subject || '' }));
+  setMissing(new Set(finalList.map(x => String(x.subject || '').toLowerCase()).filter(Boolean)));
   if (!Array.isArray(tl.selectedWikiUrls)) tl.selectedWikiUrls = [];
   pickedIndices.forEach(i => {
     const u = tl.wikiImages[i]?.url;
-    if (u && !tl.selectedWikiUrls.includes(u) && tl.selectedWikiUrls.length < 4) tl.selectedWikiUrls.push(u);
+    if (u && !tl.selectedWikiUrls.includes(u) && tl.selectedWikiUrls.length < 3) { tl.selectedWikiUrls.push(u); rememberPhotoMeta(tl, u); }
   });
-  tl.photoSearchStatus = `${queries.join(' | ')} • ${tl.wikiImages.length} photos (${tl.selectedWikiUrls.length} AI picked)`;
+  tl.photoSearchStatus = `${neededNames.join(' | ')} • ${tl.wikiImages.length} photos${tl.photoMissing.length ? ` • not found: ${tl.photoMissing.map(m => m.label || m.name).join(', ')}` : ''}`;
   return tl.wikiImages;
 }
 
@@ -1628,8 +1743,8 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   const hostPick = typeof getThumbHostPick === 'function' ? getThumbHostPick(tl) : { photo: tl.hostPhoto, tag: 'auto' };
   const hasHost = Boolean(hostPick?.photo || tl.hostPhoto);
   const selectedFontName = typeof getThumbFontName === 'function' ? getThumbFontName(tl) : (tl.selectedFont || 'auto');
-  const selectedRefObj = (() => { try { return typeof getActiveRef === 'function' ? getActiveRef(tl) : null; } catch (e) { return null; } })();
-  const wikiTitles = (tl.selectedWikiUrls || []).map(u => (tl.wikiImages || []).find(w => w.url === u)?.title || u.split('/').pop()).filter(Boolean);
+  const wikiTitles = (tl.selectedWikiUrls || []).map(u => { const m = photoMetaFor(tl, u); return m.subject ? `${m.subject}: ${m.title}` : (m.title || u.split('/').pop()); }).filter(Boolean);
+  const aiMakeNames = (tl.photoMissing || []).filter(m => m.ai !== false).map(m => m.name);
   const rawPhotoInput = `${topicTitle} ${sourceFacts.slice(0, 400)}`.trim();
   const fallbackQuery = extractWikiSearchKeywords(rawPhotoInput, tl.photoCategory || 'all');
   // Fresh, topic-matched layout menu (recently used layouts are pushed back)
@@ -1662,7 +1777,7 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
 }
 STRICT RULES:
 0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number.
-1. USER SELECTION LOCK: Strictly respect the user's chosen Format, Sub-Style, Design Reference, Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected!
+1. USER SELECTION LOCK: Strictly respect the user's chosen Format, Sub-Style, Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected! Items listed under "to be AI-made" have no real photo: plan them as AI-created visuals, never as attached photos.
 2. "concepts" MUST have EXACTLY 6 items and each MUST use a DIFFERENT layoutId from the LAYOUT MENU (the menu is ordered fresh-first for this channel; prefer the top ones that truly fit this topic). Never describe a generic "face on one side, text on the other" scene: place THIS video's real subject, evidence and people exactly as that layout says. YouTube penalises channels whose thumbnails all look alike, so the 6 must look clearly different from each other.
 3. HOOKS (this decides the click): write like a real Hindi YouTuber speaking, NOT like an AI. Each hook = 2 short lines "Line 1 | Line 2", 3-6 words TOTAL, every line a COMPLETE phrase (never cut a sentence in the middle, never end on का/की/के/में/क्या-alone). Line 1 = the bold claim or the surprising concrete thing; Line 2 = the twist / the question / the contrast. It MUST contain at least one CONCRETE anchor taken from the Title/Context (a name, place, object, inscription, number that really appears there). All 6 concept hooks MUST use 6 DIFFERENT angles and DIFFERENT opening words: (1) bold claim, (2) sharp question, (3) number or date contrast, (4) clash / "they say vs proof", (5) challenge to the viewer or opponent, (6) reversal / hidden-fact. BANNED filler (never use): सच, असली सच, पूरा सच, पूरी पड़ताल, सबूत क्या, प्रमाण देखिए, स्रोत बोलते, नज़र, रहस्य, खुलासा, 99% लोग, पूरा विश्लेषण, अंतिम निष्कर्ष. Good style examples (pattern only, use the real facts): "इस पत्थर पर लिखा है | जो छुपाया गया", "दावा 2000 साल का | पर लेख 300 साल का", "इतिहासकार चुप क्यों? | यह शिलालेख देखो".
 4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.
@@ -1673,12 +1788,11 @@ Size Ratio: ${tl.sizeRatio || '16:9'} | Line Mode: ${tl.lineMode || '2line'}
 Format: ${fmtObj.name}
 Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${tl.mood || 'auto'} | Pattern: ${tl.patternOverride || 'auto'}
 Brand Font: ${selectedFontName}
-Design Reference: ${tl.refId === 'none' ? 'None' : selectedRefObj?.dna ? `${selectedRefObj.dna.angle || 'pattern'} — ${selectedRefObj.dna.recipe || selectedRefObj.dna.layout || ''} (idea only, never copy)` : 'Auto'}
 Niche: ${cls.niche}
-Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (tl.debatePhotoMode === 'my_plus_ai' && tl.opponentAiPrompt ? `AI (${tl.opponentAiPrompt})` : 'NO')}, attached_internet_photos=${(tl.selectedWikiUrls || []).length}${wikiTitles.length ? ` [${wikiTitles.slice(0, 5).join(', ')}]` : ''}.
+Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (tl.debatePhotoMode === 'my_plus_ai' && tl.opponentAiPrompt ? `AI (${tl.opponentAiPrompt})` : 'NO')}, attached_internet_photos=${(tl.selectedWikiUrls || []).length}${wikiTitles.length ? ` [${wikiTitles.slice(0, 5).join(', ')}]` : ''}${aiMakeNames.length ? `, to be AI-made (no real photo found)=[${aiMakeNames.join(', ')}]` : ''}.
 LAYOUT MENU (id — name — layout):
 ${layoutMenu.map(c => `${c.id} — ${c.name} — ${c.layout}`).join('\n')}
-${(() => { try { const l = refInsightLine(tl, topicTitle, sourceFacts); return l ? `${l}\n` : ''; } catch (e) { return ''; } })()}${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sampleThumbSource(sourceFacts, 6000)}`,
+${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sampleThumbSource(sourceFacts, 6000)}`,
       demoFallbackFn: () => JSON.stringify({
         curiosityQuestion: `${topicTitle} का असली प्रमाण क्या है?`,
         bestVisualAnchor: activeSub.blueprint,
@@ -1686,7 +1800,7 @@ ${(() => { try { const l = refInsightLine(tl, topicTitle, sourceFacts); return l
         concepts: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj, layoutMenu)
       })
     }),
-    (tl.selectedWikiUrls && tl.selectedWikiUrls.length) ? Promise.resolve(tl.selectedWikiUrls) : smartAutoFetchBestWebPhotos(topicTitle, sourceFacts, tl).catch(() => [])
+    ((tl.selectedWikiUrls && tl.selectedWikiUrls.length) || (tl.photoTopicKey && tl.photoTopicKey === topicTitle)) ? Promise.resolve(tl.selectedWikiUrls || []) : smartAutoFetchBestWebPhotos(topicTitle, sourceFacts, tl).then(r => { tl.photoTopicKey = topicTitle; return r; }).catch(() => [])
   ]);
 
   const bannedCliche = THUMB_BANNED_HOOK_RE;
