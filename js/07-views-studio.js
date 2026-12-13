@@ -589,6 +589,8 @@ ${ins.map((x, i) => `- Insight ${i + 1}${x.perf ? ` (${x.perf})` : ''}: why it g
 
 // ---------------- UI (Thumbnail Lab v2: clean cards, PC two-column workspace, phone single column) ----------------
 const tlxIco = (n, cls = '') => `<i data-lucide="${n}" class="tlx-i ${cls}"></i>`;
+const TLX_GEMINI_SVG = (id) => `<svg class="tlx-i" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2C12 7.523 16.477 12 22 12C16.477 12 12 16.477 12 22C12 16.477 7.523 12 2 12C7.523 12 12 7.523 12 2Z" fill="url(#tlxGem_${id})"/><defs><linearGradient id="tlxGem_${id}" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop stop-color="#4285F4"/><stop offset=".5" stop-color="#9B72CB"/><stop offset="1" stop-color="#D96570"/></linearGradient></defs></svg>`;
+const TLX_GPT_SVG = '<svg class="tlx-i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22.282 9.821a5.985 5.985 0 0 0-.516-4.911 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.182a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.141-.081 4.779-2.758a.795.795 0 0 0 .392-.681v-6.737l2.02 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.783 2.759a.771.771 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646zM2.34 7.896a4.485 4.485 0 0 1 2.366-1.973V11.6a.766.766 0 0 0 .388.677l5.815 3.354-2.02 1.168a.076.076 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855-5.833-3.387L15.119 7.2a.076.076 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667zm2.01-3.023-.141-.085-4.774-2.782a.776.776 0 0 0-.785 0L9.409 9.23V6.897a.066.066 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.795.795 0 0 0-.393.681zm1.097-2.365 2.602-1.5 2.607 1.5v2.999l-2.597 1.5-2.607-1.5z"/></svg>';
 function tlxPill(txt, ok = false) { return `<span class="tlx-pill ${ok ? 'ok' : ''}">${txt}</span>`; }
 // One collapsible asset row (Face, Photos, Reference, Font). Keeps .thumb-acc + data-acc-key so open/closed is remembered.
 function tlxAcc({ id, key, icon, title, status = '', ok = false, open = false, body = '' }) {
@@ -606,20 +608,18 @@ function tlxAcc({ id, key, icon, title, status = '', ok = false, open = false, b
 function renderThumbStepNav(activeTitle) {
   const tl = state.thumbLab;
   const steps = [
-    ['thumbStep1', 'Topic', Boolean(tl.manualTitle || tl.docText || tl.inputMode === 'video')],
-    ['thumbFormatSection', 'Style', Boolean(tl.formatLock || tl.concepts?.length)],
-    ['thumbAssetsSection', 'Assets', Boolean(getThumbHostPick(tl).photo || tl.selectedWikiUrls?.length)],
-    ['thumbRunAiSection', 'Create', Boolean(tl.concepts?.length)],
-    ['thumbArenaSection', 'Test', Boolean((tl.slots || []).some(Boolean))]
+    ['thumbStep1', 'Topic', 'file-text', Boolean(tl.manualTitle || tl.docText || tl.inputMode === 'video')],
+    ['thumbFormatSection', 'Style', 'palette', Boolean(tl.formatLock || tl.concepts?.length)],
+    ['thumbAssetsSection', 'Assets', 'images', Boolean(getThumbHostPick(tl).photo || tl.selectedWikiUrls?.length)],
+    ['thumbRunAiSection', 'Create', 'sparkles', Boolean(tl.concepts?.length)],
+    ['thumbArenaSection', 'Test', 'scale', Boolean((tl.slots || []).some(Boolean))]
   ];
-  const next = steps.findIndex(x => !x[2]);
+  const next = steps.findIndex(x => !x[3]);
+  const cur = next === -1 ? steps.length - 1 : next;
   return `
-    <nav class="thumb-step-nav tlx-steps" data-m-skip>
+    <nav class="thumb-step-nav tlx-steps" data-m-skip aria-label="Steps">
       <div class="thumb-step-strip tlx-steps-row">
-        ${steps.map(([id, label, done], i) => {
-          const isCur = i === (next === -1 ? steps.length - 1 : next);
-          return `<a href="#${id}" ${isCur ? 'aria-current="step"' : ''} class="thumb-step-chip tlx-step ${isCur ? 'on' : done ? 'done' : ''}"><span class="tlx-step-n">${done && !isCur ? '✓' : i + 1}</span>${label}</a>`;
-        }).join('')}
+        ${steps.map(([id, label, ic, done], i) => `<a href="#${id}" title="${label}" aria-label="${label}" ${i === cur ? 'aria-current="step"' : ''} class="thumb-step-chip tlx-step ${i === cur ? 'on' : done ? 'done' : ''}"><span class="tlx-step-ic">${tlxIco(ic)}${done && i !== cur ? '<em class="tlx-step-ok">✓</em>' : ''}</span><span class="tlx-step-l">${label}</span></a>`).join('')}
       </div>
     </nav>`;
 }
@@ -916,11 +916,11 @@ function renderThumbnailView() {
         <div class="tlx-seg">
           ${[['hindi', 'Hindi'], ['hinglish', 'Hinglish'], ['english', 'English']].map(([lk, ll]) => `<button type="button" data-var-lang="${vr.id}:${lk}" class="var-lang-btn ${seg((vr.activeLang || 'hindi') === lk)}">${ll}</button>`).join('')}
         </div>
-        <div class="tlx-acts" style="--n:4">
-          <button type="button" data-copy-var="${vr.id}" class="copy-var-btn tlx-btn" title="Copy prompt">${tlxIco('copy')}<span>Copy</span></button>
-          <button type="button" data-gen-img="${vr.id}" class="gen-img-var-btn tlx-btn pri" title="Generate image">${tlxIco('image-plus')}<span>Image</span></button>
-          <button type="button" data-bridge-var="gemini:${vr.id}" class="bridge-var-btn tlx-btn" title="Send to Gemini">${tlxIco('sparkles', 'tlx-gem')}<span>Gemini</span></button>
-          <button type="button" data-bridge-var="chatgpt:${vr.id}" class="bridge-var-btn tlx-btn" title="Send to ChatGPT">${tlxIco('flask-conical', 'tlx-gpt')}<span>ChatGPT</span></button>
+        <div class="tlx-acts tlx-ico-acts" style="--n:4">
+          <button type="button" data-copy-var="${vr.id}" class="copy-var-btn tlx-btn" title="Copy prompt" aria-label="Copy prompt">${tlxIco('copy')}</button>
+          <button type="button" data-gen-img="${vr.id}" class="gen-img-var-btn tlx-btn pri" title="Generate image" aria-label="Generate image">${tlxIco('image-plus')}</button>
+          <button type="button" data-bridge-var="gemini:${vr.id}" class="bridge-var-btn tlx-btn tlx-brand" title="Send to Gemini" aria-label="Send to Gemini">${TLX_GEMINI_SVG(vr.id)}</button>
+          <button type="button" data-bridge-var="chatgpt:${vr.id}" class="bridge-var-btn tlx-btn tlx-brand tlx-gpt" title="Send to ChatGPT" aria-label="Send to ChatGPT">${TLX_GPT_SVG}</button>
         </div>
         <details class="tlx-mini">
           <summary>Full prompt · ${escapeHtml(fontFam)} · ${escapeHtml(tl.sizeRatio)}</summary>
@@ -933,7 +933,7 @@ function renderThumbnailView() {
   const winner = tl.winnerSlot || 0;
   const slotsHtml = L.map((ltr, idx) => {
     const src = sanitizeImageUrl((tl.slots || [])[idx]);
-    const isWin = winner === idx;
+    const isWin = winner === idx && !!src;
     const role = idx === 0 && (tl.handoffVideoId || src) ? 'Current' : 'New';
     return `
       <div class="tlx-slot ${isWin ? 'win' : ''}">
@@ -943,10 +943,10 @@ function renderThumbnailView() {
                 : `<span class="tlx-slot-empty">${tlxIco('image-plus')}<span>Add ${ltr}</span></span>`}
           <input data-slot-upload="${idx}" type="file" accept="image/*" class="slot-upload-input hidden" />
         </label>
-        <div class="tlx-acts" style="--n:3">
-          <button type="button" data-pick-winner="${idx}" class="pick-winner-btn tlx-btn ${isWin ? 'ok' : ''}" title="Winner">${tlxIco('trophy')}<span>${isWin ? 'Winner' : 'Pick'}</span></button>
-          <button type="button" data-realfont-slot="${idx}" class="realfont-slot-btn tlx-btn" title="Headline in real font" ${src ? '' : 'disabled'}>${tlxIco('type')}<span>Font</span></button>
-          <button type="button" data-paste-slot="${idx}" class="paste-slot-btn tlx-btn" title="Paste image">${tlxIco('clipboard-paste')}<span>Paste</span></button>
+        <div class="tlx-acts tlx-ico-acts" style="--n:3">
+          <button type="button" data-pick-winner="${idx}" class="pick-winner-btn tlx-btn ${isWin ? 'ok' : ''}" title="Pick as winner" aria-label="Pick slot ${ltr} as winner">${tlxIco('trophy')}</button>
+          <button type="button" data-realfont-slot="${idx}" class="realfont-slot-btn tlx-btn" title="Headline in real font" aria-label="Headline in real font" ${src ? '' : 'disabled'}>${tlxIco('type')}</button>
+          <button type="button" data-paste-slot="${idx}" class="paste-slot-btn tlx-btn" title="Paste image" aria-label="Paste image">${tlxIco('clipboard-paste')}</button>
         </div>
       </div>`;
   }).join('');
@@ -1047,7 +1047,7 @@ function renderThumbnailView() {
 
         <!-- 3. ASSETS -->
         <section id="thumbAssetsSection" class="tlx-card tlx-assets">
-          <div class="tlx-head"><h3>${tlxIco('images')}Assets</h3><span class="tlx-meta">Optional</span></div>
+          <div class="tlx-head"><h3>${tlxIco('images')}Assets</h3></div>
           ${tlxAcc({ id: 'thumbMyFaceSection', key: 'myFaceAccOpen', icon: 'scan-face', title: 'My Face', status: hp.photo ? (bank.length ? `${bank.length} saved` : 'Ready') : 'None', ok: Boolean(hp.photo), open: Boolean(tl.myFaceAccOpen), body: faceBody })}
           ${tlxAcc({ id: 'thumbPhotosSection', key: 'photosAccOpen', icon: 'search', title: 'Topic Photos', status: wikiSel.length ? `${wikiSel.length} attached` : 'None', ok: Boolean(wikiSel.length), open: Boolean(tl.photosAccOpen), body: photoBody })}
           ${renderRefLibraryCard(activeTitle, tl.docText || v.transcript || '')}
@@ -1059,19 +1059,18 @@ function renderThumbnailView() {
         <!-- 4. CREATE -->
         <section id="thumbRunAiSection" class="tlx-card tlx-create">
           <div class="tlx-head"><h3>${tlxIco('sparkles')}Create</h3>${hasConcepts ? tlxPill(`${tl.concepts.length} concepts`, true) : ''}</div>
-          <div class="tlx-sum">
-            <span>${tlxIco('heading-1')}${escapeHtml(activeTitle.slice(0, 40))}</span>
-            <span>${tlxIco('palette')}${tl.formatLock ? escapeHtml(fmtObj.name.split('/')[0].trim()) : 'Auto style'}</span>
-            <span>${tlxIco('type')}${escapeHtml(getThumbFontName(tl).split('/')[0].trim())} · ${escapeHtml(tl.sizeRatio)}</span>
-            <span class="${hp.photo ? 'ok' : ''}">${tlxIco('scan-face')}${hp.photo ? 'Face' : 'No face'}</span>
-            <span class="${wikiSel.length ? 'ok' : ''}">${tlxIco('images')}${wikiSel.length} photos</span>
+          <div class="tlx-topic">${escapeHtml(activeTitle)}</div>
+          <div class="tlx-stat">
+            <span title="Style">${tlxIco('palette')}<b>${tl.formatLock ? escapeHtml(fmtObj.name.split('/')[0].trim()) : 'Auto'}</b></span>
+            <span title="Font">${tlxIco('type')}<b>${escapeHtml(getThumbFontName(tl).split('/')[0].trim())}</b></span>
+            <span title="Face" class="${hp.photo ? 'ok' : ''}">${tlxIco('scan-face')}<b>${hp.photo ? '✓' : '–'}</b></span>
+            <span title="Photos" class="${wikiSel.length ? 'ok' : ''}">${tlxIco('images')}<b>${wikiSel.length}</b></span>
           </div>
           <div class="tlx-row">
             <button type="button" id="runAgentThumbPipelineBtn" class="tlx-btn pri grow tlx-cta">${tlxIco('sparkles')}<span>${tl.autoSetupDone && hasConcepts ? 'Update' : 'Create'}</span></button>
             ${tl.autoSetupDone && hasConcepts ? `<button type="button" id="thumbFreshIdeasBtn" class="tlx-btn sq tlx-cta" title="Fresh ideas" aria-label="Fresh ideas">${tlxIco('refresh-cw')}</button>` : ''}
           </div>
-          ${infoToggle('<ul><li>Create: टॉपिक पढ़कर 6 concepts और A/B/C prompt बनते हैं</li><li>A, B, C में अलग-अलग hook — असली टेस्ट के लिए</li><li>↻ से बिल्कुल नए आइडिया</li></ul>', 'क्या होता है')}
-        </section>
+                  </section>
 
         <!-- CONCEPTS + HOOK -->
         ${hasConcepts ? `
@@ -1098,7 +1097,7 @@ function renderThumbnailView() {
           ${(tl.hooksPreview || []).length ? `
             <div class="tlx-sub">Hook for A / B / C</div>
             <div class="tlx-hooks">
-              <button type="button" id="useAll3HooksBtn" class="tlx-hook ${!tl.hookLocked && !tl.customLockedHook ? 'on' : ''}"><span class="tlx-hook-k">Auto</span><span class="tlx-hook-v">Different hook per variant</span></button>
+              <button type="button" id="useAll3HooksBtn" class="tlx-hook ${!tl.hookLocked && !tl.customLockedHook ? 'on' : ''}"><span class="tlx-hook-k">Auto</span><span class="tlx-hook-v">A ≠ B ≠ C</span></button>
               ${tl.hooksPreview.slice(0, 3).map((hk, i) => { const { line1, line2 } = splitHookIntoTwoLines(hk.hindi); const on = tl.hookLocked && tl.lockedHookIdx === i && !tl.customLockedHook; return `
                 <button type="button" data-pick-hook="${i}" class="pick-hook-pill tlx-hook ${on ? 'on' : ''}">
                   <span class="tlx-hook-k">Hook ${i + 1}${hk.score ? ` · ${hk.score}/10` : ''}</span>
@@ -1118,14 +1117,16 @@ function renderThumbnailView() {
 
     <!-- 5. TEST & UPLOAD -->
     <section id="thumbArenaSection" class="tlx-card">
-      <div class="tlx-head"><h3>${tlxIco('scale')}Test &amp; Upload</h3><span class="tlx-meta">A · B · C</span></div>
+      <div class="tlx-head"><h3>${tlxIco('scale')}Test &amp; Upload</h3></div>
       <div class="tlx-slots">${slotsHtml}</div>
-      <div class="tlx-row tlx-wrap">
+      <div class="tlx-arena-bot">
+        <div class="tlx-ab-ctl">
+      <div class="tlx-row">
         <select id="thumbTextModeSel" class="tlx-in grow" aria-label="Headline">
-          <option value="ai" ${(tl.textMode || 'ai') === 'ai' ? 'selected' : ''}>Headline: AI image text</option>
-          <option value="overlay" ${(tl.textMode || 'ai') === 'overlay' ? 'selected' : ''}>Headline: Real font (app)</option>
+          <option value="ai" ${(tl.textMode || 'ai') === 'ai' ? 'selected' : ''}>Headline by AI</option>
+          <option value="overlay" ${(tl.textMode || 'ai') === 'overlay' ? 'selected' : ''}>Headline in real font</option>
         </select>
-        <button type="button" id="compareArenaVisionBtn" class="tlx-btn dark grow">${tlxIco('scale')}<span>AI Compare</span></button>
+        <button type="button" id="compareArenaVisionBtn" class="tlx-btn dark sq" title="AI compare A/B/C" aria-label="AI compare A/B/C">${tlxIco('scale')}</button>
       </div>
       ${tl.arenaReview ? `
         <div id="thumbArenaReviewBox" class="tlx-brief">
@@ -1135,9 +1136,10 @@ function renderThumbnailView() {
             <div class="tlx-score"><div class="tlx-row"><b class="grow">${escapeHtml(s.label)}</b><b class="${Number(s.score) >= 78 ? 'tlx-okc' : 'tlx-accent'}">${s.score}</b></div>
               ${s.verdict ? `<div class="tlx-strong">${escapeHtml(s.verdict)}</div>` : ''}<div class="tlx-meta">${escapeHtml(s.reviewHindi || '')}</div></div>`).join('')}</div>` : ''}
         </div>` : `<div id="thumbArenaReviewStatus" class="hidden tlx-meta tlx-accent"></div>`}
-      <div class="tlx-feedwrap">
+        </div>
+      <div class="tlx-feedwrap tlx-ab-feed">
         <div class="tlx-seg">
-          ${[['mobile', 'smartphone', 'Mobile'], ['dark', 'moon', 'Dark'], ['sidebar', 'panel-right', 'Sidebar']].map(([k, ic, l]) => `<button type="button" data-sim-view="${k}" class="sim-view-btn ${seg(sim === k)}">${tlxIco(ic)}${l}</button>`).join('')}
+          ${[['mobile', 'smartphone', 'Mobile'], ['dark', 'moon', 'Dark'], ['sidebar', 'panel-right', 'Sidebar']].map(([k, ic, l]) => `<button type="button" data-sim-view="${k}" class="sim-view-btn ${seg(sim === k)}" title="${l}" aria-label="${l}">${tlxIco(ic)}</button>`).join('')}
         </div>
         <div class="tlx-feed ${sim === 'dark' ? 'dark' : ''} ${sim === 'sidebar' ? 'side' : ''}">
           <div class="tlx-feed-img">
@@ -1150,7 +1152,10 @@ function renderThumbnailView() {
           </div>
         </div>
       </div>
+        <div class="tlx-ab-push">
       <button type="button" id="pushWinnerThumbBtn" class="tlx-btn pri tlx-cta tlx-full">${tlxIco('upload-cloud')}<span>${pushTv ? `Upload ${L[winner]} → ${escapeHtml(String(pushTv.title || '').slice(0, 34))}` : `Upload ${L[winner]} (पहले वीडियो चुनें)`}</span></button>
+        </div>
+      </div>
     </section>
     </div>
     ${renderCleanCard('thumbnail')}
