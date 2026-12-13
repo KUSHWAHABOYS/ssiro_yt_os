@@ -13,7 +13,7 @@
   const MQ = window.matchMedia ? window.matchMedia('(max-width: 639px)') : { matches: false, addEventListener() {} };
   const GAP = 8;
   const ROOTS = ['#mainContent', '#modalBody', '#floatingChatDrawer'];
-  const SKIP_INSIDE = 'header, #mobileBottomNav, #ssiroAuthGate, [data-m-skip], .ak-keep, .thumb-step-nav, .ssp-wrap, .ssiro-mgr, .mgr-fab, .doc-acts, .doc-card';
+  const SKIP_INSIDE = 'header, #mobileBottomNav, #ssiroAuthGate, [data-m-skip], .ak-keep, .thumb-step-nav, .ssp-wrap, .ssiro-mgr, .mgr-fab, .doc-acts, .doc-card, .tlx-concepts, .tlx-hooks';
   const ACT_SEL = 'button, a, label, [role="button"]';
 
   // Phone-only short labels (the full label stays in the DOM and as tooltip; PC shows the full one)
@@ -30,6 +30,9 @@
   const isPhone = () => MQ.matches;
   const groups = new Set();
   const pending = new Set();
+  const lastW = new WeakMap();
+  const selfResizing = new WeakSet();
+  let mutating = false;
   let raf = 0;
   let ro = null;
   let mo = null;
@@ -104,6 +107,7 @@
     const iconOnly = (b) => b.textContent.replace(EMOJI_RX, '').trim().length <= 2;
     const sq = items.filter(iconOnly);
     if (sq.length === items.length) return null;
+    if (items.length - sq.length < 2 && c.parentElement && getComputedStyle(c.parentElement).display.includes('flex')) return null;
     const pill = items.filter(b => {
       const r = parseFloat(getComputedStyle(b).borderTopLeftRadius) || 0;
       return r >= 14 || b.classList.contains('rounded-full');
@@ -115,70 +119,93 @@
   function clearGroup(c) {
     c.classList.remove('m-grp', 'm-row', 'm-even', 'm-scroll', 'm-grid', 'm-tight', 'm-measure', 'm-cells');
     c.style.removeProperty('--m-cols');
+    delete c.dataset.mShownActive;
     c.querySelectorAll(':scope > .m-btn, :scope > .m-chip, :scope > .m-sq').forEach(b => {
       b.classList.remove('m-btn', 'm-chip', 'm-icon-only', 'm-sq');
       b.style.removeProperty('grid-column');
     });
   }
   function resetAll() {
-    groups.forEach(clearGroup);
-    groups.clear();
-    document.querySelectorAll('[data-m-title]').forEach(b => { b.removeAttribute('title'); b.removeAttribute('data-m-title'); });
+    mutating = true;
+    try {
+      groups.forEach(clearGroup);
+      groups.clear();
+      document.querySelectorAll('[data-m-title]').forEach(b => { b.removeAttribute('title'); b.removeAttribute('data-m-title'); });
+    } finally {
+      mutating = false;
+      mo?.takeRecords();
+    }
   }
 
   function layout(c) {
     if (!isPhone()) { clearGroup(c); return; }
     const g = classify(c);
-    if (!g) { if (groups.has(c)) { clearGroup(c); groups.delete(c); } return; }
-    const cs = getComputedStyle(c);
-    const box = (el) => { const x = getComputedStyle(el); return el.clientWidth - (parseFloat(x.paddingLeft) || 0) - (parseFloat(x.paddingRight) || 0); };
-    // an inline group is only as wide as its content: the room it really has is its parent's
-    const W = (cs.display.startsWith('inline') && c.parentElement) ? Math.min(box(c.parentElement), window.innerWidth - 24) : box(c);
-    if (W < 40) return; // hidden panel: the ResizeObserver brings us back when it opens
-    groups.add(c);
-    const n = g.items.length;
-    g.items.forEach(b => { ensureLabel(b); b.style.removeProperty('grid-column'); b.classList.remove('m-icon-only'); b.classList.toggle('m-chip', g.chip); b.classList.toggle('m-btn', !g.chip); });
-    c.classList.remove('m-row', 'm-even', 'm-scroll', 'm-grid', 'm-tight', 'm-cells');
-    c.classList.add('m-grp', 'm-measure');
-    const nat = g.items.map(b => Math.ceil(b.getBoundingClientRect().width));
-    g.sq.forEach(b => b.classList.add('m-sq'));
-    const extraW = g.extras.concat(g.sq).reduce((s, e) => s + Math.ceil(e.getBoundingClientRect().width) + GAP, 0);
-    c.classList.remove('m-measure');
-    const sum = nat.reduce((a, b) => a + b, 0) + GAP * (n - 1) + extraW;
-    const max = Math.max(...nat);
+    if (!g) { if (groups.has(c)) { mutating = true; try { clearGroup(c); groups.delete(c); } finally { mutating = false; mo?.takeRecords(); } } return; }
+    mutating = true;
+    selfResizing.add(c);
+    try {
+      c.classList.remove('m-row', 'm-even', 'm-scroll', 'm-grid', 'm-tight', 'm-cells', 'm-measure');
+      const cs = getComputedStyle(c);
+      const box = (el) => { const x = getComputedStyle(el); return el.clientWidth - (parseFloat(x.paddingLeft) || 0) - (parseFloat(x.paddingRight) || 0); };
+      const W = (cs.display.startsWith('inline') && c.parentElement) ? Math.min(box(c.parentElement), window.innerWidth - 24) : box(c);
+      if (W < 40) return;
+      groups.add(c);
+      const n = g.items.length;
+      g.items.forEach(b => { ensureLabel(b); b.style.removeProperty('grid-column'); b.classList.remove('m-icon-only'); b.classList.toggle('m-chip', g.chip); b.classList.toggle('m-btn', !g.chip); });
+      c.classList.add('m-grp', 'm-measure');
+      const nat = g.items.map(b => Math.ceil(b.getBoundingClientRect().width));
+      g.sq.forEach(b => b.classList.add('m-sq'));
+      const extraW = g.extras.concat(g.sq).reduce((s, e) => s + Math.ceil(e.getBoundingClientRect().width) + GAP, 0);
+      c.classList.remove('m-measure');
+      const sum = nat.reduce((a, b) => a + b, 0) + GAP * (n - 1) + extraW;
+      const max = Math.max(...nat);
 
-    if (g.grid) {
-      // the screen already set columns: keep them, only labels adapt
-      c.classList.add('m-cells');
-    } else if (sum <= W) {
-      c.classList.add('m-row');
-      if (!g.chip || n <= 4) {
-        if (max * n + GAP * (n - 1) + extraW <= W) c.classList.add('m-even');
+      if (g.grid) {
+        c.classList.add('m-cells');
+      } else if (sum <= W) {
+        c.classList.add('m-row');
+        if (!g.chip || n <= 4) {
+          if (max * n + GAP * (n - 1) + extraW <= W) c.classList.add('m-even');
+        }
+      } else if (g.chip || g.sq.length) {
+        c.classList.add('m-scroll');
+      } else {
+        let cols = Math.max(1, Math.min(n, Math.floor((W + GAP) / (max + GAP))));
+        if (cols < n && cols < 4 && (max - 14) * (cols + 1) + GAP * cols <= W) { cols += 1; c.classList.add('m-tight'); }
+        if (cols < 2 && n >= 2 && W >= 220) cols = 2;
+        const rows = Math.ceil(n / cols);
+        cols = Math.ceil(n / rows);
+        const r = n - (rows - 1) * cols;
+        const T = r < cols ? lcm(cols, r) : cols;
+        c.style.setProperty('--m-cols', String(T));
+        c.classList.add('m-grid');
+        if (T !== cols) {
+          g.items.forEach((b, i) => { b.style.gridColumn = `span ${i >= n - r ? T / r : T / cols}`; });
+        }
       }
-    } else if (g.chip || g.sq.length) {
-      c.classList.add('m-scroll');
-    } else {
-      let cols = Math.max(1, Math.min(n, Math.floor((W + GAP) / (max + GAP))));
-      if (cols < n && cols < 4 && (max - 14) * (cols + 1) + GAP * cols <= W) { cols += 1; c.classList.add('m-tight'); }
-      if (cols < 2 && n >= 2 && W >= 220) cols = 2;
-      const rows = Math.ceil(n / cols);
-      cols = Math.ceil(n / rows); // balance: 4 → 2x2, 5 → 3+2, 7 → 3+2+2 rather than 3+3+1
-      const r = n - (rows - 1) * cols;
-      const T = r < cols ? lcm(cols, r) : cols;
-      c.style.setProperty('--m-cols', String(T));
-      c.classList.add('m-grid');
-      if (T !== cols) {
-        g.items.forEach((b, i) => { b.style.gridColumn = `span ${i >= n - r ? T / r : T / cols}`; });
+      if (c.classList.contains('m-row') || c.classList.contains('m-grid') || c.classList.contains('m-cells')) {
+        g.items.forEach(b => {
+          const lbl = b.querySelector(':scope > .m-lbl');
+          if (lbl && lbl.scrollWidth > lbl.clientWidth + 1 && hasIcon(b)) b.classList.add('m-icon-only');
+        });
       }
-    }
-    if (c.classList.contains('m-scroll')) requestAnimationFrame(() => showActive(c));
-    // a label that still does not fit: icon only (when there is an icon), else ellipsis
-    requestAnimationFrame(() => {
-      g.items.forEach(b => {
-        const lbl = b.querySelector(':scope > .m-lbl');
-        if (lbl && lbl.scrollWidth > lbl.clientWidth + 1 && hasIcon(b)) b.classList.add('m-icon-only');
+      if (c.classList.contains('m-scroll') && !c.dataset.mShownActive) {
+        c.dataset.mShownActive = '1';
+        requestAnimationFrame(() => showActive(c));
+      }
+      const pw = c.parentElement ? c.parentElement.clientWidth : window.innerWidth;
+      lastW.set(c, { w: Math.round(c.getBoundingClientRect().width), pw, at: Date.now() });
+    } finally {
+      mutating = false;
+      mo?.takeRecords();
+      requestAnimationFrame(() => {
+        if (c.isConnected) {
+          const pw = c.parentElement ? c.parentElement.clientWidth : window.innerWidth;
+          lastW.set(c, { w: Math.round(c.getBoundingClientRect().width), pw, at: lastW.get(c)?.at || Date.now() });
+        }
+        selfResizing.delete(c);
       });
-    });
+    }
   }
   function lcm(a, b) { const gcd = (x, y) => (y ? gcd(y, x % y) : x); return (a * b) / gcd(a, b); }
 
@@ -228,22 +255,34 @@
   function start() {
     document.documentElement.classList.toggle('m-phone', isPhone());
     if (window.ResizeObserver) {
-      const lastW = new WeakMap();
       ro = new ResizeObserver(entries => {
+        if (!isPhone()) return;
+        let queued = false;
         entries.forEach(en => {
+          const t = en.target;
+          if (selfResizing.has(t)) return;
           const w = Math.round(en.contentRect.width);
-          if (lastW.get(en.target) === w) return;
-          lastW.set(en.target, w);
-          pending.add(en.target);
+          const pw = t.parentElement ? t.parentElement.clientWidth : window.innerWidth;
+          const prev = lastW.get(t);
+          if (prev && prev.w === w && prev.pw === pw) return;
+          if (prev && prev.pw === pw && (Date.now() - (prev.at || 0)) < 250) {
+            lastW.set(t, { w, pw, at: prev.at });
+            return;
+          }
+          lastW.set(t, { w, pw, at: prev ? prev.at : 0 });
+          pending.add(t);
+          queued = true;
         });
-        schedule();
+        if (queued) schedule();
       });
     }
     mo = new MutationObserver(muts => {
-      if (!isPhone()) return;
+      if (mutating || !isPhone()) return;
       for (const m of muts) {
         if (m.type === 'childList') {
-          m.addedNodes.forEach(nd => { if (nd.nodeType === 1) collect(nd); });
+          m.addedNodes.forEach(nd => {
+            if (nd.nodeType === 1 && !nd.classList?.contains('m-lbl') && !nd.classList?.contains('m-ico')) collect(nd);
+          });
           const p = m.target.nodeType === 1 ? m.target : null;
           if (p && p.matches('.flex, .inline-flex, .grid, .m-grp')) { pending.add(p); schedule(); }
           // icons (lucide) are swapped in after render: the button's own group needs a new look

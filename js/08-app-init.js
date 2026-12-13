@@ -2654,6 +2654,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     };
     compCompactBar?.addEventListener('click', () => setCollapsed(false));
     window.__compScrollHandler = () => {
+      if (window.innerWidth < 640) return;
       if (!document.body.contains(compCard)) return;
       const y = window.scrollY || 0;
       const delta = y - lastY;
