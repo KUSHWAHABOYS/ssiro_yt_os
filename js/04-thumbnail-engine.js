@@ -1079,7 +1079,6 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const hasHost = Boolean(hostPick.photo || hostPick.chart);
   const hasOpp = Boolean(tl.opponentPhoto);
   const wantAiOpp = !hasOpp && tl.debatePhotoMode !== 'symbolic' && (fmtObj.id === 'debate' || intent.id === 'debate' || tl.personSceneContext?.mode === 'reply_two_person');
-  const evidenceCount = (tl.selectedWikiUrls || []).slice(0, 3).length;
   const play = THUMB_FORMAT_PLAYBOOK[fmtObj.id] || THUMB_FORMAT_PLAYBOOK.documentary;
   const layoutConcept = (tl.patternOverride && tl.patternOverride !== 'auto') ? null : conceptObj;
   const assetCase = hasHost && (hasOpp || wantAiOpp) ? 'full' : hasHost ? 'host' : 'none';
@@ -1088,36 +1087,51 @@ function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
   const imgLines = [];
   const bkP = getBrandKit();
   const typo = bkP.enabled ? brandTypographyLine() : `${fontName} Bold`;
-  if (hostPick.chart) imgLines.push(`- ${hostPick.photo ? 'One attached image' : 'The FIRST attached image'} is a PHOTO CHART of the same creator from many angles and expressions. Use it to keep his identity exact${hostPick.photo ? '' : `, and take from it the head angle and expression that best fit this layout (${THUMB_EXPRESSION_BY_INTENT[{ confident: 'debate', curious: 'documentary', smile: 'tribute', shock: 'shock' }[hostPick.want] || ''] || hostPick.want || 'confident'})`}. Never place the chart grid itself in the thumbnail.`);
-  if (hostPick.photo) imgLines.push('- The FIRST attached image is the CREATOR (channel host). STRICT FACE & POSE LOCK (NON-NEGOTIABLE): place this exact photo AS-IS. Keep 100% identical eyes, lips, mouth, nose, jawline, skin tone, hair, expression, head angle, and hand/body pose. Do NOT thicken lips, do NOT alter eyes, do NOT change pose or expression, do NOT beautify or redraw him. ONLY apply colour grading, rim light, and clean background blending.');
-  if (!overlayText) imgLines.push(`- One attached image is a FONT REFERENCE SHEET (dark card titled "FONT SPECIMEN"). Use it ONLY to copy the lettering style of the headline (no outline). Never place the sheet itself in the thumbnail.${bkP.enabled && bkP.sendFontFile ? ` If the font files (${[...new Set([bkP.hindiFont, bkP.englishFont])].map(f => fontMeta(f).file.split('/').pop()).join(', ')}) are attached, render the headline with those exact fonts.` : ''}`);
+  // Numbered list of the images in the EXACT order the app attaches them (same order as collectThumbSendPack / bridge send),
+  // so the image AI knows which picture is which and can never confuse the font sheet or a person with the evidence.
+  const sentEvidence = (tl.selectedWikiUrls || []).slice(0, 3).filter(u => tl.wikiDataUrlCache?.[u]);
+  const manifest = [];
+  if (hostPick.photo) manifest.push('the CREATOR (channel host) — real photo of the presenter');
+  if (hostPick.chart) manifest.push('a PHOTO CHART of the same creator (many angles) — identity reference only, never shown as a grid');
+  if (!overlayText) manifest.push('the FONT SHEET (dark card titled "FONT SPECIMEN") — lettering style only, never shown in the thumbnail');
+  if (hasOpp) manifest.push('the SECOND PERSON — real portrait');
+  const evRoles = ['HERO EVIDENCE: large and pin-sharp in the main subject area, lit by the key light', 'SUPPORTING: smaller, beside or behind the hero as a clean inset or soft background layer', 'SUPPORTING: small inset or faded background layer, never competing with the hero'];
+  const evLabel = (u) => {
+    const m = photoMetaFor(tl, u);
+    const t = String(m.title || '').replace(/\.[a-z]{3,4}$/i, '').replace(/[_]+/g, ' ').trim();
+    if (m.own && !m.subject) return 'the creator\'s OWN topic photo (uploaded by him; treat it as real evidence)';
+    const name = m.subject && !t.toLowerCase().includes(m.subject.toLowerCase()) ? `${m.subject} — ${t}` : (t || m.subject);
+    return `REAL PHOTO of "${name.slice(0, 70)}"`;
+  };
+  const evStart = manifest.length;
+  sentEvidence.forEach((u, i) => manifest.push(`${evLabel(u)} → ${evRoles[i]}`));
+  if (manifest.length) imgLines.push(`- Attached images, in order (${manifest.length}):\n${manifest.map((m, i) => `  IMAGE ${i + 1} = ${m}`).join('\n')}`);
+  if (hostPick.chart) imgLines.push(`- Creator identity: keep his identity exact${hostPick.photo ? '' : `; take from the chart the head angle and expression that best fit this layout (${THUMB_EXPRESSION_BY_INTENT[{ confident: 'debate', curious: 'documentary', smile: 'tribute', shock: 'shock' }[hostPick.want] || ''] || hostPick.want || 'confident'})`}.`);
+  if (hostPick.photo) imgLines.push('- CREATOR: STRICT FACE & POSE LOCK (NON-NEGOTIABLE). Place this exact photo AS-IS: identical eyes, lips, mouth, nose, jawline, skin tone, hair, expression, head angle and hand/body pose. Do NOT thicken lips, alter eyes, change pose, beautify or redraw him. ONLY colour grading, rim light and clean background blending.');
+  if (!overlayText && bkP.enabled && bkP.sendFontFile) imgLines.push(`- If the font files (${[...new Set([bkP.hindiFont, bkP.englishFont])].map(f => fontMeta(f).file.split('/').pop()).join(', ')}) are also attached, render the headline with those exact fonts.`);
   if (wantAiOpp) imgLines.push(`- No second-person photo is attached: GENERATE an original, photorealistic, AI-created face for the OPPOSING debater — a fictional person, NOT a real or identifiable individual and not resembling any public figure. Look: ${String(tl.opponentAiPrompt || tl.personSceneContext?.poseGuidance || 'mature Indian scholar-type, serious sceptical expression').slice(0, 160)}. Place him on the opposite side facing the creator, matched light, scale and colour grade, sharp natural skin, clean edges.`);
-  if (hasOpp) imgLines.push('- One attached image is a SECOND PERSON portrait. Keep 100% identical face, eyes, lips, and pose AS-IS; place on the opposite side.');
-  if (evidenceCount) imgLines.push(`- The other attached image(s) are REAL EVIDENCE / REFERENCE photos (${evidenceCount} photo(s)). MANDATORY ASSET LOCK: you MUST use every attached evidence/reference photo directly in the thumbnail — NEVER skip, ignore, or replace them with AI-invented objects. Only colour-grade, light-match, and composite them cleanly AS-IS.`);
-  if (evidenceCount) {
-    // say what each evidence photo is and where it goes, so it is placed with intent (not pasted at random)
-    const evNames = (tl.selectedWikiUrls || []).slice(0, 3).map(u => { const m = photoMetaFor(tl, u); const t = String(m.title || '').replace(/\.[a-z]{3,4}$/i, '').replace(/[_]+/g, ' ').trim(); return m.subject && !t.toLowerCase().includes(m.subject.toLowerCase()) ? `${m.subject} — ${t}` : t; });
-    const roles = ['HERO EVIDENCE: large and pin-sharp in the main subject area of the layout, lit by the key light', 'SUPPORTING: smaller, set beside or behind the hero as a framed inset or soft background layer', 'SUPPORTING: small inset or faded background texture, never competing with the hero'];
-    imgLines.push(`- Evidence placement (in the order attached): ${evNames.map((n, i) => `photo ${i + 1}${n ? ` = "${n.slice(0, 60)}"` : ''} → ${roles[i]}`).join('; ')}. Keep every evidence photo clear of the headline area and of faces; one hero only, so the eye lands on it first.`);
-  }
+  if (hasOpp) imgLines.push('- SECOND PERSON: keep 100% identical face, eyes, lips and pose AS-IS; place on the opposite side.');
+  if (sentEvidence.length) imgLines.push(`- EVIDENCE LOCK (IMAGE ${evStart + 1}${sentEvidence.length > 1 ? `–${evStart + sentEvidence.length}` : ''}): these are the REAL photos for this video. Put EVERY one of them in the thumbnail, exactly as photographed: same shape, carving, script, colours, damage and proportions. Do NOT redraw, "improve", add details, swap them for AI-invented objects or skip any. Only cut out, colour-grade, light-match and composite. Keep them clear of the headline and of faces; one hero only, so the eye lands on it first.`);
   // Found vs not found: the image AI must know what it HAS (attached) and what it must MAKE (no real photo found)
   const aiMake = (tl.photoMissing || []).filter(m => m.ai !== false).slice(0, 3);
-  const gotSubjects = [...new Set((tl.selectedWikiUrls || []).slice(0, 3).map(u => photoMetaFor(tl, u).subject).filter(Boolean))];
+  const aiSkip = (tl.photoMissing || []).filter(m => m.ai === false).slice(0, 3);
+  const gotSubjects = [...new Set(sentEvidence.map(u => photoMetaFor(tl, u).subject).filter(Boolean))];
   if (gotSubjects.length || aiMake.length) {
-    imgLines.push(`- PHOTO CHECKLIST: ${gotSubjects.length ? `found and attached as real photos — ${gotSubjects.join(', ')}.` : (evidenceCount ? `${evidenceCount} real photo(s) attached.` : 'no real photo of the topic is attached.')}${aiMake.length ? ` NOT found (no real photo available) — ${aiMake.map(m => m.name).join(', ')}: you must CREATE these (rules below).` : ''}`);
+    imgLines.push(`- PHOTO CHECKLIST: ${gotSubjects.length ? `real photo attached for — ${gotSubjects.join(', ')}.` : (sentEvidence.length ? `${sentEvidence.length} real photo(s) attached.` : 'no real photo of the topic is attached.')}${aiMake.length ? ` NO photo found for — ${aiMake.map(m => m.name).join(', ')}: you must CREATE these (rules below).` : ''}`);
     const KIND_LOOK = {
-      person: 'as this person is shown in authentic art of their own period (period-correct clothes, ornaments, hair and beard), like a carved stone statue or a realistic museum painting brought to life',
-      deity: 'as in classical Indian temple sculpture, dignified and true to the iconography',
-      inscription: 'a weathered ancient stone surface with carved old script; do not write readable invented words or fake translations',
-      site: 'the real place as it really looks, realistic photograph style',
+      person: 'as a REAL human being photographed in that era: natural skin with pores, real hair and eyes, true Indian features, period-correct clothes, ornaments, hair and beard taken from authentic art and texts of their own time; looks like a real photo, not a statue, painting or drawing',
+      deity: 'as in classical Indian temple sculpture, dignified and true to the iconography, photographed like a real museum piece',
+      inscription: 'a real weathered ancient stone surface with carved old script, photographed in natural light; do not write readable invented words or fake translations',
+      site: 'the real place as it really looks, realistic photograph',
       artifact: 'a realistic museum photograph of the real object',
       book: 'an old manuscript or book shown realistically; no readable invented text'
     };
     aiMake.forEach((m, i) => {
-      const role = !evidenceCount && i === 0 ? 'the HERO of the layout (large, sharp, key light on it)' : 'a supporting element (beside or behind the hero, smaller)';
-      imgLines.push(`- CREATE "${m.name}": no photo of it is attached, so generate it yourself, photorealistic and historically faithful — ${KIND_LOOK[m.kind] || 'period-correct and true to known historical and archaeological sources'}. Respectful, premium, never cartoonish, never a modern-looking person, never the face of a real living person. Place it as ${role}. No text label on it.`);
+      const role = !sentEvidence.length && !hasHost && i === 0 ? 'the HERO of the layout (large, sharp, key light on it)' : (!sentEvidence.length && i === 0 ? 'the main subject beside the creator (large, sharp)' : 'a supporting element (beside or behind the hero, smaller)');
+      imgLines.push(`- CREATE "${m.name}": no photo of it is attached, so generate it yourself, fully PHOTOREALISTIC and historically faithful — ${KIND_LOOK[m.kind] || 'period-correct and true to known historical and archaeological sources, looking like a real photograph'}. Same light, colour grade and quality as the real photos so it blends in. Respectful and premium: never cartoon, anime, 3D-render, fantasy or plastic-AI look, never a modern-looking person, never the face of a real living person. Place it as ${role}. No text label on it.`);
     });
   }
+  if (aiSkip.length) imgLines.push(`- Leave out completely: ${aiSkip.map(m => m.name).join(', ')} (no photo, and the creator chose not to have it made).`);
   if (!hasHost) imgLines.push('- No creator photo is attached: do NOT invent a presenter. Make the evidence or the historical subject the hero.');
   if (tl.personSceneContext?.secondPersonName) imgLines.push(`- Context: second subject = ${tl.personSceneContext.secondPersonName} (${tl.personSceneContext.mode}).`);
 
@@ -1153,6 +1167,7 @@ OUTPUT: generate exactly ONE finished thumbnail image now. Do not ask questions,
 
 2. STORY (understood in 1 second)
 - Video title: "${String(title || '').slice(0, 120)}"
+- Channel: ${String(state.oauth?.channelTitle || 'Sanaatan Samiksha').slice(0, 60)} — serious, evidence-first history channel; the look must feel premium and trustworthy, not clickbait. Brand = the headline font and colours in section 6; do not add any channel name, logo or handle as text.
 - Context: "${String(facts || title || '').replace(/\s+/g, ' ').slice(0, 300)}"
 - Emotion: ${intent.label} — ${intent.rule}
 - Format: ${fmtObj.name} — ${formatRule}
@@ -1167,7 +1182,7 @@ ${imgLines.join('\n')}
 
 4. ART DIRECTION — you decide the final layout using these rules in order
 - ONE focal point: the creator's expressive face OR the key evidence fills 35–50% of the frame height.
-- Maximum 3 elements: hero, proof, headline. Remove everything else (no collage clutter, no extra icons).
+- Clear hierarchy: ONE hero, the headline, and the other required images (attached or CREATE) as clearly smaller supporting layers. Add nothing else (no collage clutter, no extra icons, no random props).
 - Rule of thirds. ${overlayText ? 'Leave the headline area (about 45% of the width on the side away from the main face) clean and darker, with low detail.' : 'Put the headline in the cleanest, darkest area.'} Keep 5% margin on all edges${isVertical ? ' and keep the top 12% and bottom 20% free of important content (Shorts UI)' : ' and keep the bottom-right corner (18% wide × 12% high) empty for the YouTube timestamp'}.
 - Depth: sharp subject in front, background darker by ~1.5 stops with soft natural blur (f/2.8 look), subtle rim light separating subject from background.
 - Colour: choose the ONE palette below that best matches the evidence photo and the emotion (do not default to blue-and-gold every time): ${palettes.join(' | ')}. Two dominant colours + one accent; the accent is used for headline line 1 and one highlight only.
@@ -1190,9 +1205,9 @@ ${h2 ? `- Line 1: "${h1}" — ${bkP.enabled ? `brand colour ${bkP.line1Color}` :
 - No other text anywhere in the image.`}
 
 7. AVOID
-- Extra people, fake symbols, invented scripts or numbers, unreadable small text, busy backgrounds, thick black outline or stroke around letters, hard text boxes, neon outline boxes, emoji, stock-photo look, distorted hands or faces.
+- Extra people, fake symbols, invented scripts or numbers, wrong script (headline must stay in the exact Devanagari given), any extra words or English captions, watermarks or logos, unreadable small text, busy backgrounds, thick black outline or stroke around letters, hard text boxes, neon outline boxes, emoji, stock-photo look, distorted hands or faces.
 
-FINAL CHECK before output: ${overlayText ? 'no text anywhere • headline area clean' : 'text spelled exactly as given'} • faces identical to attached photos • corner/safe zones clear • readable at phone size. Then output the single image${weakTitle ? ', then section 8' : ''}.${afterImage}`;
+FINAL CHECK before output: ${overlayText ? 'no text anywhere • headline area clean' : 'text spelled exactly as given'} • faces identical to attached photos • every attached real photo is used as it is${aiMake.length ? ' • every CREATE item is present and looks like a real photo' : ''} • corner/safe zones clear • readable at phone size. Then output the single image${weakTitle ? ', then section 8' : ''}.${afterImage}`;
 }
 
 // Puts the exact headline on a generated image using the REAL font (no AI letter-guessing).
