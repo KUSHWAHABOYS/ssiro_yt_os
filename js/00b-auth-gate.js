@@ -49,10 +49,9 @@
       font-family: inherit; color: #F4F4F5; }
     #ssiroAuthGate * { box-sizing: border-box; }
     .sg-card { width: 100%; max-width: 380px; margin: auto; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 28px 22px 22px; }
-    .sg-logo { position: relative; width: 132px; height: 132px; border-radius: 34px; overflow: hidden; background: #0B0F19;
+    .sg-logo { position: relative; width: 150px; border-radius: 30px; overflow: hidden; background: #FFFFFF;
       box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 18px 50px rgba(230,57,70,.35), 0 0 80px rgba(230,57,70,.18); animation: sgIn .6s ease both; }
-    .sg-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .sg-logo::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(135deg, rgba(255,255,255,.18), transparent 45%); pointer-events: none; }
+    .sg-logo img { width: 100%; height: auto; display: block; }
     .sg-name { margin: 2px 0 0; font-size: 28px; line-height: 1.1; font-weight: 800; letter-spacing: .02em; text-align: center;
       background: linear-gradient(90deg, #FFFFFF, #FCA5A5); -webkit-background-clip: text; background-clip: text; color: transparent; animation: sgIn .6s .08s ease both; }
     .sg-google { width: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px 18px; border-radius: 16px; border: 0; cursor: pointer;
@@ -190,8 +189,8 @@
     const q = (v) => String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     gate.innerHTML = `
       <div class="sg-card">
-        <div class="sg-logo"><img src="./icon-512.png" alt="SSIRO YT OS" /></div>
-        <h1 class="sg-name">SSIRO YT OS</h1>
+        <div class="sg-logo"><img src="./icons/logo-full.png?v=190" alt="SSIRO YT SEO" width="484" height="696" /></div>
+        <h1 class="sg-name" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">SSIRO YT OS</h1>
 
         <button id="gateGoogleSignInBtn" type="button" class="sg-google">
           <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
