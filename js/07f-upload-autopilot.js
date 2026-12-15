@@ -708,9 +708,8 @@ async function uapProcessItem(chId, it, { manual = false } = {}) {
   }
   if (!it.draft) {
     const ageH = (Date.now() - new Date(it.uploadedAt || it.addedAt).getTime()) / 3600000;
-    const enoughInfo = it.transcript || (!uapPlaceholderTitle(it.title) && (manual || ageH > 6 || it.tries >= 6));
-    if (!enoughInfo) return;
-    if (!it.transcript) it.transcript = `(No transcript yet.) Title: ${it.title}\nDescription: ${it.description}`;
+    // SEO only after reading the video: without a transcript nothing is written, it keeps trying every 30 min
+    if (!it.transcript) { if (manual || ageH > 6 || it.tries >= 6) it.st.transcript = 'need'; return; }
     it.st.seo = 'run';
     await uapWriteSeo(chId, it);
     it.transcript = it.transcript.slice(0, 6000); // keep storage small once the text is written
@@ -951,8 +950,9 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
       job?.step({ hi: 'AI वीडियो की बातें (ट्रांसक्रिप्ट) पढ़ रहा है', en: 'AI is reading the transcript' }, 35, 50);
       let tr = '';
       try { if (uapCanSpend(260, auto)) tr = await uapTranscript(chId, it, { auto }); } catch (e) { if (e.code === 'nologin') throw e; }
+      if (!tr) throw new Error('Transcript needed — no captions found, nothing written');
       it.trSnippet = String(tr || '').slice(0, 8000);
-      it.transcript = tr || `(No transcript.) Title: ${it.title}\nDescription: ${it.description}`;
+      it.transcript = tr;
     }
     job?.step({ hi: `सिर्फ़ कमज़ोर हिस्सा ठीक हो रहा है: ${gaps.join(', ')}`, en: `Fixing only the weak parts: ${gaps.join(', ')}` }, 50, 85);
     if (fullAi) {
@@ -1166,7 +1166,7 @@ function uapItemCard(chId, it) {
   const thumbLabel = it.ownThumb && tc?.verdict === 'good' ? 'Your thumbnail ✓' : it.ownThumb ? 'Your thumbnail (weak)' : it.st.thumb === 'set' ? 'Thumbnail set' : it.st.thumb === 'ready' ? 'Thumbnail ready' : it.st.thumb === 'pending' ? 'Thumbnail pending' : it.st.thumb === 'na' ? 'Short' : 'Thumbnail';
   const sched = it.publishAt && new Date(it.publishAt).getTime() > Date.now();
   const left = [];
-  if (!d) left.push(it.st.transcript === 'wait' ? 'Waiting for YouTube captions (rechecks every 30 min)' : 'Title not written yet');
+  if (!d) left.push(it.st.transcript === 'need' ? 'Transcript needed — no captions yet, SEO not written (rechecks every 30 min)' : it.st.transcript === 'wait' ? 'Waiting for YouTube captions (rechecks every 30 min)' : 'Title not written yet');
   if (it.kind !== 'short' && !['set'].includes(it.st.thumb)) left.push(it.st.thumb === 'ready' ? 'Thumbnail not on YouTube yet' : 'Thumbnail not made yet');
   if (d && !it.st.applied) left.push('Title/description not on YouTube yet');
   if (!sched) left.push('Not scheduled');

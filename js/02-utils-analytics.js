@@ -1357,6 +1357,17 @@ function getNichePeerVideos(v, n = 6) {
     .sort((a, b) => b.score - a.score).slice(0, n).map(r => r.x);
 }
 
+// Most-said words of a transcript (Hindi + English), to check that title/description/tags talk about what the video really says
+const SEO_TR_STOP = new Set('है हैं और के की का को में से कि यह वह जो तो भी एक नहीं हम आप ये वो था थे थी पर लिए कर रहे रहा रही होता होती होते गया गई गए बात दोस्तों अब जब तब कुछ सब बहुत अपने अपना अपनी उनके उनकी उनका इस उस कोई क्या कैसे क्यों वाले वाला वाली देखिए देखो लेकिन साथ यहाँ वहाँ ऐसे वैसे मतलब बिल्कुल सकते सकता सकती हमारे हमारी हमारा आपके आपकी आपका किया करते करना करें कहा कहते कहना बोल बोला बोलते रहें जाता जाती जाते लोग लोगों चीज़ ठीक हाँ अगर इसमें उसमें इसको उसको इसके उसके इसकी उसकी वीडियो चैनल लाइक सब्सक्राइब नमस्ते नमस्कार लिखे लिखा लिखी दिया दिए दी हुआ हुई हुए जी दावा बाद पहले कहीं यानी the and for with this that from have was were are you your they them what which there their about will would into just like video channel subscribe'.split(' '));
+function seoTranscriptKeywords(tr = '', n = 12) {
+  const cnt = new Map();
+  String(tr).replace(/\[?\d{1,2}:\d{2}(:\d{2})?\]?/g, ' ').toLowerCase().split(/[^a-z\u0900-\u0963\u0966-\u097f]+/).forEach(w => {
+    if (!w || SEO_TR_STOP.has(w) || SEO_LOCAL_STOP.has(w)) return;
+    if (/^[a-z]+$/.test(w) ? w.length < 4 : w.length < 3) return;
+    cnt.set(w, (cnt.get(w) || 0) + 1);
+  });
+  return [...cnt.entries()].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, n).map(([w]) => w);
+}
 function realTranscript(v) {
   const t = String(v?.transcript || '').trim();
   if (t.length < 150 || /^Paste video transcript/i.test(t)) return '';
@@ -1371,9 +1382,15 @@ function topChannelTitles(excludeId, n = 6) {
 }
 function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false, thumb = null, trMax = 0) {
   const curAud = auditSeoMetadata(curTitle, curDesc, curTags);
-  const needTitle = curAud.titleScore < 80 || Boolean(thumb);
-  const needDesc = !curAud.descPassed;
-  const needTags = curAud.tagsScore < 80 || curAud.tagCount < 8;
+  // With the video's transcript in hand every part is checked against what the video really says:
+  // title and tags are always reviewed (kept if they already fit), the description is rewritten if weak or off-topic.
+  const trAll = realTranscript(v);
+  const trKw = trAll ? seoTranscriptKeywords(trAll, 10) : [];
+  const hookLow = String(curDesc || '').slice(0, 320).toLowerCase();
+  const descOffTopic = trKw.length >= 4 && trKw.filter(k => hookLow.includes(k)).length < 2;
+  const needTitle = Boolean(trAll) || curAud.titleScore < 80 || Boolean(thumb);
+  const needDesc = !curAud.descPassed || descOffTopic;
+  const needTags = Boolean(trAll) || curAud.tagsScore < 80 || curAud.tagCount < 8;
   const allGood = !needTitle && !needDesc && !needTags;
 
   if (allGood) {
@@ -1449,8 +1466,14 @@ COMMENT JSON key: the same thought-provoking Hindi question from Block 4 (max 20
 - Find the search phrases these videos share that THIS video truly covers; use them in the title's first 40 characters, in Block 1-2 of the description and as tags, in the same word order people search.
 - Goal: YouTube should see this video as a close match and suggest it next to them. Do not copy their titles, and never use another channel's name or brand as a title word, tag or hashtag.`);
   }
+  if (trAll) {
+    sections.push(`TRANSCRIPT FIRST (most important rule)
+- Read the whole transcript before writing anything. Every title, description line and tag must describe what is really said in this video: its main question, the names, texts, places, inscriptions and evidence it discusses.
+- If the current title or description promises something the video does not cover, or misses its main topic, rewrite it. If it already matches the video and is strong, return it unchanged.${descOffTopic ? '\n- The current description does not talk about what the video says: rewrite it from the transcript.' : ''}`);
+  }
   if (needTags) {
-    sections.push(`TAGS
+    sections.push(`TAGS (always return the full final list)
+- Check each current tag against the transcript: keep tags that match what the video says and that people really search; drop the rest; add new ones from the transcript's main topics, names and texts.
 - 12-15 tags, total under 450 characters, no "#".
 - Tag 1 is the exact main keyword. Then close variants, then broader topic phrases.
 - Mix Hindi (Devanagari), Hinglish (Roman Hindi) and English search phrases of 2-5 words.
@@ -1468,12 +1491,12 @@ FACT LOCK: use only facts present in the title, description or transcript. Do no
   const userPrompt = `Channel: ${chName}
 ${needTitle ? `Channel's best-performing titles (style reference):\n${topChannelTitles(v.id) || '-'}\n` : ''}
 Video title: ${v.title}
-Current edited title: ${curTitle} (score ${curAud.titleScore}/100${needTitle ? ' — WEAK' : ' — STRONG, skip'})
+Current edited title: ${curTitle} (score ${curAud.titleScore}/100${needTitle ? (curAud.titleScore >= 80 && trAll ? ' — check against the transcript' : ' — WEAK') : ' — STRONG, skip'})
 Duration: ${v.duration || '-'}
 ${needDesc ? `Current description:\n${String(curDesc || '').slice(0, 3500)}\n${oldChapters.length >= 3 ? `\nExisting chapters:\n${oldChapters.join('\n')}\n` : ''}\nRelated Channel Videos (select 3-4 most relevant for "🎥 Watch More Videos:"):\n${relatedVideosContext}\n` : `Description summary: ${String(curDesc || '').slice(0, 400)} (STRONG — skip)`}
 ${needTags ? `Current tags: ${curTags.join(', ') || '-'}` : ''}
 ${peers.length ? `Top niche videos on this topic:\n${peers.map(p => `- "${p.title}" (${p.channel || 'channel'}, ${p.views || 0} views)${p.tags?.length ? ` tags: ${p.tags.slice(0, 8).join(', ')}` : ''}`).join('\n')}` : ''}
-${(needDesc || needTitle) && tr ? `Transcript:\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(tr, trMax || (needDesc ? 6000 : 1500)) : tr.slice(0, trMax || (needDesc ? 6000 : 1500))}` : ''}`.trim();
+${tr ? `Video transcript (what is really said in the video; read all of it):\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(tr, trMax || (needDesc ? 9000 : 6000)) : tr.slice(0, trMax || (needDesc ? 9000 : 6000))}` : ''}`.trim();
 
   return { curAud, needTitle, needDesc, needTags, allGood: false, systemPrompt, userPrompt, chaptersOk, durSec };
 }
@@ -1536,7 +1559,7 @@ function seoLocalTopics(t = '', d = '') { // topic words (sanskrit, pali…) wit
   const fromHash = seoLocalKeywords('', d, []).filter(ok);
   return fromHash.length >= 2 ? fromHash : seoLocalKeywords(t, d, []).filter(ok);
 }
-function seoLocalTags(t = '', d = '', oldTags = []) {
+function seoLocalTags(t = '', d = '', oldTags = [], trKw = []) {
   const name = seoLocalName(t);
   const topics = seoLocalTopics(t, d);
   const romanPhrase = (String(t).split(/\s*[|।]\s*/)[0].match(/[A-Za-z]+(?:\s+[A-Za-z]+)+/) || [''])[0].toLowerCase();
@@ -1551,7 +1574,12 @@ function seoLocalTags(t = '', d = '', oldTags = []) {
   for (let i = 0; i + 1 < Math.min(topics.length, 5); i++) add(`${topics[i]} ${topics[i + 1]}`);
   oldTags.forEach(add);
   const ranked = rankSeoTags(cand, t, d).filter(x => x.score >= 50).map(x => x.tag);
-  return trimTagsForYouTube(ranked.length >= 5 ? ranked : cand, 450, 15);
+  const base = ranked.length >= 5 ? ranked : cand;
+  // words the video itself says most (transcript), so tags match the content and not only the title
+  const fromTr = [];
+  for (let i = 0; i < trKw.length; i++) { fromTr.push(trKw[i]); if (trKw[i + 1]) fromTr.push(`${trKw[i]} ${trKw[i + 1]}`); }
+  const extra = fromTr.filter(x => !base.some(b => b.toLowerCase() === x.toLowerCase()));
+  return trimTagsForYouTube(trKw.length ? [...base.slice(0, 9), ...extra, ...base.slice(9)] : base, 450, 15);
 }
 function seoLocalDescription(v, t = '', d = '', missing = [], origTitle = '') {
   const tail = /(\n\s*#[^\s#]+(\s+#[^\s#]+)*\s*)+$/;
@@ -1594,7 +1622,8 @@ function localSeoFallback(v, curT = '', curD = '', curTags = [], { needTitle = t
     if (nd && nd !== curD.trim() && auditSeoMetadata(out.title || curT, nd, curTags).descScore > before.descScore) out.description = nd;
   }
   if (needTags) {
-    const ng = seoLocalTags(out.title || curT, out.description || curD, curTags);
+    const trW = seoTranscriptKeywords(realTranscript(v), 8);
+    const ng = seoLocalTags(out.title || curT, out.description || curD, curTags, trW);
     if (ng.length && auditSeoMetadata(curT, curD, ng).tagsScore > before.tagsScore) out.tags = ng;
   }
   return out;
@@ -1680,7 +1709,7 @@ function computeVidIqSeoScore(v) {
   if (!v) return { total: 0, titlePts: 0, descPts: 0, tagsPts: 0, hashPts: 0 };
   const t = v.optimizedTitle || v.title || '';
   const d = v.optimizedDescription || v.description || '';
-  const tags = v.optimizedTags || v.tags || [];
+  const tags = v.optimizedTags?.length ? v.optimizedTags : (v.tags || []);
   const titlePts = (t.length >= 35 && t.length <= 95) ? 25 : (t.length >= 18 ? 15 : 6);
   const descPts = (d.length >= 200 ? 15 : 6) + (chaptersValid(d) ? 10 : 0);
   const tagsPts = tags.length >= 8 ? 25 : tags.length >= 4 ? 16 : tags.length >= 1 ? 8 : 0;

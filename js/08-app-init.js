@@ -572,6 +572,8 @@ function bindViewEvents() {
       v._seoAutoSuggested = true;
       (async () => {
         try {
+          // suggestions only after reading the video (captions; no PC/Gemini work in the background)
+          if (typeof ensureSeoTranscript === 'function' && !(await ensureSeoTranscript(v, { noPc: true, noGemini: true }))) return;
           const { needTitle, needDesc, allGood, systemPrompt, userPrompt, chaptersOk, durSec } = buildProSeoPrompts(v, v.title, v.description, v.tags || [], false);
           if (allGood) return;
           const res = await runMasterAI({ taskType: 'seo', systemPrompt, userPrompt, demoFallbackFn: () => '{}' });
@@ -679,6 +681,11 @@ function bindViewEvents() {
     const curDesc = document.getElementById('seoDescInput')?.value || v.description || '';
     const typedCurTags = (document.getElementById('seoTagsInput')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
     const curTags = typedCurTags.length ? typedCurTags : (v.tags || []);
+    // no transcript, no SEO: the AI must read the video first
+    if (typeof ensureSeoTranscript === 'function' && !(await ensureSeoTranscript(v, { onStatus: (t) => showToast(t, 'info') }))) {
+      showToast('📄 Transcript needed — no captions found. Open Review Fix and tap 📋 to paste it', 'error');
+      return;
+    }
     const { curAud, needTitle, needDesc, needTags, allGood, systemPrompt, userPrompt, chaptersOk, durSec } = buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly);
 
     if (allGood) {
@@ -3479,6 +3486,7 @@ document.getElementById('runAuditBtn').addEventListener('click', () => {
       vid.healthScore = scoreObj.total;
       const win = evaluateVideoActionWindow(vid, avgV);
       if (win.shouldEdit && fixed < 3 && !aiDown) {
+        if (typeof ensureSeoTranscript === 'function' && !(await ensureSeoTranscript(vid, { noGemini: true }))) continue; // never write SEO without the transcript
         const sp = buildProSeoPrompts(vid, vid.title, vid.description || '', vid.tags || [], true);
         if (sp.allGood) continue;
         const { systemPrompt, userPrompt } = sp;

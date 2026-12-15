@@ -1001,7 +1001,7 @@ async function applyFixToYouTube(videoId, opts = {}) {
   };
   const safeTitle = String(v.optimizedTitle || v.title || '').trim().slice(0, 100);
   const safeDesc = String(v.optimizedDescription || v.description || '').trim().slice(0, 5000);
-  const safeTags = trimTagsForYouTube(v.optimizedTags || v.tags || []);
+  const safeTags = trimTagsForYouTube(v.optimizedTags?.length ? v.optimizedTags : (v.tags || []));
   if (!safeTitle) { showToast('Title cannot be empty!', 'error'); return false; }
 
   const isRealVideo = Boolean(v.id && !v.id.startsWith('vid_') && !v.id.startsWith('studio_') && !v.id.startsWith('custom'));
@@ -1152,6 +1152,42 @@ async function applyFixToYouTubeLocked(v, { opts, beforeSnap, safeTitle, safeDes
   return liveChanged;
 }
 
+// SEO is written only after reading what the video really says. Gets the full transcript:
+// already saved full text -> own YouTube captions -> PC Engine (subtitles / Whisper) -> Gemini watches the video.
+// Returns '' when nothing could be read (then no title/description/tags are written).
+window.__seoTr = window.__seoTr || {};
+async function ensureSeoTranscript(v, { onStatus = () => {}, force = false, noPc = false, noGemini = false } = {}) {
+  if (!v || !v.id) return '';
+  const ok = (t) => String(t || '').trim().length >= 300;
+  if (!force && window.__seoTr[v.id]) { v.transcript = window.__seoTr[v.id]; return v.transcript; }
+  const saved = typeof realTranscript === 'function' ? realTranscript(v) : '';
+  // the cloud copy is cut to 1,200 characters: only a longer saved text counts as the full transcript
+  if (!force && saved.length > 1200) { window.__seoTr[v.id] = saved; return saved; }
+  let tr = '', src = '';
+  const real = !/^(custom|studio_batch)/.test(v.id);
+  if (real && state.oauth?.accessToken && typeof fetchOwnTimedTranscript === 'function') {
+    onStatus('📄 Reading YouTube captions…');
+    try { tr = await fetchOwnTimedTranscript(v); src = 'YouTube captions'; } catch (e) { tr = ''; }
+  }
+  if (!ok(tr) && real && !noPc && typeof fetchLinkTranscriptViaPc === 'function') {
+    onStatus('📄 Getting transcript from PC Engine…');
+    try { tr = await fetchLinkTranscriptViaPc(`https://www.youtube.com/watch?v=${v.id}`); src = 'PC Engine'; } catch (e) { tr = ''; }
+  }
+  if (!ok(tr) && real && !noGemini && typeof window.SSIRO_geminiVideoJson === 'function') {
+    onStatus('📄 Gemini is watching the video…');
+    try {
+      const w = await window.SSIRO_geminiVideoJson(`https://www.youtube.com/watch?v=${v.id}`, 'Watch the whole video and return STRICT JSON: {"summaryHindi":"10-14 Hindi sentences in order: the main question, who speaks, every claim and counter-claim with who made it, the texts, inscriptions, places, names and evidence shown","quotes":["5-8 short exact spoken lines with [mm:ss]"]}. Only what is really in the video.');
+      if (w?.summaryHindi) { tr = `${w.summaryHindi}\n${(w.quotes || []).join('\n')}`; src = 'Gemini (watched the video)'; }
+    } catch (e) { tr = ''; }
+  }
+  if (!ok(tr) && saved) { tr = saved; src = 'saved part'; }
+  if (!ok(tr) && String(tr || '').trim().length < 150) return '';
+  v.transcript = String(tr).slice(0, 60000);
+  v.transcriptSource = src;
+  window.__seoTr[v.id] = v.transcript;
+  return v.transcript;
+}
+
 async function openFixReviewModal(videoId) {
   const v = state.videos.find(x => x.id === videoId);
   if (!v) return;
@@ -1162,6 +1198,7 @@ async function openFixReviewModal(videoId) {
   let pendingThumbDataUrl = null;
   let thumbCtx = null;   // what the final thumbnail says, for the title
   let draftRun = 0;      // a newer draft always wins over a slower, older one
+  let forceTr = false;   // 🔄 asks for the transcript again
 
   const isOAuthLive = Boolean(state.oauth.connected && state.oauth.accessToken);
   const hasAiKeys = getActiveProviders().length > 0;
@@ -1195,6 +1232,22 @@ async function openFixReviewModal(videoId) {
         <span id="revAiStatusText" class="text-[11px] font-semibold text-ink">${needGenerate ? (hasAiKeys ? '⏳ Generating drafts…' : '⚠️ No AI key — edit manually') : stageLeft === 'thumb' ? '✅ SEO done — attach the thumbnail' : '✨ Review changes below'}</span>
         <button type="button" id="revRegenFixBtn" class="px-2.5 py-1 rounded-lg bg-ink text-white text-[10px] font-bold shrink-0">✨ AI Generate Fix</button>
       </div>
+
+      <div id="revTrNeed" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold text-amber-900 min-w-0">📄 Transcript needed</span>
+          <div class="flex gap-1.5 shrink-0">
+            <button type="button" id="revTrGetBtn" title="Get transcript again" aria-label="Get transcript again" class="w-8 h-8 rounded-lg bg-white border border-amber-300 text-sm">🔄</button>
+            <button type="button" id="revTrPasteBtn" title="Paste transcript" aria-label="Paste transcript" class="w-8 h-8 rounded-lg bg-white border border-amber-300 text-sm">📋</button>
+          </div>
+        </div>
+        <div id="revTrPasteBox" class="hidden space-y-1.5">
+          <textarea id="revTrPasteIn" rows="4" placeholder="Paste the video transcript…" class="w-full p-2 rounded-lg bg-white border border-warmborder text-xs"></textarea>
+          <div class="flex justify-end"><button type="button" id="revTrUseBtn" class="px-3 py-1.5 rounded-lg bg-ink text-white text-[11px] font-bold">✅ Use</button></div>
+        </div>
+        ${typeof helpToggle === 'function' ? helpToggle('rev_tr', '<ul><li>बिना ट्रांसक्रिप्ट AI कुछ नहीं लिखेगा</li><li>🔄 YouTube कैप्शन, PC Engine या Gemini से फिर लाता है</li><li>📋 खुद ट्रांसक्रिप्ट पेस्ट करें</li></ul>', 'क्यों?') : ''}
+      </div>
+      <div id="revTrSrc" class="hidden text-[10px] font-semibold text-emerald-700 px-1"></div>
 
       <!-- THUMBNAIL (optional: never blocks the SEO push) -->
       <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
@@ -1243,7 +1296,7 @@ async function openFixReviewModal(videoId) {
           <label class="text-[11px] font-bold text-ink">4. New Tags &amp; Live Tag Ranking</label>
           <span id="revTagsStats" class="text-[10px] font-bold text-muted"></span>
         </div>
-        <input id="revNewTagsIn" type="text" value="${escapeHtml((v.optimizedTags || v.tags || []).join(', '))}" placeholder="Comma-separated YouTube search tags..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
+        <input id="revNewTagsIn" type="text" value="${escapeHtml((v.optimizedTags?.length ? v.optimizedTags : (v.tags || [])).join(', '))}" placeholder="Comma-separated YouTube search tags..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs focus:outline-none focus:border-ink" />
         <div id="revRankedTagsGrid" class="flex flex-wrap gap-1.5 mt-2 p-2 rounded-xl bg-[#F7F6F2] border border-warmborder max-h-28 overflow-y-auto"></div>
       </div>
 
@@ -1354,6 +1407,18 @@ async function openFixReviewModal(videoId) {
       if (stTxt) stTxt.textContent = '⚠️ No AI key — add one in AI Pool or edit manually';
       return;
     }
+    // 1. read the video first: no transcript, no SEO
+    const trNeed = document.getElementById('revTrNeed'), trSrc = document.getElementById('revTrSrc');
+    const tr = await ensureSeoTranscript(v, { force: forceTr, onStatus: (t) => { if (stTxt && run === draftRun) stTxt.textContent = t; } });
+    forceTr = false;
+    if (run !== draftRun || !document.getElementById('revNewTitleIn')) return;
+    if (!tr) {
+      trNeed?.classList.remove('hidden'); trSrc?.classList.add('hidden');
+      if (stTxt) stTxt.textContent = '⚠️ No transcript — nothing written. Tap 🔄 or 📋';
+      return;
+    }
+    trNeed?.classList.add('hidden');
+    if (trSrc) { trSrc.textContent = `📄 Transcript read (${v.transcriptSource || 'saved'}, ${Math.round(tr.length / 100) / 10}k chars)`; trSrc.classList.remove('hidden'); }
     const curT = document.getElementById('revNewTitleIn')?.value || v.title || '';
     const curD = document.getElementById('revNewDescIn')?.value || v.description || '';
     const curTg = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -1368,7 +1433,7 @@ async function openFixReviewModal(videoId) {
     // No AI answer: fill a real rule-based fix so nothing goes out unchanged, and say why AI failed
     const useLocal = (why) => {
       const loc = localSeoFallback(v, curT, curD, tgNow, { needTitle, needDesc, needTags });
-      setVal('revNewTitleIn', loc.title); setVal('revNewDescIn', loc.description); setVal('revNewTagsIn', loc.tags?.join(', '));
+      setVal('revNewTitleIn', loc.title); setVal('revNewDescIn', loc.description); setVal('revNewTagsIn', loc.tags?.join(', ') || (!curTg.length ? tgNow.join(', ') : ''));
       const got = [loc.title && 'Title', loc.description && 'Description', loc.tags && 'Tags'].filter(Boolean);
       if (stTxt) stTxt.textContent = `⚠️ AI नहीं चला${why ? ` (${why})` : ''} — ${got.length ? `नियमों से सुधारा: ${got.join(', ')}। जाँच कर Push करें` : 'खुद बदलें या थोड़ी देर बाद ✨ दबाएँ'}`;
       refreshReviewBadges();
@@ -1395,9 +1460,10 @@ async function openFixReviewModal(videoId) {
       if (!r.title && !r.description && !r.tags?.length) throw new Error('empty');
       // AI sent the old title back (or a weaker one): use the rule-based title instead
       if (needTitle && (!r.title || r.title.trim() === curT.trim())) { const lt = localSeoFallback(v, curT, curD, tgNow, { needTitle: true, needDesc: false, needTags: false }).title; if (lt) r.title = lt; }
+      if (needTags && !r.tags?.length) { const lg = localSeoFallback(v, r.title || curT, r.description || curD, tgNow, { needTitle: false, needDesc: false, needTags: true }).tags; if (lg?.length) r.tags = lg; }
       setVal('revNewTitleIn', r.title);
       setVal('revNewDescIn', r.description);
-      setVal('revNewTagsIn', r.tags?.join(', '));
+      setVal('revNewTagsIn', r.tags?.join(', ') || (!curTg.length ? tgNow.join(', ') : ''));
       setVal('revCommentIn', r.comment);
       if (r.hashtags?.length) v.optimizedHashtags = r.hashtags;
       if (stTxt) stTxt.textContent = thumbCtx ? (titleThumbRepeats(r.title || curT, thumbCtx.text) ? '⚠️ Title repeats the thumbnail — edit or regenerate' : '✅ SEO matched to your thumbnail — review, then Push') : `✅ Draft ready (${res.providerUsed}) — review, then Confirm`;
@@ -1407,6 +1473,20 @@ async function openFixReviewModal(videoId) {
     }
   };
 
+  document.getElementById('revTrGetBtn')?.addEventListener('click', () => {
+    forceTr = true;
+    withButtonLoading(document.getElementById('revTrGetBtn'), '…', runAiDraftInModal);
+  });
+  document.getElementById('revTrPasteBtn')?.addEventListener('click', () => {
+    document.getElementById('revTrPasteBox')?.classList.toggle('hidden');
+    document.getElementById('revTrPasteIn')?.focus();
+  });
+  document.getElementById('revTrUseBtn')?.addEventListener('click', () => {
+    const t = String(document.getElementById('revTrPasteIn')?.value || '').trim();
+    if (t.length < 300) { showToast('Transcript is too short — paste the full text', 'info'); return; }
+    v.transcript = t.slice(0, 60000); v.transcriptSource = 'pasted'; window.__seoTr[v.id] = v.transcript;
+    withButtonLoading(document.getElementById('revTrUseBtn'), 'Writing…', runAiDraftInModal);
+  });
   document.getElementById('revRegenFixBtn')?.addEventListener('click', () => {
     const b = document.getElementById('revRegenFixBtn');
     withButtonLoading(b, 'Generating...', runAiDraftInModal);
