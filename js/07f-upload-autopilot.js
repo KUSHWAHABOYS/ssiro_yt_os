@@ -25,6 +25,8 @@ function uapCh(chId) {
   if (!c.longPerWeek) c.longPerWeek = 3;
   if (!c.shortsPerDay) c.shortsPerDay = 1;
   if (c.fixPerDay == null) c.fixPerDay = 5;
+  if (c.fixAuto == null) c.fixAuto = true; // daily fix goes live by itself (title/description/tags only, never the thumbnail)
+  if (!c.fixStats || typeof c.fixStats !== 'object') c.fixStats = {}; // IST day -> {fixed, ok, noTr, err}
   if (!c.fixItems || typeof c.fixItems !== 'object') c.fixItems = {};
   if (!c.checked || typeof c.checked !== 'object') c.checked = {}; // videoId -> last deep check (any result)
   if (!c.fixedMarks || typeof c.fixedMarks !== 'object') c.fixedMarks = {}; // videoId -> {at, parts, n}: fixed, left alone until it drops again
@@ -279,7 +281,7 @@ TITLE + THUMBNAIL are one unit: ${seen ? `the thumbnail is FINAL and already say
 HASHTAGS: exactly 3, relevant, most important first (YouTube shows the first 3 above the title).
 Return STRICT JSON only:
 {"kind":"debate|lecture|explainer|short|clip|other","topic":"one line","claim":"main claim and who made it","counter":"counter-claim and who made it, or empty","titles":["best title","alternative","alternative"],"description":"...","tags":["12-18 search phrases, Hindi and English, 1-4 words each, no #"],"hashtags":["3 hashtags"],"thumb_text":"2-3 punchy Hindi words for the thumbnail, different from the title's words","thumb_scene":"English: what the thumbnail image should show — concrete subjects, objects, places, the clash","pinned_comment":"one Hindi question to start discussion"}`;
-  const usr = `Channel's best titles (their style):\n${uapStyleTitles(chId) || '-'}\n\nCurrent title: ${it.title || '-'}\nCurrent description: ${String(it.description || '').slice(0, fix ? 2500 : 600) || '-'}${fix ? `\nCurrent tags: ${(it.tags || []).join(', ') || '-'}\nThis is an already PUBLIC video that is under-performing: improve its search packaging, keep its real topic, keep any sources.` : ''}\nLength: ${secToTs(it.durationSec || 0)}\n\nTRANSCRIPT:\n${uapFitTranscript(it.transcript || '', short ? 8000 : 30000)}`;
+  const usr = `Channel's best titles (their style):\n${uapStyleTitles(chId) || '-'}\n\nCurrent title: ${it.title || '-'}\nCurrent description: ${String(it.description || '').slice(0, fix ? 2500 : 600) || '-'}${fix ? `\nCurrent tags: ${(it.tags || []).join(', ') || '-'}\nThis is an already PUBLIC video: check the current title, description and tags against the TRANSCRIPT below. Keep its real topic and any sources. Keep the current tags that fit what the video says and people search; replace the rest. If the current title promises something the video does not cover or misses its main topic, it must change.` : ''}\nLength: ${secToTs(it.durationSec || 0)}\n\nTRANSCRIPT:\n${uapFitTranscript(it.transcript || '', short ? 8000 : 30000)}`;
   const sysAll = fix ? `${sys}
 THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
 "diagnosis":{"why":"Hindi, max 20 words: the most likely reason it gets few views, judged from the transcript and its packaging","creator":[{"area":"hook|length|topic|title|thumbnail|audio|pacing|structure|cta|visuals|other","note":"Hindi, max 14 words: what the creator did in this video that holds it back"}]}
@@ -297,7 +299,7 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
     const rv = await runMasterAI({
       taskType: 'reasoning', json: true, maxTokens: 500, temperature: 0.2,
       systemPrompt: 'You review YouTube titles for a Hindi history channel. Pick the one a real viewer would click most WITHOUT it being false or misleading versus the facts. If the best one overclaims, fix it lightly. Return STRICT JSON: {"best":0,"fixed":"","thumb":"","why":""}. "thumb" = when the thumbnail text repeats the words of the best title, a new 2-3 word Hindi thumbnail text that says what the title does not, using only the facts; else "". "best" = index of the best title. "fixed" = the corrected best title written out in full (same language and style, max 70 characters), or "" when no fix is needed. "why" = reason in Hindi, max 12 words.',
-      userPrompt: `Facts: ${p.topic || ''} | Claim: ${p.claim || ''} | Counter: ${p.counter || ''}\nTitles:\n${titles.map((t, i) => `${i}. ${t}`).join('\n')}\nThumbnail text: ${seen ? `${seen.text || '-'} (FINAL, cannot change: prefer the title that does not repeat it, leave "thumb" empty)` : p.thumb_text || '-'}${fix && cur0 ? `\nCURRENT live title (pick "best": -1 if it is already as good — changing a title too often hurts): ${cur0}` : ''}`
+      userPrompt: `Facts: ${p.topic || ''} | Claim: ${p.claim || ''} | Counter: ${p.counter || ''}\nTitles:\n${titles.map((t, i) => `${i}. ${t}`).join('\n')}\nThumbnail text: ${seen ? `${seen.text || '-'} (FINAL, cannot change: prefer the title that does not repeat it, leave "thumb" empty)` : p.thumb_text || '-'}${fix && cur0 ? `\nCURRENT live title (pick "best": -1 only if it is already as good AND true to the facts above — changing a title too often hurts): ${cur0}` : ''}`
     });
     const q = aiOk(rv) ? uapParseJson(rv.text) : null;
     if (fix && q && q.best === -1) keepTitle = true;
@@ -644,7 +646,7 @@ function uapAfterFix(chId, it, before) {
     v.title = it.title; v.description = it.description; v.tags = [...(it.tags || [])];
     v.optimizedTitle = v.title; v.optimizedDescription = v.description; v.optimizedTags = [...v.tags];
     if (typeof recordVideoFixInHistory === 'function' && !(list !== state.videos && lists[0]?.some(x => x.id === it.id))) {
-      try { recordVideoFixInHistory(v, 'SEO', snap, { liveVerified: true, seoFixed: true, thumbFixed: it.thumbCheck?.verdict === 'good' }); v.applied = true; v.status = 'healthy'; v.lastEditedAt = new Date().toISOString(); } catch (e) {}
+      try { recordVideoFixInHistory(v, 'SEO', snap, { liveVerified: true, seoFixed: true, trOk: Boolean(it.trSnippet), thumbFixed: it.thumbCheck?.verdict === 'good' }); v.applied = true; v.status = 'healthy'; v.lastEditedAt = new Date().toISOString(); } catch (e) {}
     }
   });
 }
@@ -745,13 +747,20 @@ function uapFixCandidates(chId) {
   const rank = (v) => weak.has(v.id) ? ({ dead: 0, slowing: 1 }[v.health?.code] ?? 2) : (chk[v.id] ? 4 : 3);
   const fm = c.fixedMarks || {};
   const droppedAgain = (v) => fm[v.id] && Date.now() - fm[v.id].at > 45 * 86400000 && (v.health?.code === 'dead' || v.health?.code === 'slowing');
-  return list.filter(v => !c.items[v.id] && !c.fixItems[v.id] && !recent.has(v.id)
+  // fixed before the transcript rule (v208), also inside the 14-day tracking: one more check against the transcript
+  const tr2 = c.trRecheck || {};
+  const preRule = (v) => !tr2[v.id] && v.health?.code !== 'new' && Boolean(fm[v.id] || state.fixHistory?.[v.id]?.seoFixed) && !state.fixHistory?.[v.id]?.trOk;
+  const noTr = c.noTrAt || {};
+  const triedToday = (v) => noTr[v.id] && Date.now() - noTr[v.id] < 86400000;
+  const pre = list.filter(v => !c.items[v.id] && !c.fixItems[v.id] && !triedToday(v) && preRule(v));
+  const preIds = new Set(pre.map(v => v.id));
+  return [...pre.sort((a, b) => (rank(a) - rank(b)) || (vpd(a) - vpd(b))), ...list.filter(v => !preIds.has(v.id) && !c.items[v.id] && !c.fixItems[v.id] && !recent.has(v.id) && !triedToday(v)
       && (!fm[v.id] || droppedAgain(v))
-      && !(ok[v.id] && Date.now() - ok[v.id] < 60 * 86400000)
-      && !(chk[v.id] && Date.now() - chk[v.id] < UAP_RECHECK_DAYS * 86400000 && !droppedAgain(v))
+      && !(ok[v.id] && Date.now() - ok[v.id] < 60 * 86400000 && (tr2[v.id] || !weak.has(v.id)))
+      && !(chk[v.id] && Date.now() - chk[v.id] < UAP_RECHECK_DAYS * 86400000 && !droppedAgain(v) && (tr2[v.id] || !weak.has(v.id)))
       && v.health?.code !== 'growing' && v.health?.code !== 'new'
       && !(typeof getVideoFixLock === 'function' && getVideoFixLock(v).locked))
-    .sort((a, b) => (rank(a) - rank(b)) || ((chk[a.id] || 0) - (chk[b.id] || 0)) || (vpd(a) - vpd(b)));
+    .sort((a, b) => (rank(a) - rank(b)) || ((chk[a.id] || 0) - (chk[b.id] || 0)) || (vpd(a) - vpd(b)))];
 }
 // Watch summary for the whole channel
 function uapWatchStats(chId) {
@@ -936,30 +945,30 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
       try { it.thumbCheck = await uapCheckThumb(it); it.st.thumb = it.thumbCheck?.designed ? 'set' : (it.thumbCheck && !it.thumbCheck.unchecked ? 'pending' : ''); } catch (e) {}
     } else it.st.thumb = 'na';
     const thumbOk = it.kind === 'short' || !it.thumbCheck || it.thumbCheck.unchecked || it.thumbCheck.verdict === 'good';
-    if (!gaps.length && !plan.audit) {
-      it.fixState = 'ok'; it.fixedAt = Date.now();
-      if (!c.okMarks) c.okMarks = {};
-      c.okMarks[it.id] = Date.now();
-      uapRemember(chId, it);
-      job?.done(thumbOk ? { hi: 'हर तरफ़ से ठीक है, कोई बदलाव नहीं', en: 'Fine on every angle, no change' } : { hi: 'टेक्स्ट ठीक है; थंबनेल की कमियाँ सूची में', en: 'Text is fine; thumbnail notes listed' });
-      return thumbOk ? 'ok' : 'thumb';
-    }
-    const fullAi = plan.title || plan.tags || plan.desc === 'full' || plan.audit;
-    // 2. only now spend quota on the transcript and AI, and only if a part really needs writing
-    if (needAi) {
-      job?.step({ hi: 'AI वीडियो की बातें (ट्रांसक्रिप्ट) पढ़ रहा है', en: 'AI is reading the transcript' }, 35, 50);
-      let tr = '';
-      try { if (uapCanSpend(260, auto)) tr = await uapTranscript(chId, it, { auto }); } catch (e) { if (e.code === 'nologin') throw e; }
-      if (!tr) throw new Error('Transcript needed — no captions found, nothing written');
-      it.trSnippet = String(tr || '').slice(0, 8000);
-      it.transcript = tr;
-    }
-    job?.step({ hi: `सिर्फ़ कमज़ोर हिस्सा ठीक हो रहा है: ${gaps.join(', ')}`, en: `Fixing only the weak parts: ${gaps.join(', ')}` }, 50, 85);
+    // 2. read the video first (always): no transcript, nothing is written
+    job?.step({ hi: 'AI वीडियो की बातें (ट्रांसक्रिप्ट) पढ़ रहा है', en: 'AI is reading the transcript' }, 35, 50);
+    let trA = '';
+    try { if (uapCanSpend(260, auto)) trA = await uapTranscript(chId, it, { auto }); } catch (e) { if (e.code === 'nologin') throw e; }
+    if (!trA) throw Object.assign(new Error('Transcript needed — no captions found, nothing written'), { code: 'notr' });
+    it.trSnippet = String(trA).slice(0, 8000);
+    it.transcript = trA;
+    if (!c.trRecheck) c.trRecheck = {};
+    c.trRecheck[it.id] = Date.now();
+    // the description must talk about what the video says
+    const trKw = typeof seoTranscriptKeywords === 'function' ? seoTranscriptKeywords(trA, 10) : [];
+    const hookLow = String(it.description || '').slice(0, 320).toLowerCase();
+    if (plan.desc !== 'full' && trKw.length >= 4 && trKw.filter(k => hookLow.includes(k)).length < 2) { plan.desc = 'full'; if (!gaps.includes('Description')) gaps.push('Description'); }
+    const fullAi = true; // the AI checks title, description and tags against the transcript on every video
+    job?.step({ hi: 'AI ट्रांसक्रिप्ट से टाइटल, डिस्क्रिप्शन और टैग जाँच रहा है', en: 'AI is checking title, description and tags against the transcript' }, 50, 85);
     if (fullAi) {
       await uapWriteSeo(chId, it, { fix: true });
       if (it.draft) {
-        if (!plan.title) { it.draft.title = it.title.slice(0, 100); it.draft.keepTitle = true; }
-        if (!plan.tags) it.draft.tags = [...(it.tags || [])];
+        // title: a new one only if the rules call it weak or the AI judged the current one off the video
+        if (!plan.title && it.draft.keepTitle) { it.draft.title = it.title.slice(0, 100); }
+        else if (String(it.draft.title || '').trim() !== String(it.title || '').trim() && !gaps.includes('Title')) gaps.push('Title');
+        // tags: the AI kept the current tags that fit the transcript and replaced the rest; never left empty
+        if (!it.draft.tags?.length) it.draft.tags = [...(it.tags || [])];
+        else if (it.draft.tags.join(',').toLowerCase() !== (it.tags || []).join(',').toLowerCase() && !gaps.includes('Tags')) gaps.push('Tags');
         if (plan.desc !== 'full') {
           const fromAi = {};
           if (plan.parts.includes('chapters')) { const m = String(it.draft.body || '').match(/(?:⏱️?\s*)?Chapters:[\s\S]*?(?=\n\s*\n|$)/i); if (m) fromAi.chapters = m[0]; }
@@ -996,7 +1005,7 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
       }
     }
     it.fixState = 'review';
-    if (auto && uapKitOk(chId)) {
+    if (auto) {
       job?.step({ hi: 'AI YouTube पॉलिसी जाँच रहा है, फिर YouTube पर लगा रहा है', en: 'AI is running the policy check, then updating YouTube' }, 85, 98);
       await uapApplyMeta(chId, it, { auto: true, allowPublic: true });
       job?.done({ hi: 'YouTube पर अपडेट हुआ', en: 'Updated on YouTube' });
@@ -1004,7 +1013,11 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
     }
     job?.done({ hi: 'तैयार — आपकी हाँ का इंतज़ार', en: 'Ready — waiting for your OK' });
     return 'draft';
-  } catch (e) { if (e.code === 'quota' || e.code === 'nologin') delete c.checked[v.id]; job?.fail(String(e.message || e).slice(0, 90)); throw e; }
+  } catch (e) {
+    if (e.code === 'quota' || e.code === 'nologin') delete c.checked[v.id];
+    if (e.code === 'notr') { delete c.checked[v.id]; if (!c.noTrAt) c.noTrAt = {}; c.noTrAt[v.id] = Date.now(); } // look again tomorrow
+    job?.fail(String(e.message || e).slice(0, 90)); throw e;
+  }
 }
 // The day's plan: fixes spread over 10 AM–9:30 PM IST in slots 1–3 hours apart, 1–2 videos per slot,
 // so the channel never sees a burst of edits.
@@ -1035,7 +1048,16 @@ async function uapFixStep(chId, { manual = false } = {}) {
   Object.values(c.fixItems).forEach(it => { if (!['review', 'approved'].includes(it.fixState) && Date.now() - (it.fixedAt || it.addedAt || 0) > 3 * 86400000) delete c.fixItems[it.id]; });
   if (c.okMarks) Object.keys(c.okMarks).forEach(k => { if (Date.now() - c.okMarks[k] > 60 * 86400000) delete c.okMarks[k]; });
   Object.keys(c.checked).forEach(k => { if (Date.now() - c.checked[k] > 2 * UAP_RECHECK_DAYS * 86400000) delete c.checked[k]; });
-  const auto = c.mode === 'auto' && !manual;
+  const auto = c.fixAuto !== false && !manual;
+  if (!manual) c.fixLastRun = Date.now();
+  if (!c.fixStats[day]) c.fixStats[day] = { fixed: 0, ok: 0, noTr: 0, err: 0 };
+  Object.keys(c.fixStats).sort().slice(0, -14).forEach(k => delete c.fixStats[k]);
+  const stat = c.fixStats[day];
+  // drafts made before v208 were not checked against the transcript: drop them, they are redone with the transcript
+  if (!c.trRule208) {
+    c.trRule208 = Date.now();
+    Object.values(c.fixItems).forEach(it => { if (it.fixState === 'review' && !it.trSnippet) { delete c.fixItems[it.id]; delete c.checked[it.id]; } });
+  }
   const writesLeft = () => c.fixPerDay - (c.fixDay.n || 0);
   let slot = null, budget = 5;
   if (!manual) {
@@ -1058,8 +1080,10 @@ async function uapFixStep(chId, { manual = false } = {}) {
     if (done >= budget || audited >= 8 || (auto && writesLeft() <= 0)) break;
     audited++;
     uapMsg(chId, `जाँच: ${String(v.title || '').slice(0, 40)}…`);
-    try { const r = await uapFixOne(chId, v, { auto }); if (r === 'ok' || r === 'thumb') { okN++; continue; } done++; } catch (e) {
+    try { const r = await uapFixOne(chId, v, { auto }); if (r === 'ok' || r === 'thumb') { okN++; stat.ok++; continue; } if (r === 'fixed') stat.fixed++; done++; } catch (e) {
       const it = c.fixItems[v.id]; if (it) { it.err = e.message; if (it.fixState === 'run') it.fixState = it.draft ? 'review' : 'failed'; }
+      if (e.code === 'notr') { stat.noTr++; continue; } // no captions yet: try the next video, this one is checked again later
+      stat.err++;
       if (e.code === 'quota' || e.code === 'nologin') break;
       done++;
     }
@@ -1288,17 +1312,33 @@ function uapFixSection(chId) {
       <button data-uap-act="fix-now" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-ink text-white ${UAP_UI.busy[chId] ? 'opacity-60 pointer-events-none' : ''}">Check now</button>
     </div>
     <div class="text-xs font-bold ${fixedToday.length ? 'text-emerald-700' : 'text-ink'}">${fixedToday.length ? `✅ ${fixedToday.length} fixed today` : 'No video fixed today'}${review.length ? ` · <span class="text-crimson">${review.length} waiting for you</span>` : ''}${running.length ? ` · ${running.length} running` : ''}</div>
-    <div class="text-[10px] text-muted">${c.fixPerDay || 0}/day · ${c.mode === 'auto' ? 'Automatic' : 'Asks first'} · ${cands} in queue</div>
+    <div class="text-[10px] text-muted">${c.fixPerDay || 0}/day · ${c.fixAuto !== false ? 'Auto apply' : 'Asks first'} · ${cands} in queue · Last run ${c.fixLastRun ? hm(c.fixLastRun) + (isToday(c.fixLastRun) ? '' : ' (' + new Date(c.fixLastRun).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) + ')') : '—'}</div>
+    ${!c.fixPerDay ? '<div class="text-[11px] font-bold text-crimson">⚠ Daily Fix is off (0/day)</div>' : ''}
+    ${uapFixLogHtml(c)}
     ${uapWatchStrip(chId)}
-    ${helpToggle('uap_fix', '<ul class="fa-bullets"><li>चैनल के सभी वीडियो पर नज़र, चाहे 1000 हों या 10,000</li><li>सबसे कमज़ोर वीडियो पहले, फिर बाकी सब बारी-बारी</li><li>ट्रांसक्रिप्ट पढ़कर बताता है कि वीडियो क्यों नहीं चल रहा</li><li>सिर्फ़ जो हिस्सा कमज़ोर या छूटा है, वही ठीक होता है</li><li>अच्छा टाइटल और अच्छे टैग नहीं बदलते</li><li>हर डिस्क्रिप्शन में चैनल के 3-5 Related Videos</li><li>सोशल लिंक तभी, जब इस चैनल के लिए सेव हों</li><li>ठीक हुआ वीडियो दोबारा तभी, जब फिर कमज़ोर हो</li><li>Growing और नए वीडियो को छेड़ा नहीं जाता</li><li>हर बदलाव से पहले YouTube पॉलिसी जाँच</li><li>एक वीडियो 45 दिन में एक बार, बदलाव 1-3 घंटे के फ़ासले पर</li></ul>', 'How does it work?')}
+    ${helpToggle('uap_fix', '<ul class="fa-bullets"><li>चैनल के सभी वीडियो पर नज़र, चाहे 1000 हों या 10,000</li><li>सबसे कमज़ोर वीडियो पहले, फिर बाकी सब बारी-बारी</li><li>ट्रांसक्रिप्ट पढ़कर बताता है कि वीडियो क्यों नहीं चल रहा</li><li>पहले पूरा ट्रांसक्रिप्ट, फिर टाइटल, डिस्क्रिप्शन, टैग</li><li>ट्रांसक्रिप्ट नहीं मिला तो कुछ नहीं लिखता, अगले दिन फिर</li><li>थंबनेल नहीं छेड़ता</li><li>Auto apply चालू: रोज़ 4-5 वीडियो सीधे YouTube पर</li><li>पुराने फिक्स (14 दिन वाले भी) एक बार ट्रांसक्रिप्ट से दोबारा जाँचे जाते हैं</li><li>ऐप खुला रहना ज़रूरी, PC पर खुला रखना सबसे अच्छा</li><li>हर डिस्क्रिप्शन में चैनल के 3-5 Related Videos</li><li>सोशल लिंक तभी, जब इस चैनल के लिए सेव हों</li><li>ठीक हुआ वीडियो दोबारा तभी, जब फिर कमज़ोर हो</li><li>Growing और नए वीडियो को छेड़ा नहीं जाता</li><li>हर बदलाव से पहले YouTube पॉलिसी जाँच</li><li>एक वीडियो 45 दिन में एक बार, बदलाव 1-3 घंटे के फ़ासले पर</li></ul>', 'How does it work?')}
     <div class="text-[10px] font-bold text-ink">Today's plan</div>
     ${slotsHtml}
     ${okToday.length ? `<div class="text-[10px] text-emerald-700">✓ ${okToday.length} checked today, already good — not touched</div>` : ''}
     ${approved.length ? `<div class="text-[10px] text-ink">🕒 ${approved.length} approved, in queue</div>` : ''}
     ${review.length > 1 ? `<button data-uap-act="fix-apply-all" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white">Apply all ${review.length} to YouTube</button>` : ''}
     <div class="space-y-2">${[...running, ...review, ...approved, ...Object.values(c.fixItems).filter(it => it.fixState === 'done' && isToday(it.fixedAt || 0))].map(it => uapFixCard(chId, it)).join('')}</div>
-    <label class="flex items-center gap-1.5 text-[11px]">Videos per day <input type="number" min="0" max="10" data-uap-set="fixPerDay" value="${c.fixPerDay || 0}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"> <span class="text-muted">(0 = off)</span></label>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+      <label class="flex items-center gap-1.5 text-[11px]">Videos per day <input type="number" min="0" max="10" data-uap-set="fixPerDay" value="${c.fixPerDay || 0}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"> <span class="text-muted">(0 = off)</span></label>
+      <label class="flex items-center gap-1.5 text-[11px]"><input type="checkbox" data-uap-set="fixAuto" ${c.fixAuto !== false ? 'checked' : ''}> Auto apply</label>
+    </div>
   </div>`;
+}
+// last 7 days of the daily fix, one short line per day
+function uapFixLogHtml(c) {
+  const days = Object.keys(c.fixStats || {}).sort().reverse().slice(0, 7);
+  if (!days.length) return '';
+  const lbl = (d) => new Date(d + 'T12:00:00+05:30').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
+  const row = (d) => { const x = c.fixStats[d] || {}; const p = [];
+    p.push(`<b class="${x.fixed ? 'text-emerald-700' : 'text-ink'}">${x.fixed || 0} fixed</b>`);
+    if (x.ok) p.push(`${x.ok} already good`); if (x.noTr) p.push(`${x.noTr} no transcript`); if (x.err) p.push(`<span class="text-crimson">${x.err} error</span>`);
+    return `<div class="flex gap-2 text-[10px]"><span class="w-12 shrink-0 text-muted">${lbl(d)}</span><span class="min-w-0">${p.join(' · ')}</span></div>`; };
+  return `<details class="fa-box"><summary class="text-[11px] font-bold text-ink cursor-pointer">📒 Daily log</summary><div class="mt-1.5 space-y-0.5">${days.map(row).join('')}</div></details>`;
 }
 function uapWatchStrip(chId) {
   const w = uapWatchStats(chId);
@@ -1567,6 +1607,7 @@ if (!window.__uapBound) {
       else if (k === 'longPerWeek') c.longPerWeek = Math.max(1, Math.min(7, parseInt(s.value) || 3));
       else if (k === 'shortsPerDay') c.shortsPerDay = Math.max(0, Math.min(3, parseInt(s.value) || 0));
       else if (k === 'fixPerDay') c.fixPerDay = Math.max(0, Math.min(10, parseInt(s.value) || 0));
+      else if (k === 'fixAuto') c.fixAuto = s.checked;
       else if (k === 'paused') c.paused = s.checked;
       saveState(); renderAll(); return;
     }

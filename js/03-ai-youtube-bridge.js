@@ -525,7 +525,7 @@ ${video.description}
 
 Current Tags: ${(video.tags || []).join(', ')}
 ${peers.length ? `Top niche videos on this topic (place my video next to them: reuse the search phrases they share that my video truly covers; never copy titles or use their channel names):\n${peers.map(p => `- "${p.title}" (${p.channel || ''})${p.tags?.length ? ` tags: ${p.tags.slice(0, 8).join(', ')}` : ''}`).join('\n')}\n` : ''}Transcript Excerpt:
-${trText.length > 8000 ? trText.slice(0, 8000) + '\n…' : trText}
+${trText.length > 20000 ? trText.slice(0, 20000) + '\n…' : trText}
 
 WRITING RULES (100% HUMANIZED, ZERO AI VIBES):
 • Write natural, crisp conversational Hindi/Hinglish like an experienced documentary creator speaking directly to thoughtful viewers.
@@ -933,6 +933,12 @@ function infoToggle(html, label = 'कैसे इस्तेमाल कर�
 }
 
 function launchPaidBridge(target, video = getSelectedVideo(), purpose = 'Full Diagnosis & SEO Fix') {
+  // SEO from ChatGPT/Gemini also needs the full transcript: read it first, then he taps again (the browser only opens a tab on a tap)
+  if (/SEO/i.test(purpose) && video?.id && !/^(custom|studio_)/.test(video.id) && !window.__seoTr?.[video.id]) {
+    showToast('📄 Reading the video transcript first…', 'info');
+    ensureSeoTranscript(video, { onStatus: (t) => showToast(t, 'info') }).then(tr => showToast(tr ? '✅ Transcript ready — tap the button again' : '📄 Transcript needed — no captions found. Open Review Fix and tap 📋 to paste it', tr ? 'success' : 'error'));
+    return;
+  }
   const prompt = buildBridgePrompt(video, purpose);
   sendToChromeBridgeExtension(target, prompt, []);
   copyText(prompt, `Full video context copied! Paste into ${target === 'gemini' ? 'Gemini' : 'ChatGPT'}`);
@@ -1126,7 +1132,7 @@ async function applyFixToYouTubeLocked(v, { opts, beforeSnap, safeTitle, safeDes
   if (liveChanged) {
     // Every live change is tracked for 14 days — SEO-only and thumbnail-only too.
     const fixLabel = seoUpdatedNow && thumbUpdatedNow ? 'SEO + Thumbnail' : seoUpdatedNow ? 'SEO' : 'Thumbnail';
-    recordVideoFixInHistory(v, fixLabel, beforeSnap, { liveVerified: true, seoFixed: seoUpdatedNow, thumbFixed: thumbUpdatedNow || v.thumbAudit?.verdict === 'strong' });
+    recordVideoFixInHistory(v, fixLabel, beforeSnap, { liveVerified: true, seoFixed: seoUpdatedNow, trOk: Boolean(window.__seoTr?.[v.id]), thumbFixed: thumbUpdatedNow || v.thumbAudit?.verdict === 'strong' });
     if (!thumbPassed && v.thumbAudit?.verdict === 'weak' && state.fixHistory?.[v.id] && !state.fixHistory[v.id].thumbFixed) state.fixHistory[v.id].thumbPending = true;
     v.applied = true;
     v.status = 'healthy';

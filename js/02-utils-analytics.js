@@ -266,6 +266,7 @@ function recordVideoFixInHistory(v, fixType = 'SEO Fix', beforeSnap = null, opts
     fixType: existing ? (existing.fixType.includes(fixType) ? existing.fixType : `${existing.fixType} + ${fixType}`) : fixType,
     liveVerified: opts.liveVerified === true || existing?.liveVerified === true,
     seoFixed: seoOk,
+    trOk: opts.seoFixed ? Boolean(opts.trOk) : Boolean(existing?.trOk), // SEO written after reading the transcript (v208 rule)
     thumbFixed: thumbOk,
     allFixed: seoOk && thumbOk,
     cycleStartAt: existing?.cycleStartAt || nowIso,
@@ -738,6 +739,9 @@ function getAutoFixQueueVideos(videos = state.videos) {
     if (/^(vid_|studio_|custom)/.test(String(v.id || ''))) return false;
     const lock = getVideoFixLock(v);
     if (lock.locked) return false;
+    // Daily Fix read the transcript and found title/description/tags already good: not "fix ready" unless the thumbnail is weak
+    const upc = state.uploadPilot?.channels;
+    if (upc && v.thumbAudit?.verdict !== 'weak' && Object.values(upc).some(c => c?.okMarks?.[v.id] && c?.trRecheck?.[v.id] && Date.now() - c.okMarks[v.id] < 60 * 86400000)) return false;
     const h = v.health;
     if (lock.refix) return !(h && (h.code === 'growing'));
     if (h) {

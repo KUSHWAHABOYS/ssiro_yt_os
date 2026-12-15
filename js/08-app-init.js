@@ -177,10 +177,12 @@ function bindViewEvents() {
 
   const dashRegen = document.getElementById('dashRegenSeoBtn');
   if (dashRegen) dashRegen.addEventListener('click', () => withButtonLoading(dashRegen, 'Running...', async () => {
+    const trX = typeof ensureSeoTranscript === 'function' ? await ensureSeoTranscript(v, { onStatus: (t) => showToast(t, 'info') }) : '';
+    if (!trX) { showToast('📄 Transcript needed — no captions found. Open Review Fix and tap 📋 to paste it', 'error'); return; }
     const res = await runMasterAI({
       taskType: 'seo', maxTokens: 120,
       systemPrompt: `Return ONE YouTube title only (no quotes, no explanation) in Hindi (Devanagari, English/Hinglish search words where natural) for a history/archaeology channel: 45-70 characters, main search keyword within the first 40 characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.`,
-      userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nCurrent title: ${v.title}\nDescription: ${String(v.description || '').slice(0, 500)}`,
+      userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nCurrent title: ${v.title}\nDescription: ${String(v.description || '').slice(0, 500)}\n\nVideo transcript (the title must say what the video really says):\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(trX, 6000) : trX.slice(0, 6000)}`,
       demoFallbackFn: () => ''
     });
     if (!aiOk(res)) { showToast('AI unavailable', 'error'); return; }
@@ -750,12 +752,14 @@ function bindViewEvents() {
 
   const genAbBtn = document.getElementById('genAbTitlesBtn');
   if (genAbBtn) genAbBtn.addEventListener('click', () => withButtonLoading(genAbBtn, 'Generating...', async () => {
+    const trX = typeof ensureSeoTranscript === 'function' ? await ensureSeoTranscript(v, { onStatus: (t) => showToast(t, 'info') }) : '';
+    if (!trX) { showToast('📄 Transcript needed — no captions found. Open Review Fix and tap 📋 to paste it', 'error'); return; }
     const res = await runMasterAI({
       taskType: 'seo',
       json: true, maxTokens: 500,
       systemPrompt: `Write 3 YouTube title options in Hindi (Devanagari, with English/Hinglish search words where natural) for a history/archaeology channel. Each 45-70 characters, main search keyword within the first 40 characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.
 Return STRICT JSON array: [{"angle":"Curiosity","title":"..."},{"angle":"Evidence","title":"..."},{"angle":"Question","title":"..."}]`,
-      userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nOriginal title: ${v.title}\nDescription: ${(v.description || '').slice(0, 600)}`,
+      userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nOriginal title: ${v.title}\nDescription: ${(v.description || '').slice(0, 600)}\n\nVideo transcript (every title must say what the video really says):\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(trX, 6000) : trX.slice(0, 6000)}`,
       demoFallbackFn: () => ''
     });
     if (!aiOk(res)) { showToast('AI unavailable', 'error'); return; }
