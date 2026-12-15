@@ -2151,7 +2151,7 @@ function renderHeaderAndPoolStatus() {
   if (logoBox) {
     const safeLogo = sanitizeImageUrl(state.customLogo);
     if (safeLogo) {
-      logoBox.innerHTML = `<img src="${escapeHtml(safeLogo)}" alt="SSIRO Logo" class="w-full h-full object-cover" />`;
+      logoBox.innerHTML = `<img src="${escapeHtml(safeLogo)}" alt="SSIRO Logo" class="w-full h-full object-contain" />`;
     } else {
       logoBox.innerHTML = `<img src="./icons/icon-192.png?v=190" alt="SSIRO YT" class="w-full h-full object-contain" />`;
     }

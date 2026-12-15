@@ -17,13 +17,49 @@
       const b = (localStorage.getItem(LEGACY_CID_KEY) || '').trim();
       if (okCid(b)) { localStorage.setItem(PUB_CID_KEY, b); return b; }
     } catch (e) {}
+    const c = cookieCid(); // backup copy: survives a cleared localStorage
+    if (okCid(c)) { try { localStorage.setItem(PUB_CID_KEY, c); } catch (e) {} return c; }
     return '';
   };
+  // Three copies of the public Client ID (localStorage + cookie + its own IndexedDB, which no app wipe touches),
+  // so a logout, a dropped session or a partly cleared browser never asks for it again.
+  const CID_DB = 'ssiro_cfg_store';
+  function cookieCid() {
+    try { const m = document.cookie.match(/(?:^|;\s*)ssiro_cid=([^;]+)/); return m ? decodeURIComponent(m[1]).trim() : ''; } catch (e) { return ''; }
+  }
+  function cidDb(mode, fn) {
+    return new Promise((res) => {
+      try {
+        const rq = indexedDB.open(CID_DB, 1);
+        rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+        rq.onsuccess = () => { try { const tx = rq.result.transaction('kv', mode); const r = fn(tx.objectStore('kv')); tx.oncomplete = () => res(r && 'result' in r ? r.result : true); tx.onerror = () => res(''); } catch (e) { res(''); } };
+        rq.onerror = () => res('');
+      } catch (e) { res(''); }
+    });
+  }
   window.ssiroRememberCid = (cid) => {
     const v = String(cid || '').trim();
     if (!okCid(v)) return;
     try { if (localStorage.getItem(PUB_CID_KEY) !== v) localStorage.setItem(PUB_CID_KEY, v); } catch (e) {}
+    try {
+      if (cookieCid() !== v) {
+        const dir = location.pathname.replace(/[^/]*$/, '') || '/';
+        document.cookie = `ssiro_cid=${encodeURIComponent(v)};max-age=315360000;path=${dir};SameSite=Lax${location.protocol === 'https:' ? ';Secure' : ''}`;
+      }
+    } catch (e) {}
+    cidDb('readwrite', (st) => st.put(v, 'cid'));
   };
+  // On start: if the fast copies were cleared, bring the Client ID back from IndexedDB and hide the Client ID box.
+  (function restoreCid() {
+    const have = window.ssiroPubCid();
+    if (have) { window.ssiroRememberCid(have); return; }
+    cidDb('readonly', (st) => st.get('cid')).then((v) => {
+      if (!okCid(v)) return;
+      window.ssiroRememberCid(v);
+      try { if (typeof state !== 'undefined' && state?.oauth && !state.oauth.clientId) state.oauth.clientId = v; } catch (e) {}
+      const once = document.getElementById('gateOnce'); if (once) once.hidden = true;
+    });
+  })();
   const enc = new TextEncoder();
 
   // Inject CSS rule immediately so the app shell never flashes before login check
@@ -49,9 +85,9 @@
       font-family: inherit; color: #F4F4F5; }
     #ssiroAuthGate * { box-sizing: border-box; }
     .sg-card { width: 100%; max-width: 380px; margin: auto; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 28px 22px 22px; }
-    .sg-logo { position: relative; width: 150px; border-radius: 30px; overflow: hidden; background: #FFFFFF;
+    .sg-logo { position: relative; width: clamp(96px, 26vw, 124px); aspect-ratio: 1 / 1; flex: none; border-radius: 28px; overflow: hidden; background: #FFFFFF;
       box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 18px 50px rgba(230,57,70,.35), 0 0 80px rgba(230,57,70,.18); animation: sgIn .6s ease both; }
-    .sg-logo img { width: 100%; height: auto; display: block; }
+    .sg-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
     .sg-name { margin: 2px 0 0; font-size: 28px; line-height: 1.1; font-weight: 800; letter-spacing: .02em; text-align: center;
       background: linear-gradient(90deg, #FFFFFF, #FCA5A5); -webkit-background-clip: text; background-clip: text; color: transparent; animation: sgIn .6s .08s ease both; }
     .sg-google { width: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px 18px; border-radius: 16px; border: 0; cursor: pointer;
@@ -189,8 +225,8 @@
     const q = (v) => String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     gate.innerHTML = `
       <div class="sg-card">
-        <div class="sg-logo"><img src="./icons/logo-full.png?v=190" alt="SSIRO YT SEO" width="484" height="696" /></div>
-        <h1 class="sg-name" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">SSIRO YT OS</h1>
+        <div class="sg-logo"><img src="./icons/icon-512.png?v=190" alt="SSIRO YT OS" width="512" height="512" /></div>
+        <h1 class="sg-name">SSIRO YT OS</h1>
 
         <button id="gateGoogleSignInBtn" type="button" class="sg-google">
           <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
