@@ -341,7 +341,7 @@ async function runMasterAI(o = {}) {
   }
   // Background jobs (24x7 runner) have a daily AI budget so free tokens last; your own clicks are never limited
   const R247 = window.SSIRO_24x7;
-  if (R247 && R247.inBackground() && !o.manual) {
+  if (R247 && R247.inBackground() && !o.manual && !(navigator.userActivation && navigator.userActivation.isActive)) { // a click of his own is never a background job
     if (!R247.aiAllowed()) return { text: '', providerUsed: 'Demo Mode (daily background AI limit reached)' };
     R247.countAi();
   }
@@ -1271,7 +1271,8 @@ async function openFixReviewModal(videoId) {
     const tagsArr = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
     const aud = auditSeoMetadata(tVal, dVal, tagsArr);
     const tb = document.getElementById('revTitleBadge');
-    if (tb) tb.textContent = `${aud.titleVerdict} ${aud.titleScore}/100`;
+    const sameT = tVal.trim() === String(v.title || '').trim();
+    if (tb) { tb.textContent = sameT ? `⚪ Unchanged · ${aud.titleScore}/100${aud.titleIssues[0] ? ' · ' + aud.titleIssues[0] : ''}` : `${aud.titleVerdict} ${aud.titleScore}/100`; tb.classList.toggle('text-amber-700', sameT); }
     const db = document.getElementById('revDescBadge');
     if (db) db.textContent = aud.descPassed ? `Passed ✓ (${aud.descScore}/100)` : `${aud.descScore}/100 · ${aud.descMissing.length} missing`;
     const ts = document.getElementById('revTagsStats');
@@ -1356,28 +1357,44 @@ async function openFixReviewModal(videoId) {
     const curT = document.getElementById('revNewTitleIn')?.value || v.title || '';
     const curD = document.getElementById('revNewDescIn')?.value || v.description || '';
     const curTg = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
-    const { needTitle, needDesc, needTags, allGood, systemPrompt, userPrompt, chaptersOk, durSec } = buildProSeoPrompts(v, curT, curD, curTg.length ? curTg : (v.tags || []), false, thumbCtx);
+    const tgNow = curTg.length ? curTg : (v.tags || []);
+    const { needTitle, needDesc, needTags, allGood, systemPrompt, userPrompt, chaptersOk, durSec } = buildProSeoPrompts(v, curT, curD, tgNow, false, thumbCtx);
     if (allGood) {
       if (stTxt) stTxt.textContent = '✅ All Good — Title, Description & Tags are already strong';
       refreshReviewBadges();
       return;
     }
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
+    // No AI answer: fill a real rule-based fix so nothing goes out unchanged, and say why AI failed
+    const useLocal = (why) => {
+      const loc = localSeoFallback(v, curT, curD, tgNow, { needTitle, needDesc, needTags });
+      setVal('revNewTitleIn', loc.title); setVal('revNewDescIn', loc.description); setVal('revNewTagsIn', loc.tags?.join(', '));
+      const got = [loc.title && 'Title', loc.description && 'Description', loc.tags && 'Tags'].filter(Boolean);
+      if (stTxt) stTxt.textContent = `⚠️ AI नहीं चला${why ? ` (${why})` : ''} — ${got.length ? `नियमों से सुधारा: ${got.join(', ')}। जाँच कर Push करें` : 'खुद बदलें या थोड़ी देर बाद ✨ दबाएँ'}`;
+      refreshReviewBadges();
+    };
+    const failWhy = (res) => {
+      const m = String(res?.text || '').match(/•\s*([^\n]+)/);
+      const raw = m ? m[1] : String(res?.providerUsed || '');
+      return /429|quota|rate|limit/i.test(raw) ? 'free limit पूरी, ' + raw.split(':')[0].slice(0, 24)
+        : /too slow|timeout|abort/i.test(raw) ? 'जवाब बहुत धीमा' : /401|403|key|invalid/i.test(raw) ? 'key में दिक्कत: ' + raw.split(':')[0].slice(0, 24)
+        : raw.replace(/^API Error\s*/i, '').slice(0, 60);
+    };
     if (stTxt) stTxt.textContent = `⏳ Fixing weak fields (${[needTitle && 'Title', needDesc && 'Description', needTags && 'Tags'].filter(Boolean).join(', ')})…`;
-    const res = await runMasterAI({
-      taskType: 'seo',
-      systemPrompt,
-      userPrompt,
-      maxTokens: needDesc ? 2000 : 700,
-      demoFallbackFn: () => '{}'
-    });
+    let res = await runMasterAI({ taskType: 'seo', manual: true, systemPrompt, userPrompt, maxTokens: needDesc ? 2000 : 700, demoFallbackFn: () => '{}' });
     if (run !== draftRun) return;
-    if (!aiOk(res)) {
-      if (stTxt) stTxt.textContent = '⚠️ AI अभी व्यस्त था — "✨ AI Generate Fix" फिर दबाएँ, या खुद बदलें';
-      return;
+    if (!aiOk(res)) { // second try: a smaller request fits free-tier limits (Groq/GitHub) and slow models
+      if (stTxt) stTxt.textContent = '⏳ AI व्यस्त — छोटे सवाल से दोबारा कोशिश…';
+      const small = buildProSeoPrompts(v, curT, curD, tgNow, false, thumbCtx, needDesc ? 2000 : 800);
+      res = await runMasterAI({ taskType: 'seo', manual: true, fresh: true, systemPrompt: small.systemPrompt, userPrompt: small.userPrompt, maxTokens: needDesc ? 1300 : 500, demoFallbackFn: () => '{}' });
+      if (run !== draftRun) return;
     }
+    if (!aiOk(res)) { useLocal(failWhy(res)); return; }
     try {
       const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags, origDesc: v.description || curD, chaptersOk, durSec });
-      const setVal = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
+      if (!r.title && !r.description && !r.tags?.length) throw new Error('empty');
+      // AI sent the old title back (or a weaker one): use the rule-based title instead
+      if (needTitle && (!r.title || r.title.trim() === curT.trim())) { const lt = localSeoFallback(v, curT, curD, tgNow, { needTitle: true, needDesc: false, needTags: false }).title; if (lt) r.title = lt; }
       setVal('revNewTitleIn', r.title);
       setVal('revNewDescIn', r.description);
       setVal('revNewTagsIn', r.tags?.join(', '));
@@ -1386,7 +1403,7 @@ async function openFixReviewModal(videoId) {
       if (stTxt) stTxt.textContent = thumbCtx ? (titleThumbRepeats(r.title || curT, thumbCtx.text) ? '⚠️ Title repeats the thumbnail — edit or regenerate' : '✅ SEO matched to your thumbnail — review, then Push') : `✅ Draft ready (${res.providerUsed}) — review, then Confirm`;
       refreshReviewBadges();
     } catch (e) {
-      if (stTxt) stTxt.textContent = `⚠️ Incomplete AI reply (${res.providerUsed}) — regenerate`;
+      useLocal('अधूरा जवाब');
     }
   };
 

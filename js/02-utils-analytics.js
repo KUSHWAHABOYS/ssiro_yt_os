@@ -894,6 +894,7 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
   if (!hasHook) titleIssues.push('Add a number, name or question');
   if (repeats) titleIssues.push('Words repeat');
   if (frontKwHits < 1 && d.length > 30) titleIssues.push('Put keyword first');
+  if (titleIssues.length && titleScore >= 80) titleScore = 79; // a title with a known problem is never 'Strong'
   const titleVerdict = titleScore >= 80 ? '🟢 Strong' : titleScore >= 56 ? '🟡 Average' : '🔴 Weak';
 
   // Genuine Description Score (0-100) — full professional format audit
@@ -1368,7 +1369,7 @@ function topChannelTitles(excludeId, n = 6) {
   return (state.videos || []).filter(x => x.id !== excludeId && x.title)
     .sort((a, b) => (Number(b.views) || 0) - (Number(a.views) || 0)).slice(0, n).map(x => `- ${x.title}`).join('\n');
 }
-function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false, thumb = null) {
+function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false, thumb = null, trMax = 0) {
   const curAud = auditSeoMetadata(curTitle, curDesc, curTags);
   const needTitle = curAud.titleScore < 80 || Boolean(thumb);
   const needDesc = !curAud.descPassed;
@@ -1472,7 +1473,7 @@ Duration: ${v.duration || '-'}
 ${needDesc ? `Current description:\n${String(curDesc || '').slice(0, 3500)}\n${oldChapters.length >= 3 ? `\nExisting chapters:\n${oldChapters.join('\n')}\n` : ''}\nRelated Channel Videos (select 3-4 most relevant for "🎥 Watch More Videos:"):\n${relatedVideosContext}\n` : `Description summary: ${String(curDesc || '').slice(0, 400)} (STRONG — skip)`}
 ${needTags ? `Current tags: ${curTags.join(', ') || '-'}` : ''}
 ${peers.length ? `Top niche videos on this topic:\n${peers.map(p => `- "${p.title}" (${p.channel || 'channel'}, ${p.views || 0} views)${p.tags?.length ? ` tags: ${p.tags.slice(0, 8).join(', ')}` : ''}`).join('\n')}` : ''}
-${(needDesc || needTitle) && tr ? `Transcript:\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(tr, needDesc ? 6000 : 1500) : tr.slice(0, needDesc ? 6000 : 1500)}` : ''}`.trim();
+${(needDesc || needTitle) && tr ? `Transcript:\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(tr, trMax || (needDesc ? 6000 : 1500)) : tr.slice(0, trMax || (needDesc ? 6000 : 1500))}` : ''}`.trim();
 
   return { curAud, needTitle, needDesc, needTags, allGood: false, systemPrompt, userPrompt, chaptersOk, durSec };
 }
@@ -1496,6 +1497,105 @@ function normalizeSeoAiReply(parsed, { needTitle = true, needDesc = true, needTa
   }
   if (needTags && Array.isArray(p.tags) && p.tags.length) {
     out.tags = trimTagsForYouTube(p.tags.map(t => String(t).replace(/^#/, '').trim()).filter(Boolean), 450, 15);
+  }
+  return out;
+}
+
+// When every AI fails: a real rule-based fix (keyword first, short hook title, missing description parts, better tags).
+// Each part is used only if it scores better than what is there now.
+const SEO_LOCAL_STOP = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'ne', 'ka', 'ki', 'ke', 'ko', 'hai', 'hain', 'aur', 'mein', 'kyo', 'kyon', 'kya', 'bola', 'video', 'full', 'part', 'new', 'live']);
+function seoLocalKeywords(title = '', desc = '', tags = []) {
+  const hs = (String(desc).match(/#[\wऀ-ॿ]+/g) || []).map(h => h.slice(1).toLowerCase());
+  const romanT = (String(title).match(/[A-Za-z]{4,}/g) || []).map(w => w.toLowerCase());
+  const out = [];
+  [...hs, ...romanT, ...tags.flatMap(t => String(t).toLowerCase().split(/\s+/))].forEach(w => {
+    if (w.length >= 4 && w.length <= 18 && !SEO_LOCAL_STOP.has(w) && !out.includes(w)) out.push(w);
+  });
+  return out.slice(0, 12);
+}
+function seoLocalName(title = '') { // a person's name written in Roman letters, e.g. "Bhante Sumit Ratan"
+  const m = String(title).match(/\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3})\b/g) || [];
+  const stop = /^(Ne|Kyo|Kyon|Bola|Jhuth|Kya|Hai|Ka|Ki|Ke|Baudh|Bauddh|Ji|Vs)$/;
+  for (const c of m) { const w = c.split(/\s+/); while (w.length && stop.test(w[w.length - 1])) w.pop(); if (w.length >= 2) return w.join(' '); }
+  return '';
+}
+function seoLocalTitle(t = '', d = '') {
+  const segs = String(t).split(/\s*[|।]\s*/).map(x => x.trim()).filter(Boolean);
+  if (!segs.length) return '';
+  let main = segs[0].replace(/[?!.]+$/, '').trim();
+  if (/^(क्या|क्यों|कैसे|कौन|किसने)/.test(main) || /\b(kya|kyo|kyon|kaise)\b/i.test(main)) main += '?';
+  const name = seoLocalName(segs.slice(1).join(' ')) || seoLocalName(segs[0]);
+  let cand = name && !main.includes(name) ? `${main} | ${name}` : main;
+  if (cand.length > 70) { const w = cand.split(/\s+/); while (w.length > 3 && w.join(' ').length > 70) w.pop(); cand = w.join(' '); }
+  return cand.trim();
+}
+function seoLocalTopics(t = '', d = '') { // topic words (sanskrit, pali…) without names, brand or filler
+  const name = seoLocalName(t), nameW = new Set(name.toLowerCase().split(/\s+/)), nm = name.toLowerCase().replace(/\s+/g, '');
+  const generic = /^(facts?|history|story|stories|news|shorts|video|viral|trending|hindi)$|samiksha|kbt|channel|story$/;
+  const ok = (k) => !nameW.has(k) && !generic.test(k) && !(nm && k.includes(nm));
+  const fromHash = seoLocalKeywords('', d, []).filter(ok);
+  return fromHash.length >= 2 ? fromHash : seoLocalKeywords(t, d, []).filter(ok);
+}
+function seoLocalTags(t = '', d = '', oldTags = []) {
+  const name = seoLocalName(t);
+  const topics = seoLocalTopics(t, d);
+  const romanPhrase = (String(t).split(/\s*[|।]\s*/)[0].match(/[A-Za-z]+(?:\s+[A-Za-z]+)+/) || [''])[0].toLowerCase();
+  const main = String(t).split(/\s*[|।]\s*/)[0].replace(/[?!.]+$/, '').trim();
+  const cand = [];
+  const add = (x) => { x = String(x || '').replace(/\s+/g, ' ').trim(); if (x.length >= 3 && x.length <= 40 && !cand.some(c => c.toLowerCase() === x.toLowerCase())) cand.push(x); };
+  if (name) add(name);
+  if (romanPhrase) { add(romanPhrase); if (topics[0] && !romanPhrase.includes(topics[0])) add(`${topics[0]} ${romanPhrase}`); }
+  if (main.length <= 40) add(main);
+  if (name) topics.slice(0, 2).forEach(k => add(`${name} ${k}`));
+  topics.slice(0, 5).forEach(k => add(`${k} history`));
+  for (let i = 0; i + 1 < Math.min(topics.length, 5); i++) add(`${topics[i]} ${topics[i + 1]}`);
+  oldTags.forEach(add);
+  const ranked = rankSeoTags(cand, t, d).filter(x => x.score >= 50).map(x => x.tag);
+  return trimTagsForYouTube(ranked.length >= 5 ? ranked : cand, 450, 15);
+}
+function seoLocalDescription(v, t = '', d = '', missing = [], origTitle = '') {
+  const tail = /(\n\s*#[^\s#]+(\s+#[^\s#]+)*\s*)+$/;
+  const hashLine = (String(d).trim().match(tail) || [''])[0].trim();
+  let body = String(d || '').replace(/\r\n/g, '\n').replace(tail, '').trim();
+  const main = String(t).split(/\s*[|।]\s*/)[0].replace(/[?!.]+$/, '').trim();
+  const name = seoLocalName(t);
+  const kws = seoLocalTopics(t, d).slice(0, 5);
+  // the old description often just repeats the title: drop that line, the hook says it better
+  const first = body.split('\n')[0].trim();
+  let needHook = missing.includes('Hook');
+  if (first && first.replace(/\s+/g, ' ') === String(origTitle || t).replace(/\s+/g, ' ').trim()) { body = body.split('\n').slice(1).join('\n').trim(); needHook = true; }
+  const parts = [];
+  if (needHook) {
+    parts.push(`${main}${/[?]$/.test(main) || /^(क्या|क्यों|कैसे)/.test(main) ? '?' : ''} इस वीडियो में ${name ? name + ' के दावे' : 'इस सवाल'} पर पूरी चर्चा है।\n${kws.length ? kws.slice(0, 4).join(', ') + ' — ' : ''}पूरा वीडियो देखें और अपनी राय कमेंट में लिखें।`.replace(/\?\?/g, '?'));
+  }
+  if (missing.includes('Detail')) {
+    const tr = typeof realTranscript === 'function' ? String(realTranscript(v) || '') : '';
+    const sents = tr.replace(/\[?\d{1,2}:\d{2}(:\d{2})?\]?/g, ' ').split(/(?<=[।?!.])\s+/).map(x => x.trim()).filter(x => x.length >= 25 && !/^(नमस्ते|नमस्कार|दोस्तों|hello|hi |welcome)/i.test(x)).slice(0, 4);
+    if (sents.length) parts.push(`इस वीडियो में:\n${sents.map(x => '• ' + x.slice(0, 140)).join('\n')}`);
+    else if (kws.length) parts.push(`इस वीडियो के मुख्य विषय: ${kws.join(', ')}।`);
+  }
+  let out = [parts.join('\n\n'), body].filter(Boolean).join('\n\n').trim();
+  if (typeof mergeChannelKitIntoDescription === 'function') out = mergeChannelKitIntoDescription(out, d) || out; // links + disclaimer, once
+  const hsAll = hashLine ? hashLine.split(/\s+/) : [];
+  let tags3 = [...hsAll.filter(h => kws.includes(h.slice(1).toLowerCase())), ...hsAll].filter((h, i, a) => a.indexOf(h) === i).slice(0, 3);
+  if (tags3.length < 3) kws.forEach(k => { const h = '#' + k.replace(/\s+/g, ''); if (tags3.length < 3 && !tags3.some(x => x.toLowerCase() === h)) tags3.push(h); });
+  if (tags3.length && !/(^|\n)(#[^\s#]+\s*)+$/.test(out.trim())) out = `${out.trim()}\n\n${tags3.join(' ')}`;
+  return out.trim();
+}
+function localSeoFallback(v, curT = '', curD = '', curTags = [], { needTitle = true, needDesc = true, needTags = true } = {}) {
+  const before = auditSeoMetadata(curT, curD, curTags);
+  const out = {};
+  if (needTitle || before.titleIssues.length) {
+    const nt = seoLocalTitle(curT, curD);
+    if (nt && nt !== curT.trim() && auditSeoMetadata(nt, curD, curTags).titleScore > before.titleScore) out.title = nt;
+  }
+  if (needDesc) {
+    const nd = seoLocalDescription(v, out.title || curT, curD, before.descMissing, curT);
+    if (nd && nd !== curD.trim() && auditSeoMetadata(out.title || curT, nd, curTags).descScore > before.descScore) out.description = nd;
+  }
+  if (needTags) {
+    const ng = seoLocalTags(out.title || curT, out.description || curD, curTags);
+    if (ng.length && auditSeoMetadata(curT, curD, ng).tagsScore > before.tagsScore) out.tags = ng;
   }
   return out;
 }
