@@ -496,6 +496,23 @@ function getVideoFixLock(v) {
   return { locked: false, refix: true, st, reason: st.verdictLabel };
 }
 
+// Which half of a fix is still open while the video is being tracked: 'thumb' (SEO done, thumbnail not), 'seo' (the reverse), '' (nothing).
+function fixStageLeft(v) {
+  const rec = state.fixHistory?.[v?.id];
+  if (!rec || rec.liveVerified !== true || !getVideoFixStatus(v, rec).inCooldown) return '';
+  if (rec.seoFixed && !rec.thumbFixed) return 'thumb';
+  if (rec.thumbFixed && !rec.seoFixed) return 'seo';
+  return '';
+}
+// Videos whose second half he still has to do (shown on Home so they are not forgotten)
+function fixPendingVideos(videos = state.videos) {
+  return (videos || []).filter(v => {
+    const left = fixStageLeft(v);
+    if (left === 'seo') return true;
+    return left === 'thumb' && v.type !== 'Short' && (v.thumbAudit?.verdict === 'weak' || Boolean(state.fixHistory[v.id].thumbPending));
+  });
+}
+
 function hydrateVideosWithFixHistory(videos = []) {
   const hist = state.fixHistory || {};
   const out = (videos || []).map(v => {
@@ -774,6 +791,77 @@ function evaluateVideoActionWindow(v, avgViews = 2000) {
   return { code: 'revival', badge: `♻️ Revival · ${Math.round(ageDays)}d old`, tone: 'crimson', shouldEdit: true, reason: `Stalled with weak SEO. A better title and tags can bring it back.` };
 }
 
+// ---------- Title, thumbnail and chapter checks shared by SEO Surgeon, Fix and Upload Autopilot ----------
+const SEO_STOP_WORDS = new Set('the and for with this that from in of to is are a an ka ki ke hai aur mein का की के को में से पर और या है हैं था थी थे कि जो तो ने एक यह ये वह इस उस भी ही नहीं क्या क्यों कैसे कब कौन पूरा पूरी'.split(' '));
+const SEO_CLICHE_RE = /(रहस्य|असली सच|पूरा सच|बड़ा सच|सच्चाई|चौंकाने|सनसनी|होश उड़|secret|truth|shocking)/i;
+function seoWords(t) {
+  return String(t || '').toLowerCase().split(/[^a-z0-9\u0900-\u0963\u0966-\u097f]+/).filter(w => w.length >= 2 && !SEO_STOP_WORDS.has(w));
+}
+// Words used again after their second use, or several words used twice ("रहस्य रहस्य सच सच"). One natural repeat is free.
+function seoExtraRepeats(title) {
+  const n = {};
+  String(title || '').toLowerCase().split(/[^a-z0-9\u0900-\u0963\u0966-\u097f]+/).filter(w => w.length >= 2 && !/^(the|of|in|to|and|का|की|के|को|में|से|पर|और|या|है|हैं|था|थी|थे|ने|कि|जो|तो)$/.test(w)).forEach(w => { n[w] = (n[w] || 0) + 1; });
+  return Math.max(0, Object.values(n).reduce((s, x) => s + x - 1, 0) - 1);
+}
+// Meaningful words the thumbnail repeats from the title. The two should share the work, not say the same thing.
+function titleThumbOverlap(title, thumbText) {
+  const t = new Set(seoWords(title));
+  return [...new Set(seoWords(thumbText))].filter(w => t.has(w));
+}
+const titleThumbRepeats = (title, thumbText) => {
+  const all = new Set(seoWords(thumbText)).size;
+  const hit = titleThumbOverlap(title, thumbText).length;
+  return all > 0 && (hit >= 2 || hit === all);
+};
+const CHAPTER_LINE_RE = /^\s*(\d{1,2}:)?\d{1,2}:\d{2}\s+\S/;
+// YouTube's own rule: first 00:00, at least 3, ascending, each at least 10 seconds
+function chaptersValid(text, dur = 0) {
+  const ts = String(text || '').split('\n').filter(l => CHAPTER_LINE_RE.test(l)).map(l => l.trim().split(/\s+/)[0].split(':').map(Number).reduce((a, b) => a * 60 + b, 0));
+  return ts.length >= 3 && ts[0] === 0 && ts.every((t, i) => i === 0 || t - ts[i - 1] >= 10) && (!dur || dur - ts[ts.length - 1] >= 10);
+}
+// Keeps a valid chapter block; drops one that YouTube would ignore or that has no real timestamps behind it
+function cleanSeoChapters(text, { dur = 0, allow = true } = {}) {
+  if (allow && chaptersValid(text, dur)) return text;
+  return String(text || '').split('\n').filter(l => !CHAPTER_LINE_RE.test(l) && !/^\s*(⏱️?|⏱)?\s*chapters?:?\s*$/i.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+const durTextToSec = (d) => String(d || '').split(':').map(Number).reduce((a, b) => a * 60 + (b || 0), 0) || 0;
+// Reads a finished thumbnail once, so the title can be written to go with it
+const SSIRO_THUMB_MEM = {}; // the image he uploaded this session (YouTube's copy updates late)
+async function readThumbForSeo(src) {
+  try {
+    const img = await resolveThumbForVision(src, 'Final thumbnail');
+    if (!img.pixelReadable) return null;
+    const res = await runMasterAI({
+      taskType: 'vision', json: true, maxTokens: 250, temperature: 0.1, images: [img],
+      systemPrompt: 'Return STRICT JSON only. Report only what is visible in the image.',
+      userPrompt: 'This is the final thumbnail of a Hindi YouTube video. Return {"text":"every word of the headline exactly as written, empty if none","shows":"one short English line: who or what is shown and the emotion"}',
+      demoFallbackFn: () => '{}'
+    });
+    if (!aiOk(res)) return null;
+    const p = extractJsonFromAI(res.text) || {};
+    const out = { text: String(p.text || '').trim().slice(0, 120), shows: String(p.shows || '').trim().slice(0, 200) };
+    return out.text || out.shows ? out : null;
+  } catch (e) { return null; }
+}
+// Hook rules used wherever the app writes an opening line
+const HOOK_GUIDE = 'HOOK SHAPES (pick the one the material really supports): a concrete number or date + its consequence; a common belief, then the evidence against it; the proof shown first, explained after; the exact question a viewer would search; two named options, one winner; a claim that sounds impossible, proved within 20 seconds. One idea only, confirm what the title promises, never start with a greeting or an introduction of the host, never invent a number or source.';
+
+// Where viewers leave, from the real retention curve, with the words spoken there when a timed transcript exists
+function retentionLeaks(v) {
+  const c = Array.isArray(v?.retentionCurve) ? v.retentionCurve : [];
+  const dur = Number(v?.durationSec) || durTextToSec(v?.duration);
+  if (!v?.retentionCurveReal || c.length < 6 || dur < 60) return null;
+  const at = (i) => Math.round(i / (c.length - 1) * dur);
+  let k = -1, drop = 0;
+  for (let i = 2; i < c.length; i++) { const d = c[i - 1] - c[i]; if (d > drop) { drop = d; k = i; } }
+  const cues = [...String(v.transcript || '').matchAll(/\[((?:\d{1,2}:)?\d{1,2}:\d{2})\]\s*([^\n\[]+)/g)].map(m => ({ s: durTextToSec(m[1]), t: m[2].trim() }));
+  const said = (a, b) => cues.filter(x => x.s >= a && x.s < b).map(x => x.t).join(' ').slice(0, 140);
+  return {
+    open: { to: at(1), lost: Math.max(0, Math.round(c[0] - c[1])) },
+    cliff: k > 0 && drop >= 2 ? { from: at(k - 1), to: at(k), lost: Math.round(drop), said: said(at(k - 1), at(k)) } : null
+  };
+}
+
 function auditSeoMetadata(title = '', desc = '', tags = []) {
   const t = String(title || '').trim();
   const d = String(desc || '').trim();
@@ -785,29 +873,33 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
   const firstHalfLow = t.slice(0, 38).toLowerCase();
   const descLow = d.toLowerCase();
   const frontKwHits = tWords.filter(w => !stopW.has(w.toLowerCase()) && firstHalfLow.includes(w.toLowerCase()) && descLow.includes(w.toLowerCase())).length;
-  const hasHook = /(\?|!|\||:|सच|क्यों|कैसे|प्रमाण|रहस्य|proof|truth|secret|history|vs|202\d)/i.test(t);
+  const hasHook = /(\?|\||:|\d|[०-९]|क्यों|कैसे|प्रमाण|बनाम|proof|\bvs\b)/i.test(t);
+  const cliche = SEO_CLICHE_RE.test(t);
+  const repeats = seoExtraRepeats(t);
   const sweetLen = t.length >= 45 && t.length <= 74;
   const okLen = t.length >= 30 && t.length <= 92;
   const upperLetters = (t.match(/[A-Z]/g) || []).length;
   const capsOk = upperLetters <= Math.max(8, t.length * 0.42);
   let titleScore = 0;
   titleScore += sweetLen ? 25 : (okLen ? 15 : 5);
-  titleScore += hasHook ? 20 : 4;
+  titleScore += hasHook ? 20 : cliche ? 8 : /!/.test(t) ? 12 : 4;
   titleScore += (tWords.length >= 5 && tWords.length <= 12) ? 20 : (tWords.length >= 3 ? 10 : 4);
   titleScore += frontKwHits >= 2 ? 20 : (frontKwHits === 1 ? 12 : 4);
   titleScore += (capsOk && t.length > 0) ? 15 : 4;
+  titleScore -= Math.min(30, repeats * 10);
   titleScore = Math.min(98, Math.max(8, titleScore));
 
   const titleIssues = [];
   if (!sweetLen) titleIssues.push(t.length < 45 ? 'Too short (45–74 chars)' : 'Too long (keep under 74)');
-  if (!hasHook) titleIssues.push('Add a hook or number');
+  if (!hasHook) titleIssues.push('Add a number, name or question');
+  if (repeats) titleIssues.push('Words repeat');
   if (frontKwHits < 1 && d.length > 30) titleIssues.push('Put keyword first');
   const titleVerdict = titleScore >= 80 ? '🟢 Strong' : titleScore >= 56 ? '🟡 Average' : '🔴 Weak';
 
   // Genuine Description Score (0-100) — full professional format audit
   const firstLine = d.split(/\r?\n/).slice(0, 2).join(' ').toLowerCase();
   const kwMatchesInDesc = tWords.filter(w => w.length >= 3 && !stopW.has(w.toLowerCase()) && firstLine.includes(w.toLowerCase())).length;
-  const chapMatches = (d.match(/\b\d{1,2}:\d{2}\b/g) || []).length;
+  const chapOk = chaptersValid(d);
   const hashCount = (d.match(/#[\w\u0900-\u097F]+/g) || []).length;
   const hasSources = /(source|sources|reference|references|citation|book|inscription|स्रोत|संदर्भ|ग्रंथ|पुस्तक|अभिलेख|प्रमाण)/i.test(d);
   const hasLinks = /(https?:\/\/|instagram\.com|twitter\.com|x\.com|facebook\.com|t\.me|whatsapp|youtube\.com\/@|अन्य चैनल|other channel|connect|follow)/i.test(d);
@@ -818,7 +910,7 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
     + (hasLinks ? 15 : 0)
     + (hasDisclaimer ? 15 : 0)
     + (hashCount >= 3 && hashCount <= 6 ? 10 : hashCount >= 1 ? 5 : 0)
-    + (chapMatches >= 3 ? 5 : 0) // bonus only — chapters need real timestamps
+    + (chapOk ? 5 : 0) // bonus only — chapters need real timestamps
     + (hasSources ? 5 : 0)
   );
   const descMissing = [];
@@ -840,7 +932,7 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
     titleScore, titleVerdict, titleIssues,
     descScore, descVerdict, descMissing, descPassed,
     tagsScore, tagCount: tagList.length, tagChars, rankedTags,
-    overall: Math.round(titleScore * 0.35 + descScore * 0.35 + tagsScore * 0.30)
+    overall: Math.round(titleScore * 0.45 + descScore * 0.40 + tagsScore * 0.15) // YouTube treats tags as a weak signal
   };
 }
 
@@ -1276,9 +1368,9 @@ function topChannelTitles(excludeId, n = 6) {
   return (state.videos || []).filter(x => x.id !== excludeId && x.title)
     .sort((a, b) => (Number(b.views) || 0) - (Number(a.views) || 0)).slice(0, n).map(x => `- ${x.title}`).join('\n');
 }
-function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false) {
+function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false, thumb = null) {
   const curAud = auditSeoMetadata(curTitle, curDesc, curTags);
-  const needTitle = curAud.titleScore < 80;
+  const needTitle = curAud.titleScore < 80 || Boolean(thumb);
   const needDesc = !curAud.descPassed;
   const needTags = curAud.tagsScore < 80 || curAud.tagCount < 8;
   const allGood = !needTitle && !needDesc && !needTags;
@@ -1296,7 +1388,9 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false)
     ? 'Keep the existing chapter timestamps starting with 00:00 cleanly.'
     : timedTr
       ? 'Build clean chapters ONLY from the real timestamps present in the transcript, always starting with 00:00.'
-      : 'Always start with 00:00 [Intro / Main Topic] and include logical chapters if timestamps are provided.';
+      : 'There are no real timestamps for this video: leave Block 3 out completely, header included. Never guess times.';
+  const chaptersOk = oldChapters.length >= 3 || timedTr;
+  const durSec = durTextToSec(v.duration);
   const relatedVids = getRelevantChannelVideos(v, 4);
   const relatedVideosContext = relatedVids.length
     ? relatedVids.map(rv => `• ${rv.title}: ${rv.url}`).join('\n')
@@ -1317,16 +1411,21 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false)
 - 45-70 characters, Hindi (Devanagari) with English/Hinglish search words where people actually type them.
 - The main search keyword appears in the first 40 characters.
 - Specific and honest: promise only what the video covers. No clickbait words (सनसनीखेज, चौंकाने वाला, होश उड़ जाएंगे), no ALL CAPS, no "**", at most one emoji and usually none.
-- Match the voice of the channel's best titles listed by the user.`);
+- Prefer one concrete anchor that is really in the material (a number, date, name, place or object). Never repeat a word for effect; avoid empty words (रहस्य, पूरा सच, secret).
+- Match the voice of the channel's best titles listed by the user.${thumb ? `
+THUMBNAIL PAIR (the thumbnail is FINAL, write the title to go with it)
+- The thumbnail already says: "${thumb.text || '(no text)'}"${thumb.shows ? ` and shows: ${thumb.shows}` : ''}.
+- Title and thumbnail make one promise together: the title adds what the thumbnail does not say (who, where, which evidence, the question). Do not repeat the thumbnail's words, except the main search keyword if it is needed.
+- If the current title already pairs well, return it unchanged.` : ''}`);
+  }
+  if (needTitle || needDesc) {
+    sections.push(`SEARCH TEST: silently decide the 3 exact phrases a viewer would type to find this video. The title and the first 2 description lines must contain those words naturally.`);
   }
   if (needDesc) {
     sections.push(`DESCRIPTION (STRICT 9-BLOCK YOUTUBE POLICY-COMPLIANT TEMPLATE — DO NOT DEVIATE, DO NOT CHANGE ICONS OR HEADERS, NO CONVERSATIONAL FILLER):
 1. Above-the-Fold SEO Hook (Block 1): Strictly under 200 characters (2-line hook), containing primary keywords without ANY emojis or links.
 2. Detailed Context (Block 2): 1 detailed paragraph (60-80 words, 3-4 sentences) in scholarly Hindi explaining historical/research context, primary sources/texts referenced, and secondary SEO keywords naturally.
-3. Timestamps / Chapters (Block 3): ${chapterRule} Header MUST be exactly:
-⏱️ Chapters:
-00:00 [Chapter 1 Title]
-[MM:SS] [Chapter 2 Title]
+3. Timestamps / Chapters (Block 3): ${chapterRule}${chaptersOk ? ' At least 3 lines, each at least 10 seconds apart. Header MUST be exactly:\n⏱️ Chapters:\n00:00 [Chapter 1 Title]\n[MM:SS] [Chapter 2 Title]' : ''}
 4. Viewer Engagement Question (Block 4): Header MUST be exactly:
 💬 चर्चा में भाग लें:
 [Write 1 thought-provoking Hindi question directly related to the video's core debate/topic]
@@ -1373,18 +1472,18 @@ Duration: ${v.duration || '-'}
 ${needDesc ? `Current description:\n${String(curDesc || '').slice(0, 3500)}\n${oldChapters.length >= 3 ? `\nExisting chapters:\n${oldChapters.join('\n')}\n` : ''}\nRelated Channel Videos (select 3-4 most relevant for "🎥 Watch More Videos:"):\n${relatedVideosContext}\n` : `Description summary: ${String(curDesc || '').slice(0, 400)} (STRONG — skip)`}
 ${needTags ? `Current tags: ${curTags.join(', ') || '-'}` : ''}
 ${peers.length ? `Top niche videos on this topic:\n${peers.map(p => `- "${p.title}" (${p.channel || 'channel'}, ${p.views || 0} views)${p.tags?.length ? ` tags: ${p.tags.slice(0, 8).join(', ')}` : ''}`).join('\n')}` : ''}
-${(needDesc || needTitle) && tr ? `Transcript:\n${tr.slice(0, needDesc ? 6000 : 1500)}` : ''}`.trim();
+${(needDesc || needTitle) && tr ? `Transcript:\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(tr, needDesc ? 6000 : 1500) : tr.slice(0, needDesc ? 6000 : 1500)}` : ''}`.trim();
 
-  return { curAud, needTitle, needDesc, needTags, allGood: false, systemPrompt, userPrompt };
+  return { curAud, needTitle, needDesc, needTags, allGood: false, systemPrompt, userPrompt, chaptersOk, durSec };
 }
 
 // One place that cleans an AI SEO reply, so every SEO button gives the same result.
-function normalizeSeoAiReply(parsed, { needTitle = true, needDesc = true, needTags = true, origDesc = '' } = {}) {
+function normalizeSeoAiReply(parsed, { needTitle = true, needDesc = true, needTags = true, origDesc = '', chaptersOk = true, durSec = 0 } = {}) {
   const p = parsed && typeof parsed === 'object' ? parsed : {};
   const out = {};
   if (needTitle && p.title) out.title = String(p.title).replace(/\*+/g, '').replace(/\s+/g, ' ').trim().slice(0, 98);
   if (needDesc && p.description) {
-    let d = mergeChannelKitIntoDescription(String(p.description), origDesc);
+    let d = mergeChannelKitIntoDescription(cleanSeoChapters(String(p.description), { dur: durSec, allow: chaptersOk }), origDesc);
     let tagsLine = (d.trim().split('\n').pop() || '').trim();
     let hs = /^(#[^\s#]+\s*)+$/.test(tagsLine) ? tagsLine.split(/\s+/) : [];
     if (!hs.length && Array.isArray(p.hashtags)) {
@@ -1483,7 +1582,7 @@ function computeVidIqSeoScore(v) {
   const d = v.optimizedDescription || v.description || '';
   const tags = v.optimizedTags || v.tags || [];
   const titlePts = (t.length >= 35 && t.length <= 95) ? 25 : (t.length >= 18 ? 15 : 6);
-  const descPts = (d.length >= 200 ? 15 : 6) + (/\d{1,2}:\d{2}/.test(d) ? 10 : 0);
+  const descPts = (d.length >= 200 ? 15 : 6) + (chaptersValid(d) ? 10 : 0);
   const tagsPts = tags.length >= 8 ? 25 : tags.length >= 4 ? 16 : tags.length >= 1 ? 8 : 0;
   const hashPts = (d.match(/#[\w\u0900-\u097F]+/g) || []).length >= 3 ? 25 : (d.includes('#') ? 12 : 0);
   return { total: titlePts + descPts + tagsPts + hashPts, titlePts, descPts, tagsPts, hashPts };

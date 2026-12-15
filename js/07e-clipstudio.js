@@ -56,7 +56,7 @@ RULES
 4. SAME-DEBATE MERGE: if the same two people debate one topic and it is interrupted (the guest leaves to fetch a reference, the host talks to someone else, a break, chat reading) and then the same debate resumes, make ONE segment spanning it and list the interruption in "gaps" ONLY when the interruption is unrelated to that debate/topic. Related talk (a reference being read out, a clarification) stays inside. "keep" must be the list of [start,end] ranges to keep, in order, with the gaps removed.
 5. Give exact timestamps to the second, as "H:MM:SS" or "M:SS".
 6. Quality bar: include only genuinely strong material. Do not invent content. Score 1-10 (engagement, information value, clarity). Prefer fewer, better clips; but do not skip an excellent long debate because it is long.
-7. For each segment also write the upload package IN HINDI (Devanagari): a click-worthy but honest title (max 70 chars), a description (3 short paragraphs + 3-5 hashtags), 10-15 tags, and a one-line hook.
+7. For each segment also write the upload package IN HINDI (Devanagari): a click-worthy but honest title (max 70 chars), a description (3 short paragraphs + 3-5 hashtags), 10-15 tags, and a one-line hook. A clip viewer has no context, so the hook is a NEW line, not the first spoken line. ${HOOK_GUIDE}
 8. "why_cut" = why this part was chosen (1-2 sentences, Hindi or English). "why_reupload" = why it deserves a fresh upload (new audience, high information density, standalone, etc.).
 9. "opening_words" and "closing_words": the first and last ~8 words actually spoken in the clip (original language) so the editor can verify the cut.
 

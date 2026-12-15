@@ -420,7 +420,9 @@ function renderDashboardView() {
           const metaList = fixQueue.filter(fv => classifyFix(fv) === 'metadata');
           const thumbList = fixQueue.filter(fv => classifyFix(fv) === 'thumb');
           const seoList = fixQueue.filter(fv => classifyFix(fv) === 'seo');
-          const filteredFix = activeFilter === 'metadata' ? metaList
+          const pendList = fixPendingVideos(state.videos);
+          const filteredFix = activeFilter === 'pending' ? pendList
+            : activeFilter === 'metadata' ? metaList
             : activeFilter === 'thumb' ? thumbList
             : activeFilter === 'seo' ? seoList
             : fixQueue;
@@ -446,6 +448,7 @@ function renderDashboardView() {
                     <button type="button" data-fix-filter="metadata" class="fix-filter-pill px-3 py-1 rounded-full text-[11px] font-bold ${activeFilter === 'metadata' ? 'is-active' : ''}">Metadata (${metaList.length})</button>
                     <button type="button" data-fix-filter="thumb" class="fix-filter-pill px-3 py-1 rounded-full text-[11px] font-bold ${activeFilter === 'thumb' ? 'is-active' : ''}">Thumb (${thumbList.length})</button>
                     <button type="button" data-fix-filter="seo" class="fix-filter-pill px-3 py-1 rounded-full text-[11px] font-bold ${activeFilter === 'seo' ? 'is-active' : ''}">SEO (${seoList.length})</button>
+                    ${pendList.length || activeFilter === 'pending' ? `<button type="button" data-fix-filter="pending" title="SEO or thumbnail still left" class="fix-filter-pill px-3 py-1 rounded-full text-[11px] font-bold ${activeFilter === 'pending' ? 'is-active' : ''}">Pending (${pendList.length})</button>` : ''}
                   </div>
 
                   ${filteredFix.length ? `
@@ -455,7 +458,8 @@ function renderDashboardView() {
                         const cat = classifyFix(fv);
                         const seoSc = Math.max(0, Math.min(100, Math.round(fv.healthScore ?? videoSeoScore(fv) ?? 0)));
                         const barColor = seoSc < 40 ? '#E63946' : seoSc < 70 ? '#F59E0B' : '#10B981';
-                        const reasonLabel = cat === 'thumb' ? 'Weak thumbnail' : cat === 'metadata' ? 'Weak metadata' : 'Weak SEO';
+                        const left = fixStageLeft(fv);
+                        const reasonLabel = left === 'thumb' ? 'Thumbnail left' : left === 'seo' ? 'SEO left' : cat === 'thumb' ? 'Weak thumbnail' : cat === 'metadata' ? 'Weak metadata' : 'Weak SEO';
                         const viewsTxt = fv.a28 ? `${fmtCount(fv.a28.v28)} views /28d` : `${fmtCount(fv.views)} views`;
                         return `
                           <div class="fix-video-card rounded-2xl p-3 space-y-2.5 min-w-0">
@@ -489,7 +493,7 @@ function renderDashboardView() {
                             <div class="grid grid-cols-3 gap-2 pt-0.5">
                               <button type="button" data-dash-fix-now="${escapeHtml(fv.id)}" class="fix-action-btn dash-fix-now-btn rounded-xl bg-crimson hover:bg-red-600 text-white text-[11px] font-bold transition">
                                 <i data-lucide="wrench" class="w-3.5 h-3.5 shrink-0"></i>
-                                <span>Fix Now</span>
+                                <span>${left === 'thumb' ? 'Add Thumb' : left === 'seo' ? 'Fix SEO' : 'Fix Now'}</span>
                               </button>
                               <button type="button" data-select-vid-tab="${escapeHtml(fv.id)}|seo" class="fix-action-btn dash-quick-vid-btn rounded-xl bg-white border border-warmborder hover:border-ink text-ink text-[11px] font-bold transition">
                                 <i data-lucide="bar-chart-2" class="w-3.5 h-3.5 shrink-0"></i>
@@ -1082,6 +1086,7 @@ function renderDoctorDiagnosisHtml(v, ctx) {
       </div>
       <div class="doc-next"><span>Next</span>${escapeHtml(nextStep)}</div>
       ${h.fixable && !lock.locked ? `<button type="button" data-dash-fix-now="${escapeHtml(v.id)}" class="dash-fix-now-btn doc-fix-btn"><i data-lucide="wand-2"></i>Fix Now</button>` : ''}
+      ${fixStageLeft(v) && v.type !== 'Short' ? `<button type="button" data-dash-fix-now="${escapeHtml(v.id)}" class="dash-fix-now-btn doc-fix-btn"><i data-lucide="${fixStageLeft(v) === 'thumb' ? 'image' : 'wand-2'}"></i>${fixStageLeft(v) === 'thumb' ? 'Add Thumb' : 'Fix SEO'}</button>` : ''}
     </div>
     ${v.a28 ? doctorCompareTilesHtml(v, ctx) : `<div class="text-[11px] text-muted">${escapeHtml(doctorMetricsLine(v))}</div>`}
     ${(h.reasons || []).length ? `<div class="doc-sec"><div class="doc-sec-h">Why</div><ul class="doc-why">${h.reasons.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul></div>` : ''}
@@ -1132,6 +1137,7 @@ function openDoctorVideoModal(v) {
         <div class="doc-sec">
           <div class="doc-sec-h">Retention</div>
           <div class="relative h-44 w-full"><canvas id="doctorRetentionCanvas"></canvas></div>
+          <div id="doctorRetentionNote"></div>
         </div>
       </div>
     </div>
@@ -1141,8 +1147,14 @@ function openDoctorVideoModal(v) {
   bindFix();
   requestAnimationFrame(() => {
     if (!document.getElementById('doctorRetentionCanvas')) return;
+    const leakNote = () => {
+      const box = document.getElementById('doctorRetentionNote'), L = retentionLeaks(v);
+      if (!box || !L) return;
+      box.innerHTML = `<ul class="doc-why"><li>पहले ${secToTs(L.open.to)} में ${L.open.lost}% दर्शक गए</li>${L.cliff ? `<li>उसके बाद सबसे बड़ी गिरावट ${secToTs(L.cliff.from)}–${secToTs(L.cliff.to)} पर (−${L.cliff.lost}%)${L.cliff.said ? `: "${escapeHtml(L.cliff.said)}…"` : ''}</li>` : ''}</ul>`;
+    };
     renderRetentionChart('doctorRetentionCanvas', v);
-    ensureVideoRealRetentionCurve(v, 'doctorRetentionCanvas');
+    leakNote();
+    ensureVideoRealRetentionCurve(v, 'doctorRetentionCanvas').then(leakNote);
   });
   document.getElementById('docFullStatusBtn')?.addEventListener('click', () => openVideoStatusModal(v));
   const aiBtn = document.getElementById('runDoctorAiBtn');

@@ -264,6 +264,7 @@ function uapParseJson(t) {
 async function uapWriteSeo(chId, it, { fix = false } = {}) {
   const ch = uapChannel(chId);
   const short = it.kind === 'short';
+  const seen = it.thumbRead || (it.thumbCheck?.designed && it.thumbCheck.text ? { text: it.thumbCheck.text, shows: '' } : null); // his own thumbnail, if there is one
   const sys = `You write YouTube metadata for the Hindi YouTube channel "${ch?.title || ''}" (Indian history, archaeology, inscriptions, live debates).
 CHANNEL SEPARATION: write only as "${ch?.title || ''}". Never mention, name or link any other YouTube channel, website or social page (this channel's own links are added later).
 VOICE: a sharp human YouTuber talking to his audience — NOT a professor, NOT a press release. Simple spoken Hindi in Devanagari, with the English words people really search (e.g. Debate, Buddhism, Ashoka, Ramayana, Proof). Punchy, a little spicy, curiosity-driven, click-worthy — but every word must be TRUE to the transcript. No fake promises, no invented facts, no "100% सच", no ALL CAPS, no "shocking" unless something really is. Title: at most one emoji, usually none.
@@ -273,9 +274,11 @@ Follow YouTube's own metadata guidance and its spam / deceptive-practices policy
 TITLE: main search keyword in the first 40 characters, max 100 characters, describes what really happens in the video, no hashtags in the title, no misleading claim.
 DESCRIPTION (each thing in its own place): first 2 lines (~150 characters) = the hook with the main keyword — this shows above "more" and in search. Then 3-6 short lines: topic, claim, counter-claim / evidence, what the viewer learns; use the main keyword and 2-3 related phrases naturally, no keyword stuffing, no list of tags inside the description. ${short ? '' : 'Then "⏱️ Chapters:" with 4-8 lines "mm:ss Title" from real [timestamps] in the transcript: first one 00:00, at least 3, each at least 10 seconds apart, in order (skip chapters if there are no timestamps).'} If the current description names sources, books, inscriptions or credits, keep them under "📚 Sources:". Do NOT add social links, subscribe blocks or hashtags (added later). No < or > characters.
 TAGS: first tag = the exact main keyword; then spelling variants (Hindi Devanagari + Hinglish/English), topic names, people/places really discussed. All must be relevant to this video. Never other channels' or creators' names, never unrelated trending words (YouTube spam policy).
+SEARCH TEST: silently decide the 3 exact phrases a viewer would type to find this video; the title and the first 2 description lines must contain those words naturally.
+TITLE + THUMBNAIL are one unit: ${seen ? `the thumbnail is FINAL and already says "${seen.text || '(no text)'}"${seen.shows ? ` (shows: ${seen.shows})` : ''}. The title must add what it does not say, not repeat its words (the main keyword may repeat).` : 'thumb_text must say what the title does NOT say (the twist, the clash, the question), never the same words.'}
 HASHTAGS: exactly 3, relevant, most important first (YouTube shows the first 3 above the title).
 Return STRICT JSON only:
-{"kind":"debate|lecture|explainer|short|clip|other","topic":"one line","claim":"main claim and who made it","counter":"counter-claim and who made it, or empty","titles":["best title","alternative","alternative"],"description":"...","tags":["12-18 search phrases, Hindi and English, 1-4 words each, no #"],"hashtags":["3 hashtags"],"thumb_text":"2-4 punchy Hindi words for the thumbnail","thumb_scene":"English: what the thumbnail image should show — concrete subjects, objects, places, the clash","pinned_comment":"one Hindi question to start discussion"}`;
+{"kind":"debate|lecture|explainer|short|clip|other","topic":"one line","claim":"main claim and who made it","counter":"counter-claim and who made it, or empty","titles":["best title","alternative","alternative"],"description":"...","tags":["12-18 search phrases, Hindi and English, 1-4 words each, no #"],"hashtags":["3 hashtags"],"thumb_text":"2-3 punchy Hindi words for the thumbnail, different from the title's words","thumb_scene":"English: what the thumbnail image should show — concrete subjects, objects, places, the clash","pinned_comment":"one Hindi question to start discussion"}`;
   const usr = `Channel's best titles (their style):\n${uapStyleTitles(chId) || '-'}\n\nCurrent title: ${it.title || '-'}\nCurrent description: ${String(it.description || '').slice(0, fix ? 2500 : 600) || '-'}${fix ? `\nCurrent tags: ${(it.tags || []).join(', ') || '-'}\nThis is an already PUBLIC video that is under-performing: improve its search packaging, keep its real topic, keep any sources.` : ''}\nLength: ${secToTs(it.durationSec || 0)}\n\nTRANSCRIPT:\n${uapFitTranscript(it.transcript || '', short ? 8000 : 30000)}`;
   const sysAll = fix ? `${sys}
 THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
@@ -293,8 +296,8 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
   try {
     const rv = await runMasterAI({
       taskType: 'reasoning', json: true, maxTokens: 500, temperature: 0.2,
-      systemPrompt: 'You review YouTube titles for a Hindi history channel. Pick the one a real viewer would click most WITHOUT it being false or misleading versus the facts. If the best one overclaims, fix it lightly. Return STRICT JSON: {"best":0,"fixed":"","why":""}. "best" = index of the best title. "fixed" = the corrected best title written out in full (same language and style, max 70 characters), or "" when no fix is needed. "why" = reason in Hindi, max 12 words.',
-      userPrompt: `Facts: ${p.topic || ''} | Claim: ${p.claim || ''} | Counter: ${p.counter || ''}\nTitles:\n${titles.map((t, i) => `${i}. ${t}`).join('\n')}${fix && cur0 ? `\nCURRENT live title (pick "best": -1 if it is already as good — changing a title too often hurts): ${cur0}` : ''}`
+      systemPrompt: 'You review YouTube titles for a Hindi history channel. Pick the one a real viewer would click most WITHOUT it being false or misleading versus the facts. If the best one overclaims, fix it lightly. Return STRICT JSON: {"best":0,"fixed":"","thumb":"","why":""}. "thumb" = when the thumbnail text repeats the words of the best title, a new 2-3 word Hindi thumbnail text that says what the title does not, using only the facts; else "". "best" = index of the best title. "fixed" = the corrected best title written out in full (same language and style, max 70 characters), or "" when no fix is needed. "why" = reason in Hindi, max 12 words.',
+      userPrompt: `Facts: ${p.topic || ''} | Claim: ${p.claim || ''} | Counter: ${p.counter || ''}\nTitles:\n${titles.map((t, i) => `${i}. ${t}`).join('\n')}\nThumbnail text: ${seen ? `${seen.text || '-'} (FINAL, cannot change: prefer the title that does not repeat it, leave "thumb" empty)` : p.thumb_text || '-'}${fix && cur0 ? `\nCURRENT live title (pick "best": -1 if it is already as good — changing a title too often hurts): ${cur0}` : ''}`
     });
     const q = aiOk(rv) ? uapParseJson(rv.text) : null;
     if (fix && q && q.best === -1) keepTitle = true;
@@ -302,6 +305,7 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
     // a weak model can echo the instruction text back as the title: never use that
     const looksLikeInstr = (t) => /same language|max\s*\d+\s*char|empty if no fix|^\s*title\s*\(|^\s*corrected best title/i.test(t);
     if (q?.fixed && String(q.fixed).trim().length >= 12 && !looksLikeInstr(String(q.fixed))) titles[best] = uapNoAngle(String(q.fixed).trim()).slice(0, 100);
+    if (!seen && q?.thumb && String(q.thumb).trim().length <= 40 && !looksLikeInstr(String(q.thumb)) && titleThumbRepeats(titles[best], p.thumb_text)) p.thumb_text = uapNoAngle(String(q.thumb).trim());
     why = String(q?.why || '').slice(0, 80);
   } catch (e) {}
   const ordered = keepTitle ? [cur0.slice(0, 100), ...titles] : [titles[best], ...titles.filter((_, i) => i !== best)];
@@ -327,18 +331,36 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
   }
   it.st.seo = 'done';
 }
+// He attached the final thumbnail: read it once and write the title to go with it (the old title stays one tap away)
+async function uapPairTitle(chId, it, src) {
+  const seen = await readThumbForSeo(src);
+  if (!seen) return false;
+  it.thumbRead = seen;
+  const d = it.draft;
+  if (!d?.title) return false; // title not written yet: uapWriteSeo will use thumbRead
+  const was = d.title;
+  const res = await runMasterAI({
+    taskType: 'seo', json: true, maxTokens: 400, temperature: 0.6,
+    systemPrompt: `You write YouTube titles for the Hindi channel "${uapChannel(chId)?.title || ''}". The thumbnail is final; title and thumbnail make ONE promise together. The title adds what the thumbnail does not say and does not repeat its words (the main search keyword may repeat). 45-70 characters, main keyword in the first 40, every word true to the facts, no ALL CAPS, no hashtags. Return STRICT JSON: {"title":""}. If the current title already pairs well, return "" for title.`,
+    userPrompt: `Thumbnail text: ${seen.text || '-'}\nThumbnail shows: ${seen.shows || '-'}\nCurrent title: ${was}\nTopic: ${d.topic || '-'} | Claim: ${d.claim || '-'} | Answer: ${d.counter || '-'}\nMain keywords: ${(d.tags || []).slice(0, 5).join(', ')}`
+  });
+  const t = aiOk(res) ? uapNoAngle(String(uapParseJson(res.text)?.title || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim()).slice(0, 100) : '';
+  if (t.length < 12 || t === was || d.title !== was || /same language|max\s*\d+\s*char|pairs well/i.test(t)) return false;
+  d.title = t; d.alts = [was, ...(d.alts || [])].slice(0, 3); it.st.applied = '';
+  return true;
+}
+async function uapThumbAttached(chId, it, src) {
+  await uapImgPut(it.id, src);
+  it.hasImg = true; it.st.thumb = 'ready'; it.thumbRead = null;
+  saveState(); renderAll();
+  let changed = false;
+  try { changed = await uapPairTitle(chId, it, src); } catch (e) {}
+  saveState(); uapRerender();
+  return changed;
+}
 // YouTube shows chapters only if: first 00:00, at least 3, each >= 10 s, ascending. Otherwise drop the block.
 function uapCleanChapters(body, dur = 0) {
-  const lines = String(body || '').split('\n');
-  const rx = /^\s*(\d{1,2}:)?\d{1,2}:\d{2}\s+\S/;
-  const idx = lines.map((l, i) => rx.test(l) ? i : -1).filter(i => i >= 0);
-  if (!idx.length) return body;
-  const sec = (l) => l.trim().split(/\s+/)[0].split(':').map(Number).reduce((a, b) => a * 60 + b, 0);
-  const ts = idx.map(i => sec(lines[i]));
-  const ok = ts.length >= 3 && ts[0] === 0 && ts.every((t, i) => i === 0 || t - ts[i - 1] >= 10) && (!dur || ts[ts.length - 1] < dur);
-  if (ok) return body;
-  const drop = new Set(idx);
-  return lines.filter((l, i) => !drop.has(i) && !/^\s*⏱️?\s*chapters?:?\s*$/i.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return String(body || '').split('\n').some(l => CHAPTER_LINE_RE.test(l)) ? cleanSeoChapters(body, { dur }) : body;
 }
 function uapFullDescription(chId, it) {
   const d = it.draft || {};
@@ -409,12 +431,12 @@ async function uapCheckThumb(it) {
     userPrompt: `This is the current thumbnail of a Hindi YouTube video titled "${it.draft?.title || it.title}".
 1) "designed": true if a person made it as a thumbnail (added headline text, graphics, cut-outs, arrows, frames, composed layout). false if it is just a plain frame grabbed from the video (no added text/graphics).
 2) If designed, judge it like YouTube's mobile feed: text readable at small size (max ~4 words), one clear focal point, contrast/colour separation, face or subject clarity, clutter, matches the title.
-Return {"designed":true|false,"score":0-100,"verdict":"good"|"weak","issues":["max 3 short Hindi points, empty if good"]}. Score >= 70 = good.`
+Return {"designed":true|false,"text":"headline words exactly as written, empty if none","score":0-100,"verdict":"good"|"weak","issues":["max 3 short Hindi points, empty if good"]}. Score >= 70 = good.`
   });
   if (!aiOk(res)) return { unchecked: true };
   const q = uapParseJson(res.text);
   if (!q || typeof q.designed !== 'boolean') return { unchecked: true };
-  return { designed: q.designed, score: Math.max(0, Math.min(100, Number(q.score) || 0)), verdict: q.verdict === 'weak' || Number(q.score) < 70 ? 'weak' : 'good', issues: (q.issues || []).map(x => String(x).slice(0, 90)).slice(0, 3), at: Date.now(), by: res.providerUsed || '' };
+  return { designed: q.designed, text: String(q.text || '').trim().slice(0, 120), score: Math.max(0, Math.min(100, Number(q.score) || 0)), verdict: q.verdict === 'weak' || Number(q.score) < 70 ? 'weak' : 'good', issues: (q.issues || []).map(x => String(x).slice(0, 90)).slice(0, 3), at: Date.now(), by: res.providerUsed || '' };
 }
 async function uapMakeThumb(chId, it) {
   if (it.kind === 'short') { it.st.thumb = 'na'; return; }
@@ -1465,9 +1487,9 @@ if (!window.__uapBound) {
     else if (act === 'alt') { const i = +b.getAttribute('data-i'); const a = it.draft.alts[i]; it.draft.alts[i] = it.draft.title; it.draft.title = a; it.st.applied = ''; saveState(); renderAll(); }
     else if (act === 'process') busy('पढ़ रहा है…', () => uapProcessItem(chId, it, { manual: true }));
     else if (act === 'redo') busy('लिख रहा है…', async () => { const tr = it.transcript; it.draft = null; it.st.seo = ''; it.st.applied = ''; it.transcript = tr; await uapProcessItem(chId, it, { manual: true }); });
-    else if (act === 'gen-thumb') busy('बना रहा है…', async () => { await uapImgDel(it.id); it.st.thumb = ''; it.thumbTriedAt = 0; await uapMakeThumb(chId, it); if (it.st.thumb === 'pending') showToast('इमेज API से नहीं बना — प्रॉम्प्ट कॉपी करें', 'info'); });
+    else if (act === 'gen-thumb') busy('बना रहा है…', async () => { await uapImgDel(it.id); it.st.thumb = ''; it.thumbRead = null; it.thumbTriedAt = 0; await uapMakeThumb(chId, it); if (it.st.thumb === 'pending') showToast('इमेज API से नहीं बना — प्रॉम्प्ट कॉपी करें', 'info'); });
     else if (act === 'copy-prompt') copyText(uapThumbPrompt(chId, it), 'थंबनेल प्रॉम्प्ट कॉपी हुआ');
-    else if (act === 'use-slot') { const src = sanitizeImageUrl(state.thumbLab?.slots?.[+b.getAttribute('data-i')]); if (src) { uapImgPut(it.id, src).then(() => { it.hasImg = true; it.st.thumb = 'ready'; saveState(); renderAll(); }); } }
+    else if (act === 'use-slot') { const src = sanitizeImageUrl(state.thumbLab?.slots?.[+b.getAttribute('data-i')]); if (src) uapThumbAttached(chId, it, src).then(ch => { if (ch) showToast('टाइटल थंबनेल के हिसाब से बना — पुराना नीचे रखा है', 'info'); }); }
     else if (act === 'open-lab') {
       if (chId !== state.selectedChannel) switchToSavedChannel(chId);
       const tl = state.thumbLab;
@@ -1515,7 +1537,8 @@ if (!window.__uapBound) {
     if (fi && fi.files?.[0]) {
       const it = itemOf(fi.getAttribute('data-uap-file')); if (!it) return;
       const rd = new FileReader();
-      rd.onload = async () => { await uapImgPut(it.id, String(rd.result)); it.hasImg = true; it.st.thumb = 'ready'; saveState(); renderAll(); showToast('इमेज जुड़ गई — "YouTube पर लगाओ" दबाएँ'); };
+      const chAt = UAP_UI.ch;
+      rd.onload = async () => { const ch = await uapThumbAttached(chAt, it, String(rd.result)); showToast(ch ? 'थंबनेल फ़ाइनल — टाइटल उसके हिसाब से बना, पुराना नीचे रखा है' : 'थंबनेल फ़ाइनल — "Apply to YouTube" दबाएँ'); };
       rd.readAsDataURL(fi.files[0]);
     }
   });

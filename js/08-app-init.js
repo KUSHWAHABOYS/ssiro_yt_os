@@ -564,10 +564,10 @@ function bindViewEvents() {
       v._seoAutoSuggested = true;
       (async () => {
         try {
-          const { needTitle, needDesc, allGood, systemPrompt, userPrompt } = buildProSeoPrompts(v, v.title, v.description, v.tags || [], false);
+          const { needTitle, needDesc, allGood, systemPrompt, userPrompt, chaptersOk, durSec } = buildProSeoPrompts(v, v.title, v.description, v.tags || [], false);
           if (allGood) return;
           const res = await runMasterAI({ taskType: 'seo', systemPrompt, userPrompt, demoFallbackFn: () => '{}' });
-          const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags: false, origDesc: v.description || '' });
+          const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags: false, origDesc: v.description || '', chaptersOk, durSec });
           let changed = false;
           if (r.title) {
             v.aiSuggestedTitle = r.title;
@@ -671,7 +671,7 @@ function bindViewEvents() {
     const curDesc = document.getElementById('seoDescInput')?.value || v.description || '';
     const typedCurTags = (document.getElementById('seoTagsInput')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
     const curTags = typedCurTags.length ? typedCurTags : (v.tags || []);
-    const { curAud, needTitle, needDesc, needTags, allGood, systemPrompt, userPrompt } = buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly);
+    const { curAud, needTitle, needDesc, needTags, allGood, systemPrompt, userPrompt, chaptersOk, durSec } = buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly);
 
     if (allGood) {
       showToast('✅ All Good! Title, Description & Tags are already strong');
@@ -687,7 +687,7 @@ function bindViewEvents() {
     });
     if (!aiOk(res)) { showToast('AI unavailable — add a key or retry', 'error'); return; }
     try {
-      const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags, origDesc: v.description || curDesc });
+      const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags, origDesc: v.description || curDesc, chaptersOk, durSec });
       const updated = [];
       if (r.title) {
         const t = r.title;
@@ -2644,6 +2644,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       }
       if (!res.ok) throw new Error(`Thumbnails API ${res.status}`);
       v.thumbUrl = lightThumbUrl({ ...v, thumbUrl: dataUrl });
+      SSIRO_THUMB_MEM[v.id] = dataUrl; // Fix reads this to match the SEO to it
       rescanThumbAfterUpload(v, dataUrl);
       const existingRec = state.fixHistory?.[v.id];
       const seoAlreadyOk = existingRec?.seoFixed || auditSeoMetadata(v.title, v.description, v.tags).overall >= 68;
@@ -3448,7 +3449,7 @@ document.getElementById('runAuditBtn').addEventListener('click', () => {
         const res = await runMasterAI({ taskType: 'seo', json: true, maxTokens: 2200, systemPrompt, userPrompt, demoFallbackFn: () => '' });
         if (!aiOk(res)) { aiDown = true; continue; }
         try {
-          const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle: sp.needTitle, needDesc: sp.needDesc, needTags: sp.needTags, origDesc: vid.description || '' });
+          const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle: sp.needTitle, needDesc: sp.needDesc, needTags: sp.needTags, origDesc: vid.description || '', chaptersOk: sp.chaptersOk, durSec: sp.durSec });
           if (r.title) vid.optimizedTitle = r.title;
           if (r.description) vid.optimizedDescription = r.description;
           if (r.tags?.length) vid.optimizedTags = r.tags;

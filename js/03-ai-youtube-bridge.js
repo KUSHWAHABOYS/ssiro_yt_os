@@ -1016,7 +1016,9 @@ async function applyFixToYouTube(videoId, opts = {}) {
 
   const isRealVideo = Boolean(v.id && !v.id.startsWith('vid_') && !v.id.startsWith('studio_') && !v.id.startsWith('custom'));
   const pushLock = getVideoFixLock(v);
-  if (pushLock.locked && !(opts.newThumbnailDataUrl && pushLock.st?.inCooldown && !state.fixHistory?.[v.id]?.thumbFixed) && !opts.allowLocked) { showToast(`${pushLock.reason} — locked for 14 days`, 'info'); return false; }
+  const stageLeft = fixStageLeft(v);
+  const stageOk = (opts.newThumbnailDataUrl && pushLock.st?.inCooldown && !state.fixHistory?.[v.id]?.thumbFixed) || stageLeft === 'seo';
+  if (pushLock.locked && !stageOk && !opts.allowLocked) { showToast(stageLeft === 'thumb' ? 'SEO पहले ही लग चुका है — अब नया थंबनेल जोड़ें' : `${pushLock.reason} — locked for 14 days`, 'info'); return false; }
   const isLivePush = Boolean(state.oauth.connected && state.oauth.accessToken && isRealVideo);
 
   if (!isLivePush) {
@@ -1095,6 +1097,7 @@ async function applyFixToYouTubeLocked(v, { opts, beforeSnap, safeTitle, safeDes
       }
       if (!tRes.ok) throw new Error(`Thumbnails API ${tRes.status}`);
       thumbUpdatedNow = true;
+      SSIRO_THUMB_MEM[v.id] = opts.newThumbnailDataUrl;
       v.thumbUrl = lightThumbUrl({ ...v, thumbUrl: opts.newThumbnailDataUrl });
       state.thumbLab.doneAt = Date.now();
       rescanThumbAfterUpload(v, opts.newThumbnailDataUrl);
@@ -1134,11 +1137,12 @@ async function applyFixToYouTubeLocked(v, { opts, beforeSnap, safeTitle, safeDes
     // Every live change is tracked for 14 days — SEO-only and thumbnail-only too.
     const fixLabel = seoUpdatedNow && thumbUpdatedNow ? 'SEO + Thumbnail' : seoUpdatedNow ? 'SEO' : 'Thumbnail';
     recordVideoFixInHistory(v, fixLabel, beforeSnap, { liveVerified: true, seoFixed: seoUpdatedNow, thumbFixed: thumbUpdatedNow || v.thumbAudit?.verdict === 'strong' });
+    if (!thumbPassed && v.thumbAudit?.verdict === 'weak' && state.fixHistory?.[v.id] && !state.fixHistory[v.id].thumbFixed) state.fixHistory[v.id].thumbPending = true;
     v.applied = true;
     v.status = 'healthy';
     v.lastEditedAt = new Date().toISOString();
     v.issues = [`Live ${fixLabel} ✓`, `SEO ${v.healthScore}/100`];
-    showToast(`✅ ${fixLabel} updated — 14-day tracking started${thumbPassed ? '' : ' (thumbnail is weak)'}`);
+    showToast(`✅ ${fixLabel} updated — 14-day tracking started${state.fixHistory?.[v.id]?.thumbPending ? ' · थंबनेल बाद में जोड़ें' : ''}`);
     waNotifyChange(`🛠 ${fixLabel} updated live\n🎬 ${v.title.slice(0, 90)}\nSEO ${v.healthScore}/100 · 14-day tracking`);
   }
   state.seoPushSuccess = {
@@ -1162,28 +1166,32 @@ async function openFixReviewModal(videoId) {
   const v = state.videos.find(x => x.id === videoId);
   if (!v) return;
   const fixLock = getVideoFixLock(v);
-  if (fixLock.locked) { showToast(`${fixLock.reason} — skipped`, 'info'); return; }
+  const stageLeft = fixStageLeft(v); // SEO and thumbnail can be done on different days
+  if (fixLock.locked && !stageLeft) { showToast(`${fixLock.reason} — skipped`, 'info'); return; }
   state.selectedVideoId = v.id;
   let pendingThumbDataUrl = null;
+  let thumbCtx = null;   // what the final thumbnail says, for the title
+  let draftRun = 0;      // a newer draft always wins over a slower, older one
 
   const isOAuthLive = Boolean(state.oauth.connected && state.oauth.accessToken);
   const hasAiKeys = getActiveProviders().length > 0;
-  const needGenerate = (String(v.optimizedTitle || '').trim() === String(v.title || '').trim())
+  const needGenerate = stageLeft !== 'thumb' && ((String(v.optimizedTitle || '').trim() === String(v.title || '').trim())
     || (String(v.optimizedDescription || '').trim() === String(v.description || '').trim())
-    || ((v.optimizedTags || []).length < 5);
+    || ((v.optimizedTags || []).length < 5));
 
   const renderThumbGateHtml = () => {
     const aud = v.thumbAudit;
     if (pendingThumbDataUrl) {
-      return `<span class="text-[11px] font-bold text-emerald-700">✅ New thumbnail attached — goes live on Push</span>`;
+      return `<span class="text-[11px] font-bold text-emerald-700">✅ Final thumbnail — goes live on Push</span>`;
     }
+    if (stageLeft === 'seo') return `<span class="text-[11px] font-bold text-emerald-700">✅ Thumbnail done — only SEO left</span>`;
     if (!aud) {
       return `<span class="text-[11px] font-bold text-amber-800">⏳ Checking thumbnail…</span>`;
     }
     if (aud.verdict === 'strong') {
       return `<span class="text-[11px] font-bold text-emerald-700">✅ Thumbnail strong (${aud.score}/100)</span>`;
     }
-    return `<span class="text-[11px] font-bold text-crimson">⚠️ Weak thumbnail (${aud.score}/100): ${escapeHtml((aud.weaknesses || [])[0] || 'Low CTR')}</span>`;
+    return `<span class="text-[11px] font-bold text-crimson">⚠️ Weak (${aud.score}/100): ${escapeHtml((aud.weaknesses || [])[0] || 'Low CTR')}</span><div class="text-[10px] text-muted">अभी सिर्फ़ SEO भी लगा सकते हैं, थंबनेल बाद में</div>`;
   };
 
   openModal(`Review Fix — ${v.title.slice(0, 38)}`, `
@@ -1194,14 +1202,14 @@ async function openFixReviewModal(videoId) {
       </div>
 
       <div id="revAiStatusBar" class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder flex flex-wrap items-center justify-between gap-2">
-        <span id="revAiStatusText" class="text-[11px] font-semibold text-ink">${needGenerate ? (hasAiKeys ? '⏳ Generating drafts…' : '⚠️ No AI key — edit manually') : '✨ Review changes below'}</span>
+        <span id="revAiStatusText" class="text-[11px] font-semibold text-ink">${needGenerate ? (hasAiKeys ? '⏳ Generating drafts…' : '⚠️ No AI key — edit manually') : stageLeft === 'thumb' ? '✅ SEO done — attach the thumbnail' : '✨ Review changes below'}</span>
         <button type="button" id="revRegenFixBtn" class="px-2.5 py-1 rounded-lg bg-ink text-white text-[10px] font-bold shrink-0">✨ AI Generate Fix</button>
       </div>
 
-      <!-- THUMBNAIL COMPLETE-FIX GATE -->
+      <!-- THUMBNAIL (optional: never blocks the SEO push) -->
       <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-bold text-ink">1. Thumbnail Status (Complete Fix Gate)</span>
+          <span class="text-[11px] font-bold text-ink">1. Thumbnail (optional)</span>
           <div class="flex gap-1.5">
             <button type="button" id="revCheckThumbBtn" class="px-2 py-0.5 rounded-lg bg-white border border-warmborder text-[10px] font-bold hover:border-ink">🔬 Re-Check</button>
             <button type="button" id="revGoThumbLabBtn" class="px-2 py-0.5 rounded-lg bg-ink text-white text-[10px] font-bold">🎨 Thumbnail Lab</button>
@@ -1212,7 +1220,7 @@ async function openFixReviewModal(videoId) {
           <div class="flex-1 space-y-1.5">
             <div id="revThumbGateText">${renderThumbGateHtml()}</div>
             <label class="inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-warmborder hover:border-crimson text-[10px] font-bold text-ink">
-              + Attach New Thumbnail Image (Direct Upload to YT)
+              + Add Thumbnail
               <input id="revThumbUploadIn" type="file" accept="image/*" class="hidden" />
             </label>
           </div>
@@ -1314,6 +1322,7 @@ async function openFixReviewModal(videoId) {
       if (pImg) pImg.src = pendingThumbDataUrl;
       const gateEl = document.getElementById('revThumbGateText');
       if (gateEl) gateEl.innerHTML = renderThumbGateHtml();
+      matchSeoToThumb(pendingThumbDataUrl);
     };
     r.readAsDataURL(f);
   });
@@ -1327,9 +1336,28 @@ async function openFixReviewModal(videoId) {
     const b = document.getElementById('revCheckThumbBtn');
     withButtonLoading(b, 'Checking...', runThumbAuditInModal);
   });
-  if (!v.thumbAudit) runThumbAuditInModal();
+  if (!v.thumbAudit && stageLeft !== 'seo') runThumbAuditInModal();
+
+  // His thumbnail is final: read it once, then write the title (and any weak part) to go with it
+  const matchSeoToThumb = async (src) => {
+    const run = ++draftRun;
+    thumbCtx = null;
+    const st = (t) => { const el = document.getElementById('revAiStatusText'); if (el && run === draftRun) el.textContent = t; };
+    if (!hasAiKeys) return;
+    st('⏳ Reading thumbnail…');
+    const ctx = await readThumbForSeo(src);
+    if (run !== draftRun || !document.getElementById('revNewTitleIn')) return;
+    thumbCtx = ctx;
+    if (!ctx) {
+      if (needGenerate) { await runAiDraftInModal(); return; }
+      st('⚠️ Thumbnail not readable — SEO unchanged');
+      return;
+    }
+    await runAiDraftInModal();
+  };
 
   const runAiDraftInModal = async () => {
+    const run = ++draftRun;
     const stTxt = document.getElementById('revAiStatusText');
     if (!getActiveProviders().length) {
       if (stTxt) stTxt.textContent = '⚠️ No AI key — add one in AI Pool or edit manually';
@@ -1338,7 +1366,7 @@ async function openFixReviewModal(videoId) {
     const curT = document.getElementById('revNewTitleIn')?.value || v.title || '';
     const curD = document.getElementById('revNewDescIn')?.value || v.description || '';
     const curTg = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
-    const { needTitle, needDesc, needTags, allGood, systemPrompt, userPrompt } = buildProSeoPrompts(v, curT, curD, curTg.length ? curTg : (v.tags || []), false);
+    const { needTitle, needDesc, needTags, allGood, systemPrompt, userPrompt, chaptersOk, durSec } = buildProSeoPrompts(v, curT, curD, curTg.length ? curTg : (v.tags || []), false, thumbCtx);
     if (allGood) {
       if (stTxt) stTxt.textContent = '✅ All Good — Title, Description & Tags are already strong';
       refreshReviewBadges();
@@ -1352,19 +1380,20 @@ async function openFixReviewModal(videoId) {
       maxTokens: needDesc ? 2000 : 700,
       demoFallbackFn: () => '{}'
     });
+    if (run !== draftRun) return;
     if (!aiOk(res)) {
       if (stTxt) stTxt.textContent = '⚠️ AI अभी व्यस्त था — "✨ AI Generate Fix" फिर दबाएँ, या खुद बदलें';
       return;
     }
     try {
-      const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags, origDesc: v.description || curD });
+      const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags, origDesc: v.description || curD, chaptersOk, durSec });
       const setVal = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
       setVal('revNewTitleIn', r.title);
       setVal('revNewDescIn', r.description);
       setVal('revNewTagsIn', r.tags?.join(', '));
       setVal('revCommentIn', r.comment);
       if (r.hashtags?.length) v.optimizedHashtags = r.hashtags;
-      if (stTxt) stTxt.textContent = `✅ Draft ready (${res.providerUsed}) — review, then Confirm`;
+      if (stTxt) stTxt.textContent = thumbCtx ? (titleThumbRepeats(r.title || curT, thumbCtx.text) ? '⚠️ Title repeats the thumbnail — edit or regenerate' : '✅ SEO matched to your thumbnail — review, then Push') : `✅ Draft ready (${res.providerUsed}) — review, then Confirm`;
       refreshReviewBadges();
     } catch (e) {
       if (stTxt) stTxt.textContent = `⚠️ Incomplete AI reply (${res.providerUsed}) — regenerate`;
@@ -1375,21 +1404,24 @@ async function openFixReviewModal(videoId) {
     const b = document.getElementById('revRegenFixBtn');
     withButtonLoading(b, 'Generating...', runAiDraftInModal);
   });
-  if (needGenerate && hasAiKeys) runAiDraftInModal();
+  if (needGenerate && hasAiKeys) { if (stageLeft === 'seo') matchSeoToThumb(SSIRO_THUMB_MEM[v.id] || v.thumbUrl); else runAiDraftInModal(); }
 
   document.getElementById('revConfirmPushBtn')?.addEventListener('click', () => {
     const pushBtn = document.getElementById('revConfirmPushBtn');
     withButtonLoading(pushBtn, 'Pushing to YT...', async () => {
-      if (v.thumbAudit?.verdict === 'weak' && !pendingThumbDataUrl) {
-        showToast('⚠️ Weak thumbnail — attach a new one', 'error');
-        return;
-      }
+      if (stageLeft === 'thumb' && !pendingThumbDataUrl) { showToast('SEO पहले ही लग चुका है — नया थंबनेल जोड़ें', 'info'); return; }
       v.optimizedTitle = (document.getElementById('revNewTitleIn')?.value || '').trim() || v.title;
       v.optimizedDescription = (document.getElementById('revNewDescIn')?.value || '').trim();
       v.optimizedTags = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
       const incComment = Boolean(document.getElementById('revIncludeCommentCb')?.checked);
       const commentTxt = incComment ? (document.getElementById('revCommentIn')?.value || '').trim() : '';
       v.proposedComment = document.getElementById('revCommentIn')?.value || '';
+      // a background refresh can replace the video object while this window is open: what he sees here is what goes live
+      const live = state.videos.find(x => x.id === v.id);
+      if (live && live !== v) {
+        ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'optimizedHashtags', 'proposedComment'].forEach(k => { if (v[k] != null) live[k] = v[k]; });
+        if (v.thumbAudit && !live.thumbAudit) live.thumbAudit = v.thumbAudit;
+      }
       const ok = await applyFixToYouTube(v.id, { pinnedComment: commentTxt, newThumbnailDataUrl: pendingThumbDataUrl });
       if (ok) closeModal();
     });
