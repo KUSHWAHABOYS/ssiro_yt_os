@@ -870,6 +870,8 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     state.pcEngine.pin = e.target.value.trim();
     try { sessionStorage.setItem('ssiro_pc_pin', state.pcEngine.pin); localStorage.setItem('ssiro_pc_pin_e', venc(state.pcEngine.pin, 'pcpin')); } catch (err) {}
   });
+  const pcPinCopy = document.getElementById('pcWifiPinCopy');
+  if (pcPinCopy) pcPinCopy.addEventListener('click', () => { try { navigator.clipboard.writeText(String(state.pcEngine.status?.wifi_pin || '')); showToast('✓ PIN copied'); } catch (e) {} });
   const pcFetch = async (path, opts = {}) => {
     const base = (state.pcEngine.url || 'http://127.0.0.1:5050').replace(/\/+$/, '');
     const pin = (state.pcEngine.pin || '').trim();

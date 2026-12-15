@@ -1097,6 +1097,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "cached_gems": CACHED_GEMS,
                 "version": ENGINE_VERSION,
                 "no_pin_local": True,
+                "wifi_pin": str(CFG["pin"]) if self._local_trusted() else "",  # shown only to the app on this same PC
+                "lan_mode": CFG.get("lan_mode") is True,
                 "ota_mode": "Full Auto-Update (UI + Engine)",
             })
         elif parsed.path == "/api/ollama/status":
@@ -1673,5 +1675,5 @@ if __name__ == "__main__":
     lan = CFG.get("lan_mode") is True
     bind_host = "0.0.0.0" if lan else "127.0.0.1"
     print(f"SSIRO Studio OS v4.5 PC Engine running at http://127.0.0.1:{PORT}" + (f" (LAN: http://{get_lan_ip()}:{PORT})" if lan else " (localhost only; set \"lan_mode\": true in studio_config.json for Wi-Fi access)"))
-    print("This PC: no PIN needed. " + (f"Phone/Wi-Fi PIN: {CFG['pin']}" if lan else "") + "  - keep this window open")
+    print(f"This PC: no PIN needed.   Phone/Wi-Fi PIN: {CFG['pin']}   - keep this window open")
     Server((bind_host, PORT), Handler).serve_forever()
