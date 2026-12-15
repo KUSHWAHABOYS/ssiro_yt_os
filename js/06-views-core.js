@@ -1694,8 +1694,8 @@ function renderClipperView() {
       </div>
       ${window.SSIRO_Device && SSIRO_Device.needsPc('clip') ? SSIRO_Device.pcOnlyNotice('वीडियो काटना, सबटाइटल और डाउनलोड', 'Cutting, subtitles and downloads') : ''}
       <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-        <input id="pcEngineUrlIn" type="url" value="${escapeHtml(state.pcEngine.url)}" placeholder="http://127.0.0.1:5050" class="sm:col-span-6 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
-        <input id="pcEnginePinIn" type="password" value="${escapeHtml(state.pcEngine.pin)}" placeholder="6-Digit PIN (studio_config.json)" class="sm:col-span-4 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
+        <input id="pcEngineUrlIn" type="url" value="${escapeHtml(state.pcEngine.url)}" placeholder="http://127.0.0.1:5050" class="${pcIsLocal(state.pcEngine.url) ? 'sm:col-span-10' : 'sm:col-span-6'} px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />
+        ${pcIsLocal(state.pcEngine.url) ? '' : `<input id="pcEnginePinIn" type="password" value="${escapeHtml(state.pcEngine.pin)}" placeholder="PIN (Wi-Fi only)" class="sm:col-span-4 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />`}
         <button id="pcEngineConnectBtn" class="sm:col-span-2 px-3 py-1.5 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600">Connect PC</button>
       </div>
       <div class="flex flex-wrap items-center gap-2">

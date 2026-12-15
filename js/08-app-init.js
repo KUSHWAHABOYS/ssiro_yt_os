@@ -46,25 +46,33 @@ async function pcStartEngine(btn) {
   return false;
 }
 // PC Engine: silent auto-connect + plain-language fix popup
+// Engine on this same PC: no PIN needed (engine v204+). A PIN is only for phones/Wi-Fi.
+function pcIsLocal(u) { return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(String(u || 'http://127.0.0.1:5050')); }
 async function pcQuickConnect() {
   const base = String(state.pcEngine?.url || 'http://127.0.0.1:5050').replace(/\/+$/, ''), pin = (state.pcEngine?.pin || '').trim();
-  if (!pin) return false;
+  if (!pin && !pcIsLocal(base)) return false;
   pcQuickConnect.lastCode = 0;
   try {
-    let r = await fetch(base + '/api/status', { headers: { 'X-SSIRO-PIN': pin } });
+    let r = await fetch(base + '/api/status', { headers: pin ? { 'X-SSIRO-PIN': pin } : {} });
     pcQuickConnect.lastCode = r.status;
-    if (r.status === 401) { // fresh engine: pair our PIN once, then retry
+    if (r.status === 401 && /^\d{6}$/.test(pin)) { // fresh engine: pair our PIN once, then retry
       const pr = await fetch(base + '/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
       if (!pr.ok) { pcQuickConnect.lastCode = pr.status; return false; }
       r = await fetch(base + '/api/status', { headers: { 'X-SSIRO-PIN': pin } });
     }
     if (!r.ok) return false;
+    if (!pin) { // local engine needs no PIN; keep a stand-in so features that check for one still use the PC
+      state.pcEngine.pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+      try { sessionStorage.setItem('ssiro_pc_pin', state.pcEngine.pin); localStorage.setItem('ssiro_pc_pin_e', venc(state.pcEngine.pin, 'pcpin')); } catch (e) {}
+    }
     state.pcEngine.status = await r.json(); state.pcEngine.connected = true; return true;
   } catch (e) { return false; }
 }
 function pcEngineFixPopup(err) {
   const m = String(err?.message || ''), pinBad = /PIN|401|403|locked|429/i.test(m), noPin = /Enter 6-digit/i.test(m);
-  const steps = noPin ? ['Open pc-engine/studio_config.json (or the black engine window)', 'Copy the 6-digit PIN into the PIN box', 'Press Connect PC']
+  const oldLocal = pinBad && pcIsLocal(state.pcEngine?.url);
+  const steps = oldLocal ? ['PC पर पुराना इंजन चल रहा है (उसमें PIN वाला चेक है)', 'Task Manager खोलें → Python वाला काम End task करें', 'फिर यहाँ ▶ Start PC Engine दबाएँ: नया इंजन खुद आ जाएगा, PIN नहीं लगेगा']
+    : noPin ? ['Open pc-engine/studio_config.json (or the black engine window)', 'Copy the 6-digit PIN into the PIN box', 'Press Connect PC']
     : pinBad ? ['PIN is wrong (or locked for 5 min after 5 wrong tries)', 'Copy the PIN shown in the black engine window', 'Paste it in the PIN box and press Connect PC']
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
@@ -865,10 +873,10 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   const pcFetch = async (path, opts = {}) => {
     const base = (state.pcEngine.url || 'http://127.0.0.1:5050').replace(/\/+$/, '');
     const pin = (state.pcEngine.pin || '').trim();
-    if (!pin) throw new Error('Enter 6-digit PIN from pc-engine/studio_config.json');
+    if (!pin && !pcIsLocal(base)) throw new Error('Enter 6-digit PIN from pc-engine/studio_config.json');
     const res = await fetch(`${base}${path}`, {
       ...opts,
-      headers: { 'Content-Type': 'application/json', 'X-SSIRO-PIN': pin, ...(opts.headers || {}) }
+      headers: { 'Content-Type': 'application/json', ...(pin ? { 'X-SSIRO-PIN': pin } : {}), ...(opts.headers || {}) }
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `PC Engine HTTP ${res.status}`);
@@ -896,7 +904,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   if (pcConnBtn) pcConnBtn.addEventListener('click', () => withButtonLoading(pcConnBtn, 'Checking...', async () => {
     try {
       saveState();
-      if (/^\d{6}$/.test(state.pcEngine.pin || '')) await pcQuickConnect();
+      if (/^\d{6}$/.test(state.pcEngine.pin || '') || pcIsLocal(state.pcEngine.url)) await pcQuickConnect();
       const st = await pcFetch('/api/status');
       const files = await pcFetch('/api/files');
       state.pcEngine.connected = true;

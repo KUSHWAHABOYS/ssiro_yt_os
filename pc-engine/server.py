@@ -945,7 +945,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         return False
 
+    def _local_trusted(self):
+        """The app on this same PC connects without a PIN. Wi-Fi/LAN devices and tunnels (forwarded headers,
+        public Host names) still need the PIN, and other websites (foreign Origin / cross-site requests) are refused."""
+        try:
+            ip = ipaddress.ip_address(self.client_address[0])
+            if getattr(ip, "ipv4_mapped", None):
+                ip = ip.ipv4_mapped
+            if not ip.is_loopback:
+                return False
+        except ValueError:
+            return False
+        for h in ("X-Forwarded-For", "Forwarded", "X-Real-IP", "CF-Connecting-IP", "X-Forwarded-Host", "True-Client-IP"):
+            if self.headers.get(h):
+                return False
+        host = (self.headers.get("Host") or "").strip().lower()
+        name = host[1:host.find("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0]
+        if name not in ("localhost", "127.0.0.1", "::1"):
+            return False
+        origin = self.headers.get("Origin", "")
+        if origin:
+            return is_allowed_origin(origin)
+        return (self.headers.get("Sec-Fetch-Site") or "same-origin").lower() in ("same-origin", "none")
+
     def _pin_check(self):
+        if self._local_trusted():
+            return True, False
         client_ip = self.client_address[0]
         now = time.time()
         with PIN_LOCK:
@@ -1071,6 +1096,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "scout_enabled": bool(CFG.get("scout_enabled")),
                 "cached_gems": CACHED_GEMS,
                 "version": ENGINE_VERSION,
+                "no_pin_local": True,
                 "ota_mode": "Full Auto-Update (UI + Engine)",
             })
         elif parsed.path == "/api/ollama/status":
@@ -1647,5 +1673,5 @@ if __name__ == "__main__":
     lan = CFG.get("lan_mode") is True
     bind_host = "0.0.0.0" if lan else "127.0.0.1"
     print(f"SSIRO Studio OS v4.5 PC Engine running at http://127.0.0.1:{PORT}" + (f" (LAN: http://{get_lan_ip()}:{PORT})" if lan else " (localhost only; set \"lan_mode\": true in studio_config.json for Wi-Fi access)"))
-    print(f"PIN: {CFG['pin']}   (paste in the app's PIN box)  - keep this window open")
+    print("This PC: no PIN needed. " + (f"Phone/Wi-Fi PIN: {CFG['pin']}" if lan else "") + "  - keep this window open")
     Server((bind_host, PORT), Handler).serve_forever()

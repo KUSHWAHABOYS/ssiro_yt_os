@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-click launcher: called by the app via ssiro-engine://start?pin=123456
+"""One-click launcher: called by the app via ssiro-engine://start?pin=123456 (or "engine_launcher.py update")
 Updates engine files from GitHub, sets the PIN, starts the engine hidden (if not running)."""
 import io, json, os, re, socket, subprocess, sys, time, urllib.parse, urllib.request, zipfile
 from pathlib import Path
@@ -74,6 +74,9 @@ def main():
     q = {}
     if len(sys.argv) > 1 and "?" in sys.argv[1]:
         q = dict(urllib.parse.parse_qsl(sys.argv[1].split("?", 1)[1].rstrip("/")))
+    if len(sys.argv) > 1 and sys.argv[1] == "update":  # Start_PC_Engine.bat: refresh files, then the .bat starts the engine
+        update_from_github()
+        return
     if running():
         log("already running")
         return

@@ -1,9 +1,9 @@
-const CACHE_NAME = 'ssiro-yt-os-v203';
+const CACHE_NAME = 'ssiro-yt-os-v204';
 const CORE_ASSETS = ['./', './index.html', './manifest.json?v=190', './icon-192.png', './icon-512.png', './icons/icon-192.png?v=190', './icons/icon-512.png?v=190', './icons/maskable-192.png?v=190', './icons/maskable-512.png?v=190', './icons/apple-touch-icon.png?v=190', './icons/favicon-32.png?v=190', './icons/favicon.ico?v=190', './icons/logo-full.png?v=190',
   './styles/main.css?v=202',
   './js/00-lock.js?v=124', './js/00b-auth-gate.js?v=203', './js/01-state-sync.js?v=202', './js/02-utils-analytics.js?v=196', './js/02b-ai-progress.js?v=124',
   './js/02c-yt-quota.js?v=124', './js/02d-layout-order.js?v=124', './js/02e-runner.js?v=124', './js/02f-device.js?v=124', './js/02g-mobile-ui.js?v=192', './js/03-ai-youtube-bridge.js?v=197', './js/04-thumbnail-engine.js?v=197', './js/04b-thumb-concepts.js?v=197', './js/04c-thumb-plan.js?v=197',
-  './js/05-comment-repurpose-nav.js?v=203', './js/06-views-core.js?v=196', './js/07-views-studio.js?v=202', './js/07b-planner.js?v=124', './js/07c-poster.js?v=191', './js/07d-research.js?v=124', './js/07e-clipstudio.js?v=196', './js/07f-upload-autopilot.js?v=197', './js/07g-comment-monitor.js?v=124', './js/07h-revenue.js?v=124', './js/07i-chat.js?v=125', './js/07j-manager.js?v=126', './js/07k-playlists.js?v=128', './js/08-app-init.js?v=197',
+  './js/05-comment-repurpose-nav.js?v=203', './js/06-views-core.js?v=204', './js/07-views-studio.js?v=202', './js/07b-planner.js?v=124', './js/07c-poster.js?v=191', './js/07d-research.js?v=124', './js/07e-clipstudio.js?v=196', './js/07f-upload-autopilot.js?v=197', './js/07g-comment-monitor.js?v=124', './js/07h-revenue.js?v=124', './js/07i-chat.js?v=125', './js/07j-manager.js?v=126', './js/07k-playlists.js?v=128', './js/08-app-init.js?v=204',
   './vendor/tailwind.min.css', './vendor/chart.umd.min.js', './vendor/lucide.min.js', './fonts/Khand-Bold.ttf', './fonts/Teko-Bold.ttf', './fonts/poppins-devanagari-400-normal.woff2', './fonts/poppins-devanagari-500-normal.woff2', './fonts/poppins-devanagari-600-normal.woff2', './fonts/poppins-latin-400-normal.woff2', './fonts/poppins-latin-500-normal.woff2', './fonts/poppins-latin-600-normal.woff2'];
 
 self.addEventListener('install', (e) => {
