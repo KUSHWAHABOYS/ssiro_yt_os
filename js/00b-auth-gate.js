@@ -9,6 +9,7 @@
   // The Google OAuth Client ID is public (it ships inside every web app that uses Google sign-in), so it lives in plain storage:
   // logout, a lost vault key or a slow-loading state never make the app ask for it again.
   const LEGACY_CID_KEY = 'ssiro_glogin_cid'; // where the Dec 10 sign-in kept it; still read so a Client ID saved back then is found again
+  const BUILTIN_CID = ''; // built-in default, so a new browser or phone never asks for a Client ID
   const okCid = (v) => /^[\w-]+\.apps\.googleusercontent\.com$/.test(String(v || '').trim());
   window.ssiroPubCid = () => {
     try {
@@ -19,7 +20,7 @@
     } catch (e) {}
     const c = cookieCid(); // backup copy: survives a cleared localStorage
     if (okCid(c)) { try { localStorage.setItem(PUB_CID_KEY, c); } catch (e) {} return c; }
-    return '';
+    return BUILTIN_CID;
   };
   // Three copies of the public Client ID (localStorage + cookie + its own IndexedDB, which no app wipe touches),
   // so a logout, a dropped session or a partly cleared browser never asks for it again.
@@ -52,9 +53,9 @@
   // On start: if the fast copies were cleared, bring the Client ID back from IndexedDB and hide the Client ID box.
   (function restoreCid() {
     const have = window.ssiroPubCid();
-    if (have) { window.ssiroRememberCid(have); return; }
+    if (have && have !== BUILTIN_CID) { window.ssiroRememberCid(have); return; }
     cidDb('readonly', (st) => st.get('cid')).then((v) => {
-      if (!okCid(v)) return;
+      if (!okCid(v) || v === have) return;
       window.ssiroRememberCid(v);
       try { if (typeof state !== 'undefined' && state?.oauth && !state.oauth.clientId) state.oauth.clientId = v; } catch (e) {}
       const once = document.getElementById('gateOnce'); if (once) once.hidden = true;
