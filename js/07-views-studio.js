@@ -2820,9 +2820,10 @@ function renderAkGoogleCard() {
       <div class="mt-2.5 space-y-2">
         <input id="oauthClientIdInput" type="password" value="${escapeHtml(o.clientId)}" placeholder="Google OAuth Client ID" class="ak-input" />
         <input id="oauthSecretInput" type="password" value="${escapeHtml(o.clientSecret || '')}" placeholder="Client Secret" class="ak-input" />
-        <div class="ak-btn-row is-3">
+        <div class="ak-btn-row is-4">
           <button id="saveOauthBtn" class="ak-btn ak-btn-dark">${akT('सेव', 'Save')}</button>
           <button type="button" data-copy-cid class="ak-btn">${akT('ID कॉपी', 'Copy ID')}</button>
+          <button type="button" data-copy-cid-link class="ak-btn" title="${akT('नए फ़ोन/ब्राउज़र के लिए एक बार वाला लिंक', 'One-time link for a new phone or browser')}">🔗 ${akT('लिंक', 'Link')}</button>
           <button id="oauthGuideBtn" class="ak-btn">${akT('गाइड', 'Guide')}</button>
         </div>
         <div class="ak-sub">${akT('Client Secret डालने पर बार-बार लॉगिन नहीं करना पड़ता।', 'With the Client Secret you stay signed in.')}</div>

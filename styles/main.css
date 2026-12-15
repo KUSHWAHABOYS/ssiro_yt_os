@@ -1074,6 +1074,7 @@ body.dark-mode .divide-warmborder > :not([hidden]) ~ :not([hidden]) { border-col
 .ak-add:hover { border-color: #E63946; background: rgba(230,57,70,.05); }
 body.dark-mode .ak-line.is-on { border-color: #34D399; }
 .ak-btn-row.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ak-btn-row.is-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 /* ===== Smart Clip Studio: clip cards, start/end editor (light + dark) ===== */
 .cs-grid2, .cs-grid3, .cs-grid4, .cs-seg5 { display: grid; gap: 6px; }

@@ -1907,13 +1907,16 @@ if (!window.__ssiroCopyCidBound) {
   window.__ssiroCopyCidBound = true;
   document.addEventListener('click', (e) => {
     if (e.target.closest && e.target.closest('[data-open-ch-sheet]')) { openChannelConnectModal(); return; }
-    const b = e.target.closest && e.target.closest('[data-copy-cid]');
+    const b = e.target.closest && (e.target.closest('[data-copy-cid]') || e.target.closest('[data-copy-cid-link]'));
     if (!b) return;
     const cid = String(state?.oauth?.clientId || DEFAULT_OAUTH_CLIENT_ID || (window.ssiroPubCid ? window.ssiroPubCid() : '')).trim();
     if (!cid) { showToast('Client ID अभी सेव नहीं है', 'info'); return; }
-    const done = () => showToast('✅ Client ID कॉपी हो गई');
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(cid).then(done).catch(() => { prompt('Client ID', cid); });
-    else prompt('Client ID', cid);
+    // Setup link: open it once on a new phone/browser and the Client ID is saved there; keep it private (not on GitHub).
+    const isLink = b.hasAttribute('data-copy-cid-link');
+    const txt = isLink ? `${location.origin}${location.pathname}#cid=${encodeURIComponent(cid)}` : cid;
+    const done = () => showToast(isLink ? '✅ सेटअप लिंक कॉपी हो गया' : '✅ Client ID कॉपी हो गई');
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(done).catch(() => { prompt(isLink ? 'Setup link' : 'Client ID', txt); });
+    else prompt(isLink ? 'Setup link' : 'Client ID', txt);
   });
 }
 
