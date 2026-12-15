@@ -1915,6 +1915,7 @@ if (!window.__ssiroCopyCidBound) {
     const isLink = b.hasAttribute('data-copy-cid-link');
     const txt = isLink ? `${location.origin}${location.pathname}#cid=${encodeURIComponent(cid)}` : cid;
     const done = () => showToast(isLink ? '✅ सेटअप लिंक कॉपी हो गया' : '✅ Client ID कॉपी हो गई');
+    if (isLink && navigator.share) { navigator.share({ title: 'SSIRO YT OS setup', url: txt }).catch(() => {}); return; } // phone: send it to yourself in one tap
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(done).catch(() => { prompt(isLink ? 'Setup link' : 'Client ID', txt); });
     else prompt(isLink ? 'Setup link' : 'Client ID', txt);
   });

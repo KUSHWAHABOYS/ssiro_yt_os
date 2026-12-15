@@ -67,6 +67,7 @@
       window.ssiroRememberCid(v);
       try { if (typeof state !== 'undefined' && state?.oauth && !state.oauth.clientId) state.oauth.clientId = v; } catch (e) {}
       const once = document.getElementById('gateOnce'); if (once) once.hidden = true;
+      const gb = document.getElementById('gateGoogleSignInBtn'); if (gb) gb.hidden = false;
     });
   })();
   const enc = new TextEncoder();
@@ -130,6 +131,11 @@
     .sg-once { width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 16px; border: 1px solid rgba(252,165,165,.25); background: rgba(230,57,70,.07); }
     .sg-once[hidden] { display: none; }
     .sg-once-h { font-size: 12px; font-weight: 700; color: #FECACA; }
+    .sg-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 1.5; color: #D4D4D8; }
+    .sg-steps b { color: #FFFFFF; word-break: break-all; }
+    .sg-how > summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #FCA5A5; padding: 4px 0; }
+    .sg-how[open] > summary { margin-bottom: 6px; }
+    .sg-google[hidden] { display: none; }
     .sg-note { margin: 0; font-size: 12px; line-height: 1.55; color: #A1A1AA; text-align: center; }
     @keyframes sgIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
     @media (prefers-reduced-motion: reduce) { .sg-logo, .sg-name, .sg-google { animation: none; } }
@@ -236,7 +242,7 @@
         <div class="sg-logo"><img src="./icons/icon-512.png?v=190" alt="SSIRO YT OS" width="512" height="512" /></div>
         <h1 class="sg-name">SSIRO YT OS</h1>
 
-        <button id="gateGoogleSignInBtn" type="button" class="sg-google">
+        <button id="gateGoogleSignInBtn" type="button" class="sg-google" ${hasClientId ? '' : 'hidden'}>
           <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
             <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.6 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z"/>
             <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
@@ -248,9 +254,20 @@
         <div id="gateErrBox" class="sg-err"></div>
 
         <div id="gateOnce" class="sg-once" ${hasClientId ? 'hidden' : ''}>
-          <div class="sg-once-h">${T('इस डिवाइस पर बस एक बार', 'Just once on this device')}</div>
-          <input id="gateOauthClientId" type="text" inputmode="url" autocomplete="off" spellcheck="false" value="" placeholder="Google Client ID (…apps.googleusercontent.com)" class="sg-in" />
-          <button id="gateSaveOauthBtn" type="button" class="sg-btn">${T('सेव करके Google से खोलें', 'Save & continue with Google')}</button>
+          <div class="sg-once-h">Set up Google sign-in</div>
+          <ul class="sg-steps"><li>पहली बार अपनी Google Client ID डालें</li><li>फिर यह इस डिवाइस पर हमेशा सेव रहेगी</li></ul>
+          <input id="gateOauthClientId" type="text" inputmode="url" autocomplete="off" spellcheck="false" value="" placeholder="…apps.googleusercontent.com" class="sg-in" />
+          <button id="gateSaveOauthBtn" type="button" class="sg-btn sg-btn-red">Save &amp; Continue with Google</button>
+          <details class="sg-how"><summary>How to get a Client ID</summary>
+            <ul class="sg-steps">
+              <li>console.cloud.google.com पर नया प्रोजेक्ट बनाएँ</li>
+              <li>APIs चालू करें: YouTube Data v3, YouTube Analytics, Google Drive</li>
+              <li>OAuth consent screen बनाएँ, अपनी Gmail को Test user में जोड़ें</li>
+              <li>Credentials → OAuth client ID → Web application</li>
+              <li>Authorized JavaScript origins में यह डालें: <b>${q(location.origin)}</b></li>
+              <li>बनी Client ID कॉपी करके ऊपर डालें</li>
+            </ul>
+          </details>
         </div>
 
       </div>
