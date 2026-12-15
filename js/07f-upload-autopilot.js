@@ -502,6 +502,45 @@ function uapTiming(chId) {
   });
   return out;
 }
+// This week's plan: 7 day cards, each with Live / Video / Short chips; empty slots look empty
+function uapWeekPlanHtml(chId, c, plan, titleOf) {
+  const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const tLabel = (at) => new Date(at).toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  const rng = (hhmm) => { try { const h = Number(String(hhmm).split(':')[0]); return `${uapHmLabel(hhmm).replace(/ (AM|PM)$/, '')}–${uapHmLabel(uapHm((h + 2) % 24))}`; } catch (e) { return ''; } };
+  const best = [plan.tm?.long?.time && `Videos ${rng(plan.tm.long.time)}`, plan.tm?.short?.time && `Shorts ${rng(plan.tm.short.time)}`].filter(Boolean).join(' · ');
+  const chip = (kind, time, title) => {
+    const ico = kind === 'live' ? '🔴' : kind === 'long' ? '🎬' : '📱';
+    const name = kind === 'live' ? 'Live' : kind === 'long' ? 'Video' : 'Short';
+    const empty = kind !== 'live' && !title;
+    return `<div class="wk-chip wk-${kind}${empty ? ' wk-empty' : ''}" title="${escapeHtml(title || (empty ? 'Empty slot' : name))}">
+      <span class="wk-ico">${ico}</span><span class="wk-time">${escapeHtml(time)}</span>
+      <span class="wk-what">${empty ? '+ Empty' : kind === 'live' ? 'Live' : escapeHtml(title)}</span></div>`;
+  };
+  let filled = 0, open = 0;
+  const days = plan.days.map((dd, i) => {
+    const all = [...dd.slots, { kind: 'live', at: dd.live }].sort((x, y) => x.at - y.at);
+    const slots = all.map(s0 => {
+      if (s0.kind === 'live') return chip('live', uapHmLabel(c.liveTime).replace(':00', ''), '');
+      if (s0.item) filled++; else open++;
+      return chip(s0.kind, tLabel(s0.at), s0.item ? (titleOf(s0.item) || 'Ready') : '');
+    });
+    return `<div class="wk-day${i === 0 ? ' wk-today' : ''}"><div class="wk-head"><b>${i === 0 ? 'Today' : WD[dd.wd]}</b><span>${dd.d} ${MO[(dd.m || 1) - 1]}</span></div>${slots.join('')}</div>`;
+  }).join('');
+  return `<div class="bento-card p-3.5 sm:p-4 space-y-3">
+      <div class="wk-top">
+        <div class="min-w-0"><h2 class="text-sm font-bold text-ink">📅 This Week's Plan</h2><div class="text-[11px] text-muted">When to go Live and post Videos &amp; Shorts</div></div>
+        <span class="wk-count">${filled} ready · ${open} empty</span>
+      </div>
+      ${best ? `<div class="wk-best">⏱ Best time: ${escapeHtml(best)}</div>` : ''}
+      <div class="wk-grid">${days}</div>
+      <div class="wk-set">
+        <label><span>🔴 Live</span><input type="time" data-uap-set="liveTime" value="${escapeHtml(c.liveTime)}"></label>
+        <label><span>🎬 Videos/wk</span><input type="number" min="1" max="7" inputmode="numeric" data-uap-set="longPerWeek" value="${c.longPerWeek}"></label>
+        <label><span>📱 Shorts/day</span><input type="number" min="0" max="3" inputmode="numeric" data-uap-set="shortsPerDay" value="${c.shortsPerDay}"></label>
+      </div>
+      ${helpToggle('uap_week', '<ul class="fa-bullets"><li>हर दिन का प्लान: कब लाइव, कब वीडियो, कब Short</li><li>"+ Empty" = उस समय के लिए अभी कोई वीडियो तैयार नहीं</li><li>Unlisted/Private वीडियो अपलोड करें, वह खाली जगह में अपने-आप लग जाएगी</li><li>Best time आपके पुराने वीडियो के व्यू से निकाला गया अनुमान है</li></ul>', 'How does this work?')}
+    </div>`;
+}
 // Next 7 days of slots; queued videos fill the earliest matching slot (oldest upload first).
 function uapPlan(chId) {
   const c = uapCh(chId), tm = uapTiming(chId);
@@ -1384,20 +1423,7 @@ function renderUploadAutopilotView() {
 
     <div class="space-y-2.5">${items.map(it => uapItemCard(chId, it)).join('')}</div>
 
-    <div class="bento-card p-4 space-y-2.5">
-      <h2 class="text-sm font-bold text-ink">🗓 Next 7 Days</h2>
-      <div class="text-[10px] text-muted">${escapeHtml(plan.tm.long.reason)}<br>${escapeHtml(plan.tm.short.reason)}</div>
-      <div class="space-y-1">${plan.days.map(dd => `
-        <div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px]">
-          <div class="font-bold text-ink">${wdName[dd.wd]} ${dd.d}/${dd.m} <span class="text-muted font-semibold">· 🔴 Live ${uapHmLabel(c.liveTime)}</span></div>
-          ${dd.slots.length ? dd.slots.map(s => `<div class="flex gap-1.5"><span class="shrink-0 font-semibold text-ink">${new Date(s.at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })} ${s.kind === 'long' ? '🎬 Video' : '📱 Short'}</span><span class="truncate ${s.item ? 'text-ink' : 'text-muted'}">${s.item ? escapeHtml(titleOf(s.item)) : 'Empty — nothing ready'}</span></div>`).join('') : '<div class="text-muted">Live only</div>'}
-        </div>`).join('')}</div>
-      <div class="flex flex-wrap items-center gap-2 text-[11px]">
-        <label class="flex items-center gap-1">Live <input type="time" data-uap-set="liveTime" value="${escapeHtml(c.liveTime)}" class="px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"></label>
-        <label class="flex items-center gap-1">Videos/week <input type="number" min="1" max="7" data-uap-set="longPerWeek" value="${c.longPerWeek}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"></label>
-        <label class="flex items-center gap-1">Shorts/day <input type="number" min="0" max="3" data-uap-set="shortsPerDay" value="${c.shortsPerDay}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"></label>
-      </div>
-    </div>
+    ${uapWeekPlanHtml(chId, c, plan, titleOf)}
 
     ${uapFixSection(chId)}
     ${uapMemorySection(chId)}
