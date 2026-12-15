@@ -1138,7 +1138,7 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
     const setsP = fetchChannelPlaylistSets(chItem.id, authHdr); setsP.catch(() => {});
     let allIds = [], pageTok = '';
     for (let pg = 0; pg < 20; pg++) { // up to 1000 uploads: old dead videos are the main fix targets
-      const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}`, {
+      const plRes = await ytFetchRetry(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${uploadsId}${pageTok ? `&pageToken=${pageTok}` : ''}`, {
         headers: authHdr
       });
       if (!plRes.ok) throw new Error(`Playlist API ${plRes.status}`);
@@ -1149,27 +1149,43 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
     }
     if (!allIds.length) throw new Error('No uploaded videos found');
     const chunksB = []; for (let i = 0; i < allIds.length; i += 50) chunksB.push(allIds.slice(i, i + 50));
-    const itemsP = Promise.all(chunksB.map(async (chunk) => { const vRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${chunk.join(',')}`, { headers: authHdr }); return vRes.ok ? ((await vRes.json()).items || []) : []; }));
+    let missedChunks = 0;
+    const itemsP = ytPool(chunksB, 4, async (chunk) => { try { const vRes = await ytFetchRetry(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${chunk.join(',')}`, { headers: authHdr }); if (vRes.ok) return ((await vRes.json()).items || []); } catch (e) {} missedChunks++; return []; });
     let retentionMap = {};
     const retP = (async () => {
     try {
       const endD = new Date().toISOString().slice(0, 10);
       const startD = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
-      await Promise.all(chunksB.map(async (chunk) => {
+      await ytPool(chunksB, 3, async (chunk) => {
         const aUrl = `https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=${startD}&endDate=${endD}&metrics=averageViewPercentage&dimensions=video&filters=video==${chunk.join(',')}`;
-        const aRes = await fetch(aUrl, { headers: authHdr });
+        const aRes = await ytFetchRetry(aUrl, { headers: authHdr }).catch(() => null);
+        if (!aRes) return;
         if (aRes.ok) {
           const aData = await aRes.json();
           (aData.rows || []).forEach(r => {
             if (r[1] !== undefined && r[1] !== null) retentionMap[r[0]] = Number(Number(r[1]).toFixed(1));
           });
         }
-      }));
+      });
     } catch (e) { /* Analytics optional fallback */ }
     })();
     const allItems = (await itemsP).flat(); await retP;
     const { shortsSet, liveSet, videosSet } = await setsP;
-    state.videos = hydrateVideosWithFixHistory(allItems.filter(it => !isPhantomVideo(it)).map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, retentionMap, videosSet)));
+    // Never shrink the list on a partial sync: a video whose batch failed keeps its last saved copy,
+    // and a video missing from this round's retention report keeps its last known retention and curve.
+    const prevCh = state.savedChannels.find(x => x.id === chItem.id);
+    const prevById = {};
+    [...(prevCh?.videos || []), ...(state.selectedChannel === chItem.id ? (state.videos || []) : [])].forEach(v => { if (v && v.id) prevById[v.id] = v; });
+    const freshById = {};
+    allItems.filter(it => !isPhantomVideo(it)).forEach(item => {
+      const v = mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, retentionMap, videosSet), pv = prevById[v.id];
+      if (pv && !v.retentionReal && pv.retentionReal) { v.avgRetention = pv.avgRetention; v.retentionReal = true; }
+      if (pv && pv.retentionCurveReal && !v.retentionCurveReal) { v.retentionCurve = pv.retentionCurve; v.retentionLabels = pv.retentionLabels; v.retentionCurveReal = true; v._retentionChecked = pv._retentionChecked; }
+      freshById[v.id] = v;
+    });
+    const merged = allIds.map(id => freshById[id] || (missedChunks ? prevById[id] : null)).filter(Boolean);
+    state.videos = hydrateVideosWithFixHistory(merged);
+    if (missedChunks) addLog('YouTube OAuth', `${missedChunks} batch(es) busy — kept last saved data for those videos; next auto sync fills them`, 'amber');
     // Fetch real per-second audienceWatchRatio curves for the latest 3 videos via YouTube Analytics API
     await Promise.all(state.videos.slice(0, 3).map(async (vid) => {
       const rc = await fetchRealVideoRetentionCurve(vid.id, token, vid.publishedAt);
@@ -1406,7 +1422,7 @@ async function runUnifiedPostLoginSync(token, { keepCurrentTab = false, silent =
     const ytOk = results[0]?.status === 'fulfilled' && results[0]?.value !== false;
     state.googleServices.youtubeStatus = ytOk ? 'active' : 'limited';
     state.googleServices.analyticsStatus = ytOk ? 'active' : 'limited';
-    state.googleServices.lastSyncAt = Date.now();
+    state.googleServices.lastSyncAt = ytOk ? Date.now() : Date.now() - 2.5 * 3600000; // a failed YouTube sync is tried again in ~30 min
     saveState();
     try { window.SSIRO_AUTH?.onAuthenticated?.('google'); } catch (e) {}
     try { closeModal(); renderAll(); } catch (e) {}
@@ -2311,7 +2327,8 @@ async function liveChannelPoll(force = false) {
   if (!vids.length) return;
   __livePollBusy = true; __liveLastPoll = Date.now();
   try {
-    if (o.accessToken) await ensureFreshToken();
+    let tokOk = true;
+    if (o.accessToken) tokOk = await ensureFreshToken();
     const first = vids.slice(0, 50);
     let changed = false;
     // new uploads on the channel
@@ -2347,9 +2364,12 @@ async function liveChannelPoll(force = false) {
       bustYtThumbs(first.map(v => v.id));
       changed = true;
     }
-    if (newIds.length && o.accessToken && typeof runUnifiedPostLoginSync === 'function') {
+    // Full background sync on open (at most every 3 hours): only with a valid token and while no popup or typing is in progress.
+    const modalOpen = !document.getElementById('modalBackdrop')?.classList.contains('hidden');
+    const fullDue = tokOk && !modalOpen && !liveUserIsTyping() && Date.now() - Number(state.googleServices?.lastSyncAt || 0) > 3 * 3600000;
+    if ((newIds.length || fullDue) && o.accessToken && o.connected !== false && typeof runUnifiedPostLoginSync === 'function') {
       await runUnifiedPostLoginSync(o.accessToken, { keepCurrentTab: true, silent: true });
-      try { showToast(`🆕 चैनल पर ${newIds.length} नया वीडियो मिला`, 'info'); } catch (e) {}
+      if (newIds.length) { try { showToast(`🆕 चैनल पर ${newIds.length} नया वीडियो मिला`, 'info'); } catch (e) {} }
     } else if (changed) {
       saveState();
       if (!liveUserIsTyping()) { try { renderAll(); } catch (e) {} }

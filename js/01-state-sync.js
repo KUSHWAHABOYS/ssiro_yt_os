@@ -640,15 +640,43 @@ function parseIsoDuration(iso = '') {
   return { seconds: total, formatted };
 }
 
+// YouTube calls during a sync: retry a short-lived failure (network, 429, 5xx, rate limit) instead of silently dropping that page.
+// A real "quota used up" or auth error is returned as is, so it never burns more quota.
+async function ytFetchRetry(url, init = {}, tries = 3) {
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await fetch(url, init);
+      if (r.ok || r.status === 401 || r.status === 404 || r.status === 400) return r;
+      if (r.status === 403) {
+        const why = await r.clone().text().catch(() => '');
+        if (!/rateLimitExceeded|userRateLimitExceeded|backendError/.test(why)) return r; // quotaExceeded / forbidden: don't retry
+      } else if (r.status !== 429 && r.status < 500) return r;
+      last = r;
+    } catch (e) { last = e; }
+    if (i < tries - 1) await new Promise(res => setTimeout(res, 700 * Math.pow(2, i) + Math.random() * 300));
+  }
+  if (last instanceof Response) return last;
+  throw last || new Error('Network error');
+}
+// Run async jobs a few at a time, so a big channel doesn't fire 40 requests at once and get rate limited.
+async function ytPool(items, limit, fn) {
+  const out = new Array(items.length); let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); }
+  }));
+  return out;
+}
+
 async function fetchPlaylistIdSet(playlistId, headers = {}, apiKey = '') {
   const ids = new Set();
   if (!playlistId) return ids;
   try {
     let pageTok = '';
-    for (let pg = 0; pg < 10; pg++) {
+    for (let pg = 0; pg < 20; pg++) { // same 1000-video reach as the uploads list
       const keyParam = apiKey ? `&key=${encodeURIComponent(apiKey)}` : '';
       const url = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${encodeURIComponent(playlistId)}${pageTok ? `&pageToken=${encodeURIComponent(pageTok)}` : ''}${keyParam}`;
-      const res = await fetch(url, { headers });
+      const res = await ytFetchRetry(url, { headers });
       if (!res.ok) break;
       const data = await res.json();
       (data.items || []).forEach(it => {
