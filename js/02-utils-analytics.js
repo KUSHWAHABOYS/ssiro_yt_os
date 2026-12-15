@@ -1130,6 +1130,23 @@ function stripOtherChannelLinks(text, chId = state.selectedChannel) {
   const oc = otherChannelLinkKeys(chId);
   return String(text || '').split('\n').filter(l => { const us = l.match(/https?:\/\/[^\s)>\]]+/gi) || []; return !us.some(u => oc.has(u)); }).join('\n').replace(/\n{3,}/g, '\n\n');
 }
+// Tag stuffing guard: no word may sit in more than 3 tags. An extra tag that repeats it keeps only its other words
+// ("संस्कृत शिलालेख" -> "शिलालेख"), so the list stays varied and passes the check below and YouTube's spam policy.
+function deStuffTags(tags = [], cap = 3) {
+  const words = (x) => [...new Set(String(x || '').toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu) || [])].filter(w => !POLICY_STOP.has(w));
+  const cnt = new Map(), out = [], seen = new Set();
+  const take = (t) => { const k = t.toLowerCase(); if (seen.has(k)) return; seen.add(k); out.push(t); words(t).forEach(w => cnt.set(w, (cnt.get(w) || 0) + 1)); };
+  for (const raw of tags) {
+    const t = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!t) continue;
+    if (!words(t).some(w => (cnt.get(w) || 0) >= cap)) { take(t); continue; }
+    const rest = t.split(' ').filter(p => !words(p).some(w => (cnt.get(w) || 0) >= cap)).join(' ')
+      .replace(/^(\s*(vs\.?|v\/s|and|or|of|the|in|का|की|के|में|से|और|या|बनाम)\s+)+|(\s+(vs\.?|v\/s|and|or|of|the|in|का|की|के|में|से|और|या|बनाम)\s*)+$/gi, '').trim();
+    const single = !rest.includes(' ');
+    if (rest.length >= 3 && words(rest).length && !(single && /^[a-z0-9]+$/i.test(rest)) && !words(rest).some(w => (cnt.get(w) || 0) >= cap)) take(rest);
+  }
+  return out;
+}
 function metaPolicyCheck({ title = '', description = '', tags = [], oldTitle = '', oldDesc = '', transcript = '', otherTitles = [], chId = '' } = {}) {
   const issues = [...metaEchoIssues(title, description)];
   if (chId) {
@@ -1479,7 +1496,8 @@ COMMENT JSON key: the same thought-provoking Hindi question from Block 4 (max 20
     sections.push(`TAGS (always return the full final list)
 - Check each current tag against the transcript: keep tags that match what the video says and that people really search; drop the rest; add new ones from the transcript's main topics, names and texts.
 - 12-15 tags, total under 450 characters, no "#".
-- Tag 1 is the exact main keyword. Then close variants, then broader topic phrases.
+- Tag 1 is the exact main keyword. Then a few close variants, then the other people, places, texts and topics the transcript covers.
+- Keep tags varied: no single word in more than 3 tags (the same word in almost every tag is tag stuffing and gets blocked).
 - Mix Hindi (Devanagari), Hinglish (Roman Hindi) and English search phrases of 2-5 words.
 - No single generic words like "history", "india", "video", no channel-unrelated trending terms, no duplicates.`);
   }

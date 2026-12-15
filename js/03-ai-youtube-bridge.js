@@ -992,7 +992,7 @@ function trimTagsForYouTube(tags = [], maxTotalChars = 450, maxCount = 15) {
     out.push(t);
     total += t.length + 2;
   }
-  return out;
+  return typeof deStuffTags === 'function' ? deStuffTags(out) : out;
 }
 
 async function applyFixToYouTube(videoId, opts = {}) {
@@ -1034,6 +1034,7 @@ async function applyFixToYouTube(videoId, opts = {}) {
   }
 
   if (hasSeoChange && typeof metaPolicyCheck === 'function') {
+    if (typeof deStuffTags === 'function') { const ds = deStuffTags(safeTags); safeTags.length = 0; safeTags.push(...ds); }
     const pc = metaPolicyCheck({ title: safeTitle, description: safeDesc, tags: safeTags, oldTitle: v.title, oldDesc: v.description, transcript: v.transcript || '', otherTitles: (state.videos || []).filter(x => x.id !== v.id).map(x => x.title), chId: state.selectedChannel });
     if (!pc.ok) { showToast(`⛔ YouTube पॉलिसी जाँच में रुका: ${pc.issues[0]}`, 'error'); addLog('Policy check', `${v.title.slice(0, 50)}: ${pc.issues.join('; ')}`, 'crimson'); return false; }
   }
