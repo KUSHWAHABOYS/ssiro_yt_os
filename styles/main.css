@@ -1697,7 +1697,7 @@ body.dark-mode .tlx-seg > button.on{background:var(--bg-hover)}
 /* stepper: icons on phone, icon + label from 640px */
 .tlx-steps{position:sticky;top:0;z-index:20;padding:6px 0;background:transparent}
 body.dark-mode .tlx-steps.thumb-step-nav{background:transparent!important}
-.tlx-steps-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:5px;border-radius:18px;background:color-mix(in srgb,var(--bg-surface) 88%,transparent);border:1px solid var(--border-warm);box-shadow:var(--tx-sh);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.tlx-steps-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;padding:5px;border-radius:18px;background:color-mix(in srgb,var(--bg-surface) 88%,transparent);border:1px solid var(--border-warm);box-shadow:var(--tx-sh);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 .tlx-step{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border-radius:13px;color:var(--text-muted);font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap;transition:background .15s,color .15s}
 .tlx-step:hover{background:var(--bg-subtle);color:var(--text-ink)}
 .tlx-step-ic{position:relative;display:inline-flex}
@@ -1705,6 +1705,7 @@ body.dark-mode .tlx-steps.thumb-step-nav{background:transparent!important}
 .tlx-step.done{color:var(--text-ink)}
 .tlx-step.on{background:linear-gradient(180deg,var(--tx-acc2),var(--tx-acc));color:#fff;box-shadow:0 6px 14px -6px rgba(230,57,70,.6)}
 .tlx-step-l{display:none}
+.tlx-layer{display:grid;grid-template-columns:84px minmax(0,1fr);gap:8px;align-items:start}.tlx-layer b{font-size:11.5px;color:var(--text-muted);font-weight:600;line-height:1.75}.tlx-layer span{overflow-wrap:anywhere}
 @media(min-width:640px){.tlx-step-l{display:inline}}
 /* asset rows */
 .tlx-assets{gap:10px}

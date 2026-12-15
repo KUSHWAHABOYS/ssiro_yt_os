@@ -78,17 +78,17 @@ function getThumbConceptLog() {
   if (!Array.isArray(state.thumbConceptLog)) state.thumbConceptLog = [];
   return state.thumbConceptLog;
 }
-function logThumbConcepts(ids = [], kind = 'offer') {
+function logThumbConcepts(ids = [], kind = 'offer', ideas = []) {
   const log = getThumbConceptLog();
   const at = Date.now();
-  ids.filter(Boolean).forEach(id => log.push({ id, kind, at }));
+  ids.forEach((id, i) => { if (id || ideas[i]) log.push({ id: id || '', kind, at, ...(ideas[i] ? { idea: String(ideas[i]).slice(0, 150) } : {}) }); });
   if (log.length > THUMB_CONCEPT_LOG_MAX) state.thumbConceptLog = log.slice(-THUMB_CONCEPT_LOG_MAX);
 }
-function markThumbConceptUsed(tl = state.thumbLab) {
-  const c = tl?.concepts?.[tl.selectedConceptIdx || 0];
+function markThumbConceptUsed(tl = state.thumbLab, vr = null) {
+  const c = (vr?.layoutId && tl?.concepts?.find(x => x.layoutId === vr.layoutId)) || tl?.concepts?.[tl.selectedConceptIdx || 0];
   if (!c?.layoutId || tl._lastUsedLayoutId === c.layoutId) return;
   tl._lastUsedLayoutId = c.layoutId;
-  logThumbConcepts([c.layoutId], 'used');
+  logThumbConcepts([c.layoutId], 'used', [[c.main, c.second].filter(Boolean).join('; ')]);
   try { saveState(); } catch (e) {}
 }
 function findThumbConcept(id) {
@@ -100,11 +100,13 @@ function findThumbConcept(id) {
 function resolveThumbConceptCategories(fmtId = 'documentary', intentId = 'documentary', topicText = '') {
   const t = String(topicText || '');
   const cats = [];
+  if (fmtId === 'funny' || intentId === 'funny') return ['funny'];
   if (fmtId === 'debate' || intentId === 'debate' || intentId === 'exposing' || _conceptTopicRe.debate.test(t)) cats.push('debate');
   if (fmtId === 'podcast' || _conceptTopicRe.podcast.test(t)) cats.push('podcast');
   if (_conceptTopicRe.archaeology.test(t)) cats.push('archaeology');
-  if (_conceptTopicRe.history.test(t) || ['documentary', 'mystery_rev', 'explainer'].includes(fmtId)) cats.push('history');
-  if (!cats.length) cats.push('history');
+  if (THUMB_SCIENCE_RE.test(t)) cats.push('science');
+  if (_conceptTopicRe.history.test(t)) cats.push('history');
+  if (!cats.length) cats.push('general'); // an unknown topic is not history
   // Format choice leads; topic categories add variety
   const lead = fmtId === 'debate' ? 'debate' : fmtId === 'podcast' ? 'podcast' : null;
   return [...new Set(lead ? [lead, ...cats] : cats)];
@@ -119,8 +121,9 @@ function buildThumbConceptPool(tl, topicText = '') {
   const cats = resolveThumbConceptCategories(fmtObj.id, intent.id, topicText);
   const pool = [];
   cats.forEach((c, i) => (THUMB_CONCEPT_LIBRARY[c] || []).forEach(x => pool.push({ ...x, cat: c, lead: i === 0 })));
-  if (!['documentary', 'debate', 'podcast'].includes(fmtObj.id)) subStylesAsConcepts(fmtObj).forEach(x => pool.push({ ...x, cat: fmtObj.id, lead: true }));
-  THUMB_CONCEPT_COMMON.forEach(x => pool.push({ ...x, cat: 'common', lead: false }));
+  if (!['documentary', 'debate', 'podcast', 'funny'].includes(fmtObj.id)) subStylesAsConcepts(fmtObj).forEach(x => pool.push({ ...x, cat: fmtObj.id, lead: true }));
+  if (fmtObj.id !== 'funny') THUMB_CONCEPT_COMMON.forEach(x => pool.push({ ...x, cat: 'common', lead: false }));
+  if (pool.length < 16 && !cats.includes('general') && fmtObj.id !== 'funny') THUMB_CONCEPT_LIBRARY.general.forEach(x => pool.push({ ...x, cat: 'general', lead: false }));
   const seen = new Set();
   return pool.filter(x => !seen.has(x.id) && seen.add(x.id));
 }
@@ -128,12 +131,14 @@ function buildThumbConceptPool(tl, topicText = '') {
 function rankThumbConcepts(tl, topicText = '') {
   const pool = buildThumbConceptPool(tl, topicText);
   const log = getThumbConceptLog();
+  const fmtId = tl.formatId;
   const hasHost = Boolean(tl.hostPhoto || (tl.hostBank || []).length);
   const twoSides = Boolean(tl.opponentPhoto) || tl.debatePhotoMode !== 'symbolic';
   return pool.map(c => {
     let s = 5 + Math.random() * 3 + (c.lead ? 2 : 0);
     if (c.tags) { try { if (new RegExp(c.tags, 'i').test(topicText)) s += 4; } catch (e) {} }
     if (c.people === 'host' && !hasHost) s -= 4;
+    if (fmtId === 'debate' && c.people === 'two' && twoSides) s += 5; // a debate shows two people
     if (c.people === 'two' && !twoSides && !hasHost) s -= 3;
     // freshness: look back through history, newest first
     let pos = 0;
@@ -152,6 +157,11 @@ function pickThumbConcepts(tl, topicText = '', n = 6, preferIds = []) {
   const out = [], fams = new Set();
   const take = (c) => { if (!c || out.some(o => o.id === c.id) || fams.has(c.fam)) return; out.push(c); fams.add(c.fam); };
   preferIds.forEach(id => take(ranked.find(r => r.id === id)));
+  // layouts offered or used lately wait until the fresh ones are finished
+  const log = getThumbConceptLog();
+  const lately = new Set([...log.filter(e => e.kind === 'used').slice(-12), ...log.filter(e => e.kind !== 'used').slice(-10)].map(e => e.id));
+  ranked.forEach(c => { if (out.length < n && !lately.has(c.id)) take(c); });
+  ranked.forEach(c => { if (out.length < n && !lately.has(c.id) && !out.some(o => o.id === c.id)) out.push(c); });
   ranked.forEach(c => { if (out.length < n) take(c); });
   ranked.forEach(c => { if (out.length < n && !out.some(o => o.id === c.id)) out.push(c); });
   return out.slice(0, n);

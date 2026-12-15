@@ -375,16 +375,27 @@ function uapFullDescription(chId, it) {
 }
 
 // ---------- 4. thumbnail ----------
+// Same skeleton, layouts and memory as Thumbnail Lab (no face: photos are added in Thumbnail Lab)
 function uapThumbPrompt(chId, it) {
-  const d = it.draft || {};
-  const ch = uapChannel(chId);
+  const d = it.draft || {}, topic = `${d.title || it.title} ${d.topic || ''}`;
+  const funny = THUMB_FUNNY_RE.test(topic) || THUMB_ABSURD_RE.test(topic);
+  const fmt = funny ? 'funny' : d.kind === 'debate' ? 'debate' : 'documentary';
+  let lay = findThumbConcept(it.thumbLayout);
+  if (!lay) {
+    lay = pickThumbConcepts({ formatId: fmt, intent: funny ? 'funny' : d.kind === 'debate' ? 'debate' : 'auto' }, topic, 12).find(x => x.people !== 'host') || null;
+    if (lay) { it.thumbLayout = lay.id; logThumbConcepts([lay.id], 'used', [d.thumbScene]); }
+  }
   let typo = '';
   try { typo = typeof brandTypographyLine === 'function' ? brandTypographyLine() : ''; } catch (e) {}
-  return `Create a YouTube thumbnail, 16:9, 1280x720, for the Hindi history channel "${ch?.title || ''}".
+  return `Create ONE finished YouTube thumbnail, 16:9, 1280x720.
 Topic: ${d.topic || it.title}.
-Scene: ${d.thumbScene || 'one strong central subject related to the topic, dramatic light'}.
-Headline text (render exactly, large, bold, Hindi Devanagari): "${d.thumbText || ''}"${typo ? ` — font: ${typo}` : ''}.
-${d.kind === 'debate' ? 'Show the clash: two sides facing each other (left vs right), a clear "VS" feel, without real faces unless given.\n' : ''}Rules: one clear focal point, high contrast, readable on a phone at small size, max 4 words of text, no extra text, no watermark, no logos, soft glow behind text instead of thick black outline.`;
+STRUCTURE: three layers, nothing else
+1. MAIN POINT (about 45% of the frame, sharpest): ${d.thumbScene || 'one strong subject of the topic'}
+2. SECOND POINT (about 25%, smaller): ${fmt === 'documentary' ? 'the one thing that answers or clashes with it' : 'the person on the other side, a fictional ordinary man of today, face large and clear, opposite expression'}
+3. BACKGROUND: one simple real setting, soft focus
+${lay ? `Placement: ${lay.layout} Light: ${lay.light}. Colours: ${lay.palette || 'two main colours and one accent'}.\n` : ''}Where the layout says "creator", use a fictional presenter seen from behind or leave him out.
+HEADLINE, exact Hindi, no other words: "${d.thumbText || ''}"${typo ? `, font: ${typo}` : ''}. Large, no outline, never over a face.
+LOOK: ${funny ? 'comedy with a premium film look; the joke is the claim itself, never a person, faith or community; nothing sexual' : 'premium and photorealistic'}. Readable on a phone. Bottom-right corner empty. No watermark, logo, emoji or extra people. ${THUMB_SENSITIVITY_RULES}`;
 }
 async function uapGenImage(prompt) {
   const gemKey = state.providers.find(p => p.id === 'gemini' && p.apiKey)?.apiKey || '';
@@ -1487,7 +1498,7 @@ if (!window.__uapBound) {
     else if (act === 'alt') { const i = +b.getAttribute('data-i'); const a = it.draft.alts[i]; it.draft.alts[i] = it.draft.title; it.draft.title = a; it.st.applied = ''; saveState(); renderAll(); }
     else if (act === 'process') busy('पढ़ रहा है…', () => uapProcessItem(chId, it, { manual: true }));
     else if (act === 'redo') busy('लिख रहा है…', async () => { const tr = it.transcript; it.draft = null; it.st.seo = ''; it.st.applied = ''; it.transcript = tr; await uapProcessItem(chId, it, { manual: true }); });
-    else if (act === 'gen-thumb') busy('बना रहा है…', async () => { await uapImgDel(it.id); it.st.thumb = ''; it.thumbRead = null; it.thumbTriedAt = 0; await uapMakeThumb(chId, it); if (it.st.thumb === 'pending') showToast('इमेज API से नहीं बना — प्रॉम्प्ट कॉपी करें', 'info'); });
+    else if (act === 'gen-thumb') busy('बना रहा है…', async () => { await uapImgDel(it.id); it.st.thumb = ''; it.thumbRead = null; it.thumbLayout = ''; it.thumbTriedAt = 0; await uapMakeThumb(chId, it); if (it.st.thumb === 'pending') showToast('इमेज API से नहीं बना — प्रॉम्प्ट कॉपी करें', 'info'); });
     else if (act === 'copy-prompt') copyText(uapThumbPrompt(chId, it), 'थंबनेल प्रॉम्प्ट कॉपी हुआ');
     else if (act === 'use-slot') { const src = sanitizeImageUrl(state.thumbLab?.slots?.[+b.getAttribute('data-i')]); if (src) uapThumbAttached(chId, it, src).then(ch => { if (ch) showToast('टाइटल थंबनेल के हिसाब से बना — पुराना नीचे रखा है', 'info'); }); }
     else if (act === 'open-lab') {

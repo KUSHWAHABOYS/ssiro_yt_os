@@ -649,19 +649,9 @@ function brandFontDataUrlsSync() {
 function collectThumbSendPack(vr, buildPrompt) {
   const tl = state.thumbLab;
   const fullP = buildPrompt(vr);
-  const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '');
   const aiText = (tl.textMode || 'ai') === 'ai';
-  const hp = getThumbHostPick(tl, null, vr);
-  const wiki = (tl.selectedWikiUrls || []).slice(0, 3).map(u => tl.wikiDataUrlCache?.[u]).filter(Boolean);
-  const items = [
-    [hp.photo, 'ssiro_1_my_face'],
-    [hp.chart, 'ssiro_2_expression_chart'],
-    [aiText ? renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line') : null, 'ssiro_3_typography'],
-    [tl.opponentPhoto, 'ssiro_4_opponent'],
-    [activeRefImage(tl), 'ssiro_0_design_reference'],
-    ...wiki.map((w, i) => [w, `ssiro_${5 + i}_evidence`])
-  ].filter(([d]) => d && String(d).startsWith('data:image/'));
-  const missingWiki = (tl.selectedWikiUrls || []).slice(0, 3).length - wiki.length;
+  const items = thumbSendDataUrls(tl, vr).map(x => [x.d, x.name]);
+  const missingWiki = (tl.selectedWikiUrls || []).slice(0, 3).filter(u => !tl.wikiDataUrlCache?.[u]).length;
   return { fullP, aiText, items, missingWiki };
 }
 function openMobileAiSendSheet(target, vr, buildPrompt) {
@@ -770,7 +760,7 @@ function clearThumbWork({ removeFace = false } = {}) {
   const tl = state.thumbLab;
   const before = measureWork('thumbnail');
   THUMB_WORK_FIELDS.forEach(f => { delete tl[f]; });
-  Object.assign(tl, { aiSummary: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', resultsFor: '', resultsAt: 0, personSceneContext: null, manualTitle: '', docName: '', docText: '', detected: null, researchInsights: null, hooksPreview: [], lockedHookIdx: 'all', hookLocked: false, intentAuto: '', intentLock: false, intent: 'auto', formatLock: false, activeVar: 'A', customLockedHook: '', concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], generatedImages: {}, slots: [null, null, null], winnerSlot: 0, handoffVideoId: null, handoffBanner: '', arenaReview: null, wikiQuery: '', photoSearchStatus: '', wikiImages: [], selectedWikiUrls: [], wikiDataUrlCache: {}, photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '', deepBrief: null, titleCheck: null, linkSource: null, lastWorkAt: 0, doneAt: 0 });
+  Object.assign(tl, { sense: null, finals: {}, aiSummary: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', resultsFor: '', resultsAt: 0, personSceneContext: null, manualTitle: '', docName: '', docText: '', detected: null, researchInsights: null, hooksPreview: [], lockedHookIdx: 'all', hookLocked: false, intentAuto: '', intentLock: false, intent: 'auto', formatLock: false, activeVar: 'A', customLockedHook: '', concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], generatedImages: {}, slots: [null, null, null], winnerSlot: 0, handoffVideoId: null, handoffBanner: '', arenaReview: null, wikiQuery: '', photoSearchStatus: '', wikiImages: [], selectedWikiUrls: [], wikiDataUrlCache: {}, photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '', deepBrief: null, titleCheck: null, linkSource: null, lastWorkAt: 0, doneAt: 0 });
   if (removeFace) tl.hostPhoto = null;
   state.customThumbPreview = null;
   allVideoLists().flat().forEach(v => { if (String(v.thumbUrl || '').startsWith('data:')) v.thumbUrl = lightThumbUrl(v); });
@@ -795,7 +785,7 @@ function dropThumbResults(tl = state.thumbLab) {
   ['slotsRaw', 'slotsComposed', 'handoffVideoId', 'handoffProgress', '_lastPromptCtx'].forEach(f => { delete tl[f]; });
   if (tl.docAutoKey) tl.docText = '';
   Object.assign(tl, {
-    aiSummary: '', deepBrief: null, titleCheck: null, linkSource: tl.linkSource && thumbLinkVideoId(tl.manualTitle) === tl.linkSource.id ? tl.linkSource : null,
+    aiSummary: '', deepBrief: null, titleCheck: null, sense: null, finals: {}, linkSource: tl.linkSource && thumbLinkVideoId(tl.manualTitle) === tl.linkSource.id ? tl.linkSource : null,
     detected: null, researchInsights: null, hooksPreview: [], customLockedHook: '', hookLocked: false, lockedHookIdx: 'all',
     concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], activeVar: 'A', generatedImages: {}, slots: [null, null, null], winnerSlot: 0,
     arenaReview: null, handoffBanner: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', intentAuto: '', personSceneContext: null,

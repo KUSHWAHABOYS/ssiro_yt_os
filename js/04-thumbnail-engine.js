@@ -808,6 +808,7 @@ const YT_MOOD_DIRECTIVES = {
 const THUMB_BANNED_HOOK_RE = /(असली सच|पूरा सच|पूरी पड़ताल|सबूत क्या|प्रमाण देखिए|स्रोत बोलते|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;
 function detectThumbIntent(title = '', desc = '', formatId = 'auto') {
   const blob = `${title} ${desc}`.toLowerCase();
+  if (formatId === 'funny' || THUMB_FUNNY_RE.test(title) || THUMB_ABSURD_RE.test(title)) return YT_INTENT_RULES.funny;
   if (/(गलत|झूठ|धोखा|फर्जी|पर्दाफाश|बेनकाब|खंडन|expose|debunk|fake|myth|lie|false)/i.test(blob)) return YT_INTENT_RULES.exposing;
   if (/(बनाम|\bvs\.?\b|डिबेट|debate|बहस|जवाब|reply|rebuttal)/i.test(blob) || formatId === 'debate') return YT_INTENT_RULES.debate;
   if (/(महाराणा|शिवाजी|शंकराचार्य|बुद्ध|विवेकानंद|चाणक्य|गौरव|विरासत|सम्मान|तारीफ|tribute|greatness|glory)/i.test(blob)) return YT_INTENT_RULES.tribute;
@@ -1010,6 +1011,7 @@ const thumbBankKey = (b) => String((b.dataUrl || '').length) + ':' + String(b.da
 function conceptFaceTag(concept, intentId = '') {
   if (!concept) return '';
   const tagOf = (t) => {
+    if (/^fn_|funny/.test(t)) return 'shock';
     if (/react|shock|reveal|mystery|secret|hidden|gasp/.test(t)) return 'shock';
     if (/point|slam|exhibit|court|checkmate|reply|duel|face-off|corner|alone|one vs|podium|arena|split|caller|then.?now|vs\b/.test(t)) return 'confident';
     if (/lean-in|silhouette|grave|serious|army/.test(t)) return 'serious';
@@ -1056,159 +1058,7 @@ const THUMB_PALETTES = {
   documentary: ['earthy ochre + deep slate + gold', 'forest green-black + warm amber', 'stone grey + terracotta + cream']
 };
 
-function buildProThumbPrompt(vr, concept, fmtObj, cls, title, facts, tl) {
-  tl._lastPromptCtx = { title, facts, cls };
-  const sz = YT_THUMB_SIZES_DB[tl.sizeRatio] || YT_THUMB_SIZES_DB['16:9'];
-  const [pxW, pxH] = String(sz.res || '1920x1080').split('x');
-  const fontName = getThumbFontName(tl, cls).replace(' Bold', '');
-  const lineMode = tl.lineMode || '2line';
-  const h1 = String(vr.hook1 || concept?.hookHindi || 'असली प्रमाण?').replace(/\s*\|\s*/g, ' ').trim();
-  const h2 = lineMode === '1line' ? '' : String(vr.hook2 || '').replace(/\s*\|\s*/g, ' ').trim();
-  const intent = getEffectiveThumbIntent(title, facts, tl);
-  const moodKey = (tl.mood && tl.mood !== 'auto') ? tl.mood : intent.mood;
-  const moodDir = YT_MOOD_DIRECTIVES[moodKey] || YT_MOOD_DIRECTIVES.curiosity;
-  const sc = (vr.shortCode || vr.id || 'A').toUpperCase();
-  const nichePal = THUMB_NICHE_PALETTES.find(([re]) => re.test(`${cls?.niche || ''} ${cls?.subNiche || ''}`));
-  const basePalettes = nichePal ? [nichePal[1], ...(THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary).slice(0, 1)] : (THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary);
-  const conceptObj = typeof findThumbConcept === 'function' ? findThumbConcept(vr.layoutId || concept?.layoutId) : null;
-  const conceptPal = conceptObj?.palette || '';
-  const palettes = conceptPal && !(tl.patternOverride && tl.patternOverride !== 'auto') ? [conceptPal, ...basePalettes.filter(x => x !== conceptPal)].slice(0, 3) : basePalettes;
-  const overlayText = (tl.textMode || 'ai') === 'overlay';
-  const isVertical = Number(pxH) > Number(pxW);
-  const hostPick = getThumbHostPick(tl, intent.id, vr);
-  const hasHost = Boolean(hostPick.photo || hostPick.chart);
-  const hasOpp = Boolean(tl.opponentPhoto);
-  const wantAiOpp = !hasOpp && tl.debatePhotoMode !== 'symbolic' && (fmtObj.id === 'debate' || intent.id === 'debate' || tl.personSceneContext?.mode === 'reply_two_person');
-  const play = THUMB_FORMAT_PLAYBOOK[fmtObj.id] || THUMB_FORMAT_PLAYBOOK.documentary;
-  const layoutConcept = (tl.patternOverride && tl.patternOverride !== 'auto') ? null : conceptObj;
-  const assetCase = hasHost && (hasOpp || wantAiOpp) ? 'full' : hasHost ? 'host' : 'none';
-  const formatRule = (assetCase === 'full' ? play.full : assetCase === 'host' ? play.host : play.none) + (!hasHost && hasOpp ? ' The attached person photo is the second subject; do not invent the creator.' : '');
-
-  const imgLines = [];
-  const bkP = getBrandKit();
-  const typo = bkP.enabled ? brandTypographyLine() : `${fontName} Bold`;
-  // Numbered list of the images in the EXACT order the app attaches them (same order as collectThumbSendPack / bridge send),
-  // so the image AI knows which picture is which and can never confuse the font sheet or a person with the evidence.
-  const sentEvidence = (tl.selectedWikiUrls || []).slice(0, 3).filter(u => tl.wikiDataUrlCache?.[u]);
-  const manifest = [];
-  if (hostPick.photo) manifest.push('the CREATOR (channel host) — real photo of the presenter');
-  if (hostPick.chart) manifest.push('a PHOTO CHART of the same creator (many angles) — identity reference only, never shown as a grid');
-  if (!overlayText) manifest.push('the FONT SHEET (dark card titled "FONT SPECIMEN") — lettering style only, never shown in the thumbnail');
-  if (hasOpp) manifest.push('the SECOND PERSON — real portrait');
-  const evRoles = ['HERO EVIDENCE: large and pin-sharp in the main subject area, lit by the key light', 'SUPPORTING: smaller, beside or behind the hero as a clean inset or soft background layer', 'SUPPORTING: small inset or faded background layer, never competing with the hero'];
-  const evLabel = (u) => {
-    const m = photoMetaFor(tl, u);
-    const t = String(m.title || '').replace(/\.[a-z]{3,4}$/i, '').replace(/[_]+/g, ' ').trim();
-    if (m.own && !m.subject) return 'the creator\'s OWN topic photo (uploaded by him; treat it as real evidence)';
-    const name = m.subject && !t.toLowerCase().includes(m.subject.toLowerCase()) ? `${m.subject} — ${t}` : (t || m.subject);
-    return `REAL PHOTO of "${name.slice(0, 70)}"`;
-  };
-  const evStart = manifest.length;
-  sentEvidence.forEach((u, i) => manifest.push(`${evLabel(u)} → ${evRoles[i]}`));
-  if (manifest.length) imgLines.push(`- Attached images, in order (${manifest.length}):\n${manifest.map((m, i) => `  IMAGE ${i + 1} = ${m}`).join('\n')}`);
-  if (hostPick.chart) imgLines.push(`- Creator identity: keep his identity exact${hostPick.photo ? '' : `; take from the chart the head angle and expression that best fit this layout (${THUMB_EXPRESSION_BY_INTENT[{ confident: 'debate', curious: 'documentary', smile: 'tribute', shock: 'shock' }[hostPick.want] || ''] || hostPick.want || 'confident'})`}.`);
-  if (hostPick.photo) imgLines.push('- CREATOR: STRICT FACE & POSE LOCK (NON-NEGOTIABLE). Place this exact photo AS-IS: identical eyes, lips, mouth, nose, jawline, skin tone, hair, expression, head angle and hand/body pose. Do NOT thicken lips, alter eyes, change pose, beautify or redraw him. ONLY colour grading, rim light and clean background blending.');
-  if (!overlayText && bkP.enabled && bkP.sendFontFile) imgLines.push(`- If the font files (${[...new Set([bkP.hindiFont, bkP.englishFont])].map(f => fontMeta(f).file.split('/').pop()).join(', ')}) are also attached, render the headline with those exact fonts.`);
-  if (wantAiOpp) imgLines.push(`- No second-person photo is attached: GENERATE an original, photorealistic, AI-created face for the OPPOSING debater — a fictional person, NOT a real or identifiable individual and not resembling any public figure. Look: ${String(tl.opponentAiPrompt || tl.personSceneContext?.poseGuidance || 'mature Indian scholar-type, serious sceptical expression').slice(0, 160)}. Place him on the opposite side facing the creator, matched light, scale and colour grade, sharp natural skin, clean edges.`);
-  if (hasOpp) imgLines.push('- SECOND PERSON: keep 100% identical face, eyes, lips and pose AS-IS; place on the opposite side.');
-  if (sentEvidence.length) imgLines.push(`- EVIDENCE LOCK (IMAGE ${evStart + 1}${sentEvidence.length > 1 ? `–${evStart + sentEvidence.length}` : ''}): these are the REAL photos for this video. Put EVERY one of them in the thumbnail, exactly as photographed: same shape, carving, script, colours, damage and proportions. Do NOT redraw, "improve", add details, swap them for AI-invented objects or skip any. Only cut out, colour-grade, light-match and composite. Keep them clear of the headline and of faces; one hero only, so the eye lands on it first.`);
-  // Found vs not found: the image AI must know what it HAS (attached) and what it must MAKE (no real photo found)
-  const aiMake = (tl.photoMissing || []).filter(m => m.ai !== false).slice(0, 3);
-  const aiSkip = (tl.photoMissing || []).filter(m => m.ai === false).slice(0, 3);
-  const gotSubjects = [...new Set(sentEvidence.map(u => photoMetaFor(tl, u).subject).filter(Boolean))];
-  if (gotSubjects.length || aiMake.length) {
-    imgLines.push(`- PHOTO CHECKLIST: ${gotSubjects.length ? `real photo attached for — ${gotSubjects.join(', ')}.` : (sentEvidence.length ? `${sentEvidence.length} real photo(s) attached.` : 'no real photo of the topic is attached.')}${aiMake.length ? ` NO photo found for — ${aiMake.map(m => m.name).join(', ')}: you must CREATE these (rules below).` : ''}`);
-    const KIND_LOOK = {
-      person: 'as a REAL human being photographed in that era: natural skin with pores, real hair and eyes, true Indian features, period-correct clothes, ornaments, hair and beard taken from authentic art and texts of their own time; looks like a real photo, not a statue, painting or drawing',
-      deity: 'as in classical Indian temple sculpture, dignified and true to the iconography, photographed like a real museum piece',
-      inscription: 'a real weathered ancient stone surface with carved old script, photographed in natural light; do not write readable invented words or fake translations',
-      site: 'the real place as it really looks, realistic photograph',
-      artifact: 'a realistic museum photograph of the real object',
-      book: 'an old manuscript or book shown realistically; no readable invented text'
-    };
-    aiMake.forEach((m, i) => {
-      const role = !sentEvidence.length && !hasHost && i === 0 ? 'the HERO of the layout (large, sharp, key light on it)' : (!sentEvidence.length && i === 0 ? 'the main subject beside the creator (large, sharp)' : 'a supporting element (beside or behind the hero, smaller)');
-      imgLines.push(`- CREATE "${m.name}": no photo of it is attached, so generate it yourself, fully PHOTOREALISTIC and historically faithful — ${KIND_LOOK[m.kind] || 'period-correct and true to known historical and archaeological sources, looking like a real photograph'}. Same light, colour grade and quality as the real photos so it blends in. Respectful and premium: never cartoon, anime, 3D-render, fantasy or plastic-AI look, never a modern-looking person, never the face of a real living person. Place it as ${role}. No text label on it.`);
-    });
-  }
-  if (aiSkip.length) imgLines.push(`- Leave out completely: ${aiSkip.map(m => m.name).join(', ')} (no photo, and the creator chose not to have it made).`);
-  if (!hasHost) imgLines.push('- No creator photo is attached: do NOT invent a presenter. Make the evidence or the historical subject the hero.');
-  if (tl.personSceneContext?.secondPersonName) imgLines.push(`- Context: second subject = ${tl.personSceneContext.secondPersonName} (${tl.personSceneContext.mode}).`);
-
-  const respect = intent.id === 'tribute'
-    ? 'Respectful, dignified tone: no red arrows, no crosses, no clash graphics. Warm museum-style light on the heritage subject.'
-    : (intent.id === 'exposing' || intent.id === 'debate')
-      ? 'At most ONE clean pointer (arrow or circle) highlighting the key proof detail. Never put arrows across faces or text.'
-      : 'Use light, not graphics, to guide the eye: one soft spotlight or glow on the key detail.';
-  const heritage = cls?.heritageLock ? '\n- Sacred / historical subjects (deities, temples, sculptures, scriptures) must look respectful and authentic, like museum or National Geographic photography.' : '';
-
-  // Deep brief + weak-title help (only when they belong to this title)
-  const sameTitle = (t) => String(t || '').trim() === String(title || '').trim();
-  const brief = tl.deepBrief && sameTitle(tl.deepBrief.title) ? tl.deepBrief : null;
-  const tCheck = tl.titleCheck && sameTitle(tl.titleCheck.title) ? tl.titleCheck : null;
-  const weakTitle = Boolean(tCheck && tCheck.score && tCheck.score < 7);
-  const briefLines = brief ? [
-    brief.mostEngaging && `- Most gripping moment (the thumbnail must show this): ${brief.mostEngaging}`,
-    brief.keyEvidence && `- Key evidence to show: ${brief.keyEvidence}`,
-    brief.conflict && `- Conflict: ${brief.conflict}`
-  ].filter(Boolean).map(l => '\n' + l).join('') : '';
-  const afterImage = weakTitle ? `
-
-=== AFTER THE IMAGE ===
-8. TITLE HELP (text, after the image)
-- The current title scored ${tCheck.score}/10${tCheck.problem ? ` (${tCheck.problem})` : ''}. After the image, write 3 better Hindi YouTube titles for this exact thumbnail: under 70 characters, main search phrase early, same real facts, no false claims. Plain numbered list, nothing else.${tCheck.betterTitles?.length ? `\n- Ideas so far (improve on them): ${tCheck.betterTitles.join(' | ')}` : ''}` : '';
-
-  return `SSIRO THUMBNAIL SPEC v3 — follow every rule exactly.
-OUTPUT: generate exactly ONE finished thumbnail image now. Do not ask questions, do not offer options${weakTitle ? '; the only text you write is section 8, after the image' : ', do not reply with text'}.
-
-1. CANVAS
-- ${sz.ratio} ${isVertical ? 'vertical' : 'horizontal'} image, ${pxW}x${pxH} px, for ${sz.platform}.
-- Most viewers see it on a phone at ~360 px wide: every element must be clear at that size.
-
-2. STORY (understood in 1 second)
-- Video title: "${String(title || '').slice(0, 120)}"
-- Channel: ${String(state.oauth?.channelTitle || 'Sanaatan Samiksha').slice(0, 60)} — serious, evidence-first history channel; the look must feel premium and trustworthy, not clickbait. Brand = the headline font and colours in section 6; do not add any channel name, logo or handle as text.
-- Context: "${String(facts || title || '').replace(/\s+/g, ' ').slice(0, 300)}"
-- Emotion: ${intent.label} — ${intent.rule}
-- Format: ${fmtObj.name} — ${formatRule}
-- Scene for this video: ${concept?.whatIsShown || vr.angle || 'creator reacting to the key proof'}${briefLines}
-- ${layoutConcept ? `${conceptPromptLines(layoutConcept)} Follow this layout for where each element stands (people, evidence, headline); colours follow section 4.` : `Suggested layout (adapt freely, colours follow section 4): ${getThumbPosePatternSpec(sc, fmtObj.id, cls, intent.id, tl.patternOverride)}`}
-- Originality: this channel uploads often and YouTube flags look-alike thumbnails. Do not fall back on the usual "face on one side, gold text on the other, blue background" template unless the layout above asks for it.
-- Mood: ${moodDir}
-
-3. ATTACHED IMAGES
-${imgLines.join('\n')}
-- Use EVERY attached person and evidence/reference photo — do NOT ignore any attached photo and do NOT invent replacement objects/scenes from scratch (only the items marked CREATE above are made by you). Composite them so the result looks like ONE real photograph: same light direction, same colour temperature, clean edges, no cut-out halos.
-
-4. ART DIRECTION — you decide the final layout using these rules in order
-- ONE focal point: the creator's expressive face OR the key evidence fills 35–50% of the frame height.
-- Clear hierarchy: ONE hero, the headline, and the other required images (attached or CREATE) as clearly smaller supporting layers. Add nothing else (no collage clutter, no extra icons, no random props).
-- Rule of thirds. ${overlayText ? 'Leave the headline area (about 45% of the width on the side away from the main face) clean and darker, with low detail.' : 'Put the headline in the cleanest, darkest area.'} Keep 5% margin on all edges${isVertical ? ' and keep the top 12% and bottom 20% free of important content (Shorts UI)' : ' and keep the bottom-right corner (18% wide × 12% high) empty for the YouTube timestamp'}.
-- Depth: sharp subject in front, background darker by ~1.5 stops with soft natural blur (f/2.8 look), subtle rim light separating subject from background.
-- Colour: choose the ONE palette below that best matches the evidence photo and the emotion (do not default to blue-and-gold every time): ${palettes.join(' | ')}. Two dominant colours + one accent; the accent is used for headline line 1 and one highlight only.
-- Face: ${hasHost ? 'STRICT POSE & FEATURE LOCK: preserve the attached creator photo\'s EXACT facial features (eyes, lips, nose, expression) and EXACT body/hand pose as-is — change ONLY lighting, colour grade, and background.' : (hasOpp ? 'Keep the attached person\'s exact face and pose as-is.' : 'no people; the emotion comes from light, contrast and the reveal of the evidence.')}${hasOpp ? ' The second person keeps their exact attached face and pose.' : ''}
-- ${respect}${heritage}
-- ${THUMB_SENSITIVITY_RULES}
-
-5. PREMIUM QUALITY (non-negotiable)
-- Photorealistic high-end editorial photo, like the best documentary channels on YouTube. NOT cartoon, NOT painting, NOT 3D render, NOT plastic AI skin.
-- Pin-sharp focus on eyes and on the evidence detail; natural skin texture and true skin tones.
-- Professional colour grade: deep clean blacks (no milky haze), strong but natural contrast, vivid accent colour, gentle vignette.
-- Full-HD clarity: no noise, no blur, no compression artifacts, no border.
-- ZERO AI WATERMARKS OR LOGOS (CRITICAL): Do NOT place any Gemini sparkle/star logo, ChatGPT logo, AI badge, corner watermark, signature, or brand mark anywhere on the thumbnail (especially bottom-right corner must remain 100% clean).
-
-${overlayText ? `6. NO TEXT IN THE IMAGE
-- Do NOT write any text, letters, numbers, captions or logos anywhere. The exact Hindi headline "${h1}${h2 ? ' / ' + h2 : ''}" will be added afterwards in the real font, so keep its area clean (see section 4).` : `6. HEADLINE TEXT — render character-perfect
-${h2 ? `- Line 1: "${h1}" — ${bkP.enabled ? `brand colour ${bkP.line1Color}` : 'accent colour of the chosen palette (default golden yellow #FFD700)'}\n- Line 2: "${h2}" — ${bkP.enabled ? `brand colour ${bkP.line2Color}` : 'pure white #FFFFFF'}` : `- Single line only: "${h1}" — ${bkP.enabled ? `brand colour ${bkP.line1Color}` : 'accent colour (default golden yellow #FFD700)'}. Do not add a second line.`}
-- Copy the text EXACTLY: same Devanagari letters, every matra, half-letter and nukta, same punctuation. No translation, no extra words.
-- Style: CHANNEL BRAND FONT — ${typo}, exactly like the font sheet${bkP.enabled ? ` (this is fixed for every thumbnail; do not swap it for another font even if the design reference uses a different one)` : ''}; NO outline or stroke around the letters (no black line behind the text); on a dark background the clean letters need no backing at all; only where the area behind is light or busy, add a soft feathered dark glow / faded shadow behind the words (blurred, low opacity, no hard edge, no box); line 1 height ≈ ${isVertical ? '12–14' : '26–32'}% of the image height and line 2 ≈ 22–26% (EXTRA BOLD, fills the headline area edge to edge; must read instantly at phone size); aligned to the empty side; never covering faces or the key evidence.
-- No other text anywhere in the image.`}
-
-7. AVOID
-- Extra people, fake symbols, invented scripts or numbers, wrong script (headline must stay in the exact Devanagari given), any extra words or English captions, watermarks or logos, unreadable small text, busy backgrounds, thick black outline or stroke around letters, hard text boxes, neon outline boxes, emoji, stock-photo look, distorted hands or faces.
-
-FINAL CHECK before output: ${overlayText ? 'no text anywhere • headline area clean' : 'text spelled exactly as given'} • faces identical to attached photos • every attached real photo is used as it is${aiMake.length ? ' • every CREATE item is present and looks like a real photo' : ''} • corner/safe zones clear • readable at phone size. Then output the single image${weakTitle ? ', then section 8' : ''}.${afterImage}`;
-}
+// buildProThumbPrompt: see 04c-thumb-plan.js
 
 // Puts the exact headline on a generated image using the REAL font (no AI letter-guessing).
 // Highest JPEG quality that still fits YouTube's 2 MB limit (binary search, never below 0.6)
@@ -1317,8 +1167,7 @@ function stripPromptGatesForDirectApi(fullPrompt = '') {
   return String(fullPrompt || '')
     .replace(/=== STEP 0 — CTR TITLE RANKING GATE ===[\s\S]*?(?==== STEP 1)/i, '')
     .replace(/\n*=== AFTER THE IMAGE ===[\s\S]*$/, '')
-    .replace(/; the only text you write is section 8, after the image/, ', do not reply with text')
-    .replace(/, then section 8\./, '.')
+    .replace(/; the only text you write is the title help after the image/, ', no reply text')
     .replace(/• Check if Creator Portrait[^\n]+/i, '• GENERATE THE FINAL 8K THUMBNAIL IMAGE DIRECTLY NOW using all attached images and rules below.');
 }
 
@@ -1555,7 +1404,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   let bookQuery = '';
   let subjects = []; // [{name, kind}] exact English Wikipedia titles of what the topic is about
   tl.personSceneContext = null;
-  const cleanSubjects = (arr) => (Array.isArray(arr) ? arr : []).map(x => (typeof x === 'string' ? { name: x, kind: '' } : { name: String(x?.name || '').trim(), kind: String(x?.kind || '').trim() })).filter(x => x.name && x.name.length < 80).slice(0, 4);
+  const cleanSubjects = (arr) => (Array.isArray(arr) ? arr : []).map(x => (typeof x === 'string' ? { name: x, kind: '' } : { name: String(x?.name || '').trim(), kind: String(x?.kind || '').trim(), look: String(x?.look || '').trim().slice(0, 220), living: x?.living === true })).filter(x => x.name && x.name.length < 80).slice(0, 4);
   const sameT = (t) => String(t || '').trim() === titleStr;
   const brief = tl.deepBrief && sameT(tl.deepBrief.title) ? tl.deepBrief : null;
 
@@ -1611,6 +1460,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   tl.photoSubjects = subjects.map(s => ({ name: s.name, kind: s.kind || '', label: s.label || s.name }));
 
   // 2. photos of each subject from its own article / Commons category / Commons file names (no random full-text hits)
+  const asked = new Map([...(pre?.subjects || []), ...subjects].filter(x => x?.name).map(x => [String(x.name).toLowerCase(), x]));
   const perSubject = await Promise.all(subjects.map(s => collectSubjectPhotos(s, hintTok).catch(() => [])));
   const candidates = [];
   const seenUrls = new Set();
@@ -1629,7 +1479,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
     const nowLow = new Set(subjects.map(s => s.name.toLowerCase()));
     // earlier "not found" items of this topic stay (a new search for something else must not drop them)
     const keep = (tl.photoMissing || []).filter(m => !nowLow.has(String(m.name).toLowerCase()));
-    tl.photoMissing = keep.concat(subjects.filter(s => !haveSubjects.has(s.name.toLowerCase())).map(s => ({ name: s.name, label: s.label || s.name, kind: s.kind || '', ai: prev.has(s.name.toLowerCase()) ? prev.get(s.name.toLowerCase()) !== false : true }))).slice(-6);
+    tl.photoMissing = keep.concat(subjects.filter(s => !haveSubjects.has(s.name.toLowerCase())).map(s => ({ name: s.name, label: s.label || s.name, kind: s.kind || '', look: String(s.look || (asked.get(s.name.toLowerCase()) || asked.get(String(s.label || '').toLowerCase()))?.look || '').slice(0, 220), living: (s.living ?? (asked.get(s.name.toLowerCase()) || asked.get(String(s.label || '').toLowerCase()))?.living) === true })).map(m => ({ ...m, ai: prev.has(m.name.toLowerCase()) ? prev.get(m.name.toLowerCase()) !== false : !m.living }))).slice(-6);
   };
 
   if (!candidates.length) {
@@ -1721,7 +1571,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   if (!Array.isArray(tl.selectedWikiUrls)) tl.selectedWikiUrls = [];
   pickedIndices.forEach(i => {
     const u = tl.wikiImages[i]?.url;
-    if (u && !tl.selectedWikiUrls.includes(u) && tl.selectedWikiUrls.length < 3) { tl.selectedWikiUrls.push(u); rememberPhotoMeta(tl, u); }
+    if (u && !tl.selectedWikiUrls.includes(u) && tl.selectedWikiUrls.length < 2) { tl.selectedWikiUrls.push(u); rememberPhotoMeta(tl, u); }
   });
   tl.photoSearchStatus = `${neededNames.join(' | ')} • ${tl.wikiImages.length} photos${tl.photoMissing.length ? ` • not found: ${tl.photoMissing.map(m => m.label || m.name).join(', ')}` : ''}`;
   return tl.wikiImages;
@@ -1765,6 +1615,7 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   // Fresh, topic-matched layout menu (recently used layouts are pushed back)
   const layoutMenu = pickThumbConcepts(tl, `${topicTitle} ${String(sourceFacts || '').slice(0, 800)}`, 10);
 
+  const sense = thumbSense(tl, topicTitle);
   // Run 6-Concept/Hook AI + Smart Non-Copyright Photo Fetcher (only if user hasn't already selected web photos)
   const [aiRes] = await Promise.all([
     runMasterAI({
@@ -1777,8 +1628,8 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   "topicBrief": "3 crisp Hindi/Hinglish sentences explaining what this video covers, key facts/figures, and visual mood",
   "deepBrief": {"subject":"1 Hindi sentence: what the video is really about","mostEngaging":"1-2 Hindi sentences: the single most gripping claim, clash, evidence or reveal in the material (the thumbnail must show THIS)","keyEvidence":"English: the one concrete object, document, place or person that proves it","conflict":"English: who vs who or claim vs proof, empty if none","viewerQuestion":"1 Hindi question that is in the viewer's mind"},
   "titleCheck": {"score":7,"problemHindi":"1 short Hindi line on what is weak in the title, empty if strong","betterTitles":["3 Hindi titles under 70 characters, same facts, stronger curiosity"]},
-  "recommendedFormat": "documentary | debate | podcast | explainer | news | mystery_rev",
-  "recommendedIntent": "exposing | shock | tribute | debate | documentary",
+  "recommendedFormat": "documentary | debate | funny | podcast | explainer | news | mystery_rev",
+  "recommendedIntent": "exposing | shock | tribute | debate | funny | documentary",
   "curiosityQuestion": "sharp viewer hook question",
   "bestVisualAnchor": "strongest foreground visual proof + person",
   "hooks": [
@@ -1787,7 +1638,7 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
     {"hindi":"3-6 words twist","hinglish":"...","english":"...","score":8.8}
   ],
   "concepts": [
-    {"num":1,"layoutId":"one id from LAYOUT MENU","title":"plain-words description of what is visible, 5-9 words","whatIsShown":"2 crisp English sentences: THIS topic's real subject, evidence and people placed in that layout","whatIsShownHindi":"2 सरल हिंदी वाक्य","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","hookHindi":"3-6 words","hookHinglish":"3-6 words","hookEnglish":"3-6 words"}
+    {"num":1,"layoutId":"one id from LAYOUT MENU","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","hookHindi":"3-6 words","hookHinglish":"3-6 words","hookEnglish":"3-6 words"}
   ]
 }
 STRICT RULES:
@@ -1797,6 +1648,8 @@ STRICT RULES:
 3. HOOKS (this decides the click): write like a real Hindi YouTuber speaking, NOT like an AI. Each hook = 2 short lines "Line 1 | Line 2", 3-6 words TOTAL, every line a COMPLETE phrase (never cut a sentence in the middle, never end on का/की/के/में/क्या-alone). Line 1 = the bold claim or the surprising concrete thing; Line 2 = the twist / the question / the contrast. It MUST contain at least one CONCRETE anchor taken from the Title/Context (a name, place, object, inscription, number that really appears there). All 6 concept hooks MUST use 6 DIFFERENT angles and DIFFERENT opening words: (1) bold claim, (2) sharp question, (3) number or date contrast, (4) clash / "they say vs proof", (5) challenge to the viewer or opponent, (6) reversal / hidden-fact. BANNED filler (never use): सच, असली सच, पूरा सच, पूरी पड़ताल, सबूत क्या, प्रमाण देखिए, स्रोत बोलते, नज़र, रहस्य, खुलासा, 99% लोग, पूरा विश्लेषण, अंतिम निष्कर्ष. Good style examples (pattern only, use the real facts): "इस पत्थर पर लिखा है | जो छुपाया गया", "दावा 2000 साल का | पर लेख 300 साल का", "इतिहासकार चुप क्यों? | यह शिलालेख देखो".
 4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.
 5. DEEP BRIEF FIRST: read the whole material, decide deepBrief.mostEngaging, then build EVERY concept and hook around that moment and its keyEvidence (not around generic channel visuals).
+7. THREE LAYERS: every concept, whatever the subject, is main + second + background and nothing more. In a debate or funny clash both people are large with clear faces and opposite expressions; never a silhouette, a blurred figure or a stock wise old man.
+8. NEVER REPEAT: the ideas under ALREADY USED were given before. Do not offer them again, not even reworded; find a new object, moment, place or angle.${intentObj.id === 'funny' ? '\n9. FUNNY: the claim is absurd. Show it literally as if it really happened; objects of the claim may be living characters. Joke about the claim, never about a person, faith, deity, caste or community; nothing sexual. Hooks must be witty spoken Hindi; the concrete anchor is the claim itself.' : ''}
 6. TITLE CHECK: score the given title 1-10 for search clarity + curiosity. betterTitles must keep the real names/facts from the material, put the main search phrase early, never lie or overpromise.`,
       userPrompt: `Title: ${topicTitle}
 Size Ratio: ${tl.sizeRatio || '16:9'} | Line Mode: ${tl.lineMode || '2line'}
@@ -1805,6 +1658,8 @@ Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${tl.mood || 'auto'} | Pa
 Brand Font: ${selectedFontName}
 Niche: ${cls.niche}
 Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (tl.debatePhotoMode === 'my_plus_ai' && tl.opponentAiPrompt ? `AI (${tl.opponentAiPrompt})` : 'NO')}, attached_internet_photos=${(tl.selectedWikiUrls || []).length}${wikiTitles.length ? ` [${wikiTitles.slice(0, 5).join(', ')}]` : ''}${aiMakeNames.length ? `, to be AI-made (no real photo found)=[${aiMakeNames.join(', ')}]` : ''}.
+${sense ? `UNDERSTOOD BY AI: ${sense.understood}${sense.claim ? `\nCore claim: ${sense.claim}` : ''}${sense.literal && intentObj.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense.mood || intentObj.label}\nOpponent, if one is shown: ${thumbOpponentLook(tl, topicTitle)}\n` : ''}ALREADY USED:
+${pastThumbIdeas().map(x => `- ${x}`).join('\n') || '- none yet'}
 LAYOUT MENU (id — name — layout):
 ${layoutMenu.map(c => `${c.id} — ${c.name} — ${c.layout}`).join('\n')}
 ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sampleThumbSource(sourceFacts, 6000)}`,
@@ -1824,16 +1679,22 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
     if (parsed.topicBrief && tl.inputMode === 'title' && String(tl.docText || '').trim().length < 40) {
       tl.docText = String(parsed.topicBrief).trim(); tl.docAutoKey = topicTitle;
     }
-    if (parsed.recommendedIntent && !tl.intentLock && (!tl.intent || tl.intent === 'auto')) {
+    if (!sense && parsed.recommendedIntent && !tl.intentLock && (!tl.intent || tl.intent === 'auto')) {
       tl.intentAuto = String(parsed.recommendedIntent).toLowerCase();
     }
-    if (parsed.recommendedFormat && YT_THUMB_FORMATS_DB[parsed.recommendedFormat] && !tl.formatLock && tl.overrideFormat === 'auto') {
+    if (!sense && parsed.recommendedFormat && YT_THUMB_FORMATS_DB[parsed.recommendedFormat] && !tl.formatLock && tl.overrideFormat === 'auto') {
       tl.formatId = parsed.recommendedFormat;
       tl.subStyleId = YT_THUMB_FORMATS_DB[tl.formatId].subStyles[0]?.id || tl.subStyleId;
     }
-    let rawConcepts = Array.isArray(parsed.concepts) ? parsed.concepts.filter(c => c && typeof c === 'object' && (c.title || c.whatIsShown || c.hookHindi)) : [];
+    let rawConcepts = Array.isArray(parsed.concepts) ? parsed.concepts.filter(c => c && typeof c === 'object' && (c.title || c.main || c.whatIsShown || c.hookHindi)) : [];
+    // an idea given before (for any video) or twice in this reply is dropped, as long as enough new ones remain
+    const ideaOf = (c) => [c.main || c.whatIsShown, c.second].filter(Boolean).join('; ');
+    const past = pastThumbIdeas(), freshC = [];
+    rawConcepts.forEach(c => { const t = ideaOf(c); if (![...past, ...freshC.map(ideaOf)].some(o => ideaSame(t, o))) freshC.push(c); });
+    const enoughFresh = freshC.length >= 3;
+    if (enoughFresh) rawConcepts = freshC;
     // A reply cut short by the token limit still gives its complete concepts; the rest are filled so there are always 6
-    if (rawConcepts.length < 6) rawConcepts = [...rawConcepts, ...buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj, layoutMenu).slice(rawConcepts.length)];
+    if (rawConcepts.length < 6 && !enoughFresh) rawConcepts = [...rawConcepts, ...buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj, layoutMenu).slice(rawConcepts.length)];
     const usedLayouts = new Set();
     const layoutFor = (wanted) => {
       let hit = layoutMenu.find(m => m.id === wanted && !usedLayouts.has(m.id)) || layoutMenu.find(m => !usedLayouts.has(m.id)) || layoutMenu[0];
@@ -1848,8 +1709,10 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
       title: c.title || `Concept ${i + 1}`,
       subStyleName: lay?.name || fmtObj.name,
       subStyleBlueprint: lay?.layout || activeSub.blueprint,
-      whatIsShown: c.whatIsShown || lay?.layout || activeSub.blueprint,
-      whatIsShownHindi: c.whatIsShownHindi || c.whatIsShown || '',
+      main: String(c.main || '').slice(0, 260), second: String(c.second || '').slice(0, 220), background: String(c.background || '').slice(0, 160),
+      mainHindi: String(c.mainHindi || '').slice(0, 120), secondHindi: String(c.secondHindi || '').slice(0, 120), backgroundHindi: String(c.backgroundHindi || '').slice(0, 90),
+      whatIsShown: c.whatIsShown || [c.main, c.second, c.background].filter(Boolean).join('; ') || lay?.layout || activeSub.blueprint,
+      whatIsShownHindi: c.whatIsShownHindi || '',
       whyItWorks: c.whyItWorks || '',
       whyItWorksHindi: c.whyItWorksHindi || c.whyItWorks || '',
       hookHindi: (() => { const h = enforceThumbPunchlineCap(c.hookHindi, 6); return h && !bannedCliche.test(h) ? h : ''; })(),
@@ -1857,7 +1720,7 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
       hookEnglish: enforceThumbPunchlineCap(c.hookEnglish, 6) || 'REAL PROOF?'
       };
     });
-    logThumbConcepts(tl.concepts.map(c => c.layoutId), 'offer');
+    logThumbConcepts(tl.concepts.map(c => c.layoutId), 'offer', tl.concepts.map(c => [c.main, c.second].filter(Boolean).join('; ')));
     const rawHooks = Array.isArray(parsed.hooks) && parsed.hooks.length ? parsed.hooks : tl.concepts.slice(0, 3).map(c => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.0 }));
     tl.hooksPreview = rawHooks.slice(0, 3).map(h => {
       const hi = enforceThumbPunchlineCap(h.hindi, 6);
@@ -1892,7 +1755,7 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
   }
 
   tl.selectedConceptIdx = 0;
-  tl.generatedImages = {};
+  tl.generatedImages = {}; tl.finals = {};
   tl.variants = buildDynamicThreeVariants(topicTitle, sourceFacts, cls, tl);
   return aiRes.providerUsed;
 }

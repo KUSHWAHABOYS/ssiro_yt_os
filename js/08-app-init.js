@@ -1888,6 +1888,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   });
   const oppAiIn = document.getElementById('tlOpponentAiPromptInput');
   if (oppAiIn) oppAiIn.addEventListener('input', e => { state.thumbLab.opponentAiPrompt = e.target.value; });
+  document.getElementById('tlOpponentLookIn')?.addEventListener('change', e => { const y = window.scrollY; state.thumbLab.opponentAiPrompt = e.target.value.trim(); rebuildThumbVariantsIfReady(); saveState(); renderAll(); window.scrollTo(0, y); });
 
   // Hook & Concept Switchers
   document.querySelectorAll('.pick-hook-pill').forEach(btn => {
@@ -1979,8 +1980,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     stepLbl('1/3 विषय समझ रहा…', { hi: 'टॉपिक समझ रहा है (1/3)', en: 'Understanding the topic (1/3)' }, 2, 30);
     try {
       const res = await runMasterAI({
-        taskType: 'seo', json: true, maxTokens: 1200, deadlineMs: 45000, fresh,
-        systemPrompt: 'Return STRICT JSON ONLY: {"summary":"2-3 sentence Hindi description of what this video is about (only facts present in the title/material)","format":"<one id from the list>","intent":"exposing|shock|tribute|debate|documentary","expression":"shock|confident|curious|smile|serious","photoQueries":["2-3 DIFFERENT English Wikimedia-Commons-style search queries using the exact proper nouns of the subject (e.g. \"Ashoka Rock Edict Girnar\", \"Gautama Buddha statue Sarnath\", \"Brahmi inscription Sanchi\"); most specific first"],"photoSubjects":[{"name":"exact English Wikipedia article title of a real thing this video is about (the book, historical person / mahapurush, inscription, site, artifact)","kind":"person|book|inscription|site|artifact|deity"}],"bookQuery":"English book title/author if a book is central else empty","secondPerson":"English name of the opposing/other historical or public figure if the video is a reply/debate, else empty","sceneMode":"reply_two_person|support_two_person|mahapurush_tribute|single_host_evidence"}. Formats: ' + fmts.map(f => `${f.id} = ${f.name} (${f.shortDesc || ''})`).join('; '),
+        taskType: 'seo', json: true, maxTokens: 1700, deadlineMs: 45000, fresh,
+        systemPrompt: 'You are a sharp thumbnail art director. First really understand the topic: what is claimed, who says it, why people would click, and whether it is serious, emotional or comic. Return STRICT JSON ONLY: {"summary":"2-3 sentence Hindi description of what this video is about (only facts present in the title/material)","mood":"2-4 Hindi words: the feeling of the video","coreClaim":"English, 1 sentence: the single claim or question at the heart of it","literalScene":"English, max 30 words: what that claim looks like if you show it literally","opponent":{"look":"English, max 25 words: who stands on the other side if this is a debate, reply or comic clash: believable age, clothes and type that fit THIS topic; empty if nobody","expression":"English, 2-5 words"},"format":"<one id from the list>","intent":"exposing|shock|tribute|debate|funny|documentary","expression":"shock|confident|curious|smile|serious","photoQueries":["2-3 DIFFERENT English Wikimedia-Commons-style search queries using the exact proper nouns of the subject (e.g. \"Ashoka Rock Edict Girnar\", \"Gautama Buddha statue Sarnath\", \"Brahmi inscription Sanchi\"); most specific first"],"photoSubjects":[{"name":"exact English Wikipedia article title of a real thing this video is about (the book, historical person / mahapurush, inscription, site, artifact)","kind":"person|book|inscription|site|artifact|deity","look":"for a person or object of the past: English, max 25 words: age, build, clothes, hair, era details known from history; else empty","living":false}],"bookQuery":"English book title/author if a book is central else empty","secondPerson":"English name of the opposing/other historical or public figure if the video is a reply/debate, else empty","sceneMode":"reply_two_person|support_two_person|mahapurush_tribute|single_host_evidence"}. Rules: choose "funny" for both format and intent when the claim is absurd or the title jokes (example: the sun made the sea pregnant), even if it is a debate. In a funny topic the absurd things are drawn as characters: put only real people, books or places that need a real photo in photoSubjects, else leave photoSubjects and photoQueries empty. "living" = true for a person alive today or known from modern photographs or video. The opponent is never a stock wise old man unless the material says so, and never a stereotype of a community, faith or caste. Formats: ' + fmts.map(f => `${f.id} = ${f.name} (${f.shortDesc || ''})`).join('; '),
         userPrompt: `Title: ${ctx.topicTitle}\nMaterial: ${sampleThumbSource(ctx.sourceFacts, 3500)}`,
         demoFallbackFn: () => '{}'
       });
@@ -1992,11 +1993,12 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       // kept as facts for the AI only; the brief box keeps just what the creator typed
       tl.aiSummary = String(plan.summary).trim();
     }
+    tl.sense = cleanThumbSense(plan, ctx.topicTitle);
     // 2. format + intent + face expression
     // the creator's own Format / Intent pick always wins; AI only fills what is on Auto
     const fm = fmts.find(f => f.id === plan.format);
     if (fm && !tl.formatLock) { tl.formatId = fm.id; tl.subStyleId = fm.subStyles?.[0]?.id || tl.subStyleId; }
-    if (!tl.intentLock && ['exposing', 'shock', 'tribute', 'debate', 'documentary'].includes(plan.intent)) { tl.intentAuto = plan.intent; tl.intent = 'auto'; }
+    if (!tl.intentLock && YT_INTENT_RULES[plan.intent]) { tl.intentAuto = plan.intent; tl.intent = 'auto'; }
     // auto-setup only gives a soft hint; each layout concept still picks the face that fits it (the user's own pick always wins)
     if (plan.expression && THUMB_BANK_TAGS[plan.expression]) tl.expressionAuto = plan.expression;
     saveState();
@@ -2011,7 +2013,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const queries = (Array.isArray(plan.photoQueries) ? plan.photoQueries : [plan.photoQuery]).map(q => String(q || '').trim()).filter(Boolean);
     tl.wikiQuery = queries[0] || tl.wikiQuery || '';
     stepLbl(keepPhotos ? '2/3 आपकी फ़ोटो…' : '2/3 फ़ोटो ढूँढ रहा…', { hi: keepPhotos ? 'आपकी चुनी फ़ोटो ले रहा है (2/3)' : 'फ़ोटो ढूँढ रहा है (2/3)', en: keepPhotos ? 'Using your picked photos (2/3)' : 'Finding photos (2/3)' }, 30, 55);
-    if (!keepPhotos) {
+    const noPhotoNeeded = plan.intent === 'funny' && !queries.length && !(plan.photoSubjects || []).length; // characters are drawn, not searched
+    if (!keepPhotos && noPhotoNeeded) { tl.photoTopicKey = ctx.topicTitle; tl.personSceneContext = { mode: plan.sceneMode || '', secondPersonName: String(plan.secondPerson || '').trim(), secondPersonRole: '', poseGuidance: '' }; }
+    if (!keepPhotos && !noPhotoNeeded) {
       try {
         await smartAutoFetchBestWebPhotos(ctx.topicTitle, tl.aiSummary || ctx.sourceFacts, tl, queries.length ? { queries, bookQuery: plan.bookQuery, secondPerson: plan.secondPerson, sceneMode: plan.sceneMode, subjects: plan.photoSubjects } : '');
       } catch (e) {}
@@ -2037,28 +2041,41 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     rebuildThumbVariantsIfReady();
     saveState();
     if (tl.hookWarn) showToast('⚠️ ' + tl.hookWarn, 'info');
-    showToast(`✅ ${tl.concepts?.length || 0} concepts, ${tl.selectedWikiUrls?.length || 0} photos — prompt ready`);
+    showToast(`✅ ${tl.concepts?.length || 0} concepts, ${tl.selectedWikiUrls?.length || 0} photos — अब concept चुनें`);
     renderAll();
-    setTimeout(() => document.querySelector('[data-bridge-var^="chatgpt:"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
+    setTimeout(() => document.getElementById('thumbPlanBox')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
   };
   const runTlBtn = document.getElementById('runAgentThumbPipelineBtn');
   if (runTlBtn) runTlBtn.addEventListener('click', () => withButtonLoading(runTlBtn, 'Working…', async () => {
     const { tl, topicTitle, sourceFacts } = await getActiveThumbContextAsync();
     if (!topicTitle && !sourceFacts) { showToast('पहले Title / PDF / Video चुनें', 'error'); return; }
-    if (tl.autoSetupDone && tl.concepts?.length && (!tl.autoSetupKey || tl.autoSetupKey === topicTitle)) {
-      // same topic: keep the user's choices and only rewrite the prompts
-      tl.generatedImages = {};
+    const again = Boolean(tl.autoSetupDone && tl.concepts?.length);
+    if (again) tl.autoSetupDone = false;
+    await runThumbFullSetup({ fresh: again });
+  }));
+  // Final Prompt: the AI locks every pick into one plan; only then can it be sent
+  document.querySelectorAll('.final-prompt-btn').forEach(btn => btn.addEventListener('click', () => withButtonLoading(btn, 'Working…', async () => {
+    const { tl, topicTitle, sourceFacts } = getActiveThumbContext();
+    const vr = tl.variants.find(x => x.id === btn.getAttribute('data-final-var'));
+    if (!vr) return;
+    const pj = window.SSIRO_Progress ? SSIRO_Progress.begin({ hi: 'फ़ाइनल प्रॉम्प्ट बना रहा है', en: 'Building the final prompt' }) : null;
+    try {
+      const pics = (tl.selectedWikiUrls || []).slice(0, 3).filter(u => !tl.wikiDataUrlCache?.[u]);
+      if (pics.length) {
+        pj?.step({ hi: 'फ़ोटो ला रहा है', en: 'Loading photos' }, 5, 30);
+        await Promise.all(pics.map(async u => { const d = await urlToCompressedDataUrl(u, 900).catch(() => ''); if (d) tl.wikiDataUrlCache = { ...(tl.wikiDataUrlCache || {}), [u]: d }; }));
+      }
+      pj?.step({ hi: 'AI सब चुनाव जोड़कर योजना बना रहा है', en: 'AI is combining all your picks' }, 30, 95);
+      const r = await buildThumbFinal(vr, topicTitle, sourceFacts, tl);
+      if (r.changed) { pj?.fail({ hi: 'बीच में चुनाव बदला, फिर दबाएँ', en: 'A pick changed, press again' }); showToast('चुनाव बीच में बदला — Final Prompt फिर दबाएँ', 'info'); renderAll(); return; }
       rebuildThumbVariantsIfReady();
       saveState();
-      showToast(`✅ Prompt updated — Concept ${(tl.selectedConceptIdx || 0) + 1}`);
-      renderAll();
-      setTimeout(() => document.querySelector('[data-bridge-var^="chatgpt:"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
-      return;
-    }
-    await runThumbFullSetup();
-  }));
-  const freshBtn = document.getElementById('thumbFreshIdeasBtn');
-  if (freshBtn) freshBtn.addEventListener('click', () => withButtonLoading(freshBtn, 'Working…', async () => { state.thumbLab.autoSetupDone = false; await runThumbFullSetup({ fresh: true }); }));
+      pj?.done({ hi: 'फ़ाइनल प्रॉम्प्ट तैयार', en: 'Final prompt ready' });
+      showToast(r.byAi ? '✅ Final prompt ready' : 'AI व्यस्त था — चुने concept से prompt बना', r.byAi ? 'success' : 'info');
+      const y = window.scrollY; renderAll(); window.scrollTo(0, y);
+      setTimeout(() => document.querySelector('[data-bridge-var^="chatgpt:"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 200);
+    } catch (e) { pj?.fail('⚠️ ' + String(e?.message || e).slice(0, 80)); showToast(String(e?.message || e).slice(0, 120), 'error'); }
+  })));
 
   // Live Editable Line 1 / Line 2 -> live-update 2D Canvas & Prompt
   document.querySelectorAll('.edit-hook-in').forEach(inp => {
@@ -2179,6 +2196,24 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     m.ai = m.ai === false;
     saveState(); rebuildThumbVariantsIfReady(); renderAll(); window.scrollTo(0, y);
   }));
+  document.querySelectorAll('.miss-copy-btn').forEach(btn => btn.addEventListener('click', () => {
+    const m = (state.thumbLab.photoMissing || [])[Number(btn.getAttribute('data-miss-copy'))];
+    if (m) copyText(missingImagePrompt(m), 'Image prompt copied');
+  }));
+  document.querySelectorAll('.miss-add-in').forEach(inp => inp.addEventListener('change', async e => {
+    const f = e.target.files?.[0], tl = state.thumbLab, m = (tl.photoMissing || [])[Number(inp.getAttribute('data-miss-add'))];
+    if (!f || !m) return;
+    try {
+      const d = await compressImageFile(f, 1000, 0.88), y = window.scrollY;
+      tl.wikiDataUrlCache = { ...(tl.wikiDataUrlCache || {}), [d]: d };
+      tl.wikiImages = [{ url: d, thumb: d, title: m.name, source: 'My photo', subject: m.name, addedAt: Date.now() }, ...(tl.wikiImages || [])];
+      tl.selectedWikiUrls = [d, ...(tl.selectedWikiUrls || [])].slice(0, 3);
+      tl.photoMissing = tl.photoMissing.filter(x => x !== m);
+      if (!tl.photoTopicKey) tl.photoTopicKey = getActiveThumbContext().topicTitle;
+      saveState(); rebuildThumbVariantsIfReady(); renderAll(); window.scrollTo(0, y);
+      showToast('✅ Photo added');
+    } catch (err) { showToast('Photo error: ' + err.message, 'error'); }
+  }));
   document.querySelectorAll('.miss-del-btn').forEach(btn => btn.addEventListener('click', () => {
     const y = window.scrollY;
     (state.thumbLab.photoMissing || []).splice(Number(btn.getAttribute('data-miss-del')), 1);
@@ -2223,16 +2258,13 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     // Rebuild fresh so the prompt always matches the photos attached right now
     const ctx = tl._lastPromptCtx;
     if (ctx) vr.prompt = buildVariantPromptFromData(vr, ctx.title, ctx.facts, ctx.cls, tl);
-    if (typeof markThumbConceptUsed === 'function') markThumbConceptUsed(tl);
+    if (typeof markThumbConceptUsed === 'function') markThumbConceptUsed(tl, vr);
     return vr.prompt;
   };
   const collectAttachedThumbImages = async (vr) => {
     const tl = state.thumbLab;
-    const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '');
-    const fontPng = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line');
-    const wikiDataUrls = await Promise.all((tl.selectedWikiUrls || []).slice(0, 3).map(u => urlToCompressedDataUrl(u, 900)));
-    const hp = getThumbHostPick(tl, null, vr);
-    return [hp.photo, hp.chart, (tl.textMode || 'ai') === 'overlay' ? null : fontPng, tl.opponentPhoto, activeRefImage(tl), ...wikiDataUrls].filter(s => s && String(s).startsWith('data:image/')).slice(0, 7);
+    await Promise.all((tl.selectedWikiUrls || []).slice(0, 3).filter(u => !tl.wikiDataUrlCache?.[u]).map(async u => { const d = await urlToCompressedDataUrl(u, 900).catch(() => ''); if (d) tl.wikiDataUrlCache = { ...(tl.wikiDataUrlCache || {}), [u]: d }; }));
+    return thumbSendDataUrls(tl, vr).map(x => x.d);
   };
 
   // Direct In-App AI Image Generation (Nano Banana 2.1 / 3.1 / 2.5 + OpenRouter fallback)
@@ -2243,8 +2275,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if (!vr) return;
       const gemKey = state.providers.find(p => p.id === 'gemini' && p.apiKey)?.apiKey || '';
       const orKey = state.providers.find(p => p.id === 'openrouter' && p.apiKey)?.apiKey || '';
-      const cleanPrompt = stripPromptGatesForDirectApi(buildStrictPrompt(vr));
       const allImgs = await collectAttachedThumbImages(vr);
+      const cleanPrompt = stripPromptGatesForDirectApi(buildStrictPrompt(vr));
       let outSrc = '';
       let lastErr = '';
       let noFreeQuota = false; // free API keys can't make images (quota "limit: 0", 402 credits) -> say so clearly
@@ -2461,15 +2493,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if (!vr) return;
       const fullP = buildStrictPrompt(vr);
       const tl = state.thumbLab;
-      const fontFamNow = getThumbFontName(state.thumbLab).replace(' Bold', '');
-      const fontPngNow = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFamNow, tl.lineMode || '2line');
-
-      // Use pre-cached DataURLs so images are ready SYNCHRONOUSLY before opening ChatGPT/Gemini
-      const wikiCached = (tl.selectedWikiUrls || []).slice(0, 3).map(u => tl.wikiDataUrlCache?.[u]).filter(Boolean);
-      const hpNow = getThumbHostPick(tl, null, vr);
-      const imgs = [hpNow.photo, hpNow.chart, (tl.textMode || 'ai') === 'overlay' ? null : fontPngNow, tl.opponentPhoto, activeRefImage(tl), ...wikiCached].filter(s => s && String(s).startsWith('data:image/'));
+      const imgs = thumbSendDataUrls(tl, vr).map(x => x.d);
       const fontFilesNow = target === 'chatgpt' && (tl.textMode || 'ai') !== 'overlay' ? brandFontDataUrlsSync() : [];
-      const missingPhotos = (tl.selectedWikiUrls || []).slice(0, 3).length - wikiCached.length;
+      const missingPhotos = (tl.selectedWikiUrls || []).slice(0, 3).filter(u => !tl.wikiDataUrlCache?.[u]).length;
       if (missingPhotos > 0) showToast(`⚠️ ${missingPhotos} चुनी फ़ोटो अभी डाउनलोड नहीं हुई — बाकी के साथ भेज रहा हूँ`, 'info');
 
       // Check the extension really answers; a disconnected one used to swallow the prompt silently

@@ -1,0 +1,274 @@
+// ============================================================================
+// THUMBNAIL PLAN + FINAL PROMPT
+// 1. Understand: AI reads the topic (mood, claim, who faces whom) and finds photos
+// 2. The creator picks concept, headline, photos
+// 3. Final Prompt: every pick goes into ONE short prompt
+// Every thumbnail has the same skeleton (main point, second point, quiet background);
+// layout, light, colour and idea change, and an idea once given is not offered again.
+// ============================================================================
+
+// ---------- Funny (debates and topics with an absurd claim) ----------
+YT_INTENT_RULES.funny = { id: 'funny', label: '😂 Funny / मज़ेदार', mood: 'funny', fmt: 'funny', rule: 'The claim is absurd: show it literally, as if it really happened, and let the reaction carry the joke.' };
+YT_MOOD_DIRECTIVES.funny = 'Comic timing: big clear reactions, playful energy, one absurd sight that makes the viewer laugh and click.';
+THUMB_EXPRESSION_BY_INTENT.funny = 'disbelief: wide eyes, half-smile, "what did he just say?"';
+THUMB_INTENT_TO_TAG.funny = 'shock';
+THUMB_PALETTES.funny = ['bright sky blue + sunny yellow + white', 'hot coral + turquoise + white', 'lime green + deep purple + white', 'tangerine + royal blue + cream'];
+YT_THUMB_FORMATS_DB.funny = {
+  id: 'funny', code: 'G', name: 'Funny', icon: '😂', shortDesc: 'Absurd claim, comic clash, big reaction',
+  subStyles: [
+    { id: 'claim_literal', name: 'Claim Shown Literally', blueprint: 'The absurd claim staged as if it truly happened, in a real-looking scene; the creator reacts to it.' },
+    { id: 'comic_faceoff', name: 'Comic Face-off', blueprint: 'Two clear faces with opposite reactions: one dead serious about the claim, the other in disbelief.' },
+    { id: 'living_objects', name: 'Objects as Characters', blueprint: 'The things in the claim (sun, sea, tree, stone) become expressive characters with realistic textures.' },
+    { id: 'caught_moment', name: 'Caught in the Act', blueprint: 'A frozen awkward moment, as if a camera caught the claim red-handed.' }
+  ]
+};
+THUMB_FORMAT_PLAYBOOK.funny = {
+  full: 'Two clear faces with opposite reactions, plus the absurd claim shown literally between or behind them.',
+  host: 'The absurd claim shown literally is the star; the creator reacts to it from one side.',
+  none: 'The absurd claim shown literally, with expressive characters. No presenter.'
+};
+const THUMB_FUNNY_RE = /(फ़नी|फनी|मज़ेदार|मजेदार|कॉमेडी|हँसी|हंसी|लोटपोट|मज़ाक|मजाक|रोस्ट|बोलती बंद|funny|comedy|roast|hilarious|\bmeme)/i;
+const THUMB_ABSURD_RE = /(सूरज|सूर्य|चाँद|चांद|समुद्र|समंदर|सागर|पहाड़|नदी|पेड़|पत्थर|बादल|\bsun\b|\bmoon\b|\bsea\b|\bocean\b).{0,40}(प्रेग्नेंट|प्रेगनेंट|गर्भवती|शादी|बच्चा पैदा|pregnant|married|gave birth)/i;
+
+// ---------- More layouts. Both people are always clearly visible in the face-offs ----------
+const _tc = (id, fam, people, name, hi, layout, camera, light, palette, mock, text, tags = '') => ({ id, fam, people, name, hi, layout, camera, light, palette, mock, text, tags });
+Object.assign(THUMB_CONCEPT_LIBRARY, {
+  funny: [
+    _tc('fn_literal_stage', 'literal', 'any', 'Claim Happens Live', 'दावा सच में होता हुआ दिखे, बगल में हैरान होस्ट', 'The absurd claim is happening for real in the bigger two thirds of the frame; the creator stands at the near edge, turned to it in disbelief. Headline above the creator.', '28mm, eye level', 'bright daylight', 'sky blue + sunny yellow + white', 'imax_depth', 'top'),
+    _tc('fn_two_characters', 'character', 'none', 'Two Living Characters', 'दावे की दोनों चीज़ें जीते-जागते किरदार, एक घमंडी, दूसरा चौंका', 'The two things in the claim face each other as giant living characters with expressive faces and real textures: one smug, the other shocked. Headline in the gap above them.', '35mm, both at the same scale', 'warm light on one, cool on the other', 'tangerine + turquoise + white', 'split_diagonal', 'top'),
+    _tc('fn_straight_face', 'contrast', 'two', 'Dead Serious vs Disbelief', 'एक पूरे यक़ीन से समझा रहा, दूसरा सिर पकड़े', 'Opponent explains the claim with total confidence, holding one silly prop from it; the creator beside him is trying not to laugh. Two large sharp faces. Headline under the prop.', '50mm, chest-up', 'clean studio light', 'coral + teal + white', 'split_diagonal', 'top'),
+    _tc('fn_caller_drop', 'call', 'two', 'Caller Drops the Claim', 'कॉलर फ़ोन से बाहर झुककर दावा करता, होस्ट पीछे हटता', 'The caller leans right out of a huge phone screen with a clear excited face, bringing the absurd object with him; the creator leans back, amazed. Headline over the phone edge.', '35mm, phone tilted', 'screen glow + warm key', 'lime + deep purple + white', 'split_diagonal', 'right', 'कॉल|caller|लाइव'),
+    _tc('fn_family_photo', 'album', 'any', 'Awkward Family Photo', 'दावे वाले किरदारों की शर्मीली फ़ैमिली फ़ोटो', 'The characters of the claim pose stiffly for a studio family portrait in an ornate frame; the creator peeks from outside the frame, pointing. Headline on the wall.', '50mm, straight-on', 'soft portrait studio light', 'mustard + rose + cream', 'imax_depth', 'left', 'शादी|बच्च|प्रेग|पति|पत्नी|married'),
+    _tc('fn_doctor_report', 'clinic', 'host', 'The Report Is In', 'होस्ट रिपोर्ट पढ़कर हैरान, सामने दावे का किरदार', 'The creator holds a blank report sheet, stunned; the character from the claim sits opposite on a clinic chair, looking innocent. Headline on the plain wall.', '35mm', 'bright clinic white', 'mint + white + red accent', 'spotlight_hero', 'top', 'प्रेग|गर्भ|pregnant|डॉक्टर'),
+    _tc('fn_news_flash', 'news', 'any', 'Ridiculous Breaking News', 'दावा न्यूज़ की तरह, पीछे सच में घटता हुआ', 'News-studio scene: the absurd claim is shown happening on the giant screen; the creator at the desk stares at the viewer, speechless. Headline on the lower band.', '35mm', 'studio key + screen glow', 'royal blue + signal red + white', 'podcast_desk', 'bottom'),
+    _tc('fn_tiny_giant', 'scale', 'host', 'Tiny Host, Giant Nonsense', 'विशाल अजीब चीज़, सामने छोटा-सा होस्ट ऊपर देखता', 'One ridiculous giant object from the claim towers over everything; the creator is small but sharp at its foot, looking up. Headline beside the object.', '24mm low angle', 'sunny with long shadow', 'cyan + orange + white', 'imax_depth', 'left'),
+    _tc('fn_caught', 'caught', 'any', 'Caught Red-Handed', 'टॉर्च की रोशनी में पकड़े गए किरदार', 'A torch beam catches the characters of the claim in the middle of the act, frozen and guilty; the creator holds the torch. Headline in the dark half.', '35mm', 'single torch beam', 'midnight blue + torch yellow', 'spotlight_hero', 'right', 'कैसे|किया|पकड़'),
+    _tc('fn_classroom', 'class', 'two', 'The Worst Lesson', 'विरोधी बोर्ड पर बेतुका चित्र बनाकर समझाता, होस्ट पीछे की बेंच पर', 'Opponent proudly teaches the claim with a silly drawing on a blackboard (no readable words); the creator at a front desk turns to the viewer, speechless. Both faces clear. Headline on the board top.', '35mm', 'warm classroom light', 'board green + chalk white + orange', 'explainer_diagram', 'top', 'कैसे|समझ|विज्ञान')
+  ],
+  science: [
+    _tc('sc_cutaway', 'section', 'none', 'Cutaway Inside', 'चीज़ को काटकर अंदर का राज़ दिखाना', 'The subject is sliced open like a model, the working part inside glowing; surroundings dark and simple. Headline on the empty side.', '50mm', 'glow from inside', 'deep navy + cyan + white', 'explainer_diagram', 'left', 'कैसे|अंदर|शरीर|मशीन'),
+    _tc('sc_scale_jump', 'scale', 'any', 'Scale Shock', 'बहुत बड़ी और बहुत छोटी चीज़ साथ में', 'The huge thing fills the frame edge to edge, the tiny familiar thing sits in front for scale. Headline in the dark gap.', '24mm', 'hard rim light', 'black + amber + white', 'imax_depth', 'top', 'ग्रह|तारा|ब्रह्मांड|space|planet'),
+    _tc('sc_experiment', 'lab', 'host', 'Experiment Moment', 'होस्ट के हाथ में प्रयोग, नतीजा उसी पल', 'The creator holds the experiment close to the lens at the exact moment something happens; lab softly blurred. Headline on the blurred side.', '35mm close', 'cool lab light + reaction glow', 'teal + white + orange', 'spotlight_hero', 'right', 'प्रयोग|टेस्ट|experiment'),
+    _tc('sc_what_if', 'whatif', 'none', 'What If Scene', 'अगर ऐसा हो जाए तो: असली शहर पर असर', 'A familiar real place under the effect of the idea, seen at the most dramatic second. Headline in the sky.', '28mm', 'dramatic sky light', 'steel blue + warning orange', 'imax_depth', 'top', 'अगर|what if|खत्म|टकरा'),
+    _tc('sc_micro', 'macro', 'none', 'Microscope World', 'माइक्रोस्कोप जैसी दुनिया, एक चीज़ तीखी', 'One microscopic subject huge and razor sharp like a landscape, depth falling away behind. Headline in the soft area.', 'macro', 'side light with translucence', 'violet + lime + black', 'spotlight_hero', 'left', 'वायरस|कोशिका|dna|cell|जीन'),
+    _tc('sc_myth_test', 'compare', 'any', 'Claim Meets Test', 'दावा एक तरफ़, उसी का टेस्ट दूसरी तरफ़', 'Left: the popular claim as an object. Right: the same object failing or passing a real test. Headline across the top.', '50mm, matched angles', 'cold vs warm', 'ice blue vs amber', 'split_diagonal', 'top', 'मिथक|दावा|सच|झूठ')
+  ],
+  general: [
+    _tc('gn_face_object', 'face', 'host', 'Face + One Object', 'होस्ट का बड़ा चेहरा और एक ही चीज़', 'Creator close-up on one side, one telling object held near the lens on the other. Nothing else. Headline above the object.', '50mm close', 'soft key + rim', 'plum + gold + white', 'spotlight_hero', 'top'),
+    _tc('gn_door', 'door', 'any', 'Open Door', 'आधा खुला दरवाज़ा, अंदर विषय', 'A half-open door; bright light and the subject beyond it, dark room on this side. Headline on the dark wall.', '35mm', 'light through the door', 'charcoal + warm white + teal', 'imax_depth', 'left'),
+    _tc('gn_table_top', 'table', 'none', 'Evidence Table', 'ऊपर से मेज़, बीच में एक मुख्य चीज़', 'Top-down table: the main object big in the centre, one related object beside it. Headline on the clean table area.', 'top-down', 'window light', 'walnut + cream + red accent', 'explainer_diagram', 'left'),
+    _tc('gn_mirror', 'mirror', 'any', 'Mirror Truth', 'आईने में चीज़ का दूसरा रूप', 'The subject stands before a mirror, the reflection shows its other side. Headline beside the mirror.', '50mm', 'single side light', 'emerald black + silver', 'split_diagonal', 'right'),
+    _tc('gn_crossroad', 'road', 'any', 'Two Roads', 'दो रास्ते, दो नतीजे', 'A road splits in two, each side leading to a different outcome in its own light; the subject stands at the fork. Headline in the sky.', '24mm', 'dawn vs storm', 'sunrise orange vs storm blue', 'split_diagonal', 'top'),
+    _tc('gn_window_world', 'window', 'host', 'Looking Out', 'खिड़की के पार विषय, भीतर होस्ट', 'Creator by a large window looking at the subject outside, seen big through the glass. Headline on the interior wall.', '35mm', 'window light on the face', 'slate + warm sun + white', 'imax_depth', 'right')
+  ]
+});
+THUMB_CONCEPT_LIBRARY.debate.push(
+  _tc('db_nose_to_nose', 'close', 'two', 'Nose to Nose', 'दोनों चेहरे आमने-सामने, बीच में बस थोड़ी जगह', 'Two large profile faces almost touching, both razor sharp, opposite expressions; the topic object glows small in the gap. Headline across the top.', '85mm tight', 'warm rim one side, cool the other', 'ember orange vs steel blue', 'split_diagonal', 'top', 'बनाम|vs|टक्कर'),
+  _tc('db_pulled_book', 'tug', 'two', 'Tug of War', 'एक ही ग्रंथ/वस्तु को दोनों अपनी ओर खींचते', 'Both people grip the same book or object from opposite sides, leaning back; faces clear, the object in the exact centre. Headline above the object.', '35mm, symmetric', 'hard key on the object', 'brick red + ivory + black', 'split_diagonal', 'top', 'ग्रंथ|किताब|किसका|book'),
+  _tc('db_interrupt', 'interrupt', 'two', 'Stopped Mid-Sentence', 'विरोधी बोलते-बोलते रुका, होस्ट ने सबूत सामने रखा', 'Opponent is frozen mid-sentence, mouth half open, eyes on the evidence the creator has just put in front of him. Both faces sharp. Headline on the creator side.', '50mm over the table', 'spot on the evidence', 'forest green + gold + white', 'split_diagonal', 'left', 'जवाब|सबूत|बोलती|चुप'),
+  _tc('db_stacked_faces', 'stack', 'two', 'Two Strips', 'ऊपर-नीचे दो पट्टियाँ: एक की आँखें, दूसरे की आँखें', 'Frame cut into two wide horizontal strips: opponent eyes and expression in one, creator in the other; the topic object breaks through the line. Headline on the line.', '100mm', 'contrasting key lights', 'magenta black + electric yellow', 'split_diagonal', 'bottom', 'आमने|सामने|मुकाबला'),
+  _tc('db_walkout', 'exit', 'two', 'One Walks Away', 'विरोधी उठकर जाता, पलटकर देखता; होस्ट शांत बैठा', 'Opponent is leaving, looking back over the shoulder with a clear annoyed face; the creator sits calm in front with the evidence. Headline over the empty chair.', '35mm', 'doorway backlight + warm key', 'navy + copper + white', 'imax_depth', 'top', 'भाग|छोड़|हार|लाइव')
+);
+// the older face-off layouts hid the opponent (blur, silhouette, empty chair): now he has a face
+(() => {
+  const fix = {
+    db_caller_host: ['the caller appears inside a phone or video-call window on the other side (soft silhouette if no photo)', 'the caller appears large inside a phone or video-call window on the other side, face clear and expressive'],
+    db_evidence_slam: ['the opposing side is a blurred figure or claim in the background', 'the opponent stands just behind, face clear, reacting to it'],
+    db_courtroom: ['the opposing chair is empty or dim', 'the opponent in the other chair reacts, face clear'],
+    db_reaction_inset: ["shows the opponent's clip (silhouette or attached photo)", "shows the opponent's clear, expressive face"],
+    db_stream_grid: ['2-3 smaller caller tiles (anonymous silhouettes unless photos attached) stacked on the other side', 'one large caller tile on the other side, face clear and reacting']
+  };
+  THUMB_CONCEPT_LIBRARY.debate.forEach(c => { const f = fix[c.id]; if (f) { c.layout = c.layout.replace(f[0], f[1]); if (c.people === 'any' || c.people === 'host') c.people = 'two'; } });
+})();
+const THUMB_SCIENCE_RE = /(विज्ञान|साइंस|वैज्ञानिक|ग्रह|तारा|ब्रह्मांड|अंतरिक्ष|कोशिका|वायरस|परमाणु|प्रयोग|science|space|planet|physics|biology|chemistry|\bdna\b|\bcell\b|robot|\bai\b)/i;
+
+// ---------- Memory: an idea once given is not offered again ----------
+const ideaWords = (t) => new Set(String(t || '').toLowerCase().split(/[^a-z0-9ऀ-ॣ०-ॿ]+/).filter(w => w.length > 3 && !/^(with|from|that|this|behind|side|beside|large|small|creator|background|headline|holding|standing|looking|face|clear)$/.test(w)));
+function ideaSame(a, b) {
+  const x = ideaWords(a), y = ideaWords(b);
+  if (x.size < 3 || y.size < 3) return false;
+  let hit = 0; x.forEach(w => { if (y.has(w)) hit++; });
+  return hit / Math.min(x.size, y.size) >= 0.6;
+}
+const pastThumbIdeas = (n = 40) => getThumbConceptLog().filter(e => e.idea).slice(-n).map(e => e.idea);
+
+// ---------- Step 1 result: what the AI understood ----------
+function cleanThumbSense(p, title) {
+  if (!p || typeof p !== 'object') return null;
+  const s = (v, n = 220) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const op = p.opponent && typeof p.opponent === 'object' ? p.opponent : {};
+  const out = { title, mood: s(p.mood, 60), understood: s(p.summary, 500), claim: s(p.coreClaim), literal: s(p.literalScene, 300), opponentLook: s(op.look), opponentMood: s(op.expression, 90), funny: p.intent === 'funny' || p.format === 'funny' };
+  return out.understood || out.claim ? out : null;
+}
+const thumbSense = (tl, title) => (tl.sense && (!title || tl.sense.title === title) ? tl.sense : null);
+// Who stands opposite. Never a stock "wise old man": taken from the topic, else an ordinary person of today.
+function thumbOpponentLook(tl, title) {
+  const own = String(tl.opponentAiPrompt || '').trim();
+  if (own) return own.slice(0, 220);
+  const s = thumbSense(tl, title);
+  if (s?.opponentLook) return `${s.opponentLook}${s.opponentMood ? `; expression: ${s.opponentMood}` : ''}`;
+  return 'an ordinary Indian man in his thirties in everyday modern clothes, lively and expressive, sure of his claim';
+}
+
+// ---------- A missing photo: hyper-realistic prompt for just that one image ----------
+const MISSING_LOOK = {
+  person: 'a real human being photographed in that era: natural skin with pores, real hair and eyes, period-correct clothes, hair, beard and ornaments taken from the art and texts of that time',
+  deity: 'a dignified classical Indian sculpture, true to the iconography, photographed like a museum piece',
+  inscription: 'a real weathered stone surface with carved old script in natural light, no invented readable words',
+  site: 'the real place as it truly looks, in natural light',
+  artifact: 'the real object as a museum photograph, true material and wear',
+  book: 'an old manuscript or book, real paper or palm leaf texture, no invented readable text',
+  character: 'an expressive character with realistic natural textures, like high-budget film effects'
+};
+const missingKindLook = (m) => MISSING_LOOK[m?.kind] || 'true to known historical or scientific sources, like a real photograph';
+function missingImagePrompt(m) {
+  const person = m.kind === 'person';
+  return `Create one hyper-realistic photograph of ${m.name}${m.label && m.label !== m.name ? ` (${m.label})` : ''}.
+Look: ${m.look ? `${m.look}. ` : ''}${missingKindLook(m)}.
+Framing: ${person ? 'chest-up portrait, three-quarter view, eyes sharp, calm and dignified expression' : 'the subject complete and centred, sharp from edge to edge'}; plain dark grey background so it can be cut out easily.
+Camera: full-frame, 85mm, f/4, soft key light from one side with a thin rim light, true colours, fine natural detail.
+Avoid: painting, cartoon, 3D-render or plastic look, modern objects, text, watermark, border, extra people.
+Output: one image, 4:5, high resolution.`;
+}
+
+// ---------- Images that really go to ChatGPT / Gemini: one list for the prompt and for every send button ----------
+function thumbSendImages(tl, vr, intentId = null) {
+  const hp = getThumbHostPick(tl, intentId, vr);
+  const list = [];
+  // a concept without people stays without the creator, unless he pinned a photo himself
+  const noPeople = findThumbConcept(vr?.layoutId)?.people === 'none' && !hp.pinned;
+  if (noPeople) { /* no face */ }
+  else if (hp.photo) list.push({ kind: 'host', d: hp.photo, name: 'ssiro_1_my_face' });
+  else if (hp.chart) list.push({ kind: 'chart', d: hp.chart, name: 'ssiro_2_expression_chart' });
+  if (tl.opponentPhoto) list.push({ kind: 'opponent', d: tl.opponentPhoto, name: 'ssiro_4_opponent' });
+  (tl.selectedWikiUrls || []).slice(0, 3).forEach((u, i) => { const d = tl.wikiDataUrlCache?.[u]; if (d) list.push({ kind: 'photo', url: u, d, name: `ssiro_${5 + i}_evidence` }); });
+  if ((tl.textMode || 'ai') === 'ai') list.push({ kind: 'font', name: 'ssiro_9_typography', hook: `${vr?.hook1 || ''} | ${vr?.hook2 || ''}` });
+  return list;
+}
+function thumbSendDataUrls(tl, vr) {
+  const font = getThumbFontName(tl).replace(' Bold', '');
+  return thumbSendImages(tl, vr).map(x => ({ ...x, d: x.d || renderFontBlueprintDataUrl(x.hook, font, tl.lineMode || '2line') })).filter(x => String(x.d || '').startsWith('data:image/'));
+}
+function thumbPhotoName(tl, u) {
+  const m = photoMetaFor(tl, u);
+  if (m.own) return m.subject ? `picture of ${m.subject}, given by the creator` : "the creator's own topic photo";
+  const t = String(m.title || '').replace(/\.[a-z]{3,4}$/i, '').replace(/_+/g, ' ').trim();
+  return `real photo: ${(m.subject && !t.toLowerCase().includes(m.subject.toLowerCase()) ? `${m.subject}, ${t}` : (t || m.subject)).slice(0, 70)}`;
+}
+
+// ---------- Step 3: the final plan (one AI call over everything that was picked) ----------
+function thumbPickedParts(vr, title, facts, tl) {
+  const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
+  const intent = getEffectiveThumbIntent(title, facts, tl);
+  const concept = (tl.concepts || []).find(c => c.layoutId && c.layoutId === vr.layoutId) || tl.concepts?.[tl.selectedConceptIdx || 0] || null;
+  const lay = (tl.patternOverride && tl.patternOverride !== 'auto') ? null : findThumbConcept(vr.layoutId || concept?.layoutId);
+  const imgs = thumbSendImages(tl, vr, intent.id);
+  const host = imgs.some(x => x.kind === 'host' || x.kind === 'chart');
+  const twoSided = fmtObj.id === 'debate' || intent.id === 'debate' || lay?.people === 'two' || tl.personSceneContext?.mode === 'reply_two_person';
+  const aiOpp = twoSided && !tl.opponentPhoto && tl.debatePhotoMode !== 'symbolic';
+  const make = (tl.photoMissing || []).filter(m => m.ai !== false).slice(0, 2);
+  const skip = (tl.photoMissing || []).filter(m => m.ai === false).map(m => m.name).slice(0, 3);
+  return { fmtObj, intent, concept, lay, imgs, host, aiOpp, make, skip, twoFaces: lay?.people === 'two' && (aiOpp || Boolean(tl.opponentPhoto)) };
+}
+// Changes when a pick that shapes the picture changes (headline edits do not need a new plan)
+function thumbFinalSig(vr, title, tl) {
+  const k = (d) => d ? `${String(d).length}:${String(d).slice(-24)}` : '';
+  const c = (tl.concepts || []).find(x => x.layoutId === vr.layoutId) || {};
+  return JSON.stringify([String(title || '').trim(), vr.layoutId, c.main || c.title, tl.formatId, tl.intent, tl.intentAuto, tl.mood, tl.patternOverride, tl.sizeRatio, tl.debatePhotoMode, tl.opponentAiPrompt, k(tl.opponentPhoto), k(getThumbHostPick(tl, null, vr).photo), (tl.selectedWikiUrls || []).slice(0, 3).map(u => String(u).slice(-40)), (tl.photoMissing || []).map(m => [m.name, m.ai !== false])]);
+}
+const thumbFinalReady = (vr, title, tl) => Boolean(vr && tl.finals?.[vr.id] && tl.finals[vr.id].sig === thumbFinalSig(vr, title, tl));
+async function buildThumbFinal(vr, title, facts, tl) {
+  const sig = thumbFinalSig(vr, title, tl);
+  const p = thumbPickedParts(vr, title, facts, tl);
+  const sense = thumbSense(tl, title);
+  const imgTxt = p.imgs.map((x, i) => `IMAGE ${i + 1}: ${x.kind === 'host' || x.kind === 'chart' ? 'the creator' : x.kind === 'opponent' ? 'the second person' : x.kind === 'font' ? 'lettering sample (not part of the scene)' : thumbPhotoName(tl, x.url)}`).join('\n');
+  let art = null, by = '';
+  const res = await runMasterAI({
+    taskType: 'reasoning', json: true, maxTokens: 900, temperature: 0.6, deadlineMs: 45000,
+    systemPrompt: `You are the art director who locks the final plan of ONE YouTube thumbnail. Everything is already chosen; fit it into three layers and keep it simple enough to read in one second on a phone.
+Return STRICT JSON only, plain English, each value at most 35 words:
+{"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood"}
+Rules: follow the chosen concept and layout. Use every attached scene image in exactly one layer and name it as IMAGE n; a third photo goes soft into the background. Items to create are used too. Nothing else is added: no extra people, props or symbols. Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
+    userPrompt: `Title: ${title}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nFormat: ${p.fmtObj.name}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
+    demoFallbackFn: () => '{}'
+  });
+  if (aiOk(res)) {
+    try {
+      const j = extractJsonFromAI(res.text) || {};
+      const s = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 320);
+      if (s(j.main) && s(j.background)) { art = { main: s(j.main), second: s(j.second), background: s(j.background), placement: s(j.placement), light: s(j.light) }; by = res.providerUsed || 'AI'; }
+    } catch (e) {}
+  }
+  if (sig !== thumbFinalSig(vr, title, tl)) return { changed: true };
+  tl.finals = { ...(tl.finals || {}), [vr.id]: { sig, art, by, at: Date.now() } };
+  return { ok: true, byAi: Boolean(art) };
+}
+
+// ---------- The prompt. Short on purpose: image models drop rules from a long one ----------
+function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
+  tl._lastPromptCtx = { title, facts, cls };
+  const p = thumbPickedParts(vr, title, facts, tl);
+  const { intent, lay, imgs, host, aiOpp, make, skip, fmtObj } = p;
+  const c = p.concept || concept || {};
+  const sense = thumbSense(tl, title);
+  const funny = intent.id === 'funny' || fmtObj.id === 'funny';
+  const art = thumbFinalReady(vr, title, tl) ? tl.finals[vr.id].art : null;
+  const sz = YT_THUMB_SIZES_DB[tl.sizeRatio] || YT_THUMB_SIZES_DB['16:9'];
+  const [w, h] = String(sz.res || '1920x1080').split('x');
+  const tall = Number(h) > Number(w);
+  const overlay = (tl.textMode || 'ai') === 'overlay';
+  const bk = getBrandKit();
+  const typo = bk.enabled ? brandTypographyLine() : `${getThumbFontName(tl, cls).replace(' Bold', '')} Bold`;
+  const line = (t) => String(t || '').replace(/\s*\|\s*/g, ' ').trim();
+  const h1 = line(vr.hook1 || c.hookHindi), h2 = (tl.lineMode || '2line') === '1line' ? '' : line(vr.hook2);
+  const hasOpp = Boolean(tl.opponentPhoto);
+
+  const main = art?.main || c.main || c.whatIsShown || lay?.layout || vr.angle || 'the key subject of the topic';
+  const second = art?.second || c.second || (hasOpp || aiOpp ? 'the second person, reacting' : host ? 'the creator, reacting to the main point' : '');
+  const back = art?.background || c.background || 'one simple real setting of the topic, softly out of focus';
+  const palette = lay?.palette || (THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary)[0];
+  const light = art?.light || lay?.light || 'one clear key light on the main point';
+  const placement = art?.placement || lay?.layout || getThumbPosePatternSpec(vr.shortCode || 'A', fmtObj.id, cls, intent.id, tl.patternOverride);
+
+  const imgLines = imgs.map((x, i) => {
+    const n = `IMAGE ${i + 1}`;
+    if (x.kind === 'host') return `- ${n} = the creator. Use this photo as it is: same face, expression, hair and pose. Only cut out, light and colour-match.`;
+    if (x.kind === 'chart') return `- ${n} = many photos of the creator. Use his exact face, in the one expression that fits; never show the grid.`;
+    if (x.kind === 'opponent') return `- ${n} = the second person. Same face and expression as in the photo.`;
+    if (x.kind === 'font') return `- ${n} = lettering sample. Copy only the letter style; never show this card.`;
+    return `- ${n} = ${thumbPhotoName(tl, x.url)}. Show the real thing unchanged: same shape, script, damage and colour.`;
+  });
+  const makeLines = make.map(m => `- ${m.name}: no photo exists here, so create it, hyper-realistic: ${m.look ? `${m.look}; ` : ''}${missingKindLook(m)}.`);
+  if (aiOpp) makeLines.push(`- The opponent: create a fictional person (not any real individual), face large, clear and photorealistic: ${thumbOpponentLook(tl, title)}.`);
+
+  const tCheck = tl.titleCheck && String(tl.titleCheck.title || '').trim() === String(title || '').trim() ? tl.titleCheck : null;
+  const weakTitle = Boolean(tCheck?.score && tCheck.score < 7);
+
+  return `Create ONE finished YouTube thumbnail now. ${sz.ratio}, ${w}x${h} px. No questions, no options${weakTitle ? '; the only text you write is the title help after the image' : ', no reply text'}.
+
+STORY
+Title: "${String(title || '').slice(0, 120)}"
+${sense?.claim ? `Claim: ${sense.claim}\n` : ''}Feeling in one second: ${sense?.mood || intent.label}. ${intent.rule}
+
+STRUCTURE: three layers, nothing else in the picture
+1. MAIN POINT (about ${p.twoFaces ? '40' : '45'}% of the frame, sharpest, brightest): ${main}
+2. SECOND POINT (${p.twoFaces ? 'about 35%, also large, face clear, opposite expression' : 'about 25%, clearly smaller'}): ${second || 'none; leave the space calm'}
+3. BACKGROUND (simple, ${funny ? '' : 'darker, '}soft focus, no detail that competes): ${back}
+Placement: ${placement}
+
+${overlay ? 'HEADLINE\nWrite no text at all. Keep the headline area clean and dark; the real font is added later.' : `HEADLINE (exact Hindi, every matra correct, no other words anywhere)
+${h2 ? `Line 1: "${h1}" in ${bk.enabled ? bk.line1Color : 'the accent colour'}\nLine 2: "${h2}" in ${bk.enabled ? bk.line2Color : 'white'}` : `"${h1}" in ${bk.enabled ? bk.line1Color : 'the accent colour'}, one line`}
+Font: ${typo}. Large, readable on a phone, no outline, no box; only a soft shadow where needed. Never over a face.`}
+
+${imgLines.length ? `ATTACHED IMAGES, in order\n${imgLines.join('\n')}\nUse every scene image once; a third photo blends softly into the background.\n` : 'No image is attached.\n'}${makeLines.length ? `\nCREATE YOURSELF\n${makeLines.join('\n')}\n` : ''}${skip.length ? `\nLeave out: ${skip.join(', ')}.\n` : ''}${!host ? '\nDo not invent a presenter.\n' : ''}
+LOOK
+${funny ? 'Comedy with a premium film look: real textures, big clear expressions, playful. Objects of the claim may have expressive faces. The joke is the absurd claim itself, never a person, faith, deity or community; nothing sexual.' : 'Premium and photorealistic, like one real photograph: same light on everything, clean edges, natural skin.'}
+Light: ${light}. Colours: ${palette}; two main colours and one accent.
+Make it look different from a standard "face left, gold text right, blue background" thumbnail.
+
+RULES
+Keep a 5% margin${tall ? '; top 12% and bottom 20% free' : '; bottom-right corner empty for the time stamp'}. No watermark, logo, border, emoji, extra people, extra props or small text. ${funny ? '' : intent.id === 'tribute' ? 'Dignified tone, no arrows or crosses. ' : 'At most one small pointer on the key detail. '}${THUMB_SENSITIVITY_RULES}${weakTitle ? `
+
+=== AFTER THE IMAGE ===
+The title scored ${tCheck.score}/10${tCheck.problem ? ` (${tCheck.problem})` : ''}. Write 3 better Hindi titles for this thumbnail: under 70 characters, main search phrase early, same facts. Numbered list only.` : ''}`;
+}
