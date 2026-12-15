@@ -219,7 +219,6 @@
     const oauthCfg = getSavedOauthConfig();
     const creds = getCreds();
     const hasClientId = Boolean(oauthCfg.clientId);
-    const showCreds = Boolean(creds) && !hasClientId; // ID-password only as a fallback while Google can't sign in on this device
 
     let lang = 'hi'; try { lang = localStorage.getItem('ssiro_ui_lang') === 'en' ? 'en' : 'hi'; } catch (e) {}
     const T = (hi, en) => (lang === 'en' ? en : hi);
@@ -246,26 +245,6 @@
           <button id="gateSaveOauthBtn" type="button" class="sg-btn">${T('सेव करके Google से खोलें', 'Save & continue with Google')}</button>
         </div>
 
-        <details id="gateMore" class="sg-more">
-          <summary>${T('मदद', 'Help')}</summary>
-          <div class="sg-body">
-            <p class="sg-note">${hasClientId
-              ? T('Google चुनें, फिर अपना चैनल चुनें। ऐप याद रखता है, हर बार कुछ डालना नहीं पड़ेगा। दूसरा चैनल अंदर “चैनल” में जोड़ें।', 'Pick your Google account, then your channel. The app remembers it — nothing to type next time. Add more channels inside under “Channels”.')
-              : T('Client ID आपके Google Cloud में मिलती है। एक बार डालने पर ऐप इसे हमेशा याद रखता है, लॉगआउट के बाद भी।', 'The Client ID is in your Google Cloud console. Enter it once and the app keeps it for good, even after logout.')}</p>
-            ${showCreds ? `
-            <div class="sg-sec">
-              <div class="sg-sec-h"><span>${T('पुरानी ID-पासवर्ड से खोलें', 'Open with old ID & password')}</span></div>
-              <span id="gateCredTitle" hidden></span>
-              <input id="gateUserIdIn" type="text" autocomplete="username" value="${q(creds.displayId || creds.id)}" placeholder="${T('यूज़र ID', 'User ID')}" class="sg-in" />
-              <div class="sg-pw">
-                <input id="gateUserPwIn" type="password" autocomplete="current-password" placeholder="${T('पासवर्ड', 'Password')}" class="sg-in" />
-                <button id="gatePwEyeBtn" type="button" class="sg-eye" title="${T('दिखाएँ / छुपाएँ', 'Show / hide')}">👁</button>
-              </div>
-              <button id="gateCredSubmitBtn" type="button" class="sg-btn">${T('खोलें', 'Unlock')}</button>
-            </div>` : ''}
-            <button id="gateResetDeviceBtn" type="button" class="sg-link sg-link-muted">${T('इस डिवाइस का डेटा मिटाकर नए सिरे से शुरू करें', 'Wipe this device and start fresh')}</button>
-          </div>
-        </details>
       </div>
     `;
 
