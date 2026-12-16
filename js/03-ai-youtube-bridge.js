@@ -581,7 +581,47 @@ function bridgeAlive(ms = 600) {
     window.postMessage({ type: 'SSIRO_BRIDGE_PING', nonce }, '*');
   });
 }
+// ---------- Photos we send as references must never come back as "finished thumbnails" ----------
+// a tiny picture fingerprint (9x8 difference hash): the same photo, even re-saved or resized, gives almost the same bits
+function imgFingerprint(src) {
+  return new Promise((res) => {
+    const s = sanitizeImageUrl(src);
+    if (!s) return res('');
+    const im = new Image();
+    im.onload = () => {
+      try {
+        const c = document.createElement('canvas'); c.width = 9; c.height = 8;
+        const g = c.getContext('2d'); g.drawImage(im, 0, 0, 9, 8);
+        const d = g.getImageData(0, 0, 9, 8).data;
+        let bits = '';
+        for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+          const a = (y * 9 + x) * 4, b = a + 4;
+          bits += (d[a] * 3 + d[a + 1] * 6 + d[a + 2]) > (d[b] * 3 + d[b + 1] * 6 + d[b + 2]) ? '1' : '0';
+        }
+        res(bits);
+      } catch (e) { res(''); }
+    };
+    im.onerror = () => res('');
+    im.src = s;
+  });
+}
+const fpNear = (a, b) => { if (!a || !b || a.length !== b.length) return false; let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n <= 8; };
+const SENT_REF_KEY = 'ssiro_sent_ref_fps';
+function sentRefFps() { try { const j = JSON.parse(localStorage.getItem(SENT_REF_KEY) || '{}'); return j && Array.isArray(j.fps) ? j : { fps: [], at: 0 }; } catch (e) { return { fps: [], at: 0 }; } }
+async function rememberSentRefs(images) {
+  const fps = (await Promise.all((images || []).map(imgFingerprint))).filter(Boolean);
+  const old = sentRefFps();
+  try { localStorage.setItem(SENT_REF_KEY, JSON.stringify({ fps: [...fps, ...old.fps].slice(0, 40), at: Date.now() })); } catch (e) {}
+}
+// every picture of the creator's own that could be mistaken for a result
+async function ownRefFps() {
+  const tl = state.thumbLab || {};
+  const srcs = [tl.hostPhoto, tl.opponentPhoto, ...(tl.selectedWikiUrls || []).map(u => tl.wikiDataUrlCache?.[u] || u), ...((tl.wikiImages || []).filter(w => w.source === 'My photo' || w.fromDoc).map(w => w.thumb || w.url))].filter(Boolean).slice(0, 20);
+  return [...sentRefFps().fps, ...(await Promise.all(srcs.map(imgFingerprint))).filter(Boolean)];
+}
+
 function sendToChromeBridgeExtension(target, prompt, images = [], opts = {}) {
+  rememberSentRefs(images).catch(() => {});
   try {
     // 1. Existing yt-seo Chrome Bridge protocol (SSIRO_CHATGPT_SEND / SSIRO_GEMINI_SEND)
     const legacyType = target === 'gemini' ? 'SSIRO_GEMINI_SEND' : 'SSIRO_CHATGPT_SEND';
@@ -594,29 +634,41 @@ function sendToChromeBridgeExtension(target, prompt, images = [], opts = {}) {
 // Listen for thumbnails returned back from the existing SSIRO Chrome Bridge Extension
 window.addEventListener('message', (event) => {
   if (event.source !== window || !event.data) return;
-  if (event.data.type === 'SSIRO_RETURN_THUMBNAILS' && Array.isArray(event.data.images)) {
-    let accepted = 0;
-    if (!Array.isArray(state.thumbLab.slots)) state.thumbLab.slots = [];
-    event.data.images.slice(-3).forEach((img) => {
-      const safeUrl = sanitizeImageUrl(img);
-      if (!safeUrl) return;
-      // Variant code in the label (…_A.jpg) picks that slot; else first empty slot; else the oldest filled slot.
-      const code = (String(img?.label || '').match(/_([ABC])(?:_\d+)?\.jpg$/i) || [])[1];
-      let idx = code && !accepted ? ['A', 'B', 'C'].indexOf(code.toUpperCase()) : -1;
-      if (idx < 0) idx = [0, 1, 2].find(i => !sanitizeImageUrl(state.thumbLab.slots[i]));
-      if (idx === undefined || idx < 0) { idx = (state.thumbLab.nextReturnSlot || 0) % 3; }
-      state.thumbLab.nextReturnSlot = (idx + 1) % 3;
-      state.thumbLab.slots[idx] = safeUrl;
-      state.thumbLab.winnerSlot = idx;
-      accepted++;
-    });
-    try { saveState(); } catch (e) {}
-    if (accepted > 0) {
-      showToast(`${accepted} thumbnail(s) received`);
-      if (state.activeTab === 'thumbnail') renderAll();
-    }
-  }
+  if (event.data.type === 'SSIRO_RETURN_THUMBNAILS' && Array.isArray(event.data.images)) receiveReturnedThumbs(event.data.images);
 });
+// Finished thumbnails from ChatGPT / Gemini go into the New slots only. A photo we sent as a reference
+// (logo, face, topic photo) is thrown away, and nothing is marked Winner until the review or the creator picks one.
+async function receiveReturnedThumbs(images) {
+  const tl = state.thumbLab;
+  if (!Array.isArray(tl.slots)) tl.slots = [null, null, null];
+  const own = await ownRefFps();
+  const keep = [];
+  let refs = 0;
+  for (const img of images.slice(-6)) {
+    const safeUrl = sanitizeImageUrl(img);
+    if (!safeUrl) continue;
+    const fp = await imgFingerprint(safeUrl);
+    if (fp && own.some(o => fpNear(o, fp))) { refs++; continue; }
+    if (fp && keep.some(k => fpNear(k.fp, fp))) continue;
+    keep.push({ safeUrl, fp, code: (String(img?.label || '').match(/_([ABC])(?:_\d+)?\.jpg$/i) || [])[1] || '' });
+  }
+  // slot A holds the video's current thumbnail; it is filled only when there is none
+  const aIsCurrent = Boolean(tl.handoffVideoId && sanitizeImageUrl(tl.slots[0]));
+  const order = aIsCurrent ? [1, 2] : [1, 2, 0];
+  let accepted = 0;
+  keep.slice(-order.length).forEach(({ safeUrl, code }) => {
+    let idx = order.find(i => !sanitizeImageUrl(tl.slots[i]));
+    if (idx === undefined) { idx = order[(tl.nextReturnSlot || 0) % order.length]; tl.nextReturnSlot = ((tl.nextReturnSlot || 0) + 1) % order.length; }
+    tl.slots[idx] = safeUrl;
+    tl.slotCodes = { ...(tl.slotCodes || {}), [idx]: String(code || '').toUpperCase() };
+    accepted++;
+  });
+  if (accepted) { tl.arenaReview = null; tl.winnerSlot = null; }
+  try { saveState(); } catch (e) {}
+  if (accepted) showToast(`${accepted} thumbnail(s) received${refs ? ` · ${refs} भेजी गई फ़ोटो छोड़ी` : ''}`);
+  else if (refs) showToast(`भेजी गई ${refs} फ़ोटो वापस आई थीं, उन्हें Test में नहीं रखा`, 'info');
+  if (accepted && state.activeTab === 'thumbnail') renderAll();
+}
 
 // ---------------------------------------------------------------------------
 // MOBILE SEND SHEET: phones have no Chrome extension -> full prompt to clipboard
@@ -760,7 +812,7 @@ function clearThumbWork({ removeFace = false } = {}) {
   const tl = state.thumbLab;
   const before = measureWork('thumbnail');
   THUMB_WORK_FIELDS.forEach(f => { delete tl[f]; });
-  Object.assign(tl, { sense: null, finals: {}, aiSummary: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', resultsFor: '', resultsAt: 0, personSceneContext: null, manualTitle: '', docName: '', docText: '', detected: null, researchInsights: null, hooksPreview: [], lockedHookIdx: 'all', hookLocked: false, intentAuto: '', intentLock: false, intent: 'auto', formatLock: false, activeVar: 'A', customLockedHook: '', concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], generatedImages: {}, slots: [null, null, null], winnerSlot: 0, handoffVideoId: null, handoffBanner: '', arenaReview: null, wikiQuery: '', photoSearchStatus: '', wikiImages: [], selectedWikiUrls: [], wikiDataUrlCache: {}, photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '', deepBrief: null, titleCheck: null, linkSource: null, lastWorkAt: 0, doneAt: 0 });
+  Object.assign(tl, { sense: null, finals: {}, aiSummary: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', resultsFor: '', resultsAt: 0, personSceneContext: null, manualTitle: '', docName: '', docText: '', detected: null, researchInsights: null, hooksPreview: [], lockedHookIdx: 'all', hookLocked: false, intentAuto: '', intentLock: false, intent: 'auto', formatLock: false, activeVar: 'A', customLockedHook: '', concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], generatedImages: {}, slots: [null, null, null], winnerSlot: null, handoffVideoId: null, handoffBanner: '', arenaReview: null, wikiQuery: '', photoSearchStatus: '', wikiImages: [], selectedWikiUrls: [], wikiDataUrlCache: {}, photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '', deepBrief: null, titleCheck: null, linkSource: null, lastWorkAt: 0, doneAt: 0 });
   if (removeFace) tl.hostPhoto = null;
   state.customThumbPreview = null;
   allVideoLists().flat().forEach(v => { if (String(v.thumbUrl || '').startsWith('data:')) v.thumbUrl = lightThumbUrl(v); });
@@ -785,12 +837,12 @@ function dropThumbResults(tl = state.thumbLab) {
   const keepOwn = (tl.wikiImages || []).filter(w => w.source === 'My photo' && (w.addedAt || 0) > since);
   const keepUrls = new Set(keepOwn.map(w => w.url));
   const cache = {}; keepUrls.forEach(u => { if (tl.wikiDataUrlCache?.[u]) cache[u] = tl.wikiDataUrlCache[u]; });
-  ['slotsRaw', 'slotsComposed', 'handoffVideoId', 'handoffProgress', '_lastPromptCtx'].forEach(f => { delete tl[f]; });
+  ['slotsRaw', 'slotsComposed', 'slotCodes', 'handoffVideoId', 'handoffProgress', '_lastPromptCtx'].forEach(f => { delete tl[f]; });
   if (tl.docAutoKey && tl.inputMode !== 'doc') tl.docText = '';
   Object.assign(tl, {
     aiSummary: '', deepBrief: null, titleCheck: null, sense: null, finals: {}, linkSource: tl.linkSource && thumbLinkVideoId(tl.manualTitle) === tl.linkSource.id ? tl.linkSource : null,
     detected: null, researchInsights: null, hooksPreview: [], customLockedHook: '', hookLocked: false, lockedHookIdx: 'all',
-    concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], activeVar: 'A', generatedImages: {}, slots: [null, null, null], winnerSlot: 0,
+    concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], activeVar: 'A', generatedImages: {}, slots: [null, null, null], winnerSlot: null,
     arenaReview: null, handoffBanner: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', intentAuto: '', personSceneContext: null,
     wikiQuery: '', photoSearchStatus: '', wikiImages: keepOwn, selectedWikiUrls: (tl.selectedWikiUrls || []).filter(u => keepUrls.has(u)), wikiDataUrlCache: cache,
     photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '',

@@ -1,5 +1,5 @@
 ﻿document.documentElement.dataset.ssiroBridge = '1';
-document.documentElement.dataset.ssiroBridgeVersion = '3.7';
+document.documentElement.dataset.ssiroBridgeVersion = '3.8';
 (function () {
   function isExtensionAlive() {
     try {
@@ -23,10 +23,10 @@ document.documentElement.dataset.ssiroBridgeVersion = '3.7';
   }
 
   // The app asks "are you there?" before sending; only a live extension answers (an old tab after an extension reload stays silent)
-  const ack = (ok, kind) => { try { window.postMessage({ type: 'SSIRO_BRIDGE_ACK', ok, kind, version: '3.7', ts: Date.now() }, '*'); } catch (e) {} };
+  const ack = (ok, kind) => { try { window.postMessage({ type: 'SSIRO_BRIDGE_ACK', ok, kind, version: '3.8', ts: Date.now() }, '*'); } catch (e) {} };
   window.addEventListener('message', (event) => {
     if (event.source !== window || !event.data || !isExtensionAlive()) return;
-    if (event.data.type === 'SSIRO_BRIDGE_PING') { try { window.postMessage({ type: 'SSIRO_BRIDGE_PONG', version: '3.7', nonce: event.data.nonce || '' }, '*'); } catch (e) {} return; }
+    if (event.data.type === 'SSIRO_BRIDGE_PING') { try { window.postMessage({ type: 'SSIRO_BRIDGE_PONG', version: '3.8', nonce: event.data.nonce || '' }, '*'); } catch (e) {} return; }
     try {
       if (event.data.type === 'SSIRO_DISPATCH_AI' && typeof event.data.prompt === 'string') {
         const tgt = event.data.target === 'gemini' ? 'gemini' : 'chatgpt';

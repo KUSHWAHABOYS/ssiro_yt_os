@@ -1570,9 +1570,10 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     btn.addEventListener('click', () => {
       const fId = btn.getAttribute('data-thumb-fmt');
       const y = window.scrollY;
-      if (fId === 'auto') { state.thumbLab.formatLock = false; saveState(); renderAll(); window.scrollTo(0, y); return; }
+      if (fId === 'auto') { state.thumbLab.formatLock = false; state.thumbLab.subStyleLock = false; saveState(); renderAll(); window.scrollTo(0, y); return; }
       if (!YT_THUMB_FORMATS_DB[fId]) return;
       state.thumbLab.formatLock = true;
+      state.thumbLab.subStyleLock = false;
       state.thumbLab.formatId = fId;
       state.thumbLab.subStyleId = YT_THUMB_FORMATS_DB[fId].subStyles[0]?.id || '';
       state.thumbLab.overrideFormat = fId === 'debate' ? 'debate' : 'auto';
@@ -1590,6 +1591,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   });
   document.getElementById('thumbSubStyleSel')?.addEventListener('change', e => {
     state.thumbLab.subStyleId = e.target.value;
+    state.thumbLab.subStyleLock = true;
+    try { saveState(); } catch (err) {}
     const fmtObj = YT_THUMB_FORMATS_DB[state.thumbLab.formatId] || YT_THUMB_FORMATS_DB.documentary;
     const sub = fmtObj.subStyles.find(s => s.id === e.target.value);
     if (sub && state.thumbLab.concepts?.[state.thumbLab.selectedConceptIdx || 0]) {
@@ -2032,7 +2035,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     try {
       const res = await runMasterAI({
         taskType: 'seo', json: true, maxTokens: 1700, deadlineMs: 45000, fresh,
-        systemPrompt: 'You are a sharp thumbnail art director. First really understand the topic: what is claimed, who says it, why people would click, and whether it is serious, emotional or comic. Return STRICT JSON ONLY: {"topic":{"subject":"the ONE main person, dynasty, text, site or thing this material is about, in Hindi, exactly as the material names it","subjectEn":"the same in English, as its Wikipedia article title","era":"English: when, e.g. c. 185 BCE, Shunga dynasty; empty if modern or unknown","place":"English: where, e.g. Pataliputra, Magadha; empty if unknown","visuals":"English, max 35 words: what is visually true for that time and place (clothes, hair, weapons, buildings, art style); never a later or foreign style"},"summary":"2-3 sentence Hindi description of what this video is about (only facts present in the title/material)","mood":"2-4 Hindi words: the feeling of the video","coreClaim":"English, 1 sentence: the single claim or question at the heart of it","literalScene":"English, max 30 words: what that claim looks like if you show it literally","opponent":{"look":"English, max 25 words: who stands on the other side if this is a debate, reply or comic clash: believable age, clothes and type that fit THIS topic; empty if nobody","expression":"English, 2-5 words"},"format":"<one id from the list>","intent":"exposing|shock|tribute|debate|funny|documentary","expression":"shock|confident|curious|smile|serious","photoQueries":["2-3 DIFFERENT English Wikimedia-Commons-style search queries using the exact proper nouns of the subject (e.g. \"Ashoka Rock Edict Girnar\", \"Gautama Buddha statue Sarnath\", \"Brahmi inscription Sanchi\"); most specific first"],"photoSubjects":[{"name":"exact English Wikipedia article title of a real thing this video is about (the book, historical person / mahapurush, inscription, site, artifact)","kind":"person|book|inscription|site|artifact|deity","look":"for a person or object of the past: English, max 25 words: age, build, clothes, hair, era details known from history; else empty","living":false}],"bookQuery":"English book title/author if a book is central else empty","secondPerson":"English name of the opposing/other historical or public figure if the video is a reply/debate, else empty","sceneMode":"reply_two_person|support_two_person|mahapurush_tribute|single_host_evidence"}. Rules: the topic comes from the MATERIAL first; if the title and the material disagree, the material wins. Choose "funny" for both format and intent when the claim is absurd or the title jokes (example: the sun made the sea pregnant), even if it is a debate. In a funny topic the absurd things are drawn as characters: put only real people, books or places that need a real photo in photoSubjects, else leave photoSubjects and photoQueries empty. "living" = true for a person alive today or known from modern photographs or video. The opponent is never a stock wise old man unless the material says so, and never a stereotype of a community, faith or caste. Formats: ' + fmts.map(f => `${f.id} = ${f.name} (${f.shortDesc || ''})`).join('; '),
+        systemPrompt: 'You are a sharp thumbnail art director. First really understand the topic: what is claimed, who says it, why people would click, and whether it is serious, emotional or comic. Return STRICT JSON ONLY: {"topic":{"subject":"the ONE main person, dynasty, text, site or thing this material is about, in Hindi, exactly as the material names it","subjectEn":"the same in English, as its Wikipedia article title","era":"English: when, e.g. c. 185 BCE, Shunga dynasty; empty if modern or unknown","place":"English: where, e.g. Pataliputra, Magadha; empty if unknown","visuals":"English, max 35 words: what is visually true for that time and place (clothes, hair, weapons, buildings, art style); never a later or foreign style"},"summary":"2-3 sentence Hindi description of what this video is about (only facts present in the title/material)","mood":"2-4 Hindi words: the feeling of the video","coreClaim":"English, 1 sentence: the single claim or question at the heart of it","literalScene":"English, max 30 words: what that claim looks like if you show it literally","opponent":{"look":"English, max 25 words: who stands on the other side if this is a debate, reply or comic clash: believable age, clothes and type that fit THIS topic; empty if nobody","expression":"English, 2-5 words"},"format":"<one id from the list>","style":"<one style id of that format>","intent":"exposing|shock|tribute|debate|funny|documentary","expression":"shock|confident|curious|smile|serious","photoQueries":["2-3 DIFFERENT English Wikimedia-Commons-style search queries using the exact proper nouns of the subject (e.g. \"Ashoka Rock Edict Girnar\", \"Gautama Buddha statue Sarnath\", \"Brahmi inscription Sanchi\"); most specific first"],"photoSubjects":[{"name":"exact English Wikipedia article title of a real thing this video is about (the book, historical person / mahapurush, inscription, site, artifact)","kind":"person|book|inscription|site|artifact|deity","look":"for a person or object of the past: English, max 25 words: age, build, clothes, hair, era details known from history; else empty","living":false}],"bookQuery":"English book title/author if a book is central else empty","secondPerson":"English name of the opposing/other historical or public figure if the video is a reply/debate, else empty","sceneMode":"reply_two_person|support_two_person|mahapurush_tribute|single_host_evidence"}. Rules: the topic comes from the MATERIAL first; if the title and the material disagree, the material wins. Choose "funny" for both format and intent when the claim is absurd or the title jokes (example: the sun made the sea pregnant), even if it is a debate. In a funny topic the absurd things are drawn as characters: put only real people, books or places that need a real photo in photoSubjects, else leave photoSubjects and photoQueries empty. "living" = true for a person alive today or known from modern photographs or video. The opponent is never a stock wise old man unless the material says so, and never a stereotype of a community, faith or caste. Pick the one style of that format that fits this topic best. Formats and their styles: ' + fmts.map(f => `${f.id} = ${f.name} (${f.shortDesc || ''}) styles: ${(f.subStyles || []).map(x => `${x.id} ${x.name}`).join(', ')}`).join('; '),
         userPrompt: `Title: ${ctx.topicTitle}\nMaterial: ${sampleThumbSource(ctx.sourceFacts, 6000)}`,
         demoFallbackFn: () => '{}'
       });
@@ -2058,6 +2061,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     // the creator's own Format / Intent pick always wins; AI only fills what is on Auto
     const fm = fmts.find(f => f.id === plan.format);
     if (fm && !tl.formatLock) { tl.formatId = fm.id; tl.subStyleId = fm.subStyles?.[0]?.id || tl.subStyleId; }
+    // the style inside the format: the creator's pick wins, else the AI's pick for this topic
+    { const fNow = YT_THUMB_FORMATS_DB[tl.formatId]; if (!tl.subStyleLock && fNow?.subStyles?.some(x => x.id === plan.style)) tl.subStyleId = plan.style; }
     if (!tl.intentLock && YT_INTENT_RULES[plan.intent]) { tl.intentAuto = plan.intent; tl.intent = 'auto'; }
     // auto-setup only gives a soft hint; each layout concept still picks the face that fits it (the user's own pick always wins)
     if (plan.expression && THUMB_BANK_TAGS[plan.expression]) tl.expressionAuto = plan.expression;
@@ -2472,7 +2477,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const imgUrl = state.thumbLab.generatedImages?.[vid];
       if (idx >= 0 && imgUrl) {
         state.thumbLab.slots[idx] = imgUrl;
-        state.thumbLab.winnerSlot = idx;
+        state.thumbLab.slotCodes = { ...(state.thumbLab.slotCodes || {}), [idx]: vid };
+        state.thumbLab.arenaReview = null;
         showToast(`Variant ${vid} loaded into Test Arena Slot ${vid}!`);
         renderAll();
       }
@@ -2660,14 +2666,18 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     btn.addEventListener('click', () => { state.thumbLab.simView = btn.getAttribute('data-sim-view'); renderAll(); });
   });
   document.querySelectorAll('.pick-winner-btn').forEach(btn => {
-    btn.addEventListener('click', () => { state.thumbLab.winnerSlot = Number(btn.getAttribute('data-pick-winner')); renderAll(); });
+    btn.addEventListener('click', () => {
+      const i = Number(btn.getAttribute('data-pick-winner'));
+      if (!sanitizeImageUrl((state.thumbLab.slots || [])[i])) { showToast('यह स्लॉट खाली है', 'info'); return; }
+      state.thumbLab.winnerSlot = i; try { saveState(); } catch (e) {} renderAll();
+    });
   });
   document.querySelectorAll('.slot-upload-input').forEach(inp => {
     inp.addEventListener('change', e => {
       const idx = Number(inp.getAttribute('data-slot-upload'));
       const f = e.target.files?.[0];
       if (!f) return;
-      thumbSlotDataUrl(f).then(d => { state.thumbLab.slots[idx] = d; state.thumbLab.winnerSlot = idx; state.thumbLab.arenaReview = null; try { saveState(); } catch (e) {} showToast(`Slot ${['A','B','C'][idx]} thumbnail loaded!`); renderAll(); }).catch(err => showToast('Image load failed: ' + err.message, 'error'));
+      thumbSlotDataUrl(f).then(d => { state.thumbLab.slots[idx] = d; state.thumbLab.arenaReview = null; try { saveState(); } catch (e) {} showToast(`Slot ${['A','B','C'][idx]} thumbnail loaded!`); renderAll(); }).catch(err => showToast('Image load failed: ' + err.message, 'error'));
       inp.value = '';
     });
   });
@@ -2684,7 +2694,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       tl.slotsComposed = tl.slotsComposed || [];
       const raw = sanitizeImageUrl((tl.slotsComposed[idx] && tl.slotsComposed[idx] === tl.slots[idx] && tl.slotsRaw[idx]) || tl.slots[idx]);
       if (!raw) return;
-      const vr = (tl.variants || []).find(x => x.id === ['A', 'B', 'C'][idx]) || (tl.variants || [])[0] || {};
+      const vr = (tl.variants || []).find(x => x.id === (tl.slotCodes?.[idx] || ['A', 'B', 'C'][idx])) || (tl.variants || [])[0] || {};
       const hk = splitHookIntoTwoLines(String(tl.customLockedHook || '').trim() || `${vr.hook1 || ''} | ${vr.hook2 || ''}`);
       if (!hk.line1) { showToast('Pick a headline first', 'error'); return; }
       const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '').split('/')[0].trim();
@@ -2708,7 +2718,6 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
             const blob = await item.getType(imgType);
             const d = await thumbSlotDataUrl(blob);
             state.thumbLab.slots[idx] = d;
-            state.thumbLab.winnerSlot = idx;
             state.thumbLab.arenaReview = null;
             try { saveState(); } catch (e) {}
             showToast(`📋 Pasted into Slot ${['A', 'B', 'C'][idx]}`);
@@ -2739,6 +2748,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   const pushWinBtn = document.getElementById('pushWinnerThumbBtn');
   if (pushWinBtn) pushWinBtn.addEventListener('click', () => withButtonLoading(pushWinBtn, 'Uploading to YouTube...', async () => {
     const idx = state.thumbLab.winnerSlot;
+    if (!Number.isInteger(idx)) { showToast('पहले 🏆 से विजेता थंबनेल चुनें या Review चलाएँ', 'error'); return; }
     const slotLetter = ['A', 'B', 'C'][idx];
     const dataUrl = sanitizeImageUrl(state.thumbLab.slots[idx]);
     if (!dataUrl) { showToast(`First upload an image into Slot ${slotLetter}!`, 'error'); return; }
@@ -3872,11 +3882,14 @@ document.addEventListener('paste', (ev) => {
   const file = imgItem.getAsFile();
   if (!file) return;
   ev.preventDefault();
-  const targetIdx = !state.thumbLab.slots[1] ? 1 : (!state.thumbLab.slots[2] ? 2 : (!state.thumbLab.slots[0] ? 0 : 1));
+  // only when the Test & Upload box is on screen, and only into an empty New slot (a pasted photo never lands there by accident)
+  const box = document.getElementById('thumbArenaSection')?.getBoundingClientRect();
+  if (!box || box.bottom < 0 || box.top > window.innerHeight) return;
+  const targetIdx = [1, 2].find(i => !sanitizeImageUrl(state.thumbLab.slots[i]));
+  if (targetIdx === undefined) return;
   const r = new FileReader();
   r.onload = (e) => {
     state.thumbLab.slots[targetIdx] = e.target.result;
-    state.thumbLab.winnerSlot = targetIdx;
     state.thumbLab.arenaReview = null;
     showToast(`📋 Pasted new thumbnail directly into Slot ${['A', 'B', 'C'][targetIdx]}!`);
     renderAll();

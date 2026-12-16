@@ -968,7 +968,7 @@ function renderThumbnailView() {
   })();
 
   // ---------- Test slots ----------
-  const winner = tl.winnerSlot || 0;
+  const winner = Number.isInteger(tl.winnerSlot) ? tl.winnerSlot : -1;
   const slotsHtml = L.map((ltr, idx) => {
     const src = sanitizeImageUrl((tl.slots || [])[idx]);
     const isWin = winner === idx && !!src;
@@ -988,7 +988,7 @@ function renderThumbnailView() {
         </div>
       </div>`;
   }).join('');
-  const winSrc = sanitizeImageUrl((tl.slots || [])[winner]);
+  const winSrc = winner >= 0 ? sanitizeImageUrl((tl.slots || [])[winner]) : '';
   const sim = tl.simView || 'mobile';
   const pushTv = typeof thumbPushTarget === 'function' ? thumbPushTarget() : null;
 

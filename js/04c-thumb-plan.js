@@ -131,6 +131,34 @@ Avoid: painting, cartoon, 3D-render or plastic look, modern objects, text, water
 Output: one image, 4:5, high resolution.`;
 }
 
+// ---------- Style: the format and sub-style the creator picked must be visible in the picture ----------
+// what every thumbnail of a format must look like, whatever the sub-style
+const THUMB_FORMAT_LOOK = {
+  documentary: 'A frame from a premium history documentary: real light, real stone, cloth and metal textures, period-correct details. Never a cartoon or cheap poster look.',
+  debate: 'Two sides readable in one second: a hard split or clear divide, warm light on one side and cool light on the other, the clash or the answer to the claim obvious.',
+  podcast: 'A real podcast studio: broadcast microphones on boom arms in the foreground, dark acoustic set, warm and teal rim light. The topic shows as a screen or inset inside the set.',
+  explainer: 'One idea explained visually: one hero object large and sharp, at most one clean arrow, line, scale or map cue, calm empty space around it. Clear before beautiful.',
+  news: 'Photojournalistic and urgent: crisp real-photo feel, one red or gold highlight frame around the proof. No fake channel logo, ticker or breaking-news banner.',
+  mystery_rev: 'Low-key and mysterious: dark frame, one strong light source on the clue, haze or dust in the beam. The clue is the brightest thing in the picture.',
+  funny: 'Comedy with a film look: bright clean colours, big clear expressions, the absurd claim shown literally. The joke is the claim, never a person, faith or community.'
+};
+function thumbStyleOf(tl) {
+  const fmt = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
+  const sub = (fmt.subStyles || []).find(s => s.id === tl.subStyleId) || fmt.subStyles?.[0] || null;
+  return { fmt, sub };
+}
+// one block for the final prompt and the art director
+function thumbStyleLines(tl, p = {}) {
+  const { fmt, sub } = thumbStyleOf(tl);
+  const people = p.noSecondPerson
+    ? 'People: only the attached faces. Any other person this style mentions (guest, opponent, researcher, crowd) becomes an object, inscription, map or inset of the topic.'
+    : 'People: only the attached faces and the second person listed below; nobody else.';
+  return `STYLE (the creator's pick; the finished picture must clearly look like this)
+${fmt.name}${sub ? ` / ${sub.name}: ${sub.blueprint}` : ''}
+${THUMB_FORMAT_LOOK[fmt.id] || ''}
+${people}`;
+}
+
 // ---------- Photos the creator gives: every one goes into the thumbnail, none is dropped ----------
 // ChatGPT / Gemini take 10 pictures in one message: face + second person + lettering card leave room for 7 photos
 const THUMB_PHOTO_MAX = 7;
@@ -198,7 +226,7 @@ function thumbPickedParts(vr, title, facts, tl) {
   const host = imgs.some(x => x.kind === 'host' || x.kind === 'chart');
   const twoSided = fmtObj.id === 'debate' || intent.id === 'debate' || lay?.people === 'two' || tl.personSceneContext?.mode === 'reply_two_person';
   const aiOpp = twoSided && thumbOppWanted(tl) && !tl.opponentPhoto && tl.debatePhotoMode !== 'symbolic';
-  const make = (tl.photoMissing || []).filter(m => m.ai !== false).slice(0, 2);
+  const make = (tl.photoMissing || []).filter(m => m.ai !== false).slice(0, 5);
   const skip = (tl.photoMissing || []).filter(m => m.ai === false).map(m => m.name).slice(0, 3);
   return { fmtObj, intent, concept, lay, imgs, host, aiOpp, make, skip, twoFaces: lay?.people === 'two' && (aiOpp || Boolean(tl.opponentPhoto)), noSecondPerson: !aiOpp && !tl.opponentPhoto };
 }
@@ -206,7 +234,7 @@ function thumbPickedParts(vr, title, facts, tl) {
 function thumbFinalSig(vr, title, tl) {
   const k = (d) => d ? `${String(d).length}:${String(d).slice(-24)}` : '';
   const c = (tl.concepts || []).find(x => x.layoutId === vr.layoutId) || {};
-  return JSON.stringify([String(title || '').trim(), vr.layoutId, c.main || c.title, tl.formatId, tl.intent, tl.intentAuto, tl.mood, tl.patternOverride, tl.sizeRatio, tl.debatePhotoMode, tl.opponentAiPrompt, k(tl.opponentPhoto), k(getThumbHostPick(tl, null, vr).photo), (tl.selectedWikiUrls || []).slice(0, 3).map(u => String(u).slice(-40)), (tl.photoMissing || []).map(m => [m.name, m.ai !== false])]);
+  return JSON.stringify([String(title || '').trim(), vr.layoutId, c.main || c.title, tl.formatId, tl.subStyleId, tl.intent, tl.intentAuto, tl.mood, tl.patternOverride, tl.sizeRatio, tl.debatePhotoMode, tl.opponentAiPrompt, k(tl.opponentPhoto), k(getThumbHostPick(tl, null, vr).photo), thumbPhotoUrls(tl).map(u => String(u).slice(-40)), (tl.photoMissing || []).map(m => [m.name, m.ai !== false])]);
 }
 const thumbFinalReady = (vr, title, tl) => Boolean(vr && tl.finals?.[vr.id] && tl.finals[vr.id].sig === thumbFinalSig(vr, title, tl));
 async function buildThumbFinal(vr, title, facts, tl) {
@@ -220,8 +248,8 @@ async function buildThumbFinal(vr, title, facts, tl) {
     systemPrompt: `You are the art director who locks the final plan of ONE YouTube thumbnail. Everything is already chosen; fit it into three layers and keep it simple enough to read in one second on a phone.
 Return STRICT JSON only, plain English, each value at most 35 words:
 {"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood"}
-Rules: follow the chosen concept and layout.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Every attached photo MUST be clearly visible in the picture; name each one as IMAGE n. If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none is dropped, hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
-    userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nFormat: ${p.fmtObj.name}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
+Rules: the plan must clearly look like the chosen Style (format and sub-style); follow the chosen concept and layout inside that style.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Every attached photo MUST be clearly visible in the picture; name each one as IMAGE n. If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none is dropped, hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
+    userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
     demoFallbackFn: () => '{}'
   });
   if (aiOk(res)) {
@@ -323,6 +351,8 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
 STORY
 Title: "${String(title || '').slice(0, 120)}"
 ${thumbPromptTopicLines(tl)}${sense?.claim ? `Claim: ${sense.claim}\n` : ''}Feeling in one second: ${sense?.mood || intent.label}. ${intent.rule}
+
+${thumbStyleLines(tl, p)}
 
 STRUCTURE: three layers${nPhotos > 2 ? ', plus the photo panels listed under ATTACHED IMAGES' : ''}, nothing else in the picture
 1. MAIN POINT (about ${p.twoFaces ? '40' : '45'}% of the frame, sharpest, brightest): ${main}

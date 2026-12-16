@@ -1643,7 +1643,7 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
 }
 STRICT RULES:
 0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number.
-1. USER SELECTION LOCK: Strictly respect the user's chosen Format, Sub-Style, Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected! Items listed under "to be AI-made" have no real photo: plan them as AI-created visuals, never as attached photos.
+1. USER SELECTION LOCK: every concept must clearly look like the chosen Style (Format + Sub-Style given below); pick layouts that fit that style. Strictly respect the user's chosen Format, Sub-Style, Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected! Items listed under "to be AI-made" have no real photo: plan them as AI-created visuals, never as attached photos.
 2. "concepts" MUST have EXACTLY 6 items and each MUST use a DIFFERENT layoutId from the LAYOUT MENU (the menu is ordered fresh-first for this channel; prefer the top ones that truly fit this topic). Never describe a generic "face on one side, text on the other" scene: place THIS video's real subject, evidence and people exactly as that layout says. YouTube penalises channels whose thumbnails all look alike, so the 6 must look clearly different from each other.
 3. HOOKS (this decides the click): write like a real Hindi YouTuber speaking, NOT like an AI. Each hook = 2 short lines "Line 1 | Line 2", 3-6 words TOTAL, every line a COMPLETE phrase (never cut a sentence in the middle, never end on का/की/के/में/क्या-alone). Line 1 = the bold claim or the surprising concrete thing; Line 2 = the twist / the question / the contrast. It MUST contain at least one CONCRETE anchor taken from the Title/Context (a name, place, object, inscription, number that really appears there). All 6 concept hooks MUST use 6 DIFFERENT angles and DIFFERENT opening words: (1) bold claim, (2) sharp question, (3) number or date contrast, (4) clash / "they say vs proof", (5) challenge to the viewer or opponent, (6) reversal / hidden-fact. BANNED filler (never use): सच, असली सच, पूरा सच, पूरी पड़ताल, सबूत क्या, प्रमाण देखिए, स्रोत बोलते, नज़र, रहस्य, खुलासा, 99% लोग, पूरा विश्लेषण, अंतिम निष्कर्ष. Good style examples (pattern only, use the real facts): "इस पत्थर पर लिखा है | जो छुपाया गया", "दावा 2000 साल का | पर लेख 300 साल का", "इतिहासकार चुप क्यों? | यह शिलालेख देखो".
 4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.
@@ -1654,6 +1654,7 @@ STRICT RULES:
       userPrompt: `Title: ${topicTitle}
 Size Ratio: ${tl.sizeRatio || '16:9'} | Line Mode: ${tl.lineMode || '2line'}
 Format: ${fmtObj.name}
+Style: ${activeSub.name}: ${activeSub.blueprint} ${typeof THUMB_FORMAT_LOOK !== 'undefined' ? (THUMB_FORMAT_LOOK[fmtObj.id] || '') : ''}
 Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${tl.mood || 'auto'} | Pattern: ${tl.patternOverride || 'auto'}
 Brand Font: ${selectedFontName}
 Niche: ${cls.niche}
@@ -1784,7 +1785,7 @@ async function handoffVideoToThumbnailLab(video) {
   const safeOldThumb = sanitizeImageUrl(video.thumbUrl);
   if (tl.handoffVideoId !== video.id || !tl.slots[0]) {
     tl.slots = [safeOldThumb || null, null, null];
-    tl.winnerSlot = 0;
+    tl.winnerSlot = null;
     tl.arenaReview = null;
     tl.handoffVideoId = video.id;
   }
@@ -1896,7 +1897,8 @@ First check each thumbnail against this topic: wrong person, wrong era or style,
   }
   try {
     const parsed = extractJsonFromAI(res.text);
-    const winIdx = Math.max(0, ['A', 'B', 'C'].indexOf(String(parsed.winnerSlotLabel || 'B').trim().toUpperCase()[0]));
+    let winIdx = ['A', 'B', 'C'].indexOf(String(parsed.winnerSlotLabel || 'B').trim().toUpperCase()[0]);
+    if (!loaded.some(l => l.idx === winIdx)) winIdx = loaded[loaded.length - 1].idx;
     tl.arenaReview = {
       winnerSlot: winIdx,
       headlineHindi: String(parsed.headlineHindi || '').replace(/\*{2,}/g, ''),
