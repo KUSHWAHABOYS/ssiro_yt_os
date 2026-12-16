@@ -821,7 +821,7 @@ function renderThumbnailView() {
       ${infoToggle('<ul><li>Copy: सिर्फ़ इसी की हाइपर-रियलिस्टिक इमेज बनाने का प्रॉम्प्ट</li><li>बनी इमेज यहीं जोड़ें</li><li>AI चालू: ChatGPT इसे सीधे थंबनेल में बनाएगा</li><li>आज के जीवित व्यक्ति का चेहरा AI से नहीं बनता, असली फ़ोटो जोड़ें</li></ul>', 'Help')}
     </div>` : '';
   const sense = thumbSense(tl, tl.autoSetupKey || activeTitle);
-  const showOpp = hasConcepts && !tl.opponentPhoto && tl.debatePhotoMode !== 'symbolic' && (['debate', 'funny'].includes(fmtObj.id) || ['debate', 'funny'].includes(effectiveIntent.id));
+  const showOpp = hasConcepts && !tl.opponentPhoto && tl.debatePhotoMode !== 'symbolic' && thumbOppWanted(tl);
   const planHtml = hasConcepts ? `
     <div id="thumbPlanBox" class="tlx-brief">
       ${sense ? `<div class="tlx-layer"><b>Mood</b><span>${escapeHtml(sense.mood || effectiveIntent.label)}</span></div>
@@ -863,7 +863,7 @@ function renderThumbnailView() {
         <div class="tlx-face1"><img src="${escapeHtml(sanitizeImageUrl(hp.photo) || '')}" alt="" /><button type="button" id="tlClearHostPhotoBtn" class="tlx-x" aria-label="Remove">✕</button></div>
         <span class="tlx-okc tlx-strong">Face ready</span>
       </div>` : '')}
-    ${(fmtObj.id === 'debate' || effectiveIntent.id === 'debate' || effectiveIntent.id === 'exposing') ? `
+    ${thumbOppWanted(tl) ? `
       <div class="tlx-sep"></div>
       <div class="tlx-sub">2-person split</div>
       <div class="tlx-seg">
@@ -1037,9 +1037,9 @@ function renderThumbnailView() {
             <textarea id="tlTopicBriefIn" rows="2" placeholder="Brief / key facts (optional)" class="tlx-in tlx-ta">${escapeHtml(tl.docText || '')}</textarea>` : `
             <label class="tlx-drop">
               ${tlxIco('upload-cloud')}
-              <span class="tlx-strong">${tl.docName ? escapeHtml(tl.docName) : 'PDF / DOCX / TXT'}</span>
+              <span class="tlx-strong">${tl.docName ? escapeHtml(tl.docName) : 'PDF / Word / PPT / TXT'}</span>
               <span class="tlx-meta">${tl.docName ? `${(tl.docText || '').length} chars` : 'Tap to choose'}</span>
-              <input id="tlDocUploadInput" type="file" accept=".pdf,.pptx,.ppsx,.docx,.txt,.md" class="hidden" />
+              <input id="tlDocUploadInput" type="file" accept=".pdf,.ppt,.pptx,.pps,.ppsx,.doc,.docx,.odt,.odp,.rtf,.txt,.md,application/pdf,application/msword,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain" class="hidden" />
             </label>
             <textarea id="tlDocTextPreview" rows="3" placeholder="Script / summary" class="tlx-in tlx-ta">${escapeHtml((tl.docText || '').slice(0, 1200))}</textarea>`}
           ${(tl.aiSummary || tl.linkSource || tl.deepBrief?.mostEngaging || tl.titleCheck?.score) ? `

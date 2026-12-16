@@ -96,6 +96,11 @@ function findThumbConcept(id) {
   for (const arr of Object.values(THUMB_CONCEPT_LIBRARY)) { const hit = arr.find(c => c.id === id); if (hit) return hit; }
   return THUMB_CONCEPT_COMMON.find(c => c.id === id) || null;
 }
+// A second (AI-made or uploaded) person only when the creator himself chose Debate (format or intent) or added a 2nd photo.
+// The AI's own guess of "debate" for a topic is not enough: most topics need only the creator and the real evidence.
+function thumbOppWanted(tl = {}) {
+  return Boolean(tl.opponentPhoto) || (tl.formatLock && tl.formatId === 'debate') || (tl.intentLock && tl.intent === 'debate');
+}
 // Which concept families fit this video (format + topic words)
 function resolveThumbConceptCategories(fmtId = 'documentary', intentId = 'documentary', topicText = '') {
   const t = String(topicText || '');
@@ -124,8 +129,8 @@ function buildThumbConceptPool(tl, topicText = '') {
   if (!['documentary', 'debate', 'podcast', 'funny'].includes(fmtObj.id)) subStylesAsConcepts(fmtObj).forEach(x => pool.push({ ...x, cat: fmtObj.id, lead: true }));
   if (fmtObj.id !== 'funny') THUMB_CONCEPT_COMMON.forEach(x => pool.push({ ...x, cat: 'common', lead: false }));
   if (pool.length < 16 && !cats.includes('general') && fmtObj.id !== 'funny') THUMB_CONCEPT_LIBRARY.general.forEach(x => pool.push({ ...x, cat: 'general', lead: false }));
-  const seen = new Set();
-  return pool.filter(x => !seen.has(x.id) && seen.add(x.id));
+  const seen = new Set(), two = thumbOppWanted(tl);
+  return pool.filter(x => (two || x.people !== 'two') && !seen.has(x.id) && seen.add(x.id));
 }
 // Scores each concept: topic fit + photo fit + freshness (recent use pushes it back) + a little randomness
 function rankThumbConcepts(tl, topicText = '') {
@@ -133,7 +138,7 @@ function rankThumbConcepts(tl, topicText = '') {
   const log = getThumbConceptLog();
   const fmtId = tl.formatId;
   const hasHost = Boolean(tl.hostPhoto || (tl.hostBank || []).length);
-  const twoSides = Boolean(tl.opponentPhoto) || tl.debatePhotoMode !== 'symbolic';
+  const twoSides = Boolean(tl.opponentPhoto) || (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic');
   return pool.map(c => {
     let s = 5 + Math.random() * 3 + (c.lead ? 2 : 0);
     if (c.tags) { try { if (new RegExp(c.tags, 'i').test(topicText)) s += 4; } catch (e) {} }

@@ -165,10 +165,10 @@ function thumbPickedParts(vr, title, facts, tl) {
   const imgs = thumbSendImages(tl, vr, intent.id);
   const host = imgs.some(x => x.kind === 'host' || x.kind === 'chart');
   const twoSided = fmtObj.id === 'debate' || intent.id === 'debate' || lay?.people === 'two' || tl.personSceneContext?.mode === 'reply_two_person';
-  const aiOpp = twoSided && !tl.opponentPhoto && tl.debatePhotoMode !== 'symbolic';
+  const aiOpp = twoSided && thumbOppWanted(tl) && !tl.opponentPhoto && tl.debatePhotoMode !== 'symbolic';
   const make = (tl.photoMissing || []).filter(m => m.ai !== false).slice(0, 2);
   const skip = (tl.photoMissing || []).filter(m => m.ai === false).map(m => m.name).slice(0, 3);
-  return { fmtObj, intent, concept, lay, imgs, host, aiOpp, make, skip, twoFaces: lay?.people === 'two' && (aiOpp || Boolean(tl.opponentPhoto)) };
+  return { fmtObj, intent, concept, lay, imgs, host, aiOpp, make, skip, twoFaces: lay?.people === 'two' && (aiOpp || Boolean(tl.opponentPhoto)), noSecondPerson: !aiOpp && !tl.opponentPhoto };
 }
 // Changes when a pick that shapes the picture changes (headline edits do not need a new plan)
 function thumbFinalSig(vr, title, tl) {
@@ -188,7 +188,7 @@ async function buildThumbFinal(vr, title, facts, tl) {
     systemPrompt: `You are the art director who locks the final plan of ONE YouTube thumbnail. Everything is already chosen; fit it into three layers and keep it simple enough to read in one second on a phone.
 Return STRICT JSON only, plain English, each value at most 35 words:
 {"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood"}
-Rules: follow the chosen concept and layout. Use every attached scene image in exactly one layer and name it as IMAGE n; a third photo goes soft into the background. Items to create are used too. Nothing else is added: no extra people, props or symbols. Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
+Rules: follow the chosen concept and layout.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Use every attached scene image in exactly one layer and name it as IMAGE n; a third photo goes soft into the background. Items to create are used too. Nothing else is added: no extra people, props or symbols. Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
     userPrompt: `Title: ${title}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nFormat: ${p.fmtObj.name}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
     demoFallbackFn: () => '{}'
   });
@@ -224,7 +224,8 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const hasOpp = Boolean(tl.opponentPhoto);
 
   const main = art?.main || c.main || c.whatIsShown || lay?.layout || vr.angle || 'the key subject of the topic';
-  const second = art?.second || c.second || (hasOpp || aiOpp ? 'the second person, reacting' : host ? 'the creator, reacting to the main point' : '');
+  const personLike = /\b(opponent|rival|debater|caller|guest|second person|another (man|person|speaker)|man|woman|speaker|critic|challenger)\b/i;
+  const second = (p.noSecondPerson && personLike.test(String(art?.second || c.second || '')) ? '' : (art?.second || c.second)) || (hasOpp || aiOpp ? 'the second person, reacting' : host ? 'the creator, reacting to the main point' : '');
   const back = art?.background || c.background || 'one simple real setting of the topic, softly out of focus';
   const palette = lay?.palette || (THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary)[0];
   const light = art?.light || lay?.light || 'one clear key light on the main point';

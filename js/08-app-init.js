@@ -1724,7 +1724,6 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if (!Array.isArray(state.thumbLab.selectedWikiUrls)) state.thumbLab.selectedWikiUrls = [];
 
       if (ext === 'pdf') await ssiroLoadLib('./vendor/pdf.min.js');
-      if (ext === 'docx') await ssiroLoadLib('./vendor/mammoth.browser.min.js');
       if (ext === 'pdf' && window.pdfjsLib) {
         pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js';
         const buf = await file.arrayBuffer();
@@ -1769,33 +1768,39 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
             } catch (e) {}
           }
         }
-      } else if ((ext === 'pptx' || ext === 'ppsx') && window.JSZip) {
-        const zip = await JSZip.loadAsync(await file.arrayBuffer());
-        const slideFiles = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/i.test(n)).sort();
-        for (const sf of slideFiles.slice(0, 18)) {
-          const xml = await zip.files[sf].async('string');
-          extracted += xml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() + '\n';
+      } else if (['pptx', 'ppsx', 'potx', 'docx', 'docm', 'dotx', 'odt', 'odp'].includes(ext)) {
+        // Office files are zip folders of XML: read them in the browser, no extra library
+        const zip = await ssiroUnzip(await file.arrayBuffer());
+        const names = Object.keys(zip);
+        const num = (n) => parseInt((n.match(/(\d+)\.xml$/) || [0, 0])[1], 10);
+        let parts = [];
+        if (/^p/.test(ext)) parts = names.filter(n => /^ppt\/slides\/slide\d+\.xml$/i.test(n)).sort((a, b) => num(a) - num(b)).slice(0, 40);
+        else if (/^d/.test(ext)) parts = names.filter(n => /^word\/(document|footnotes|endnotes)\.xml$/i.test(n)).sort();
+        else parts = names.filter(n => n === 'content.xml');
+        for (const n of parts) extracted += ssiroXmlText(await zip[n].text()) + '\n';
+        if (!extracted.trim() && /^d/.test(ext)) { // odd Word files: fall back to the Word reader
+          await ssiroLoadLib('./vendor/mammoth.browser.min.js');
+          if (window.mammoth) extracted = (await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })).value || '';
         }
-        const mediaFiles = Object.keys(zip.files).filter(n => /^ppt\/media\/.+\.(png|jpe?g|webp)$/i.test(n)).slice(0, 6);
-        for (let m = 0; m < mediaFiles.length; m++) {
+        const media = names.filter(n => /^(ppt|word)\/media\/.+\.(png|jpe?g|webp)$|^Pictures\/.+\.(png|jpe?g|webp)$/i.test(n)).slice(0, 6);
+        for (let m = 0; m < media.length; m++) {
           try {
-            const b64 = await zip.files[mediaFiles[m]].async('base64');
-            const mime = mediaFiles[m].endsWith('.png') ? 'image/png' : 'image/jpeg';
-            const dUrl = `data:${mime};base64,${b64}`;
-            const idKey = `pptx_img_${m}_${Date.now()}`;
+            const dUrl = await zip[media[m]].dataUrl();
+            if (dUrl.length < 12000) continue; // icons and bullets, not photos
+            const idKey = `doc_img_${m}_${Date.now()}`;
             state.thumbLab.wikiDataUrlCache[idKey] = dUrl;
-            docPhotos.push({ url: idKey, thumb: dUrl, title: `Slide Photo ${m + 1}`, source: 'PPTX' });
+            docPhotos.push({ url: idKey, thumb: dUrl, title: `${/^p/.test(ext) ? 'Slide' : 'Doc'} Photo ${m + 1}`, source: ext.toUpperCase() });
           } catch (e) {}
         }
-      } else if (ext === 'docx' && window.mammoth) {
-        const buf = await file.arrayBuffer();
-        const res = await mammoth.extractRawText({ arrayBuffer: buf });
-        extracted = res.value || '';
-      } else if (['pdf', 'pptx', 'ppsx', 'docx'].includes(ext)) {
-        // reader library not available (PPTX reader is not bundled; PDF/Word reader failed to load, e.g. offline): reading the binary as text gave garbage
-        throw new Error(ext === 'pdf' || ext === 'docx'
-          ? 'reader लोड नहीं हुआ — इंटरनेट चालू करके फिर से चुनें, या text कॉपी करके Video brief box में पेस्ट करें'
-          : 'PPTX सीधे नहीं पढ़ सकते — इसे PDF में Save/Export करके डालें, या text कॉपी करके Video brief box में पेस्ट करें');
+      } else if (['doc', 'ppt', 'pps', 'pot', 'dot'].includes(ext)) {
+        // old 97-2003 Word/PowerPoint: pull the readable text out of the binary file
+        extracted = ssiroLegacyOfficeText(new Uint8Array(await file.arrayBuffer()));
+        if (extracted.replace(/\s/g, '').length < 40) throw new Error('यह पुरानी फ़ाइल ठीक से नहीं पढ़ी गई — इसे .docx/.pptx या PDF में Save As करके डालें');
+      } else if (ext === 'rtf') {
+        extracted = (await file.text()).replace(/\\u(-?\d+)\??/g, (_, n) => String.fromCharCode((+n + 65536) % 65536)).replace(/\\'([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+          .replace(/\\par[d]?/g, '\n').replace(/\{\\\*[^{}]*\}/g, '').replace(/\\[a-z]+-?\d* ?/gi, '').replace(/[{}]/g, '');
+      } else if (ext === 'pdf') {
+        throw new Error('PDF reader लोड नहीं हुआ — इंटरनेट चालू करके फिर से चुनें');
       } else {
         extracted = await file.text();
       }
@@ -1822,8 +1827,11 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         } catch (e) {}
       }
       saveState();
+      if (state.thumbLab.docText.replace(/\s/g, '').length < 40) throw new Error('फ़ाइल में पढ़ने लायक text नहीं मिला (शायद सिर्फ़ फ़ोटो हैं)');
       showToast(`Extracted ${state.thumbLab.docText.length} chars${docPhotos.length ? ` + ${docPhotos.length} real photos` : ''} from ${file.name}!`);
       renderAll();
+      // topic found: go straight on to the thumbnail ideas, as with a typed title
+      setTimeout(() => { const b = document.getElementById('runAgentThumbPipelineBtn'); if (b && !b.disabled && getActiveProviders().length) b.click(); }, 300);
     } catch (err) {
       showToast(`File read error: ${err.message}`, 'error');
     }
@@ -3812,6 +3820,53 @@ document.addEventListener('paste', (ev) => {
   };
   r.readAsDataURL(file);
 });
+// Minimal zip reader for .docx/.pptx/.odt (browser DecompressionStream, no library)
+async function ssiroUnzip(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('फ़ाइल खुली नहीं (zip नहीं है) — Save As करके फिर डालें');
+  const n = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true);
+  const out = {};
+  for (let k = 0; k < n && dv.getUint32(p, true) === 0x02014b50; k++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl));
+    p += 46 + nl + el + cl;
+    const start = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
+    const raw = u8.subarray(start, start + csize);
+    const bytes = async () => {
+      if (method === 0) return raw;
+      if (method !== 8 || typeof DecompressionStream === 'undefined') throw new Error('यह ब्राउज़र फ़ाइल नहीं खोल पाया — Chrome अपडेट करें');
+      return new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    };
+    out[name] = {
+      text: async () => new TextDecoder().decode(await bytes()),
+      dataUrl: async () => { const b = await bytes(); const mime = /\.png$/i.test(name) ? 'image/png' : /\.webp$/i.test(name) ? 'image/webp' : 'image/jpeg';
+        return await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(new Blob([b], { type: mime })); }); }
+    };
+  }
+  return out;
+}
+function ssiroXmlText(xml = '') {
+  return String(xml).replace(/<(w:tab|a:tab|text:tab)\b[^>]*\/?>/g, ' ').replace(/<\/(w:p|a:p|text:p|text:h)>|<(w:br|a:br|text:line-break)\b[^>]*\/?>/g, '\n')
+    .replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&amp;/g, '&')
+    .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+}
+// Old .doc/.ppt: text runs stored as UTF-16 (Hindi too) or plain bytes; keep only runs that read like words
+function ssiroLegacyOfficeText(u8) {
+  const runs = [], seen = new Set();
+  const ok16 = (c) => (c >= 0x20 && c < 0x7f) || (c >= 0x900 && c <= 0x97f) || (c >= 0xa0 && c <= 0xff) || (c >= 0x2010 && c <= 0x2027) || c === 0x0d || c === 0x0b;
+  const keep = (t) => { t = t.replace(/[\r\v]+/g, '\n').replace(/[ \t]+/g, ' ').trim(); const letters = (t.match(/[\p{L}\p{M}]/gu) || []).length;
+    if (t.length >= 4 && letters / t.length > 0.55 && /[\p{L}]{3}/u.test(t) && !seen.has(t)) { seen.add(t); runs.push(t); } };
+  for (let off = 0; off < 2; off++) { let cur = '';
+    for (let i = off; i + 1 < u8.length; i += 2) { const c = u8[i] | (u8[i + 1] << 8); if (ok16(c)) cur += String.fromCharCode(c); else { if (cur.length >= 4) keep(cur); cur = ''; } }
+    if (cur.length >= 4) keep(cur); }
+  let cur = '';
+  for (let i = 0; i < u8.length; i++) { const c = u8[i]; if ((c >= 0x20 && c < 0x7f) || c === 0x0d) cur += String.fromCharCode(c); else { if (cur.length >= 8) keep(cur); cur = ''; } }
+  return runs.filter(t => !/^(Microsoft|Times New Roman|Arial|Calibri|Normal|Default Paragraph|Title|Heading|Office Theme|PowerPoint|Word\.Document|Root Entry|SummaryInformation|DocumentSummary)/i.test(t)).join('\n').slice(0, 8000);
+}
 function ssiroLoadLib(src) { // heavy libraries (PDF/Word readers) load only when first needed
   window.__libP = window.__libP || {};
   return window.__libP[src] = window.__libP[src] || new Promise((ok) => { const s = document.createElement('script'); s.src = src; s.onload = () => ok(true); s.onerror = () => ok(false); document.head.appendChild(s); });
