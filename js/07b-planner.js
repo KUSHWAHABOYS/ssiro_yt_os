@@ -156,8 +156,8 @@ function weeklyReportData() {
   const fix = vids.filter(v => v.health?.fixable && !v.applied);
   const growAll = vids.filter(v => v.health?.code === 'growing').length;
   const today = plToday(), plan = plList();
-  const due = plan.filter(x => x.stage < 5 && x.date >= today && x.date <= plAddDays(today, 7));
-  const late = plan.filter(x => x.stage < 5 && x.date < today);
+  const due = plan.filter(x => plStage(x) < 5 && x.date >= today && x.date <= plAddDays(today, 7));
+  const late = plan.filter(x => plStage(x) < 5 && x.date < today);
   return { pub, grow, growAll, fix, due, late };
 }
 // Last 7 days vs the 7 days before, from YouTube Analytics daily rows (trailing empty days = Analytics delay, skipped)
@@ -190,7 +190,7 @@ function renderWeeklyReportCard(ra) {
   if (r.late.length) next.push(`Finish overdue: ${escapeHtml(r.late[0].title)}`);
   if (r.fix.length) next.push(`Fix ${Math.min(3, r.fix.length)} weak videos (Channel Doctor)`);
   if (!r.pub.length && !r.due.length) next.push('Nothing planned — add a video in Planner');
-  if (r.grow.length) next.push(`Promote: ${escapeHtml(r.grow[0].title.slice(0, 60))}`);
+  if (r.grow.length) next.push(`Promote: ${escapeHtml(String(r.grow[0].title || '').slice(0, 60))}`);
   return `
     <div class="bento-card p-4 sm:p-5 space-y-3">
       <div class="flex items-center justify-between gap-2">

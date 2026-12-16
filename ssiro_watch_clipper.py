@@ -83,7 +83,12 @@ def main():
         messagebox.showerror("Missing FFmpeg", "FFmpeg/FFprobe PATH में नहीं मिला। कृपया पहले FFmpeg इंस्टॉल करें।")
         return
 
-    os.makedirs(OUT_DIR, exist_ok=True)
+    global OUT_DIR
+    try:
+        os.makedirs(OUT_DIR, exist_ok=True)
+    except OSError:  # no D: drive on this PC: use a folder in the user's home instead
+        OUT_DIR = os.path.join(os.path.expanduser("~"), "SSIRO_Clips")
+        os.makedirs(OUT_DIR, exist_ok=True)
     choice = messagebox.askyesnocancel(
         "SSIRO Auto-Clipper",
         "Yes = Select a Downloaded Video on your PC\nNo = Paste a YouTube Link (URL)\nCancel = Exit"

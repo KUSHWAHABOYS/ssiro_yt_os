@@ -1606,9 +1606,11 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   const activeSub = fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0];
   const intentObj = getEffectiveThumbIntent(topicTitle, sourceFacts, tl);
   const hostPick = typeof getThumbHostPick === 'function' ? getThumbHostPick(tl) : { photo: tl.hostPhoto, tag: 'auto' };
-  const hasHost = Boolean(hostPick?.photo || tl.hostPhoto);
+  const roleOf = (u) => typeof thumbPhotoRole === 'function' ? thumbPhotoRole(tl, u) : 'topic';
+  const hasHost = Boolean(hostPick?.photo || tl.hostPhoto || (tl.selectedWikiUrls || []).some(u => roleOf(u) === 'me'));
+  const targetNames = (tl.selectedWikiUrls || []).filter(u => roleOf(u) === 'target').map(u => (typeof thumbTargetName === 'function' && thumbTargetName(tl, u)) || 'unnamed creator/logo');
   const selectedFontName = typeof getThumbFontName === 'function' ? getThumbFontName(tl) : (tl.selectedFont || 'auto');
-  const wikiTitles = (tl.selectedWikiUrls || []).map(u => { const m = photoMetaFor(tl, u); return m.subject ? `${m.subject}: ${m.title}` : (m.title || u.split('/').pop()); }).filter(Boolean);
+  const wikiTitles = (tl.selectedWikiUrls || []).filter(u => roleOf(u) === 'topic').slice(0, THUMB_PHOTO_MAX).map(u => { const m = photoMetaFor(tl, u); return m.subject ? `${m.subject}: ${m.title}` : (m.title || u.split('/').pop()); }).filter(Boolean);
   const aiMakeNames = (tl.photoMissing || []).filter(m => m.ai !== false).map(m => m.name);
   const rawPhotoInput = `${topicTitle} ${sourceFacts.slice(0, 400)}`.trim();
   const fallbackQuery = extractWikiSearchKeywords(rawPhotoInput, tl.photoCategory || 'all');
@@ -1642,10 +1644,10 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   ]
 }
 STRICT RULES:
-0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number.
+0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number. No concept shows readable writing other than the headline: an inscription or page appears only as an attached photo, never as new letters or script.
 1. USER SELECTION LOCK: every concept must clearly look like the chosen Style (Format + Sub-Style given below); pick layouts that fit that style. Strictly respect the user's chosen Format, Sub-Style, Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected! Items listed under "to be AI-made" have no real photo: plan them as AI-created visuals, never as attached photos.
 2. "concepts" MUST have EXACTLY 6 items and each MUST use a DIFFERENT layoutId from the LAYOUT MENU (the menu is ordered fresh-first for this channel; prefer the top ones that truly fit this topic). Never describe a generic "face on one side, text on the other" scene: place THIS video's real subject, evidence and people exactly as that layout says. YouTube penalises channels whose thumbnails all look alike, so the 6 must look clearly different from each other.
-3. HOOKS (this decides the click): write like a real Hindi YouTuber speaking, NOT like an AI. Each hook = 2 short lines "Line 1 | Line 2", 3-6 words TOTAL, every line a COMPLETE phrase (never cut a sentence in the middle, never end on का/की/के/में/क्या-alone). Line 1 = the bold claim or the surprising concrete thing; Line 2 = the twist / the question / the contrast. It MUST contain at least one CONCRETE anchor taken from the Title/Context (a name, place, object, inscription, number that really appears there). All 6 concept hooks MUST use 6 DIFFERENT angles and DIFFERENT opening words: (1) bold claim, (2) sharp question, (3) number or date contrast, (4) clash / "they say vs proof", (5) challenge to the viewer or opponent, (6) reversal / hidden-fact. BANNED filler (never use): सच, असली सच, पूरा सच, पूरी पड़ताल, सबूत क्या, प्रमाण देखिए, स्रोत बोलते, नज़र, रहस्य, खुलासा, 99% लोग, पूरा विश्लेषण, अंतिम निष्कर्ष. Good style examples (pattern only, use the real facts): "इस पत्थर पर लिखा है | जो छुपाया गया", "दावा 2000 साल का | पर लेख 300 साल का", "इतिहासकार चुप क्यों? | यह शिलालेख देखो".
+3. HOOKS (this decides the click): write like a real Hindi YouTuber speaking, NOT like an AI. Each hook = 2 short lines "Line 1 | Line 2", 3-6 words TOTAL, every line a COMPLETE phrase (never cut a sentence in the middle, never end on का/की/के/में/क्या-alone). Line 1 = the bold claim or the surprising concrete thing; Line 2 = the twist / the question / the contrast. It must make sense to a viewer who knows nothing about the video: plain words, no inside joke, nickname or metaphor unless the title itself uses it. It MUST contain at least one CONCRETE anchor taken from the Title/Context (a name, place, object, inscription, number that really appears there). All 6 concept hooks MUST use 6 DIFFERENT angles and DIFFERENT opening words: (1) bold claim, (2) sharp question, (3) number or date contrast, (4) clash / "they say vs proof", (5) challenge to the viewer or opponent, (6) reversal / hidden-fact. BANNED filler (never use): सच, असली सच, पूरा सच, पूरी पड़ताल, सबूत क्या, प्रमाण देखिए, स्रोत बोलते, नज़र, रहस्य, खुलासा, 99% लोग, पूरा विश्लेषण, अंतिम निष्कर्ष. Good style examples (pattern only, use the real facts): "इस पत्थर पर लिखा है | जो छुपाया गया", "दावा 2000 साल का | पर लेख 300 साल का", "इतिहासकार चुप क्यों? | यह शिलालेख देखो".
 4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.
 5. DEEP BRIEF FIRST: read the whole material, decide deepBrief.mostEngaging, then build EVERY concept and hook around that moment and its keyEvidence (not around generic channel visuals).
 7. THREE LAYERS: every concept, whatever the subject, is main + second + background and nothing more. In a debate or funny clash both people are large with clear faces and opposite expressions; never a silhouette, a blurred figure or a stock wise old man.
@@ -1658,7 +1660,7 @@ Style: ${activeSub.name}: ${activeSub.blueprint} ${typeof THUMB_FORMAT_LOOK !== 
 Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${tl.mood || 'auto'} | Pattern: ${tl.patternOverride || 'auto'}
 Brand Font: ${selectedFontName}
 Niche: ${cls.niche}
-Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic' ? `AI (${tl.opponentAiPrompt || 'a fictional opponent'})` : 'NO — do not add any opponent, stranger or second person; besides the creator use only real objects, texts, inscriptions, places or symbols')}, attached_internet_photos=${(tl.selectedWikiUrls || []).length}${wikiTitles.length ? ` [${wikiTitles.slice(0, 5).join(', ')}]` : ''}${aiMakeNames.length ? `, to be AI-made (no real photo found)=[${aiMakeNames.join(', ')}]` : ''}.
+Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic' ? `AI (${tl.opponentAiPrompt || 'a fictional opponent'})` : 'NO — do not add any opponent, stranger or second person; besides the creator use only real objects, texts, inscriptions, places or symbols')}, ${targetNames.length ? `target=YES [${targetNames.join(', ')}] (the creator or channel this video talks about, attached as a photo or logo: in EVERY concept it is one of the two key points, large and clear, opposite the creator), ` : ''}attached_topic_photos=${wikiTitles.length}${wikiTitles.length ? ` [${wikiTitles.join(', ')}]` : ''}${aiMakeNames.length ? `, to be AI-made (no real photo found)=[${aiMakeNames.join(', ')}]` : ''}.
 ${sense ? `UNDERSTOOD BY AI: ${sense.understood}${sense.claim ? `\nCore claim: ${sense.claim}` : ''}${sense.literal && intentObj.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense.mood || intentObj.label}\nOpponent, if one is shown: ${thumbOpponentLook(tl, topicTitle)}\n` : ''}ALREADY USED:
 ${pastThumbIdeas().map(x => `- ${x}`).join('\n') || '- none yet'}
 LAYOUT MENU (id — name — layout):
@@ -1859,6 +1861,14 @@ async function compareArenaThumbnailsWithVision(onProgress = () => {}) {
   }
   onProgress('Preparing images…');
   const imgs = await Promise.all(loaded.map(s => resolveThumbForVision(s.src, s.role)));
+  // reference pictures (his face, the target), so the judge can check they came out right; never scored
+  const refs = [];
+  try {
+    const refList = thumbSendImages(tl, null).filter(x => (x.kind === 'host' || x.role === 'me' || x.role === 'target') && String(x.d || '').startsWith('data:image/')).slice(0, 3);
+    refList.forEach(x => refs.push({ label: x.role === 'target' ? `REFERENCE (not a candidate): the target ${thumbTargetLabel(tl, x.url) || 'logo/creator'}` : "REFERENCE (not a candidate): the creator's real face", dataUrl: x.d, url: '' }));
+  } catch (e) {}
+  const hasTarget = refs.some(r => r.label.includes('target'));
+  const headlineWant = String((tl.variants || [])[tl.selectedVariantIdx || 0]?.hook1 || '').trim();
   onProgress(`Comparing ${loaded.length} thumbnails…`);
 
   const res = await runMasterAI({
@@ -1866,6 +1876,11 @@ async function compareArenaThumbnailsWithVision(onProgress = () => {}) {
     systemPrompt: `You are a YouTube A/B Thumbnail CTR Judge. Compare ALL attached thumbnails side-by-side for Video Title: "${title}".
 ${thumbTopicCard(tl) ? `${thumbTopicCardLine(thumbTopicCard(tl)).split('\nWikipedia')[0]}
 First check each thumbnail against this topic: wrong person, wrong era or style, or text about something else means it fails. A failing one scores below 50, and its reviewHindi starts with what is wrong and the one-line fix.
+` : ''}RULE CHECK for every candidate (pictures marked REFERENCE are not candidates). Each failed rule takes 20 points off, and reviewHindi starts with the failed rule and its one-line fix:
+1. The only readable words are the headline. Made-up writing on stones, coins or walls, fake old scripts, or garbled letters fail.
+2. The headline is short, spelled right, and makes sense to a new viewer.${headlineWant ? ` Planned headline: "${headlineWant}".` : ''}
+${refs.length ? `3. Any person or logo matching a REFERENCE is the same one, not changed or redrawn.
+` : ''}${hasTarget ? `4. The target from the REFERENCE is a large, clear key point (about a quarter of the frame or more), not small, faded or in a corner.
 ` : ''}Return STRICT JSON ONLY:
 {
   "winnerSlotLabel": "A" | "B" | "C",
@@ -1875,7 +1890,7 @@ First check each thumbnail against this topic: wrong person, wrong era or style,
   ]
 }`,
     userPrompt: `Compare these ${loaded.length} thumbnails for "${title}": ${loaded.map(s => s.role).join(' vs ')}.`,
-    images: imgs.filter(im => im.dataUrl || im.url),
+    images: [...imgs.filter(im => im.dataUrl || im.url), ...refs],
     demoFallbackFn: () => {
       const winLtr = loaded[loaded.length - 1].ltr;
       return JSON.stringify({

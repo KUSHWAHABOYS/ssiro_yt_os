@@ -804,6 +804,7 @@ function psData() {
     if (!line) line = parts.slice(1).join(' · ') || psL('पूरा वीडियो अब YouTube पर', 'Full video now on YouTube');
   } else {
     title = psClean(PS.text) || (PS.kind === 'fact' ? psL('यहाँ अपना तथ्य लिखें…', 'Write your fact here…') : psL('यहाँ अपना उद्धरण लिखें…', 'Write your quote here…'));
+    if (PS.kind === 'quote' && !line) line = ch.name; // blank speaker = your channel, as the field says
     if (PS.kind === 'quote' && line && !/^[—–-]/.test(line)) line = '— ' + line;
   }
   if (PS.kind === 'quote' && PS.tpl !== 'quote' && !/^[“"]/.test(title)) title = `“${title}”`;
@@ -816,7 +817,7 @@ function psShareText(d) {
   if (d.url) return `${d.title}\n${d.url}`;
   // a fact / quote that came from one of your videos carries that video's link, so the post promotes it
   const sv = PS.srcVid ? psFindVideo(PS.srcVid) : null, link = sv ? getRepurposeVideoUrl(sv) : '';
-  return `${d.tag}\n\n${d.title}${d.line ? '\n' + d.line : ''}\n— ${d.sub}${link ? `\n\n▶ ${psL('पूरा वीडियो', 'Full video')}: ${link}` : ''}`;
+  return `${d.tag}\n\n${d.title}${d.line && d.line !== '— ' + d.sub ? '\n' + d.line : ''}\n— ${d.sub}${link ? `\n\n▶ ${psL('पूरा वीडियो', 'Full video')}: ${link}` : ''}`;
 }
 const psOpt = (tpl) => ({ tpl: tpl || PS.tpl, ratio: PS.ratio, variant: (psHash(psToday()) % 3) + PS.variant });
 

@@ -98,10 +98,13 @@ async function ssiroChatSend(text, { pref = 'auto', speak = false, retryOf = -1,
   if (!Array.isArray(state.chatMessages)) state.chatMessages = [];
   if (retryOf >= 0) state.chatMessages.splice(retryOf, 1); // the failed answer goes; the question stays
   else state.chatMessages.push({ role: 'user', text: txt, at: Date.now() });
-  const history = state.chatMessages.slice(0, -1).filter(m => !m.error).slice(-8);
+  // history = what came before the question (on a retry of an older error the question is not the last message)
+  let qIdx = state.chatMessages.length - 1;
+  if (retryOf >= 0) { for (let k = Math.min(retryOf, state.chatMessages.length) - 1; k >= 0; k--) if (state.chatMessages[k].role === 'user') { qIdx = k; break; } }
+  const history = state.chatMessages.slice(0, qIdx).filter(m => !m.error).slice(-8);
   const vids = state.videos || [];
   const weak = vids.map(x => ({ x, sc: computeVideoPerformanceScore(x) })).sort((a, b) => a.sc - b.sc);
-  const push = (m) => { state.chatMessages.push({ at: Date.now(), role: 'assistant', ...m }); if (state.chatMessages.length > 60) state.chatMessages = state.chatMessages.slice(-60); saveState(); };
+  const push = (m) => { const msg = { at: Date.now(), role: 'assistant', ...m }; if (retryOf >= 0 && retryOf < state.chatMessages.length) state.chatMessages.splice(retryOf, 0, msg); else state.chatMessages.push(msg); if (state.chatMessages.length > 60) state.chatMessages = state.chatMessages.slice(-60); saveState(); };
   // Local answers — instant, no AI tokens
   if (vids.length && /(कमज़ोर|कमजोर|weak|खराब|low)\s*(\d+\s*)?(वीडियो|videos?)/i.test(txt)) {
     push({ agent: { hi: 'SSIRO (ऐप से)', en: 'SSIRO (from app)' }, text: chatT('सबसे कमज़ोर 5 वीडियो:\n', 'Weakest 5 videos:\n') + weak.slice(0, 5).map((w, i) => `${i + 1}. ${w.x.title} — ${Number(w.x.views || 0).toLocaleString('en-IN')} ${chatT('व्यू', 'views')}, score ${Math.round(w.sc)}`).join('\n') + chatT('\n\nकिसी को ठीक करने के लिए लिखें: "open seo <नाम के 2-3 शब्द>"', '\n\nTo fix one, type "open seo <2-3 title words>".') });

@@ -1925,3 +1925,8 @@ body.dark-mode .wk-best { color: #6ee7b7; }
 .wk-set label { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .wk-set span { font-size: 10px; font-weight: 600; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wk-set input { width: 100%; min-width: 0; padding: 6px 6px; border-radius: 10px; border: 1px solid var(--border-warm); background: var(--bg-surface); color: var(--text-ink); font-size: 12px; font-weight: 600; }
+
+.tlx-role{position:absolute;left:5px;bottom:5px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:2}
+.tlx-role .tlx-i{width:14px;height:14px}
+.tlx-thumb.role-me{border-color:#3B82F6}.tlx-thumb.role-me .tlx-role{background:#3B82F6}
+.tlx-thumb.role-target{border-color:#EF4444}.tlx-thumb.role-target .tlx-role{background:#EF4444}

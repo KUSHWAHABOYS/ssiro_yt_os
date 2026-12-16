@@ -3,7 +3,7 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const WWW = path.join(ROOT, 'www');
-const ITEMS = ['index.html', 'manifest.json', 'sw.js', 'icon-192.png', 'icon-512.png', 'styles', 'js', 'vendor', 'fonts'];
+const ITEMS = ['index.html', 'manifest.json', 'sw.js', 'icon-192.png', 'icon-512.png', 'icons', 'styles', 'js', 'vendor', 'fonts'];
 
 function copyRecursive(src, dest) {
   const stat = fs.statSync(src);

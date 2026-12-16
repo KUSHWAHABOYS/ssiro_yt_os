@@ -32,7 +32,12 @@
       "www/**/*",
       "icon-192.png",
       "icon-512.png",
-      "pc-engine/**/*"
+      "pc-engine/**/*",
+      "!pc-engine/studio_config*.json",
+      "!pc-engine/sync_local/**",
+      "!pc-engine/preview_cache/**",
+      "!pc-engine/__pycache__/**",
+      "!pc-engine/*.log"
     ],
     "win": {
       "target": [

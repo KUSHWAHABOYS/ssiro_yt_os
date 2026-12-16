@@ -889,8 +889,12 @@ function renderThumbnailView() {
     ${wikiSel.length ? `
       <div class="tlx-sub tlx-row"><span class="grow">Attached · ${wikiSel.length}</span><button type="button" id="tlClearWikiBtn" class="tlx-link danger">Clear</button></div>
       <div class="tlx-thumbs">
-        ${wikiSel.map((u, idx) => `<div class="tlx-thumb on"><img src="${escapeHtml(u)}" alt="" loading="lazy" /><button type="button" data-wiki-remove-url="${idx}" class="wiki-remove-url-btn tlx-x" aria-label="Remove">✕</button></div>`).join('')}
-      </div>` : ''}
+        ${wikiSel.map((u, idx) => { const r = thumbPhotoRole(tl, u); const rl = { topic: 'Topic / proof', me: 'Me', target: 'Target' }[r]; return `<div class="tlx-thumb on ${r === 'topic' ? '' : 'role-' + r}"><img src="${escapeHtml(u)}" alt="" loading="lazy" /><button type="button" data-wiki-remove-url="${idx}" class="wiki-remove-url-btn tlx-x" aria-label="Remove">✕</button><button type="button" data-photo-role="${idx}" class="photo-role-btn tlx-role" title="${rl} (tap to change)" aria-label="${rl}">${tlxIco(r === 'me' ? 'user-round' : r === 'target' ? 'crosshair' : 'image')}</button></div>`; }).join('')}
+      </div>
+      ${wikiSel.map((u, idx) => { if (thumbPhotoRole(tl, u) !== 'target') return ''; const o = tl.oppInfo?.[u] || {}; return `
+      <div class="tlx-row"><span class="tlx-meta">${tlxIco('crosshair')}</span><input data-target-name="${idx}" type="text" value="${escapeHtml(o.name || '')}" placeholder="Target name (creator / channel)" class="target-name-in tlx-in grow" /><button type="button" data-target-find="${idx}" class="target-find-btn tlx-btn sq" title="Find on YouTube" aria-label="Find on YouTube">${tlxIco('search')}</button></div>
+      ${o.channel ? `<div class="tlx-meta">YouTube: ${escapeHtml(o.channel)}${o.subs ? ` · ${escapeHtml(o.subs)} subs` : ''}</div>` : o.checked ? '<div class="tlx-meta">YouTube पर यह चैनल नहीं मिला</div>' : ''}`; }).join('')}
+      ${infoToggle('<ul><li>हर फ़ोटो के कोने वाला बटन दबाकर बताएँ: टॉपिक/सबूत, मैं, या टारगेट।</li><li>टारगेट = जिस क्रिएटर, चैनल या लोगो पर वीडियो है। वह थंबनेल में बड़ा और साफ़, आपके सामने आता है।</li><li>✨ Create आपकी फ़ोटो खुद पहचानता है; आपका चुना हुआ हमेशा चलता है।</li><li>टारगेट का नाम लिखें और 🔍 दबाएँ: YouTube पर चैनल ढूँढता है।</li></ul>', 'Photo roles')}` : ''}
     ${(tl.wikiImages || []).length ? `
       <div class="tlx-photogrid">
         ${tl.wikiImages.map((img, i) => { const s = wikiSel.includes(img.url); return `
@@ -1288,6 +1292,7 @@ async function resolveCompetitorChannel(input) {
   const cid = sr.items?.[0]?.id?.channelId || sr.items?.[0]?.snippet?.channelId;
   if (!cid) throw new Error('Channel not found');
   const d = await ytApiGet('channels', { part: 'snippet,statistics,contentDetails', id: cid });
+  if (!d.items?.[0]) throw new Error('Channel not found');
   return mapYtChannel(d.items[0]);
 }
 async function scanCompetitors() {
@@ -1842,7 +1847,10 @@ function bindScriptViewEvents() {
   const bpRead = () => {
     const bp = state.scriptBp = state.scriptBp || {};
     const val = (id) => document.getElementById(id)?.value;
+    const prevTopic = bp.topic || '';
     if (val('bpTopicIn') !== undefined) bp.topic = val('bpTopicIn').trim();
+    // A new topic (no word in common with the old one) drops the old reply video, so the Master Prompt has no stale REPLY CONTEXT
+    if (bp.refTitle && bp.topic !== prevTopic) { const w = (t) => String(t).toLowerCase().split(/\s+/).filter(x => x.length > 1), old = new Set(w(prevTopic)); if (!w(bp.topic).some(x => old.has(x))) { bp.refVideoId = null; bp.refTitle = ''; bp.refChannel = ''; } }
     if (val('bpFormatSel')) bp.format = val('bpFormatSel');
     if (val('bpMinutesIn')) bp.minutes = Math.max(1, Math.min(120, Number(val('bpMinutesIn')) || 10));
     if (val('bpLangSel')) bp.lang = val('bpLangSel');
@@ -1856,7 +1864,7 @@ function bindScriptViewEvents() {
   ['bpTopicIn', 'bpMinutesIn', 'bpAngleIn', 'bpNotesIn'].forEach(id => document.getElementById(id)?.addEventListener('input', bpRefreshPrompt));
   ['bpFormatSel', 'bpLangSel'].forEach(id => document.getElementById(id)?.addEventListener('change', () => {
     const bp = bpRead();
-    if (id === 'bpFormatSel') { bp.minutes = (SCRIPT_FORMATS[bp.format] || {}).min || 10; }
+    if (id === 'bpFormatSel') { bp.minutes = (SCRIPT_FORMATS[bp.format] || {}).min || 10; if (bp.format !== 'reply') { bp.refVideoId = null; bp.refTitle = ''; bp.refChannel = ''; } }
     saveState(); renderAll();
   }));
   document.getElementById('bpClearRefBtn')?.addEventListener('click', () => { const bp = bpRead(); bp.refVideoId = null; bp.refTitle = ''; bp.refChannel = ''; saveState(); renderAll(); });
@@ -1909,7 +1917,7 @@ function bindScriptViewEvents() {
   document.querySelectorAll('.bp-load-btn').forEach(b => b.addEventListener('click', () => {
     const bp = state.scriptBp = state.scriptBp || {}, s = (bp.saved || []).find(x => x.id === b.getAttribute('data-bp-load')); if (!s) return;
     if (bp.outlineEdited && bp.outlineText && bp.outlineText !== s.text && !confirm(bpT('अभी का एडिट किया टेक्स्ट बदल जाएगा। आगे बढ़ें?', 'Your current edited text will be replaced. Continue?'))) return;
-    Object.assign(bp, { topic: s.topic, outlineTopic: s.topic, outlineText: s.text, guide: s.guide || null, outlineEdited: !s.guide, format: s.format || bp.format, minutes: s.minutes || bp.minutes, guideErr: '' });
+    Object.assign(bp, { topic: s.topic, outlineTopic: s.topic, outlineText: s.text, guide: s.guide || null, outlineEdited: !s.guide, format: s.format || bp.format, minutes: s.minutes || bp.minutes, guideErr: '', refVideoId: null, refTitle: '', refChannel: '' });
     if (s.guide) bp.outlineEdited = s.text !== bpGuideToText(bp);
     state.scriptTopic = s.topic; BP_UI.tab = s.guide ? 'outline' : 'edit';
     saveState(); renderAll();
@@ -1997,7 +2005,7 @@ function smScheduled() {
 }
 function smEmit(kind, viewer, comment, reply) {
   const sm = state.ssiroSmart;
-  if (sm.mode === 'auto' && (kind === 'promo' || Date.now() - (sm.lastReplyAt || 0) > 15000)) { smPostChat(reply); sm.modLogs = [{ viewer, comment, reply, kind }, ...(sm.modLogs || [])].slice(0, 60); }
+  if (sm.mode === 'auto' && (kind === 'promo' || Date.now() - (sm.lastReplyAt || 0) > 15000)) { smPostChat(reply).then(ok => { if (ok) { sm.modLogs = [{ viewer, comment, reply, kind }, ...(sm.modLogs || [])].slice(0, 60); smRerender(); } }).catch(() => {}); }
   else sm.pending = [{ id: `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`, at: Date.now(), viewer, comment, kind, reply }, ...(sm.pending || [])].slice(0, 40);
   smRerender();
 }
@@ -2065,7 +2073,7 @@ function smEnsureBotToken(force = false) {
   return __smRtBusy;
 }
 function smQuotaAdd(u) {
-  const sm = state.ssiroSmart; const day = new Date().toISOString().slice(0, 10);
+  const sm = state.ssiroSmart; const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); // YouTube quota resets at Pacific midnight
   if (sm.quotaDay !== day) { sm.quotaDay = day; sm.quotaUsed = 0; }
   sm.quotaUsed += u;
 }
@@ -2115,14 +2123,14 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
     const keys = ln.slice(0, i).split(',').map(s => s.trim().toLowerCase()).filter(Boolean), ans = ln.slice(i + 2).trim();
     if (ans && keys.some(k => low.includes(k))) {
       const reply = `@${author} ${ans}`.slice(0, 190);
-      if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('quick', reply); } else queue({ kind: 'link', reply });
+      if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { if (await smPostChat(reply)) log('quick', reply); } else queue({ kind: 'link', reply });
       return;
     }
   }
   // 1) Abuse / promo spam → warn; repeat → timeout (only with your approval unless Auto-Timeout is ticked)
   if (LIVE_ABUSE.test(msg) || LIVE_PROMO.test(msg)) {
-    sm.strikes[author] = (sm.strikes[author] || 0) + 1;
-    const strike = sm.strikes[author];
+    const strike = (sm.strikes[author] || 0) + 1;
+    if (!test) sm.strikes[author] = strike; // test messages never add real strikes
     if (strike >= 2 && channelId) {
       if (auto && sm.autoBanOnRepeat) { const ok = await smTimeout(channelId); log('ban', ok ? '⏱ 5 min timeout' : 'timeout failed'); }
       else queue({ kind: 'ban', reply: `⏱ 5 मिनट timeout (${strike} बार)` });
@@ -2130,7 +2138,7 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
       const warn = `@${author} कृपया चैट में अभद्र भाषा या प्रचार लिंक न डालें 🙏`;
       if (auto && Date.now() - (sm.lastWarnAt || 0) < 45000) return;
       sm.lastWarnAt = Date.now();
-      if (auto) { await smPostChat(warn); log('warn', warn); } else queue({ kind: 'warn', reply: warn });
+      if (auto) { if (await smPostChat(warn)) log('warn', warn); } else queue({ kind: 'warn', reply: warn });
     }
     return;
   }
@@ -2142,7 +2150,7 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
   const wantsLink = /(लिंक|link|वीडियो|video|देखें|dekh)/i.test(msg);
   if (isQ && vid && wantsLink) { // answered locally — no AI call
     const reply = `@${author} इस विषय पर हमारा वीडियो: "${String(vid.title).slice(0, 70)}" 👉 https://youtu.be/${vid.id}`;
-    if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('link', reply); } else queue({ kind: 'link', reply });
+    if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { if (await smPostChat(reply)) log('link', reply); } else queue({ kind: 'link', reply });
     return;
   }
   const res = await runMasterAI({
@@ -2164,7 +2172,7 @@ ${vid && wantsLink ? `Relevant channel video: "${vid.title}" https://youtu.be/${
   if (!aiOk(res)) return; // no AI available → stay silent instead of posting a canned line
   const reply = String(res.text).replace(/\s+/g, ' ').trim().slice(0, 190);
   if (!reply || /^@?\S*\s*SKIP\b/i.test(reply) || /^SKIP/i.test(reply)) return;
-  if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { await smPostChat(reply); log('reply', reply); } else queue({ kind: 'reply', reply });
+  if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { if (await smPostChat(reply)) log('reply', reply); } else queue({ kind: 'reply', reply });
 }
 async function smPollOnce() {
   // Reading chat uses the channel login (auto-refreshed); only posting uses the moderator token.
@@ -2203,11 +2211,16 @@ async function smPollOnce() {
   if (handled) smRerender();
   return handled;
 }
-function smLoop() {
+let __smRunId = 0, __smStarting = false, __smFails = 0;
+function smLoop(runId = __smRunId) {
   const sm = state.ssiroSmart;
-  if (!sm.running) return;
-  smPollOnce().catch(e => showToast(`Live: ${e.message}`, 'error')).finally(() => {
-    if (sm.running) window.__ssiroSmartPollTimer = setTimeout(smLoop, sm.pollMs || 12000);
+  if (!sm.running || runId !== __smRunId) return;
+  smPollOnce().then(() => { __smFails = 0; }).catch(e => {
+    if (runId !== __smRunId) return;
+    if (++__smFails >= 5) { __smFails = 0; smStop(); showToast(`Live bot stopped after 5 failed reads: ${e.message}`, 'error'); }
+    else showToast(`Live: ${e.message}`, 'error');
+  }).finally(() => {
+    if (sm.running && runId === __smRunId) window.__ssiroSmartPollTimer = setTimeout(() => smLoop(runId), sm.pollMs || 12000);
   });
 }
 function smStop() {
@@ -2217,9 +2230,13 @@ function smStop() {
 }
 async function smStart() {
   const sm = state.ssiroSmart;
-  await smEnsureBotToken();
+  if (__smStarting || sm.running) return;
+  __smStarting = true;
+  try { await smEnsureBotToken(); } finally { __smStarting = false; }
+  if (sm.running) return;
   if (!sm.liveChatId || !smToken()) { showToast('Detect live first', 'info'); return; }
   stopSsiroSmartLoops();
+  __smRunId++; __smFails = 0;
   sm.running = true; sm.skipBacklog = true; sm.nextPageToken = ''; sm.voiceLinks = {}; sm.startedAt = Date.now(); sm.endAt = 0; sm.sched = null; sm.greeters = [];
   smLoop();
   if (sm.voiceListen) {
@@ -2228,11 +2245,12 @@ async function smStart() {
       const rec = new SR();
       rec.lang = 'hi-IN'; rec.continuous = true; rec.interimResults = false;
       rec.onresult = (ev) => {
-        if (!sm.running) return;
+        if (!sm.running || window.__ssiroSmartRec !== rec) return;
         const spoken = ev.results?.[ev.results.length - 1]?.[0]?.transcript || '';
         smHandleSpeech(spoken);
       };
-      rec.onend = () => { if (sm.running && sm.voiceListen) { try { rec.start(); } catch (e) {} } };
+      rec.onend = () => { if (sm.running && sm.voiceListen && window.__ssiroSmartRec === rec) { try { rec.start(); } catch (e) {} } };
+      if (window.__ssiroSmartRec) { try { window.__ssiroSmartRec.stop(); } catch (e) {} }
       window.__ssiroSmartRec = rec;
       try { rec.start(); } catch (e) {}
     }
@@ -2273,7 +2291,7 @@ function renderSsiroSmartView() {
     ${moduleHeader('ssiro_smart', `
       <div class="flex items-center gap-2">
         <span class="text-[11px] font-bold px-2.5 py-1 rounded-full ${sm.running ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-stone-100 text-muted'}">${sm.running ? '● लाइव चालू' : 'बंद'}</span>
-        <span class="text-[11px] font-bold ${(sm.quotaUsed || 0) > 7000 ? 'text-crimson' : 'text-muted'}" title="आज का YouTube कोटा">${sm.quotaUsed || 0}/10000</span>
+        <span class="text-[11px] font-bold ${(sm.quotaUsed || 0) > (sm.quotaBudget || 5000) * 0.8 ? 'text-crimson' : 'text-muted'}" title="आज का YouTube कोटा">${sm.quotaUsed || 0}/${sm.quotaBudget || 5000}</span>
       </div>
     `)}
 
@@ -2390,6 +2408,8 @@ function renderSsiroSmartView() {
 // ============================================================================
 // VIEW 9: SHORTS & CROSS-PLATFORM REPURPOSER
 // ============================================================================
+// Local calendar day (IST on the owner's phone), not the UTC day from toISOString
+function ssiroLocalYmd(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 function renderRepurposeView() {
   const v = getSelectedVideo();
   if (!v) {
@@ -2401,7 +2421,8 @@ function renderRepurposeView() {
       </div>
     `;
   }
-  const todayKey = new Date().toISOString().slice(0, 10);
+  const todayKey = ssiroLocalYmd(); // local (IST) day, same as 05
+  const postedKey = ssiroLocalYmd(); // posted checklist follows the local (IST) day
   const mode = state.repurposeMode || 'video_promo';
   const tone = state.repurposeTone || 'heartfelt';
   const focusNote = state.repurposeFocus || '';
@@ -2409,7 +2430,7 @@ function renderRepurposeView() {
   const isStale = !rawRep || rawRep.dateKey !== todayKey || rawRep.videoId !== v.id;
   const rep = normalizeRepurposeResult(isStale ? buildDailyRepurposeFallback(v, mode, tone, focusNote) : rawRep, v, mode, tone, focusNote);
   const rt = state.repurposeToggles || { yt: false, broadcast: false, social: false, x: false };
-  const doneMap = (state.repurposePosted && state.repurposePosted[todayKey]) || {};
+  const doneMap = (state.repurposePosted && state.repurposePosted[postedKey]) || {};
   const doneCount = ['yt', 'broadcast', 'social', 'x'].filter(k => doneMap[k]).length;
   const iconBtn = 'w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white border border-warmborder hover:border-ink flex items-center justify-center transition shrink-0 shadow-2xs';
   const cardCtrl = (k, titleLabel) => {
@@ -2773,7 +2794,7 @@ function renderAiKeysCard() {
     ${akHelp('keys', `<ul class="list-disc pl-4 space-y-1">
       <li>${akT('Keys सिर्फ़ इसी डिवाइस पर, encrypt होकर रहती हैं।', 'Keys stay encrypted on this device only.')}</li>
       <li>${akT('एक AI व्यस्त हो या फ़्री सीमा पूरी हो, तो ऐप अपने-आप अगले पर चला जाता है। ऊपर वाला क्रम यही दिखाता है।', 'If one AI is busy or out of free limit, the app moves to the next by itself. The order above shows this.')}</li>
-      <li>${akT('आख़िरी जवाब', 'Last answer')}: <b>${last ? `${escapeHtml(aiShortName ? aiShortName(last.name) : last.name)} · ${aikAgo(last.at)} · ${(last.ms / 1000).toFixed(1)}s` : akT('अभी कोई नहीं', 'none yet')}</b></li>
+      <li>${akT('आख़िरी जवाब', 'Last answer')}: <b>${last ? `${escapeHtml(aiShortName ? aiShortName(last.name) : last.name)} · ${aikAgo(last.at)} · ${((last.ms || 0) / 1000).toFixed(1)}s` : akT('अभी कोई नहीं', 'none yet')}</b></li>
       <li class="desk-only">${akT('Ollama PC पर चलने वाला मुफ़्त AI है — इंटरनेट वाले AI व्यस्त हों तो आख़िरी सहारा।', 'Ollama is a free AI on your PC — the last backup when online AIs are busy.')}</li>
     </ul>`, 'कैसे काम करता है?', 'How it works')}
   </div>`;
@@ -2793,8 +2814,8 @@ function renderAkGoogleCard() {
     ${state.savedChannels.length ? `<div class="space-y-1.5">
       ${state.savedChannels.map(ch => `<div class="ak-line">
         <div class="flex items-center gap-2.5 min-w-0">
-          ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" class="w-8 h-8 rounded-full object-cover shrink-0" />` : `<div class="w-8 h-8 rounded-full bg-crimson text-white text-xs font-bold flex items-center justify-center shrink-0">${escapeHtml(ch.title[0] || 'Y')}</div>`}
-          <div class="min-w-0"><div class="ak-key-name truncate">${escapeHtml(ch.title)}</div>${ch.subs ? `<div class="ak-key-sub">${ch.subs} subs</div>` : ''}</div>
+          ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" class="w-8 h-8 rounded-full object-cover shrink-0" />` : `<div class="w-8 h-8 rounded-full bg-crimson text-white text-xs font-bold flex items-center justify-center shrink-0">${escapeHtml(String(ch.title || '?')[0])}</div>`}
+          <div class="min-w-0"><div class="ak-key-name truncate">${escapeHtml(ch.title)}</div>${ch.subs ? `<div class="ak-key-sub">${escapeHtml(String(ch.subs))} subs</div>` : ''}</div>
         </div>
         <button data-switch-ch="${escapeHtml(ch.id)}" class="switch-ch-pill ak-btn shrink-0 ${ch.id === state.selectedChannel ? 'ak-btn-dark' : ''}">${ch.id === state.selectedChannel ? akT('चालू', 'Active') : akT('खोलें', 'Open')}</button>
       </div>`).join('')}

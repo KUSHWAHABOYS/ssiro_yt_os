@@ -167,11 +167,10 @@
   const USER_TURN = '[data-message-author-role="user"], [data-turn="user"], article[data-testid*="conversation-turn"]:has([data-message-author-role="user"])';
   const BOT_TURN = '[data-message-author-role="assistant"], [data-turn="assistant"]';
   function getGeneratedImages() {
-    const hasBotTurns = Boolean(document.querySelector(BOT_TURN));
     return Array.from(document.querySelectorAll('main img')).filter(im => {
       if (!im.complete || (im.naturalWidth || 0) < 256 || im.closest('form') || String(im.src || '').includes('avatar')) return false;
       try { if (im.closest(USER_TURN)) return false; } catch (e) { if (im.closest('[data-message-author-role="user"], [data-turn="user"]')) return false; }
-      return !hasBotTurns || Boolean(im.closest(BOT_TURN));
+      return Boolean(im.closest(BOT_TURN));
     });
   }
 

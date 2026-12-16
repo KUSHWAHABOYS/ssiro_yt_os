@@ -205,6 +205,7 @@ def _ensure_h264(dst):
 
 
 def worker_preview(jid, url, ranges_raw, mode):
+    tmp = None
     try:
         ranges = _ranges(ranges_raw)
         if not ranges:
@@ -234,6 +235,8 @@ def worker_preview(jid, url, ranges_raw, mode):
         PREVIEWS[token] = dst
         G["set_job"](jid, status="done", token=token, files=[])
     except Exception as e:
+        if tmp is not None:
+            shutil.rmtree(tmp, ignore_errors=True)
         G["set_job"](jid, status="error", error=str(e)[:300])
 
 
@@ -246,13 +249,19 @@ def serve_preview(handler, token, download=False, name=""):
     rng = handler.headers.get("Range", "")
     start, end = 0, size - 1
     m = re.match(r"bytes=(\d*)-(\d*)", rng)
+    if m and not m.group(1) and not m.group(2):
+        m = None  # "bytes=-" is not a valid range: send the whole file
     if m:
         if m.group(1):
             start = int(m.group(1))
-        if m.group(2):
-            end = min(int(m.group(2)), size - 1)
-        elif not m.group(1):
-            start = 0
+            if m.group(2):
+                end = min(int(m.group(2)), size - 1)
+        else:  # suffix range "bytes=-N": the last N bytes
+            n = int(m.group(2))
+            if n <= 0:
+                start = size  # unsatisfiable -> 416
+            else:
+                start = max(0, size - n)
     if start >= size or start > end:
         handler.send_response(416)
         handler.send_header("Content-Range", f"bytes */{size}")
@@ -438,6 +447,7 @@ VERTICAL_916 = ("split=2[ssa][ssb];[ssa]scale=1080:1920:force_original_aspect_ra
 
 
 def worker_export(jid, p):
+    tmp = None
     try:
         url = p["url"]
         out_root = Path(p.get("out_dir") or default_output_dir())
@@ -499,6 +509,8 @@ def worker_export(jid, p):
         shutil.rmtree(tmp, ignore_errors=True)
         G["set_job"](jid, status="done", files=[m["name"] for m in made], out_dir=str(out_dir), results=made)
     except Exception as e:
+        if tmp is not None:
+            shutil.rmtree(tmp, ignore_errors=True)  # temp downloads can be GBs; never leave them behind on failure
         G["set_job"](jid, status="error", error=str(e)[:400])
 
 

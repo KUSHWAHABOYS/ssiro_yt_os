@@ -89,7 +89,7 @@
   async function runJob(id, j, manual) {
     const st = js(id), now = Date.now();
     running = id; changed();
-    bgDepth++;
+    if (!manual) bgDepth++; // a job the owner started himself (Run now) is not background work: no background AI limit
     let msg = '', ok = true;
     try {
       const r = await Promise.race([
@@ -99,7 +99,7 @@
       msg = typeof r === 'string' ? r : (r && r.msg) || '';
       if (r && r.ok === false) ok = false;
     } catch (e) { ok = false; msg = String(e && e.message || e).slice(0, 140); }
-    finally { bgDepth = Math.max(0, bgDepth - 1); }
+    finally { if (!manual) bgDepth = Math.max(0, bgDepth - 1); }
     st.last = Date.now(); st.runs = (st.runs || 0) + 1; st.ok = ok; st.msg = msg || (ok ? (L() === 'en' ? 'Done' : 'पूरा') : '');
     if (ok) { st.fails = 0; st.next = st.last + j.everyMin * 60000 + Math.round(Math.random() * 45000); }
     else { st.fails = Math.min(6, (st.fails || 0) + 1); st.next = st.last + Math.min(180, j.everyMin * Math.pow(2, st.fails)) * 60000; }
@@ -148,6 +148,7 @@
   }
   async function runNow(id) {
     const j = jobs.get(id); if (!j || j.external) return false;
+    if (!leader) { try { showToast(L() === 'en' ? 'Jobs run in your other open window' : 'काम दूसरी खुली विंडो में चल रहे हैं', 'info'); } catch (e) {} return false; } // never run beside the leader window
     if (running) { try { showToast(L() === 'en' ? 'Another job is running, wait a moment' : 'दूसरा काम चल रहा है, थोड़ा रुकें', 'info'); } catch (e) {} return false; }
     let why = ''; try { const w = j.when ? j.when() : true; if (w !== true && w) why = String(w); } catch (e) {}
     if (why) { try { showToast(why, 'info'); } catch (e) {} return false; }

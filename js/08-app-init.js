@@ -224,9 +224,6 @@ function bindViewEvents() {
   const dashThumbInspect = document.getElementById('dashThumbInspectBtn');
   if (dashThumbInspect) dashThumbInspect.addEventListener('click', () => openVideoStatusModal(v));
 
-  const dashThumb = document.getElementById('dashOpenThumbLab');
-  if (dashThumb) dashThumb.addEventListener('click', () => { state.activeTab = 'thumbnail'; renderAll(); });
-
   document.getElementById('dashAutoFixKpiCard')?.addEventListener('click', openAutoFixQueueModal);
   document.querySelectorAll('.dash-pick-vid-card').forEach(card => {
     card.addEventListener('click', () => {
@@ -272,16 +269,6 @@ function bindViewEvents() {
       state.dashFixFilter = btn.getAttribute('data-fix-filter') || 'all';
       renderAll();
     });
-  });
-  document.getElementById('dashFixPrev')?.addEventListener('click', () => {
-    const qLen = Math.max(1, getAutoFixQueueVideos(state.videos).length);
-    state.dashFixTickerIdx = ((state.dashFixTickerIdx || 0) - 1 + qLen) % qLen;
-    renderAll();
-  });
-  document.getElementById('dashFixNext')?.addEventListener('click', () => {
-    const qLen = Math.max(1, getAutoFixQueueVideos(state.videos).length);
-    state.dashFixTickerIdx = ((state.dashFixTickerIdx || 0) + 1) % qLen;
-    renderAll();
   });
 
   if (window.__dashTickerInterval) { clearInterval(window.__dashTickerInterval); window.__dashTickerInterval = null; }
@@ -912,6 +899,10 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
         if (state.activeTab === 'clipper') renderAll();
       } catch (err) { break; }
     }
+    // 2-minute limit hit or PC unreachable: don't leave the job showing "running" forever
+    state.pcEngine.jobStatus = 'timeout';
+    showToast('PC job still running — refresh files later', 'info');
+    renderAll();
   };
   const pcConnBtn = document.getElementById('pcEngineConnectBtn');
   if (pcConnBtn) pcConnBtn.addEventListener('click', () => withButtonLoading(pcConnBtn, 'Checking...', async () => {
@@ -1050,11 +1041,10 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   });
 
   document.querySelectorAll('.sb-clip-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => withButtonLoading(btn, 'Building...', async () => {
       const cid = btn.getAttribute('data-sb-clip');
-      const clip = v.clips.find(x => x.id === cid);
+      const clip = (v.clips || []).find(x => x.id === cid);
       if (!clip) return;
-      const oldLbl = btn.textContent; btn.textContent = 'Building...';
       const cs = tsToSec(clip.start), ce = tsToSec(clip.end);
       const part = String(v.transcript || '').split('\n').filter(l => { const m = l.match(/(\d{1,2}:\d{2}(?::\d{2})?)/); if (!m) return false; const t = tsToSec(m[1]); return t >= cs - 5 && t <= ce + 5; }).join('\n');
       const res = await runMasterAI({
@@ -1063,11 +1053,11 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
         userPrompt: `Clip: ${clip.label} (${clip.start}-${clip.end})\nTranscript of this clip:\n${(part || String(v.transcript || '')).slice(0, 6000)}`,
         demoFallbackFn: () => ''
       });
-      if (!aiOk(res)) { btn.textContent = oldLbl; showToast('AI unavailable', 'error'); return; }
+      if (!aiOk(res)) { showToast('AI unavailable', 'error'); return; }
       state.clipperLab.storyboards[cid] = `[AI Storyboard via ${res.providerUsed}]\n${res.text}`;
       showToast('Second-by-second storyboard ready!');
       renderAll();
-    });
+    }));
   });
   const clipNote = document.getElementById('clipCustomNoteIn');
   if (clipNote) clipNote.addEventListener('input', e => { state.clipperLab.customEditNote = e.target.value; });
@@ -1210,6 +1200,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   });
   const wipeBtn = document.getElementById('wipeAllDataBtn');
   if (wipeBtn) wipeBtn.addEventListener('click', () => {
+    if (!confirm('सारा डेटा और keys मिटाएँ? यह वापस नहीं होगा।')) return;
     try {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(CORE_STORAGE_KEY);
@@ -2092,6 +2083,11 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if (i < 0) break;
       tl.selectedWikiUrls.splice(i, 1);
     }
+    // what each of his photos is (himself / the one he talks about / proof); a target's name is checked on YouTube
+    try {
+      if (await classifyThumbPhotoRoles(tl)) saveState();
+      for (const u of thumbTargetUrls(tl)) await lookupThumbTarget(tl, u).catch(() => null);
+    } catch (e) {}
     // research: Wikipedia confirms who/when before the ideas are written
     await wikiFacts;
     // 5. hooks + 6 concepts using all of the above
@@ -2329,13 +2325,46 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     btn.addEventListener('click', () => {
       const y = window.scrollY;
       const idx = Number(btn.getAttribute('data-wiki-remove-url'));
-      if (Array.isArray(state.thumbLab.selectedWikiUrls)) state.thumbLab.selectedWikiUrls.splice(idx, 1);
+      const tl = state.thumbLab;
+      const gone = Array.isArray(tl.selectedWikiUrls) ? tl.selectedWikiUrls.splice(idx, 1)[0] : null;
+      if (gone && !(tl.selectedWikiUrls || []).includes(gone)) { if (tl.photoRoles) delete tl.photoRoles[gone]; if (tl.oppInfo) delete tl.oppInfo[gone]; }
       saveState();
       rebuildThumbVariantsIfReady();
       renderAll();
       window.scrollTo(0, y);
     });
   });
+
+  // Photo roles: tap cycles Topic -> Me -> Target; his pick always wins over the auto guess
+  document.querySelectorAll('.photo-role-btn').forEach(btn => btn.addEventListener('click', () => {
+    const tl = state.thumbLab;
+    const u = (tl.selectedWikiUrls || [])[Number(btn.getAttribute('data-photo-role'))];
+    if (!u) return;
+    const next = THUMB_ROLES[(THUMB_ROLES.indexOf(thumbPhotoRole(tl, u)) + 1) % THUMB_ROLES.length];
+    tl.photoRoles = { ...(tl.photoRoles || {}), [u]: next };
+    if (next === 'target' && !tl.oppInfo?.[u]) tl.oppInfo = { ...(tl.oppInfo || {}), [u]: { kind: 'other', name: '' } };
+    const y = window.scrollY;
+    saveState(); rebuildThumbVariantsIfReady(); renderAll(); window.scrollTo(0, y);
+  }));
+  document.querySelectorAll('.target-name-in').forEach(inp => inp.addEventListener('change', () => {
+    const tl = state.thumbLab;
+    const u = (tl.selectedWikiUrls || [])[Number(inp.getAttribute('data-target-name'))];
+    if (!u) return;
+    tl.oppInfo = { ...(tl.oppInfo || {}), [u]: { ...(tl.oppInfo?.[u] || {}), name: inp.value.trim().slice(0, 60), channel: '', channelId: '', subs: '', checked: '' } };
+    saveState(); rebuildThumbVariantsIfReady(); renderAll();
+  }));
+  document.querySelectorAll('.target-find-btn').forEach(btn => btn.addEventListener('click', () => withButtonLoading(btn, '…', async () => {
+    const tl = state.thumbLab;
+    const u = (tl.selectedWikiUrls || [])[Number(btn.getAttribute('data-target-find'))];
+    const inp = document.querySelector(`.target-name-in[data-target-name="${btn.getAttribute('data-target-find')}"]`);
+    if (!u) return;
+    if (inp && inp.value.trim()) tl.oppInfo = { ...(tl.oppInfo || {}), [u]: { ...(tl.oppInfo?.[u] || {}), name: inp.value.trim().slice(0, 60) } };
+    if (!tl.oppInfo?.[u]?.name) { showToast('पहले टारगेट का नाम लिखें', 'info'); return; }
+    if (!hasYtAccess()) { showToast('YouTube से जुड़ें, फिर ढूँढें', 'error'); return; }
+    const o = await lookupThumbTarget(tl, u, true);
+    showToast(o?.channel ? `YouTube: ${o.channel}${o.subs ? ` · ${o.subs}` : ''}` : 'YouTube पर यह चैनल नहीं मिला', o?.channel ? 'success' : 'info');
+    saveState(); rebuildThumbVariantsIfReady(); renderAll();
+  })));
 
   // Shared helper to collect real DataURL images (Host + Font Blueprint + Opponent + converted Wiki/PDF URLs)
   const buildStrictPrompt = (vr) => {
@@ -2972,7 +3001,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   const smBanCb = document.getElementById('smAutoBanCb');
   if (smBanCb) smBanCb.addEventListener('change', e => { state.ssiroSmart.autoBanOnRepeat = e.target.checked; });
   const smVoiceCb = document.getElementById('smVoiceListenCb');
-  if (smVoiceCb) smVoiceCb.addEventListener('change', e => { state.ssiroSmart.voiceListen = e.target.checked; });
+  if (smVoiceCb) smVoiceCb.addEventListener('change', e => { state.ssiroSmart.voiceListen = e.target.checked; saveState(); });
 
   const smConnBtn = document.getElementById('smConnectBotBtn');
   if (smConnBtn) smConnBtn.addEventListener('click', () => {
@@ -3043,6 +3072,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         const vr = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails,snippet&id=${encodeURIComponent(vidMatch[1])}`, {
           headers: { 'Authorization': `Bearer ${tok}` }
         });
+        if (!vr.ok) throw new Error(`YouTube ${vr.status}${vr.status === 401 ? ' — login expired, reconnect' : ''}`);
         const vd = await vr.json();
         const item = vd.items?.[0];
         if (item?.liveStreamingDetails?.activeLiveChatId) {
@@ -3052,6 +3082,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         const res = await fetch('https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&mine=true', {
           headers: { 'Authorization': `Bearer ${tok}` }
         });
+        if (!res.ok) throw new Error(`YouTube ${res.status}${res.status === 401 ? ' — login expired, reconnect' : ''}`);
         const d = await res.json();
         b = d.items?.[0];
       }
@@ -3093,7 +3124,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
 
   // Repurpose / Shorts & Social events (Daily Freshness + Tone + Posted Checklist + Per-Card Regen)
   if (state.activeTab === 'repurpose' && v) {
-    const todayK = new Date().toISOString().slice(0, 10);
+    const todayK = ssiroLocalYmd();
     const repCur = state.repurposeResult;
     const autoKey = `${todayK}|${v.id}|${state.repurposeMode || 'video_promo'}|${state.repurposeTone || 'heartfelt'}`;
     if ((!repCur || repCur.dateKey !== todayK || repCur.videoId !== v.id) && !state.repurposeLoading && window.__autoRepDoneKey !== autoKey && getActiveProviders().length > 0) {
@@ -3109,7 +3140,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     return state.repurposeResult;
   };
   const setRepPosted = (cardKey, val = true) => {
-    const todayK = new Date().toISOString().slice(0, 10);
+    const todayK = ssiroLocalYmd();
     if (!state.repurposePosted) state.repurposePosted = {};
     if (!state.repurposePosted[todayK]) state.repurposePosted[todayK] = {};
     state.repurposePosted[todayK][cardKey] = val;
@@ -3159,7 +3190,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const k = btn.getAttribute('data-rep-posted');
-      const todayK = new Date().toISOString().slice(0, 10);
+      const todayK = ssiroLocalYmd();
       const cur = !!(state.repurposePosted?.[todayK]?.[k]);
       setRepPosted(k, !cur);
       renderAll();
@@ -3390,8 +3421,10 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if (val !== p.apiKey) { p.apiKey = val; p.status = 'ready'; p.err = null; p.testedAt = 0; }
       p.enabled = true;
       saveState();
+      if (btn.disabled) return;
       btn.textContent = aikEn() ? 'Testing…' : 'जाँच रहा है…'; btn.disabled = true;
-      const code = await testOneProvider(p);
+      let code = 'other';
+      try { code = await testOneProvider(p); } catch (e) { console.warn('testOneProvider', e); } // a throw must not leave the button disabled; renderAll() below restores it
       saveState();
       const t = PROV_STATE_TEXT[code] || PROV_STATE_TEXT.other;
       if (code === 'ok') showToast(aikEn() ? `${p.name}: working (${p.model})` : `${p.name}: चालू है (${p.model})`);
@@ -3627,11 +3660,6 @@ document.getElementById('sidebarConfigAiBtn').addEventListener('click', () => { 
 document.getElementById('quickBridgeGemini').addEventListener('click', () => launchPaidBridge('gemini'));
 document.getElementById('quickBridgeChatGPT').addEventListener('click', () => launchPaidBridge('chatgpt'));
 
-document.getElementById('simulateOvernightBtn').addEventListener('click', () => {
-  addLog('24/7 Pilot', 'Demo: 2 SEO upgrades queued, 3 Shorts timestamps ready.', 'emerald');
-  showToast('Simulated 24/7 overnight agent run!');
-});
-
 document.querySelectorAll('.mobile-tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     state.activeTab = btn.getAttribute('data-mobile-tab');
@@ -3666,7 +3694,7 @@ function getLiveScreenStateSummary() {
     `YouTube OAuth: ${state.oauth.connected ? `Connected (${state.oauth.channelTitle || 'Channel'})` : 'Not Connected'} | Synced Videos: ${state.videos.length}`,
     v ? `Selected Video: "${v.title}" (CTR ${v.ctr}%, Health ${v.healthScore})` : 'Selected Video: None',
     state.activeTab === 'thumbnail' ? `Thumbnail Lab State: Mode=${state.thumbLab.inputMode}, Title="${state.thumbLab.manualTitle}", Variants=${state.thumbLab.variants.length}, WikiPhotos=${state.thumbLab.selectedWikiUrls.length}` : '',
-    state.activeTab === 'clipper' ? `Clipper State: URL="${state.clipperLab.sourceUrl}", LoadedVideo=${state.clipperLab.localVideoName || 'None'}, Clips=${v ? v.clips.length : 0}` : ''
+    state.activeTab === 'clipper' ? `Clipper State: URL="${state.clipperLab.sourceUrl}", LoadedVideo=${state.clipperLab.localVideoName || 'None'}, Clips=${(v?.clips || []).length}` : ''
   ].filter(Boolean).join(' | ');
 }
 

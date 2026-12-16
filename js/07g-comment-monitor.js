@@ -65,8 +65,9 @@ function cmxChannels() {
 const cmxHasLogin = (chId) => (typeof uapHasLogin === 'function') ? uapHasLogin(chId) : (chId === cmxActiveCh() && Boolean(state.oauth.accessToken));
 const cmxChTitle = (chId) => ((state.savedChannels || []).find(c => c.id === chId)?.title) || (chId === cmxActiveCh() ? state.oauth.channelTitle : '') || 'Channel';
 
-async function cmxApi(chId, method, path, params = null, body = null, cost = 1) {
-  if (typeof uapApi === 'function') return uapApi(chId, method, path, { params, body, cost, auto: true });
+async function cmxApi(chId, method, path, params = null, body = null, cost = 1, opts = {}) {
+  // the owner's own taps (reply, undo, check now) go on the manual quota lane, not the background one
+  if (typeof uapApi === 'function') return uapApi(chId, method, path, { params, body, cost, auto: !opts.manual });
   if (chId !== cmxActiveCh() || !state.oauth.accessToken) throw new Error('इस चैनल पर लॉगिन नहीं है');
   const r = await fetchWithTimeout(`https://www.googleapis.com/youtube/v3/${path}${params ? '?' + new URLSearchParams(params) : ''}`,
     { method, headers: { Authorization: `Bearer ${state.oauth.accessToken}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }, 25000);
@@ -169,7 +170,7 @@ async function cmxFillTitles(s, chId) {
 const cmxVidTitle = (s, id) => (s?.videos?.[id]?.title) || (state.videos || []).find(v => v.id === id)?.title || '';
 
 // ---------- one poll of one channel ----------
-async function cmxPoll(chId) {
+async function cmxPoll(chId, { manual = false } = {}) {
   if (!chId || !cmxHasLogin(chId)) return 0;
   if (CMX.polling[chId]) return CMX.polling[chId];
   CMX.polling[chId] = (async () => {
@@ -182,7 +183,7 @@ async function cmxPoll(chId) {
       do {
         const params = { part: 'snippet,replies', allThreadsRelatedToChannelId: chId, maxResults: 50, order: 'time', textFormat: 'plainText' };
         if (pageToken) params.pageToken = pageToken;
-        const d = await cmxApi(chId, 'GET', 'commentThreads', params);
+        const d = await cmxApi(chId, 'GET', 'commentThreads', params, null, 1, { manual });
         pages++;
         let added = 0;
         const items = (d.items || []).filter(it => it?.snippet?.topLevelComment);
@@ -322,10 +323,10 @@ async function cmxAutoCycle({ manual = false } = {}) {
     for (let ci = 0; ci < chans.length; ci++) {
       const chId = chans[ci], span = 100 / chans.length, base = ci * span;
       job?.step(`${cmxChTitle(chId)}: नए कमेंट ला रहा है`, base, base + span * 0.25);
-      await cmxPoll(chId);
+      await cmxPoll(chId, { manual });
       const s = await cmxLoad(chId);
       const todo = Object.values(s.threads)
-        .filter(t => !t.replied && t.needsReply !== false && !t.draftReply && t.triage !== 'closed' && t.category !== 'spam' && t.canReply !== false)
+        .filter(t => !t.replied && t.needsReply !== false && !t.draftReply && !t.asksBot && t.triage !== 'closed' && t.category !== 'spam' && t.canReply !== false)
         .sort((a, c) => String(c.lastAt).localeCompare(String(a.lastAt))).slice(0, 16);
       todo.forEach(t => { t.videoTitle = cmxVidTitle(s, t.videoId) || 'Channel video'; });
       if (todo.length) {
@@ -362,9 +363,10 @@ async function cmxAutoCycle({ manual = false } = {}) {
 // ---------- undo an auto (or manual) reply: deletes it on YouTube ----------
 async function cmxUndo(chId, threadId) {
   const s = await cmxLoad(chId), t = s.threads[threadId];
-  const replyId = t?.autoReplied?.replyId || [...(t?.thread || [])].reverse().find(m => m.who === 'me' && m.id)?.id;
+  // without a saved id, only the own reply with the same text as the auto reply (never a manual one)
+  const replyId = t?.autoReplied?.replyId || [...(t?.thread || [])].reverse().find(m => m.who === 'me' && m.id && t.autoReplied?.text && String(m.text || '').trim() === String(t.autoReplied.text).trim())?.id;
   if (!t || !replyId) { showToast('इस जवाब की ID नहीं मिली: YouTube Studio में हटाएँ', 'error'); return; }
-  await cmxApi(chId, 'DELETE', 'comments', { id: replyId }, null, 50);
+  await cmxApi(chId, 'DELETE', 'comments', { id: replyId }, null, 50, { manual: true });
   const text = t.autoReplied?.text || t.lastCreatorReply || '';
   t.thread = (t.thread || []).filter(m => m.id !== replyId);
   t.totalReplyCount = Math.max(0, Number(t.totalReplyCount || 0) - 1);
@@ -599,7 +601,7 @@ function bindCommentsViewEvents() {
     const el = e.target.closest('[data-cmx-act],[data-cmx-tab],[data-cmx-ch],[data-cmx-video],[data-cmx-post],[data-cmx-draft],[data-cmx-undo],[data-cmx-idea]');
     if (!el || !root.contains(el)) return;
     const act = el.getAttribute('data-cmx-act');
-    if (act === 'poll') return withButtonLoading(el, 'जाँच रहा है…', async () => { const n = await cmxPoll(cmxActiveCh()); showToast(n ? `${n} नए कमेंट` : 'कोई नया कमेंट नहीं'); });
+    if (act === 'poll') return withButtonLoading(el, 'जाँच रहा है…', async () => { const n = await cmxPoll(cmxActiveCh(), { manual: true }); showToast(n ? `${n} नए कमेंट` : 'कोई नया कमेंट नहीं'); });
     if (act === 'connect') { try { openChannelConnectModal(); } catch (x) {} return; }
     if (act === 'more') { CMX.ui.show += 30; cmxRefresh(true); return; }
     if (act === 'shownew') { CMX.ui.tab = 'pending'; CMX.ui.video = ''; CMX.ui.q = ''; document.activeElement?.blur?.(); cmxRefresh(true); window.scrollTo({ top: document.getElementById('cmxBody')?.offsetTop - 80 || 0, behavior: 'smooth' }); return; }

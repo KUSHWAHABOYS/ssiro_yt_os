@@ -275,10 +275,24 @@ def load_cfg():
     else:
         CONFIG_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
+    global _SYNC_ROOT_FALLBACK
     root = Path(cfg["sync_root"])
-    for sub in ("01_Inbox_Clips", "02_Proofs_PDF", "03_Ready_From_AI", "app_live"):
-        (root / sub).mkdir(parents=True, exist_ok=True)
+    try:
+        for sub in ("01_Inbox_Clips", "02_Proofs_PDF", "03_Ready_From_AI", "app_live"):
+            (root / sub).mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        # e.g. the Google Drive letter is not mounted yet at Windows start-up: keep running on a local folder for this session
+        _SYNC_ROOT_FALLBACK = ENGINE_DIR / "sync_local"
+        try:
+            sys.stderr.write(f"[SSIRO] sync_root {root} not available ({e}); using {_SYNC_ROOT_FALLBACK} for this session\n")
+        except Exception:
+            pass
+        for sub in ("01_Inbox_Clips", "02_Proofs_PDF", "03_Ready_From_AI", "app_live"):
+            (_SYNC_ROOT_FALLBACK / sub).mkdir(parents=True, exist_ok=True)
     return cfg
+
+
+_SYNC_ROOT_FALLBACK = None
 
 
 def save_cfg():
@@ -286,7 +300,7 @@ def save_cfg():
 
 
 CFG = load_cfg()
-SYNC_ROOT = Path(CFG["sync_root"]).resolve()
+SYNC_ROOT = Path(_SYNC_ROOT_FALLBACK or CFG["sync_root"]).resolve()
 INBOX_DIR = SYNC_ROOT / "01_Inbox_Clips"
 PROOFS_DIR = SYNC_ROOT / "02_Proofs_PDF"
 READY_DIR = SYNC_ROOT / "03_Ready_From_AI"
@@ -309,7 +323,11 @@ def load_skills():
                 return d["skills"]
         except Exception:
             pass
-    SKILLS_FILE.write_text(json.dumps({"version": "4.5", "skills": DEFAULT_SKILLS}, indent=2, ensure_ascii=False), encoding="utf-8")
+        return DEFAULT_SKILLS  # unreadable file: never overwrite the user's registry with defaults
+    try:
+        SKILLS_FILE.write_text(json.dumps({"version": "4.5", "skills": DEFAULT_SKILLS}, indent=2, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
     return DEFAULT_SKILLS
 
 
@@ -723,6 +741,8 @@ def worker_extract(jid, url, raw_ts, skill, fmt, trim_gaps, enhance_voice, bleep
             if srts:
                 sub_tmp = srts[0]
         created = []
+        if trim_gaps and fmt == "mp4":
+            log_job(jid, "Trim gaps works on MP3 (audio-only) clips only; MP4 clips keep their full timing so lips stay in sync.")
         for idx, c in enumerate(clips, 1):
             log_job(jid, f"[{idx}/{len(clips)}] Extracting {c['start']}-{c['end']} ({c['label']})...")
             tmp_tpl = str(INBOX_DIR / f"__tmp_{jid}_{idx}.%(ext)s")
@@ -747,7 +767,8 @@ def worker_extract(jid, url, raw_ts, skill, fmt, trim_gaps, enhance_voice, bleep
                 dst = INBOX_DIR / f"{c['label']}_{k}.{ext}"
                 k += 1
 
-            af = audio_filter(trim_gaps, enhance_voice, c["bleeps"] if bleep_bad else [], ts_to_sec(c["start"]))
+            # Trim gaps removes silence from the audio only, so it is applied to audio-only output (an mp4 would lose lip sync)
+            af = audio_filter(trim_gaps and fmt == "mp3", enhance_voice, c["bleeps"] if bleep_bad else [], ts_to_sec(c["start"]))
             if fmt == "mp3":
                 fcmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)] + (["-af", af] if af else []) + ["-b:a", "192k", str(dst)]
                 frc, fout = run_cmd(fcmd)
@@ -764,7 +785,7 @@ def worker_extract(jid, url, raw_ts, skill, fmt, trim_gaps, enhance_voice, bleep
                     except Exception:
                         clip_sub = sub_tmp
                 vf = build_video_filter(watermark=watermark, fade_edges=fade_edges, sub_path=clip_sub)
-                need_v_reencode = src.suffix.lower() != ".mp4" or trim_gaps or bool(vf)
+                need_v_reencode = src.suffix.lower() != ".mp4" or bool(vf)
                 v_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"] if need_v_reencode else ["-c:v", "copy"]
                 if af or need_v_reencode:
                     fcmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src)] + (["-vf", vf] if vf else []) + v_args + (["-af", af] if af else []) + ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dst)]
@@ -978,7 +999,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if rec and rec["locked_until"] > now:
                 return False, True
         supplied = self.headers.get("X-SSIRO-PIN", "")
-        ok = bool(supplied) and secrets.compare_digest(str(supplied), str(CFG["pin"]))
+        ok = bool(supplied) and secrets.compare_digest(str(supplied).encode("utf-8"), str(CFG["pin"]).encode("utf-8"))
         with PIN_LOCK:
             if ok:
                 PIN_ATTEMPTS.pop(client_ip, None)
@@ -1037,6 +1058,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path in ("/", "/index.html", "/manifest.json", "/sw.js", "/icon-192.png", "/icon-512.png") or parsed.path.startswith(("/icons/", "/vendor/", "/styles/", "/js/", "/fonts/")):
             rel = "index.html" if parsed.path == "/" else parsed.path.lstrip("/")
+            _segs = rel.split("/")
+            _low = rel.lower()
+            if (".." in _segs or "\\" in rel or ":" in rel or "%" in rel or "\x00" in rel
+                    or _low.startswith(("pc-engine/", "sync_local/")) or "/sync_local/" in _low
+                    or any(sg.startswith("studio_config") or ".env" in sg for sg in _low.split("/"))):
+                self.send_error(404)
+                return
             app_live_dir = (SYNC_ROOT / "app_live").resolve()
             f = None
             if rel == "index.html" and app_live_dir.exists():
@@ -1050,7 +1078,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     f = live
             if f is None:
                 root_cand = (ROOT_DIR / rel).resolve()
-                if root_cand.exists() and root_cand.is_file() and root_cand.is_relative_to(ROOT_DIR.resolve()):
+                if root_cand.exists() and root_cand.is_file() and root_cand.is_relative_to(ROOT_DIR.resolve()) and not root_cand.is_relative_to(ENGINE_DIR.resolve()):
                     f = root_cand
                 elif DOCS_DIR.exists():
                     docs_cand = (DOCS_DIR / rel).resolve()
@@ -1201,7 +1229,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 np = str(json.loads(self.rfile.read(n).decode("utf-8")).get("pin", "")).strip() if n else ""
             except Exception:
                 np = ""
-            if CFG.get("paired") is True or not is_allowed_origin(self.headers.get("Origin", "")) or not re.fullmatch(r"\d{6}", np):
+            try:
+                _cip = ipaddress.ip_address(self.client_address[0])
+                _cip = getattr(_cip, "ipv4_mapped", None) or _cip
+                _loop = _cip.is_loopback
+            except Exception:
+                _loop = False
+            if not _loop or CFG.get("paired") is True or not is_allowed_origin(self.headers.get("Origin", "")) or not re.fullmatch(r"\d{6}", np):
                 self._json({"error": "Pairing not allowed"}, 403)
                 return
             CFG["pin"] = np
@@ -1329,8 +1363,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = self._read_json() or {}
             yt_url = str(body.get("url", "")).strip()
             groq_key = str(body.get("groq_key", "")).strip()
-            start_sec = max(0, int(body.get("start_sec") or 0))
-            end_sec = max(0, int(body.get("end_sec") or 0))
+            try:
+                start_sec = max(0, int(float(body.get("start_sec") or 0)))
+                end_sec = max(0, int(float(body.get("end_sec") or 0)))
+            except (TypeError, ValueError, OverflowError):
+                self._json({"error": "Invalid start_sec / end_sec"}, 400)
+                return
             if not is_valid_youtube_url(yt_url):
                 self._json({"error": "Invalid YouTube URL"}, 400)
                 return
@@ -1487,6 +1525,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         break
                     f.write(ch)
                     rem -= len(ch)
+            if rem > 0:  # connection dropped mid-upload: never keep a cut-off file
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+                self._json({"error": "Upload incomplete"}, 400)
+                return
             do_c = qs.get("compress", ["1"])[0] == "1"
             do_p = qs.get("polish", ["1"])[0] == "1"
             target_ext = ".mp3" if is_a else (".mp4" if is_v else ext)
@@ -1671,7 +1716,25 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 import clipstudio  # noqa: E402
 clipstudio.init(globals())
 
+def _prune_aud_cache(max_age_s=2 * 86400):
+    """Delete cached YouTube audio older than 2 days (it is only a transcription cache and can grow large)."""
+    try:
+        d = Path(tempfile.gettempdir()) / "ssiro_aud_cache"
+        if not d.is_dir():
+            return
+        cutoff = time.time() - max_age_s
+        for p in d.iterdir():
+            try:
+                if p.is_file() and p.stat().st_mtime < cutoff:
+                    p.unlink()
+            except OSError:
+                pass
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
+    _prune_aud_cache()
     lan = CFG.get("lan_mode") is True
     bind_host = "0.0.0.0" if lan else "127.0.0.1"
     print(f"SSIRO Studio OS v4.5 PC Engine running at http://127.0.0.1:{PORT}" + (f" (LAN: http://{get_lan_ip()}:{PORT})" if lan else " (localhost only; set \"lan_mode\": true in studio_config.json for Wi-Fi access)"))

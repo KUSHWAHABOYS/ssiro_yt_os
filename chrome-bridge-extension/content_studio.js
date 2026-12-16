@@ -1,5 +1,5 @@
 ﻿document.documentElement.dataset.ssiroBridge = '1';
-document.documentElement.dataset.ssiroBridgeVersion = '3.8';
+document.documentElement.dataset.ssiroBridgeVersion = '3.9';
 (function () {
   function isExtensionAlive() {
     try {
@@ -14,23 +14,27 @@ document.documentElement.dataset.ssiroBridgeVersion = '3.8';
     try {
       chrome.storage.local.get(['ssiro_returned_thumbs'], (res) => {
         if (!isExtensionAlive() || chrome.runtime.lastError) return;
-        const thumbs = (Array.isArray(res?.ssiro_returned_thumbs) ? res.ssiro_returned_thumbs : []).slice(-6);
-        if (!thumbs.length) return;
-        window.postMessage({ type: 'SSIRO_RETURN_THUMBNAILS', images: thumbs, ts: Date.now() }, '*');
+        const all = Array.isArray(res?.ssiro_returned_thumbs) ? res.ssiro_returned_thumbs : [];
+        if (!all.length) return;
+        // only images made in the last 15 minutes; older ones are dropped so they never fill later thumbnail slots
+        const now = Date.now();
+        const thumbs = all.filter(t => t && Number(t.ts) > 0 && now - Number(t.ts) <= 15 * 60 * 1000 && now - Number(t.ts) >= -60 * 1000).slice(-6);
         chrome.storage.local.remove(['ssiro_returned_thumbs']);
+        if (!thumbs.length) return;
+        window.postMessage({ type: 'SSIRO_RETURN_THUMBNAILS', images: thumbs, ts: now }, '*');
       });
     } catch (e) {}
   }
 
   // The app asks "are you there?" before sending; only a live extension answers (an old tab after an extension reload stays silent)
-  const ack = (ok, kind) => { try { window.postMessage({ type: 'SSIRO_BRIDGE_ACK', ok, kind, version: '3.8', ts: Date.now() }, '*'); } catch (e) {} };
+  const ack = (ok, kind) => { try { window.postMessage({ type: 'SSIRO_BRIDGE_ACK', ok, kind, version: '3.9', ts: Date.now() }, '*'); } catch (e) {} };
   window.addEventListener('message', (event) => {
     if (event.source !== window || !event.data || !isExtensionAlive()) return;
-    if (event.data.type === 'SSIRO_BRIDGE_PING') { try { window.postMessage({ type: 'SSIRO_BRIDGE_PONG', version: '3.8', nonce: event.data.nonce || '' }, '*'); } catch (e) {} return; }
+    if (event.data.type === 'SSIRO_BRIDGE_PING') { try { window.postMessage({ type: 'SSIRO_BRIDGE_PONG', version: '3.9', nonce: event.data.nonce || '' }, '*'); } catch (e) {} return; }
     try {
       if (event.data.type === 'SSIRO_DISPATCH_AI' && typeof event.data.prompt === 'string') {
         const tgt = event.data.target === 'gemini' ? 'gemini' : 'chatgpt';
-        const imgs = Array.isArray(event.data.images) ? event.data.images.filter(Boolean).slice(0, 6) : [];
+        const imgs = Array.isArray(event.data.images) ? event.data.images.filter(Boolean).slice(0, 10) : [];
         if (tgt === 'gemini') {
           chrome.storage.local.remove(['ssiro_gemini_queue'], () => {
             chrome.storage.local.set({ ssiro_gemini_prompt: event.data.prompt, ssiro_gemini_images: imgs, ssiro_gemini_ts: Date.now() });
@@ -42,7 +46,7 @@ document.documentElement.dataset.ssiroBridgeVersion = '3.8';
         }
       }
       if (event.data.type === 'SSIRO_CHATGPT_SEND' && typeof event.data.prompt === 'string') {
-        const imgs = Array.isArray(event.data.images) ? event.data.images.filter(Boolean).slice(0, 6) : [];
+        const imgs = Array.isArray(event.data.images) ? event.data.images.filter(Boolean).slice(0, 10) : [];
         chrome.storage.local.remove(['ssiro_chatgpt_queue'], () => {
           chrome.storage.local.set({
             ssiro_pending_prompt: event.data.prompt,
@@ -63,7 +67,7 @@ document.documentElement.dataset.ssiroBridgeVersion = '3.8';
         });
       }
       if (event.data.type === 'SSIRO_GEMINI_SEND' && typeof event.data.prompt === 'string') {
-        const imgs = Array.isArray(event.data.images) ? event.data.images.filter(Boolean).slice(0, 6) : [];
+        const imgs = Array.isArray(event.data.images) ? event.data.images.filter(Boolean).slice(0, 10) : [];
         chrome.storage.local.remove(['ssiro_gemini_queue'], () => {
           chrome.storage.local.set({
             ssiro_gemini_prompt: event.data.prompt,
@@ -84,7 +88,7 @@ document.documentElement.dataset.ssiroBridgeVersion = '3.8';
         });
       }
       if (event.data.type === 'SSIRO_CHATGPT_BATCH' && Array.isArray(event.data.prompts)) {
-        const imgs = Array.isArray(event.data.images) ? event.data.images.filter(Boolean).slice(0, 6) : [];
+        const imgs = Array.isArray(event.data.images) ? event.data.images.filter(Boolean).slice(0, 10) : [];
         chrome.storage.local.remove(['ssiro_pending_prompt', 'ssiro_pending_images', 'ssiro_pending_ts'], () => {
           chrome.storage.local.set({
             ssiro_chatgpt_queue: { prompts: event.data.prompts.slice(0, 3), images: imgs, index: 0, ts: Date.now() }
@@ -98,7 +102,7 @@ document.documentElement.dataset.ssiroBridgeVersion = '3.8';
         });
       }
       if (event.data.type === 'SSIRO_GEMINI_BATCH' && Array.isArray(event.data.prompts)) {
-        const imgs = Array.isArray(event.data.images) ? event.data.images.filter(Boolean).slice(0, 6) : [];
+        const imgs = Array.isArray(event.data.images) ? event.data.images.filter(Boolean).slice(0, 10) : [];
         chrome.storage.local.remove(['ssiro_gemini_prompt', 'ssiro_gemini_images', 'ssiro_gemini_ts'], () => {
           chrome.storage.local.set({
             ssiro_gemini_queue: { prompts: event.data.prompts.slice(0, 3), images: imgs, index: 0, ts: Date.now() }

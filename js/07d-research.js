@@ -37,8 +37,8 @@ async function rsAutoFill(max = 10, quiet = false) {
   if (rsList().length >= RS_MAX) { if (!quiet) showToast(rsT(`Vault भर गया (${RS_MAX})`, `Vault is full (${RS_MAX})`), 'error'); return; }
   const queue = rsAutoQueue().slice(0, max);
   if (!queue.length) { if (!quiet) showToast(rsT('सारे वीडियो पढ़े जा चुके हैं', 'All videos already read'), 'info'); return; }
-  if (typeof window.csEnsureEngine !== 'function' || !(await window.csEnsureEngine())) { if (!quiet) showToast(rsT('ट्रांसक्रिप्ट पढ़ने के लिए PC Engine चालू करें', 'Start PC Engine to read transcripts'), 'error'); return; }
-  const run = RS.auto = { running: true, i: 0, n: queue.length, added: 0, cur: '', fails: 0 };
+  const prev = RS.auto, run = RS.auto = { running: true, i: 0, n: queue.length, added: 0, cur: '', fails: 0 }; // set before the first await so a double tap can't start a second scan
+  if (typeof window.csEnsureEngine !== 'function' || !(await window.csEnsureEngine())) { if (RS.auto === run) RS.auto = prev; if (!quiet) showToast(rsT('ट्रांसक्रिप्ट पढ़ने के लिए PC Engine चालू करें', 'Start PC Engine to read transcripts'), 'error'); return; }
   rsRender();
   for (const v of queue) {
     if (RS.auto !== run || !run.running) break;
@@ -59,6 +59,7 @@ async function rsAutoFill(max = 10, quiet = false) {
     } catch (e) { run.err = String(e.message || e).slice(0, 120); break; }
     // An unreadable reply skips this video (it stays in the queue for next time); two in a row stop the run.
     if (!Array.isArray(items)) { if (++run.fails >= 2) { run.err = rsT('AI का जवाब पढ़ा नहीं जा सका — थोड़ी देर बाद फिर चलाएँ', 'AI reply could not be read — try again later'); break; } continue; }
+    if (RS.auto !== run || !run.running) break; // stopped/restarted while the AI was reading — don't add stale items
     run.fails = 0;
     const have = new Set(rsList().filter(x => x.videoId === v.id).map(x => x.title));
     for (const it of items.slice(0, 8)) {
@@ -276,7 +277,20 @@ function rsFactText() {
 }
 if (!window.__rsBound) {
   window.__rsBound = true;
-  document.addEventListener('input', (e) => { const f = e.target.getAttribute?.('data-rs-f'); if (!f) return; RS[f] = e.target.value; if (f === 'q') { renderAll(); const el = document.querySelector('[data-rs-f="q"]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } } });
+  let rsQTimer = 0;
+  document.addEventListener('input', (e) => {
+    const f = e.target.getAttribute?.('data-rs-f'); if (!f) return; RS[f] = e.target.value;
+    if (f !== 'q' || e.isComposing) return; // Hindi IME: wait until the word is composed
+    clearTimeout(rsQTimer);
+    rsQTimer = setTimeout(() => {
+      const cur = document.querySelector('[data-rs-f="q"]'), had = cur && document.activeElement === cur, pos = had ? cur.selectionStart : null;
+      if (cur) RS.q = cur.value;
+      renderAll();
+      const el = document.querySelector('[data-rs-f="q"]');
+      if (el && had) { el.focus(); const p = Math.min(pos ?? el.value.length, el.value.length); el.setSelectionRange(p, p); }
+    }, 300);
+  });
+  document.addEventListener('compositionend', (e) => { if (e.target.getAttribute?.('data-rs-f') === 'q') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
   document.addEventListener('click', (e) => {
     const b = e.target.closest?.('[data-rs]'); if (!b) return; const a = b.getAttribute('data-rs'), id = b.getAttribute('data-id');
     if (a === 'tab') { RS.tab = b.getAttribute('data-k'); RS.err = ''; renderAll(); }

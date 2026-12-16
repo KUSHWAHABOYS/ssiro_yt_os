@@ -41,7 +41,8 @@
     async verify(pin) {
       const g = get(); if (!g) return true; const a = att();
       if (Date.now() < a.until) return false;
-      if ((await hashPin(pin, g.salt)) === g.h) { localStorage.removeItem(KA); return true; }
+      const raw = String(pin || ''), t = raw.trim(); // set() stores the trimmed value; raw kept only for older untrimmed hashes
+      if ((await hashPin(t, g.salt)) === g.h || (raw !== t && (await hashPin(raw, g.salt)) === g.h)) { localStorage.removeItem(KA); return true; }
       const n = a.n + 1; localStorage.setItem(KA, JSON.stringify({ n, until: n % 5 === 0 ? Date.now() + Math.min(600, 30 * (n / 5)) * 1000 : 0 })); return false;
     },
     remove() { localStorage.removeItem(K); localStorage.removeItem(KA); },

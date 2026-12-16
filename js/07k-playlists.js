@@ -154,7 +154,7 @@
         if (p.snippet?.channelId && p.snippet.channelId !== chId) continue;
         const items = (p.contentDetails?.itemCount || 0) ? await pageAll(chId, 'playlistItems', { part: 'snippet,contentDetails', playlistId: p.id }, 5000) : [];
         playlists.push({
-          id: p.id, title: p.snippet?.title || '', desc: p.snippet?.description || '', privacy: p.status?.privacyStatus || 'public',
+          id: p.id, title: p.snippet?.title || '', desc: p.snippet?.description || '', privacy: p.status?.privacyStatus || 'public', lang: p.snippet?.defaultLanguage || '',
           items: items.map(it => ({ iid: it.id, vid: it.contentDetails?.videoId || it.snippet?.resourceId?.videoId || '', pos: it.snippet?.position ?? 0, own: it.snippet?.videoOwnerChannelId ? it.snippet.videoOwnerChannelId === chId : null }))
             .filter(x => x.vid).sort((a, b) => a.pos - b.pos)
         });
@@ -392,7 +392,8 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
       rems.forEach(x => ops.push({ op: 'remove', pid: card.pid, iid: x.iid, vid: x.vid }));
       if (plan.cfg.resort) ops.push({ op: 'resort', pid: card.pid });
     } else if (card.act === 'merge' || card.act === 'delete') {
-      ops.push({ op: 'delete', pid: card.pid, title: card.oldT });
+      const tc = card.act === 'merge' && card.into ? plan.cards.find(x => x.key === card.into) : null;
+      ops.push({ op: 'delete', pid: card.pid, title: card.oldT, ...(tc ? { into: tc.key, intoPid: tc.pid || '' } : {}) });
     }
     return ops;
   }
@@ -482,10 +483,18 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
       const pid = pidOf(); if (!pid) { o.st = 'skip'; o.err = 'playlist missing'; return; }
       await yt(chId, 'POST', 'playlistItems', { params: { part: 'snippet' }, body: { snippet: { playlistId: pid, resourceId: { kind: 'youtube#video', videoId: o.vid } } }, cost: UNIT_WRITE, auto });
     } else if (o.op === 'update') {
-      await yt(chId, 'PUT', 'playlists', { params: { part: 'snippet' }, body: { id: o.pid, snippet: { title: o.title.slice(0, 150), description: String(o.desc || '').slice(0, 4900) } }, cost: UNIT_WRITE, auto });
+      const lang = MEM[chId]?.data?.playlists?.find(p => p.id === o.pid)?.lang || ''; // a snippet PUT clears what it leaves out
+      await yt(chId, 'PUT', 'playlists', { params: { part: 'snippet' }, body: { id: o.pid, snippet: { title: o.title.slice(0, 150), description: String(o.desc || '').slice(0, 4900), ...(lang ? { defaultLanguage: lang } : {}) } }, cost: UNIT_WRITE, auto });
     } else if (o.op === 'remove') {
       await yt(chId, 'DELETE', `playlistItems`, { params: { id: o.iid }, cost: UNIT_WRITE, auto, text: true });
     } else if (o.op === 'delete') {
+      // a merge: its videos must have reached the target first
+      const into = o.into || (MEM[chId]?.plan?.cards || []).find(x => x.pid === o.pid && x.act === 'merge')?.into || '';
+      if (into) {
+        const tPid = o.intoPid || (MEM[chId]?.plan?.cards || []).find(x => x.key === into)?.pid || '';
+        const bad = q.ops.some(x => x !== o && (x.op === 'create' || x.op === 'add') && (x.key === into || (tPid && x.pid === tPid)) && (!x.st || x.st === 'fail' || (x.st === 'skip' && x.err === 'playlist missing')));
+        if (bad) { o.st = 'skip'; o.err = 'earlier step failed'; return; }
+      }
       // fresh backup right before delete
       const m = MEM[chId];
       try {
@@ -537,7 +546,8 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
           else { o.st = 'fail'; o.err = String(e.message || e).slice(0, 120); fails++; }
           if (fails >= 5) { q.note = '⚠ लगातार 5 गलतियाँ — काम रोका: ' + o.err; break; }
         }
-        if (did % 5 === 0) { await persist(chId, 'queue'); rerender(); }
+        await persist(chId, 'queue'); // after every op: a reload must never repeat a create/add
+        if (did % 5 === 0) rerender();
         await sleep(350);
       }
     } catch (e) {
@@ -551,7 +561,7 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
         if (q.groups && !q.restore) {
           const map = {};
           Object.entries(q.groups).forEach(([k, v]) => { const pid = String(v).startsWith('@') ? q.map[String(v).slice(1)] : v; if (pid) map[k] = pid; });
-          const seen = {}; Object.keys(m.data?.videos || {}).forEach(id => { seen[id] = 1; });
+          const seen = {}; Object.entries(m.data?.videos || {}).forEach(([id, v]) => { if (v.priv === 'public' && (v.lbc || 'none') === 'none') seen[id] = 1; }); // private / scheduled / upcoming: added when they go public
           m.maint = { ...(m.maint || {}), map, seen, since: Date.now(), log: m.maint?.log || [], lastCheck: 0 };
           await persist(chId, 'maint');
         }
@@ -578,7 +588,9 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
     } catch (e) { toast('YouTube से जाँच नहीं हो पाई: ' + e.message, 'error'); return; }
     const ops = [];
     if (exists) {
-      const items = await pageAll(chId, 'playlistItems', { part: 'contentDetails', playlistId: b.pid }, 5000);
+      let items;
+      try { items = await pageAll(chId, 'playlistItems', { part: 'contentDetails', playlistId: b.pid }, 5000); }
+      catch (e) { toast('YouTube से जाँच नहीं हो पाई: ' + e.message, 'error'); return; }
       const now = new Set(items.map(x => x.contentDetails?.videoId));
       const want = new Set(b.vids);
       if (exists.snippet?.title !== b.title || (exists.snippet?.description || '') !== (b.desc || '')) ops.push({ op: 'update', pid: b.pid, title: b.title, desc: b.desc || '' });
@@ -608,7 +620,13 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
     if (!cl) return '';
     return mt.map[`${kind}|${cl.m}|${kind === 'short' ? '' : cl.s}`] || mt.map[`${kind}|${cl.m}|`] || '';
   }
-  async function maintTick(chId, { force = false, auto = true } = {}) {
+  const MAINT_RUN = {};
+  async function maintTick(chId, opts = {}) {
+    if (MAINT_RUN[chId]) return 'पहले से चल रहा है';
+    MAINT_RUN[chId] = true;
+    try { return await maintTickRun(chId, opts); } finally { MAINT_RUN[chId] = false; }
+  }
+  async function maintTickRun(chId, { force = false, auto = true } = {}) {
     const m = await mem(chId);
     const mt = m.maint, c = cfg();
     if (!c.auto || !mt || !Object.keys(mt.map || {}).length || !m.data) return '';

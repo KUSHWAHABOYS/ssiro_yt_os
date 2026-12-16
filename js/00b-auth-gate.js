@@ -350,25 +350,43 @@
     });
   }
 
+  // Google allowlist check. Returns false (and signs the new account out) when the locked gate refuses it.
+  // Callers run it right after the profile fetch and BEFORE any data sync.
+  function googleAllowed() {
+    if (typeof state === 'undefined') return true;
+    const em = String(state?.oauth?.userEmail || '').toLowerCase();
+    let allow = []; try { allow = JSON.parse(localStorage.getItem('ssiro_auth_allow') || '[]'); } catch (e) {}
+    const locked = document.documentElement.classList.contains('ssiro-auth-locked');
+    const en = localStorage.getItem('ssiro_ui_lang') === 'en';
+    if (!em) { // profile could not be read: never let an unknown account through the locked gate
+      if (allow.length && locked) {
+        const eb = document.getElementById('gateErrBox'); if (eb) eb.textContent = en ? 'Could not read the Google account. Try again.' : 'Google ID पढ़ी नहीं जा सकी। फिर से कोशिश करें।';
+        return false;
+      }
+      return true;
+    }
+    if (allow.includes(em)) return true;
+    if (allow.length && locked) {
+      try { if (state.oauth.accessToken && window.google?.accounts?.oauth2?.revoke) google.accounts.oauth2.revoke(state.oauth.accessToken, () => {}); } catch (e) {}
+      Object.assign(state.oauth, { accessToken: '', refreshToken: '', tokenExpiresAt: 0, connected: false });
+      try { saveState(); } catch (e) {}
+      const eb = document.getElementById('gateErrBox'); if (eb) eb.textContent = en ? 'This Google account is new on this device. Open with your usual account, then add it inside under Channels.' : 'यह Google ID इस डिवाइस पर नई है। पहले अपनी पुरानी ID से खोलें, फिर अंदर “चैनल” में इसे जोड़ें।';
+      return false;
+    }
+    allow.push(em);
+    const max = (typeof MAX_CONNECTED_CHANNELS === 'number' ? MAX_CONNECTED_CHANNELS : 5);
+    if (allow.length > max) allow = [allow[0], ...allow.slice(-(max - 1))]; // the first (main) ID is never evicted
+    localStorage.setItem('ssiro_auth_allow', JSON.stringify(allow));
+    return true;
+  }
+
   window.SSIRO_AUTH = {
     isAuthenticated,
     refreshGate: applyGateVisibility,
+    googleAllowed,
     onAuthenticated(method = 'google', id = '') {
       // Google unlock: from the locked gate only known Gmail IDs may enter; new IDs are learned only while unlocked.
-      if (method === 'google' && typeof state !== 'undefined') {
-        const em = String(state?.oauth?.userEmail || '').toLowerCase();
-        let allow = []; try { allow = JSON.parse(localStorage.getItem('ssiro_auth_allow') || '[]'); } catch (e) {}
-        if (em && !allow.includes(em)) {
-          if (allow.length && document.documentElement.classList.contains('ssiro-auth-locked')) {
-            try { if (state.oauth.accessToken && window.google?.accounts?.oauth2?.revoke) google.accounts.oauth2.revoke(state.oauth.accessToken, () => {}); } catch (e) {}
-            Object.assign(state.oauth, { accessToken: '', refreshToken: '', tokenExpiresAt: 0, connected: false });
-            try { saveState(); } catch (e) {}
-            const eb = document.getElementById('gateErrBox'); if (eb) eb.textContent = (localStorage.getItem('ssiro_ui_lang') === 'en') ? 'This Google account is new on this device. Open with your usual account, then add it inside under Channels.' : 'यह Google ID इस डिवाइस पर नई है। पहले अपनी पुरानी ID से खोलें, फिर अंदर “चैनल” में इसे जोड़ें।';
-            return;
-          }
-          allow.push(em); localStorage.setItem('ssiro_auth_allow', JSON.stringify(allow.slice(-4)));
-        }
-      }
+      if (method === 'google' && typeof state !== 'undefined' && !googleAllowed()) return;
       setSession({ method, id: id || (typeof state !== 'undefined' ? (state?.oauth?.userEmail || state?.oauth?.channelTitle || 'user') : 'user') });
       applyGateVisibility();
       try { if (typeof renderAll === 'function') renderAll(); } catch (e) {}

@@ -293,7 +293,8 @@ function revTypeSplit(data, n, rows) {
   else {
     o = { live: { v: 0, r: 0 }, long: { v: 0, r: 0 }, shorts: { v: 0, r: 0 }, src: 'videos' };
     const useR = n <= 28 ? 'r28' : 'r', useV = n <= 28 ? 'v28' : 'v';
-    rows.forEach(x => { const k = o[x.kind] ? x.kind : 'long'; o[k].r += x[useR] || 0; o[k].v += x[useV] || 0; });
+    const f = n <= 28 ? 1 : Math.min(1, n / 365); // per-video r/v cover 365 days: scale down to the period
+    rows.forEach(x => { const k = o[x.kind] ? x.kind : 'long'; o[k].r += (x[useR] || 0) * f; o[k].v += (x[useV] || 0) * f; });
   }
   const tr = o.live.r + o.long.r + o.shorts.r || 1, tv = o.live.v + o.long.v + o.shorts.v || 1;
   ['live', 'long', 'shorts'].forEach(k => {
@@ -405,7 +406,7 @@ function revActions(data, rows) {
       add({ id: 'topic', icon: '🎯', title: RT(`इन टॉपिक पर और वीडियो: ${top.map(t => t.name).join(', ')}`, `More videos on: ${top.map(t => t.name).join(', ')}`),
         why: RT(`इन टॉपिक का RPM ${revMoney(top[0].rpm)} तक है, चैनल का औसत ${revMoney(avgRpm)}। एक ही व्यू पर ज़्यादा कमाई।`, `These topics earn up to ${revMoney(top[0].rpm)} per 1,000 views vs your average ${revMoney(avgRpm)}.`),
         steps: [RT('अगले 4 वीडियो में से 2 इन टॉपिक पर रखें', 'Put 2 of the next 4 videos on these topics'), RT('Planner में इन्हें जोड़ें', 'Add them in Planner'), RT('पुराने कमाऊ वीडियो का भाग-2 बनाएँ', 'Make part 2 of the old top earners')],
-        gain: (monthNow / Math.max(1, p28.cur.rpm)) * 0.15 * (top[0].rpm - avgRpm), go: 'planner' });
+        gain: ((p28.cur.rpm || 0) > 0 ? monthNow / p28.cur.rpm : 0) * 0.15 * (top[0].rpm - avgRpm), go: 'planner' });
     }
   }
   // 5. Revive old earners that are falling
@@ -997,7 +998,7 @@ async function revAiTopics(btn) {
   });
   if (!aiOk(res)) { showToast(RT('AI अभी उपलब्ध नहीं', 'AI unavailable'), 'error'); return; }
   let j = null;
-  try { j = JSON.parse(typeof repairJsonText === 'function' ? repairJsonText(res.text) : res.text.replace(/^[^{]*/, '').replace(/[^}]*$/, '')); } catch (e) {}
+  try { j = (v => typeof v === 'string' ? JSON.parse(v) : v)(typeof repairJsonText === 'function' ? repairJsonText(res.text) : res.text.replace(/^[^{]*/, '').replace(/[^}]*$/, '')); } catch (e) {}
   const ids = new Set(rows.map(x => x.id));
   const groups = (j?.groups || []).map(g => ({ name: String(g.name || '').slice(0, 40), ids: (g.ids || []).filter(id => ids.has(id)) })).filter(g => g.name && g.ids.length);
   if (!groups.length) { showToast(RT('AI का जवाब अधूरा — फिर दबाएँ', 'Incomplete AI reply — try again'), 'error'); return; }
@@ -1019,7 +1020,7 @@ async function revAiNiches() {
   });
   if (!aiOk(res)) { showToast(RT('AI अभी उपलब्ध नहीं', 'AI unavailable'), 'error'); return; }
   let j = null;
-  try { j = JSON.parse(typeof repairJsonText === 'function' ? repairJsonText(res.text) : res.text.replace(/^[^{]*/, '').replace(/[^}]*$/, '')); } catch (e) {}
+  try { j = (v => typeof v === 'string' ? JSON.parse(v) : v)(typeof repairJsonText === 'function' ? repairJsonText(res.text) : res.text.replace(/^[^{]*/, '').replace(/[^}]*$/, '')); } catch (e) {}
   const list = (j?.niches || []).slice(0, 6).map(x => ({ name: String(x.name || '').slice(0, 60), why: String(x.why || '').slice(0, 240), tier: Math.round(revN(x.tier)) || 0, first: String(x.first || '').slice(0, 100) })).filter(x => x.name);
   if (!list.length) { showToast(RT('AI का जवाब अधूरा — फिर दबाएँ', 'Incomplete AI reply — try again'), 'error'); return; }
   data.aiNiches = list;

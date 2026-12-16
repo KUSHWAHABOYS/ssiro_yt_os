@@ -294,7 +294,7 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
   }
   const data = await res.json();
   const msgObj = data?.choices?.[0]?.message || {};
-  const content = msgObj.content || msgObj.reasoning_content || '';
+  const content = msgObj.content || ''; // reasoning_content is the model's thinking, not the answer
   if (!content) throw new Error('Empty AI response');
   return content;
 }
@@ -464,6 +464,7 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
       }).catch((err) => {
         running--;
         if (done) return;
+        if (outer.signal.aborted) { finish(null); return; } // deadline hit: a cancelled call is not this provider's fault
         prov.status = 'warn'; prov.err = { status: err.status || 0, msg: String(err.message || '').slice(0, 160) };
         markProviderResult(prov, false, 0, err.badJson ? 400 : (err.status || 0));
         if ([401, 402, 403].includes(err.status) && !(window.__provPop ||= {})[prov.id]) { window.__provPop[prov.id] = 1; try { saveState(); showProviderFix(prov, err); } catch (e) {} }
@@ -1003,6 +1004,7 @@ function launchPaidBridge(target, video = getSelectedVideo(), purpose = 'Full Di
 }
 
 function openPasteApplyModal(video = getSelectedVideo()) {
+  if (!video) return;
   openModal('Paste AI Output', `
     
     <div class="space-y-3">
@@ -1016,7 +1018,7 @@ function openPasteApplyModal(video = getSelectedVideo()) {
       </div>
       <div>
         <label class="text-xs font-semibold block mb-1">New Tags (comma-separated)</label>
-        <input id="pasteNewTags" type="text" value="${escapeHtml(video.optimizedTags.join(', '))}" class="w-full px-3 py-2 text-xs border border-warmborder rounded-xl focus:outline-none focus:border-ink" />
+        <input id="pasteNewTags" type="text" value="${escapeHtml((video.optimizedTags || video.tags || []).join(', '))}" class="w-full px-3 py-2 text-xs border border-warmborder rounded-xl focus:outline-none focus:border-ink" />
       </div>
       <div class="flex justify-end gap-2 pt-2">
         <button id="cancelPasteBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200">Cancel</button>
@@ -1029,6 +1031,9 @@ function openPasteApplyModal(video = getSelectedVideo()) {
     video.optimizedTitle = document.getElementById('pasteNewTitle').value.trim() || video.optimizedTitle;
     video.optimizedDescription = document.getElementById('pasteNewDesc').value.trim() || video.optimizedDescription;
     video.optimizedTags = document.getElementById('pasteNewTags').value.split(',').map(s => s.trim()).filter(Boolean);
+    // a background sync can replace the video object while this window is open: push what was pasted here
+    const live = state.videos.find(x => x.id === video.id);
+    if (live && live !== video) ['optimizedTitle', 'optimizedDescription', 'optimizedTags'].forEach(k => { if (video[k] != null) live[k] = video[k]; });
     applyFixToYouTube(video.id);
     closeModal();
   });
@@ -1060,8 +1065,8 @@ async function applyFixToYouTube(videoId, opts = {}) {
     avgRetention: v.avgRetention,
     healthScore: v.healthScore
   };
-  const safeTitle = String(v.optimizedTitle || v.title || '').trim().slice(0, 100);
-  const safeDesc = String(v.optimizedDescription || v.description || '').trim().slice(0, 5000);
+  const safeTitle = String(v.optimizedTitle || v.title || '').replace(/[<>]/g, '').trim().slice(0, 100);
+  const safeDesc = String(v.optimizedDescription || v.description || '').replace(/[<>]/g, '').trim().slice(0, 5000);
   const safeTags = trimTagsForYouTube(v.optimizedTags?.length ? v.optimizedTags : (v.tags || []));
   if (!safeTitle) { showToast('Title cannot be empty!', 'error'); return false; }
 
@@ -1211,7 +1216,7 @@ async function applyFixToYouTubeLocked(v, { opts, beforeSnap, safeTitle, safeDes
   saveState();
   addLog('SEO Surgeon', `Live fix on "${v.title.slice(0, 32)}..." — 14d tracking`, 'emerald');
   renderAll();
-  return liveChanged;
+  return liveChanged || commentPosted;
 }
 
 // SEO is written only after reading what the video really says. Gets the full transcript:

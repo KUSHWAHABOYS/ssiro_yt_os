@@ -32,9 +32,11 @@
     return await pcStartEngine(null);
   }
   async function poll(jid, onTick) {
+    let fails = 0;
     for (let i = 0; i < 4000; i++) {
       await new Promise(r => setTimeout(r, 1800));
-      let j; try { j = await pc('/api/job/' + encodeURIComponent(jid)); } catch (e) { if (i > 5) throw e; continue; }
+      let j; try { j = await pc('/api/job/' + encodeURIComponent(jid)); } catch (e) { if (++fails > 5) throw e; continue; } // 6 misses in a row, not one blip
+      fails = 0;
       if (onTick) onTick(j);
       if (j.status === 'done') return j;
       if (j.status === 'error') throw new Error(j.error || 'Job failed');
@@ -339,7 +341,7 @@ Return STRICT JSON only:
           }
           if (a + step < total && !stopped()) await new Promise(r => setTimeout(r, 2500));
         }
-        if (stopped() && !segs.length) { if (pj) pj.fail({ hi: 'रोका गया', en: 'Stopped' }); return; }
+        if (stopped()) { if (pj) pj.fail({ hi: 'रोका गया', en: 'Stopped' }); return; } // Stop keeps the old analysis, never a partial one
         if (failedParts.length && !segs.length) throw new Error(failedParts.join(' | '));
         if (failedParts.length) showToast(`${failedParts.length} part(s) failed — showing clips from the rest. Press Analyze again to retry.`, 'error');
         // drop duplicates created by the overlap
@@ -356,6 +358,7 @@ Return STRICT JSON only:
       if (!segs.length) throw new Error('AI found no strong clips in this video.');
       CS.analysis = { url, title: meta.video_title || '', duration: meta.duration || '', speakers: meta.speakers || [], segments: segs, at: Date.now(), via: CS.via || '' };
       CS.sel = {}; segs.forEach(s => { CS.sel[s.id] = s.score >= 7; });
+      CS.prev = {}; CS.edit = {}; CS.win = {}; CS.open = {}; CS.partMin = {}; // per-clip state is keyed c1..cN: start fresh
       CS.status = 'ready'; CS.note = ''; save(); render();
       if (pj) { if (CS.via) pj.setAI(CS.via); { const _l = segs.filter(s => s.kind === 'long').length, _s = segs.filter(s => s.kind === 'short').length; pj.done({ hi: `${_l} लंबी + ${_s} Shorts क्लिप मिलीं`, en: `Found ${_l} long + ${_s} Shorts clips` }); } }
       showToast(`✓ ${segs.filter(s => s.kind === 'long').length} long + ${segs.filter(s => s.kind === 'short').length} short clips found${CS.via ? ' (' + CS.via + ')' : ''}`);
@@ -399,8 +402,10 @@ Return STRICT JSON only:
   // ---------- preview: only a local file made by the PC Engine. Never a YouTube player in the app (own plays must not hit the channel). ----------
   async function preview(id, mode) {
     const g = seg(id); if (!g) return;
-    if (!(await ensureEngine())) { CS.prev[id] = { err: 'फ़ुल क्लिप PC Engine से बनती है। PC पर Engine चालू करें।' }; patch(id); return; }
+    if (CS.prev[id]?.busy) return;
     CS.prev[id] = { busy: true, mode }; patch(id);
+    let ok = false; try { ok = await ensureEngine(); } catch (e) { CS.prev[id] = { err: e.message }; patch(id); return; }
+    if (!ok) { CS.prev[id] = { err: 'फ़ुल क्लिप PC Engine से बनती है। PC पर Engine चालू करें।' }; patch(id); return; }
     try {
       const { job_id } = await pc('/api/clip_preview', { url: CS.analysis.url, ranges: g.ranges, mode });
       const j = await poll(job_id);
@@ -538,10 +543,13 @@ Return STRICT JSON only:
 
   // ---------- export ----------
   async function exportAll() {
+    if (CS.busy) return;
     const items = plan(); if (!items.length) { showToast('Select at least one clip', 'error'); return; }
-    if (!(await ensureEngine())) return;
+    CS.busy = 'export'; CS.logs = ['Starting…']; render(); // busy before the engine wait: a double tap must not start two jobs
+    let ok = false; try { ok = await ensureEngine(); } catch (e) { showToast(String(e.message || e).slice(0, 90), 'error'); }
+    if (!ok) { CS.busy = ''; render(); return; }
     const c = cl();
-    CS.busy = 'export'; CS.logs = ['Starting…']; CS.results = []; render();
+    CS.results = []; render();
     const pj = window.SSIRO_Progress ? SSIRO_Progress.begin({ hi: 'क्लिप काट कर सेव कर रहा है', en: 'Cutting and saving clips' }, { step: { hi: `0/${items.length} फ़ाइल`, en: `0/${items.length} files` }, to: 4 }) : null;
     try {
       const body = { url: CS.analysis.url, project: (CS.analysis.title || 'clips').slice(0, 40), out_dir: CS.outDir || c.outputDir || '', fmt: c.clipFormat === 'mp3' ? 'mp3' : 'mp4', max_mb: parseInt(c.compressTargetMb) || 0, watermark: c.watermarkText || '', burn_captions: !!c.burnCaptions, fade_edges: c.fadeEdges !== false, enhance_voice: c.voicePolish !== false,

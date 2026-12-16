@@ -13,3 +13,5 @@ www/
 android/
 .env.local
 pc-engine/launcher.log
+pc-engine/preview_cache/
+pc-engine/*.log

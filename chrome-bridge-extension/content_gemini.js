@@ -170,7 +170,7 @@
   }
 
   function getGeneratedImages() {
-    return Array.from(document.querySelectorAll('main img, response-container img, generated-image img')).filter(im =>
+    return Array.from(document.querySelectorAll('model-response img, response-container img, generated-image img')).filter(im =>
       im.complete && (im.naturalWidth || 0) >= 256 && !im.closest('rich-textarea') && !im.closest('user-query') && !im.closest('[data-message-author-role="user"]') && !im.closest('[data-turn="user"], user-query-content, .user-query-container, uploader-file-preview')
     );
   }

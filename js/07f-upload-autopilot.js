@@ -23,9 +23,9 @@ function uapCh(chId) {
   if (!Array.isArray(c.log)) c.log = [];
   if (!c.liveTime) c.liveTime = '20:45';
   if (!c.longPerWeek) c.longPerWeek = 3;
-  if (!c.shortsPerDay) c.shortsPerDay = 1;
+  if (c.shortsPerDay == null) c.shortsPerDay = 1;
   if (c.fixPerDay == null) c.fixPerDay = 5;
-  if (c.fixAuto == null) c.fixAuto = true; // daily fix goes live by itself (title/description/tags only, never the thumbnail)
+  if (c.fixAuto == null) c.fixAuto = false; // daily fix goes live by itself only in Fully automatic mode (title/description/tags only, never the thumbnail)
   if (!c.fixStats || typeof c.fixStats !== 'object') c.fixStats = {}; // IST day -> {fixed, ok, noTr, err}
   if (!c.fixItems || typeof c.fixItems !== 'object') c.fixItems = {};
   if (!c.checked || typeof c.checked !== 'object') c.checked = {}; // videoId -> last deep check (any result)
@@ -216,14 +216,15 @@ async function uapScan(chId) {
     });
     it.kind = uapKind(it);
     if (it.publishAt && new Date(it.publishAt).getTime() > Date.now()) it.st.scheduled = 'done';
+    else if (!it.publishAt && it.st.scheduled === 'done') it.st.scheduled = ''; // unscheduled in Studio
   });
   // drop items that disappeared (deleted) and old finished ones
   Object.values(c.items).forEach(it => {
-    if (!seen.has(it.id) && !it.done && Date.now() - (it.addedAt || 0) > 2 * 86400000) delete c.items[it.id];
+    if (!seen.has(it.id) && !it.done && Date.now() - (it.addedAt || 0) > 2 * 86400000) { delete c.items[it.id]; uapImgDel(it.id); }
     if (it.done && Date.now() - (it.publishedNow || it.addedAt || 0) > 7 * 86400000) { delete c.items[it.id]; uapImgDel(it.id); }
   });
   const keys = Object.keys(c.items);
-  if (keys.length > UAP_MAX_ITEMS) keys.sort((a, b) => (c.items[a].addedAt || 0) - (c.items[b].addedAt || 0)).slice(0, keys.length - UAP_MAX_ITEMS).forEach(k => delete c.items[k]);
+  if (keys.length > UAP_MAX_ITEMS) keys.sort((a, b) => (c.items[a].addedAt || 0) - (c.items[b].addedAt || 0)).slice(0, keys.length - UAP_MAX_ITEMS).forEach(k => { delete c.items[k]; uapImgDel(k); });
   c.lastScanAt = Date.now();
 }
 
@@ -451,7 +452,7 @@ Return {"designed":true|false,"text":"headline words exactly as written, empty i
   if (!q || typeof q.designed !== 'boolean') return { unchecked: true };
   return { designed: q.designed, text: String(q.text || '').trim().slice(0, 120), score: Math.max(0, Math.min(100, Number(q.score) || 0)), verdict: q.verdict === 'weak' || Number(q.score) < 70 ? 'weak' : 'good', issues: (q.issues || []).map(x => String(x).slice(0, 90)).slice(0, 3), at: Date.now(), by: res.providerUsed || '' };
 }
-async function uapMakeThumb(chId, it) {
+async function uapMakeThumb(chId, it, { manual = false } = {}) {
   if (it.kind === 'short') { it.st.thumb = 'na'; return; }
   if (UAP_IMG[it.id]) { if (it.st.thumb !== 'set') it.st.thumb = 'ready'; return; }
   if (!it.thumbCheck || it.thumbCheck.unchecked && Date.now() - (it.thumbCheck.at || 0) > 6 * 3600000) {
@@ -460,6 +461,7 @@ async function uapMakeThumb(chId, it) {
   }
   if (it.thumbCheck.designed) { it.st.thumb = 'set'; it.ownThumb = true; return; } // his own thumbnail stays; flaws are only listed
   if (it.privacy === 'public') { it.st.thumb = it.thumbCheck.unchecked ? '' : 'pending'; return; } // daily fix: never replace a public thumbnail
+  if (!manual && it.thumbCheck.unchecked) { it.st.thumb = 'pending'; it.thumbTriedAt = Date.now(); return; } // could not see the current thumbnail: it may be his own, so nothing is made without a press
   const img = await uapGenImage(uapThumbPrompt(chId, it));
   if (img) { await uapImgPut(it.id, img); it.hasImg = true; it.st.thumb = 'ready'; }
   else it.st.thumb = 'pending';
@@ -652,7 +654,8 @@ function uapAfterFix(chId, it, before) {
 }
 function uapStatusBody(v, privacyStatus, publishAt) {
   const s = v.status || {};
-  const b = { privacyStatus, embeddable: s.embeddable !== false, license: s.license || 'youtube', publicStatsViewable: s.publicStatsViewable !== false, selfDeclaredMadeForKids: Boolean(s.madeForKids) };
+  const b = { privacyStatus, embeddable: s.embeddable !== false, license: s.license || 'youtube', publicStatsViewable: s.publicStatsViewable !== false, selfDeclaredMadeForKids: Boolean(s.selfDeclaredMadeForKids ?? s.madeForKids) };
+  if (typeof s.containsSyntheticMedia === 'boolean') b.containsSyntheticMedia = s.containsSyntheticMedia; // keep the AI-content disclosure
   if (publishAt) b.publishAt = publishAt;
   return b;
 }
@@ -716,7 +719,7 @@ async function uapProcessItem(chId, it, { manual = false } = {}) {
     await uapWriteSeo(chId, it);
     it.transcript = it.transcript.slice(0, 6000); // keep storage small once the text is written
   }
-  if (it.kind !== 'short' && !UAP_IMG[it.id] && it.st.thumb !== 'set' && (manual || !it.thumbTriedAt || Date.now() - it.thumbTriedAt > 6 * 3600000)) await uapMakeThumb(chId, it);
+  if (it.kind !== 'short' && !UAP_IMG[it.id] && it.st.thumb !== 'set' && (manual || c.mode === 'auto' && (!it.thumbTriedAt || Date.now() - it.thumbTriedAt > 6 * 3600000))) await uapMakeThumb(chId, it, { manual }); // background: only in Fully automatic
   if (it.kind === 'short') it.st.thumb = 'na';
   if (!auto) return;
   // Fully automatic: only on his own placeholder titles / empty descriptions; his own metadata stays.
@@ -948,7 +951,8 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
     // 2. read the video first (always): no transcript, nothing is written
     job?.step({ hi: 'AI वीडियो की बातें (ट्रांसक्रिप्ट) पढ़ रहा है', en: 'AI is reading the transcript' }, 35, 50);
     let trA = '';
-    try { if (uapCanSpend(260, auto)) trA = await uapTranscript(chId, it, { auto }); } catch (e) { if (e.code === 'nologin') throw e; }
+    if (!uapCanSpend(260, auto)) throw Object.assign(new Error('आज का YouTube कोटा ट्रांसक्रिप्ट के लिए कम है — कोटा रीसेट के बाद फिर'), { code: 'quota' }); // stop the run, not "no transcript"
+    try { trA = await uapTranscript(chId, it, { auto }); } catch (e) { if (e.code === 'nologin' || e.code === 'quota') throw e; }
     if (!trA) throw Object.assign(new Error('Transcript needed — no captions found, nothing written'), { code: 'notr' });
     it.trSnippet = String(trA).slice(0, 8000);
     it.transcript = trA;
@@ -1014,7 +1018,7 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
     job?.done({ hi: 'तैयार — आपकी हाँ का इंतज़ार', en: 'Ready — waiting for your OK' });
     return 'draft';
   } catch (e) {
-    if (e.code === 'quota' || e.code === 'nologin') delete c.checked[v.id];
+    if (e.code !== 'policy') delete c.checked[v.id]; // AI/quota/login trouble: try this video again, not in 90 days
     if (e.code === 'notr') { delete c.checked[v.id]; if (!c.noTrAt) c.noTrAt = {}; c.noTrAt[v.id] = Date.now(); } // look again tomorrow
     job?.fail(String(e.message || e).slice(0, 90)); throw e;
   }
@@ -1048,7 +1052,7 @@ async function uapFixStep(chId, { manual = false } = {}) {
   Object.values(c.fixItems).forEach(it => { if (!['review', 'approved'].includes(it.fixState) && Date.now() - (it.fixedAt || it.addedAt || 0) > 3 * 86400000) delete c.fixItems[it.id]; });
   if (c.okMarks) Object.keys(c.okMarks).forEach(k => { if (Date.now() - c.okMarks[k] > 60 * 86400000) delete c.okMarks[k]; });
   Object.keys(c.checked).forEach(k => { if (Date.now() - c.checked[k] > 2 * UAP_RECHECK_DAYS * 86400000) delete c.checked[k]; });
-  const auto = c.fixAuto !== false && !manual;
+  const auto = c.mode === 'auto' && c.fixAuto === true && !manual;
   if (!manual) c.fixLastRun = Date.now();
   if (!c.fixStats[day]) c.fixStats[day] = { fixed: 0, ok: 0, noTr: 0, err: 0 };
   Object.keys(c.fixStats).sort().slice(0, -14).forEach(k => delete c.fixStats[k]);
@@ -1312,7 +1316,7 @@ function uapFixSection(chId) {
       <button data-uap-act="fix-now" class="px-3 py-1.5 rounded-full text-[11px] font-bold bg-ink text-white ${UAP_UI.busy[chId] ? 'opacity-60 pointer-events-none' : ''}">Check now</button>
     </div>
     <div class="text-xs font-bold ${fixedToday.length ? 'text-emerald-700' : 'text-ink'}">${fixedToday.length ? `✅ ${fixedToday.length} fixed today` : 'No video fixed today'}${review.length ? ` · <span class="text-crimson">${review.length} waiting for you</span>` : ''}${running.length ? ` · ${running.length} running` : ''}</div>
-    <div class="text-[10px] text-muted">${c.fixPerDay || 0}/day · ${c.fixAuto !== false ? 'Auto apply' : 'Asks first'} · ${cands} in queue · Last run ${c.fixLastRun ? hm(c.fixLastRun) + (isToday(c.fixLastRun) ? '' : ' (' + new Date(c.fixLastRun).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) + ')') : '—'}</div>
+    <div class="text-[10px] text-muted">${c.fixPerDay || 0}/day · ${c.mode === 'auto' && c.fixAuto === true ? 'Auto apply' : 'Asks first'} · ${cands} in queue · Last run ${c.fixLastRun ? hm(c.fixLastRun) + (isToday(c.fixLastRun) ? '' : ' (' + new Date(c.fixLastRun).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) + ')') : '—'}</div>
     ${!c.fixPerDay ? '<div class="text-[11px] font-bold text-crimson">⚠ Daily Fix is off (0/day)</div>' : ''}
     ${uapFixLogHtml(c)}
     ${uapWatchStrip(chId)}
@@ -1325,7 +1329,7 @@ function uapFixSection(chId) {
     <div class="space-y-2">${[...running, ...review, ...approved, ...Object.values(c.fixItems).filter(it => it.fixState === 'done' && isToday(it.fixedAt || 0))].map(it => uapFixCard(chId, it)).join('')}</div>
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
       <label class="flex items-center gap-1.5 text-[11px]">Videos per day <input type="number" min="0" max="10" data-uap-set="fixPerDay" value="${c.fixPerDay || 0}" class="w-12 px-1.5 py-0.5 rounded-md border border-warmborder bg-white text-[11px]"> <span class="text-muted">(0 = off)</span></label>
-      <label class="flex items-center gap-1.5 text-[11px]"><input type="checkbox" data-uap-set="fixAuto" ${c.fixAuto !== false ? 'checked' : ''}> Auto apply</label>
+      <label class="flex items-center gap-1.5 text-[11px]"><input type="checkbox" data-uap-set="fixAuto" ${c.fixAuto === true ? 'checked' : ''}> Auto apply</label>
     </div>
   </div>`;
 }
@@ -1564,7 +1568,7 @@ if (!window.__uapBound) {
     else if (act === 'alt') { const i = +b.getAttribute('data-i'); const a = it.draft.alts[i]; it.draft.alts[i] = it.draft.title; it.draft.title = a; it.st.applied = ''; saveState(); renderAll(); }
     else if (act === 'process') busy('पढ़ रहा है…', () => uapProcessItem(chId, it, { manual: true }));
     else if (act === 'redo') busy('लिख रहा है…', async () => { const tr = it.transcript; it.draft = null; it.st.seo = ''; it.st.applied = ''; it.transcript = tr; await uapProcessItem(chId, it, { manual: true }); });
-    else if (act === 'gen-thumb') busy('बना रहा है…', async () => { await uapImgDel(it.id); it.st.thumb = ''; it.thumbRead = null; it.thumbLayout = ''; it.thumbTriedAt = 0; await uapMakeThumb(chId, it); if (it.st.thumb === 'pending') showToast('इमेज API से नहीं बना — प्रॉम्प्ट कॉपी करें', 'info'); });
+    else if (act === 'gen-thumb') busy('बना रहा है…', async () => { await uapImgDel(it.id); it.st.thumb = ''; it.thumbRead = null; it.thumbLayout = ''; it.thumbTriedAt = 0; await uapMakeThumb(chId, it, { manual: true }); if (it.st.thumb === 'pending') showToast('इमेज API से नहीं बना — प्रॉम्प्ट कॉपी करें', 'info'); });
     else if (act === 'copy-prompt') copyText(uapThumbPrompt(chId, it), 'थंबनेल प्रॉम्प्ट कॉपी हुआ');
     else if (act === 'use-slot') { const src = sanitizeImageUrl(state.thumbLab?.slots?.[+b.getAttribute('data-i')]); if (src) uapThumbAttached(chId, it, src).then(ch => { if (ch) showToast('टाइटल थंबनेल के हिसाब से बना — पुराना नीचे रखा है', 'info'); }); }
     else if (act === 'open-lab') {

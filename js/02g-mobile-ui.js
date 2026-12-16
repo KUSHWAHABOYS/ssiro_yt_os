@@ -137,7 +137,9 @@
     }
   }
 
+  function forget(c) { groups.delete(c); pending.delete(c); try { ro?.unobserve(c); } catch (e) {} delete c.dataset.mObs; } // element left the page: drop every reference
   function layout(c) {
+    if (!c.isConnected) { forget(c); return; }
     if (!isPhone()) { clearGroup(c); return; }
     const g = classify(c);
     if (!g) { if (groups.has(c)) { mutating = true; try { clearGroup(c); groups.delete(c); } finally { mutating = false; mo?.takeRecords(); } } return; }
@@ -219,6 +221,7 @@
   }
   function collect(root) {
     if (!root || root.nodeType !== 1) return;
+    groups.forEach(g => { if (!g.isConnected) forget(g); });
     requestAnimationFrame(() => root.querySelectorAll?.('.thumb-step-strip').forEach(showActive));
     const list = root.matches?.('.flex, .inline-flex, .grid, .m-grp') ? [root] : [];
     root.querySelectorAll?.('.flex, .inline-flex, .grid, .m-grp, .ak-btn-row').forEach(el => list.push(el));

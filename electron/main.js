@@ -8,7 +8,7 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const WWW_DIR = path.join(ROOT_DIR, 'www');
 const DEFAULT_SERVE_DIR = fs.existsSync(path.join(WWW_DIR, 'index.html')) ? WWW_DIR : ROOT_DIR;
 const PREFERRED_PORT = 5050;
-const UPDATE_ITEMS = ['index.html', 'manifest.json', 'sw.js', 'icon-192.png', 'icon-512.png', 'styles', 'js', 'vendor', 'fonts'];
+const UPDATE_ITEMS = ['index.html', 'manifest.json', 'sw.js', 'icon-192.png', 'icon-512.png', 'icons', 'styles', 'js', 'vendor', 'fonts'];
 
 function getLiveDir() {
   return path.join(app.getPath('userData'), 'app_live');
@@ -39,7 +39,6 @@ function applyLocalCodeUpdate(sourceDirOverride = '') {
   const candidates = [
     sourceDirOverride,
     savedDir,
-    'C:\\Users\\rnran\\Desktop\\New folder\\ssiro- os',
     ROOT_DIR
   ].filter(Boolean);
   const srcRoot = candidates.find(d => fs.existsSync(path.join(d, 'index.html')) && fs.existsSync(path.join(d, 'js')));
@@ -152,7 +151,13 @@ function startStaticServer() {
       }
 
       const activeDir = getActiveServeDir();
-      let relPath = decodeURIComponent(urlPath === '/' ? '/index.html' : urlPath);
+      let relPath;
+      try {
+        relPath = decodeURIComponent(urlPath === '/' ? '/index.html' : urlPath);
+      } catch (e) {
+        res.writeHead(400);
+        return res.end('Bad Request');
+      }
       const safePath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
       let filePath = path.join(activeDir, safePath);
 

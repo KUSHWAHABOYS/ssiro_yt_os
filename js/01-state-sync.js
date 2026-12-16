@@ -770,9 +770,9 @@ async function idbWriteSnapshot(payloadObj) {
     try {
       const tx = db.transaction(IDB_STORE, 'readwrite');
       tx.objectStore(IDB_STORE).put({ ts: Date.now(), data: payloadObj }, STORAGE_KEY);
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-    } catch (e) { resolve(false); }
+      tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(true); };
+      tx.onerror = tx.onabort = () => { try { db.close(); } catch (e) {} resolve(false); };
+    } catch (e) { try { db.close(); } catch (e2) {} resolve(false); }
   });
 }
 
@@ -785,7 +785,8 @@ async function idbReadSnapshot() {
       const req = tx.objectStore(IDB_STORE).get(STORAGE_KEY);
       req.onsuccess = () => resolve(req.result?.data || null);
       req.onerror = () => resolve(null);
-    } catch (e) { resolve(null); }
+      tx.oncomplete = tx.onerror = tx.onabort = () => { try { db.close(); } catch (e) {} };
+    } catch (e) { try { db.close(); } catch (e2) {} resolve(null); }
   });
 }
 
@@ -795,7 +796,8 @@ async function idbClearSnapshot() {
   try {
     const tx = db.transaction(IDB_STORE, 'readwrite');
     tx.objectStore(IDB_STORE).delete(STORAGE_KEY);
-  } catch (e) {}
+    tx.oncomplete = tx.onerror = tx.onabort = () => { try { db.close(); } catch (e) {} };
+  } catch (e) { try { db.close(); } catch (e2) {} }
 }
 
 function applySavedStateObj(saved) {
@@ -873,6 +875,7 @@ function applySavedStateObj(saved) {
   }
   if (saved.videoStats && typeof saved.videoStats === 'object') state.videoStats = saved.videoStats;
   if (saved.lastImpactTrackAt) state.lastImpactTrackAt = Number(saved.lastImpactTrackAt) || 0;
+  if (saved.ctrIsPct) state.ctrIsPct = true; // YouTube CTR seen in percent once: never treat it as a fraction again
   if (saved.impactTrackLog && typeof saved.impactTrackLog === 'object') state.impactTrackLog = saved.impactTrackLog;
   if (saved.brandKit && typeof saved.brandKit === 'object') state.brandKit = saved.brandKit;
   if (Array.isArray(saved.refNiches)) state.refNiches = saved.refNiches;
@@ -894,13 +897,15 @@ function applySavedStateObj(saved) {
     state.thumbLab = {
       ...state.thumbLab,
       ...saved.thumbLabMeta,
-      pixabayKey: vaultDecryptStr(saved.thumbLabMeta.pixabayKey || ''),
-      pexelsKey: vaultDecryptStr(saved.thumbLabMeta.pexelsKey || ''),
+      pixabayKey: vdec(saved.thumbLabMeta.pixabayKey || '', 'tl_pixabay'),
+      pexelsKey: vdec(saved.thumbLabMeta.pexelsKey || '', 'tl_pexels'),
+      debatePhotoMode: saved.thumbLabMeta.debatePhotoMode || state.thumbLab.debatePhotoMode, // '' = keep the app default
       wikiDataUrlCache: state.thumbLab.wikiDataUrlCache || {}
     };
   }
   if (saved.ssiroSmartMeta && typeof saved.ssiroSmartMeta === 'object') {
     state.ssiroSmart = { ...state.ssiroSmart, ...saved.ssiroSmartMeta, running: false, botToken: '', botTokenExp: 0, botRefreshToken: vdec(saved.ssiroSmartMeta.botRefreshToken || '', 'bot_rt') };
+    try { if (state.ssiroSmart.quotaDay !== new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })) { state.ssiroSmart.quotaDay = ''; state.ssiroSmart.quotaUsed = 0; } } catch (e) {} // a past day's live quota never carries over
   }
   if (saved.pcEngineUrl) state.pcEngine.url = saved.pcEngineUrl;
   if (Array.isArray(saved.savedChannels) && saved.savedChannels.length) {
@@ -931,15 +936,37 @@ function applySavedStateObj(saved) {
 
 function loadState() {
   try {
-    // 1. Always read tiny Core Vault first (keys, OAuth, fixHistory, repliedComments)
-    const rawCore = localStorage.getItem(CORE_STORAGE_KEY);
-    if (rawCore) applySavedStateObj(JSON.parse(rawCore));
-    // 2. Read full localStorage state (channels & videos)
+    // 1. Read full localStorage state (channels & videos)
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) applySavedStateObj(JSON.parse(raw));
-    // 3. Read isolated Media cache (hostPhoto / customLogo) so large PNGs never block keys/channels
+    // 2. Read isolated Media cache (hostPhoto / customLogo) so large PNGs never block keys/channels
     const rawMedia = localStorage.getItem(MEDIA_STORAGE_KEY);
     if (rawMedia) applySavedStateObj(JSON.parse(rawMedia));
+    // 3. Core Vault LAST (keys, OAuth, fixHistory, repliedComments): it is saved first, so it is never older than
+    //    the main copy, whose write can fail on a full quota and leave stale keys behind.
+    const rawCore = localStorage.getItem(CORE_STORAGE_KEY);
+    if (rawCore) {
+      const core = JSON.parse(rawCore);
+      applySavedStateObj(core);
+      // core has no channel list: keep the open channel's login consistent with it
+      const ac = (state.savedChannels || []).find(x => x.id === state.selectedChannel);
+      if (ac) {
+        if (core.selectedChannel === ac.id) { if (state.oauth.refreshToken) ac.refreshToken = state.oauth.refreshToken; }
+        else {
+          state.oauth.refreshToken = ac.refreshToken || '';
+          state.oauth.channelTitle = ac.title || '';
+          state.oauth.accessToken = ac.accessToken || '';
+          state.oauth.tokenExpiresAt = ac.accessToken ? (ac.tokenExpiresAt || 0) : 0;
+          state.oauth.connected = Boolean(ac.accessToken);
+        }
+        if (ac.accessToken && !state.oauth.accessToken) {
+          state.oauth.accessToken = ac.accessToken;
+          state.oauth.tokenExpiresAt = ac.tokenExpiresAt || 0;
+          state.oauth.connected = true;
+          state.oauth.loggedIn = true;
+        }
+      }
+    }
     try {
       const sesPin = sessionStorage.getItem('ssiro_pc_pin') || vdec(localStorage.getItem('ssiro_pc_pin_e') || '', 'pcpin');
       if (sesPin) state.pcEngine.pin = sesPin;
@@ -1059,7 +1086,8 @@ function syncPayload() {
 function applySyncSecrets(sec, overwrite) {
   if (!sec) return;
   (sec.providers || []).forEach(rp => { const lp = (state.providers || []).find(x => x.id === rp.id); if (lp && rp.apiKey && (overwrite || !lp.apiKey)) { lp.apiKey = rp.apiKey; if (rp.model) lp.model = rp.model; if (rp.enabled != null) lp.enabled = rp.enabled; } });
-  Object.entries(sec.oauth || {}).forEach(([k, v]) => { if (v && (overwrite || !state.oauth[k])) state.oauth[k] = v; });
+  // a refresh token belongs to one channel/login: only fill it when this device has none, never replace it
+  Object.entries(sec.oauth || {}).forEach(([k, v]) => { if (v && ((overwrite && k !== 'refreshToken') || !state.oauth[k])) state.oauth[k] = v; });
   if (sec.pixabayKey && (overwrite || !state.thumbLab.pixabayKey)) state.thumbLab.pixabayKey = sec.pixabayKey;
   if (sec.pexelsKey && (overwrite || !state.thumbLab.pexelsKey)) state.thumbLab.pexelsKey = sec.pexelsKey;
 }
@@ -1256,6 +1284,7 @@ async function cloudSyncPullData({ silent = true } = {}) {
           syncDecryptFailed(); throw e;
         }
       }
+      setSyncMeta({ remoteMod: SYNC.lastMod }); // this device has now read this Drive version
       if (!m.synced && remote.data) {
         // First sync on this device: merge instead of overwrite, so nothing from either device is lost.
         const empty = v => v == null || v === '' || (Array.isArray(v) ? !v.length : (typeof v === 'object' && !Object.keys(v).length));
@@ -1267,13 +1296,16 @@ async function cloudSyncPullData({ silent = true } = {}) {
         });
         applySyncSecrets(remote.data._sec, false);
         saveState(); SYNC.applying = false;
-        setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: Date.now(), pushedAt: 0 });
+        setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: Date.now(), pushedAt: 0, seen: remote.updatedAt || 0, base: syncKeyHashes(remote.data) });
         try { renderAll(); } catch (e) {}
         SYNC.busy = false; SYNC.ready = true;
         if (!silent) showToast('☁ Synced from cloud');
         return cloudSyncPush();
       }
-      if ((remote.updatedAt || 0) > (m.at || 0) && remote.data) {
+      // Cloud copy differs from the version this device last pulled/pushed (`seen`), whatever the local edit time.
+      // Older meta without `seen` keeps the old time rule once; the next push/pull records it.
+      const remoteNew = m.seen != null ? (remote.updatedAt || 0) !== m.seen : (remote.updatedAt || 0) > (m.at || 0);
+      if (remoteNew && remote.data) {
         // This device also has unsent edits: keep the sections only this device changed, take the rest from the cloud.
         const localDirty = (m.at || 0) > (m.pushedAt || 0) && m.base && typeof m.base === 'object';
         let keptLocal = false;
@@ -1289,7 +1321,7 @@ async function cloudSyncPullData({ silent = true } = {}) {
         applySyncSecrets(remote.data._sec, !localDirty);
         saveState();
         SYNC.applying = false;
-        setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: keptLocal ? Date.now() : remote.updatedAt, pushedAt: remote.updatedAt, base: syncKeyHashes(remote.data) });
+        setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: keptLocal ? Date.now() : remote.updatedAt, pushedAt: remote.updatedAt, seen: remote.updatedAt || 0, base: syncKeyHashes(remote.data) });
         try { renderAll(); } catch (e) {}
         if (!silent) showToast('☁ Synced from cloud');
         if (keptLocal) { SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
@@ -1304,19 +1336,22 @@ async function cloudSyncPullData({ silent = true } = {}) {
   SYNC.busy = false; SYNC.ready = true;
 }
 // Writes a JSON file into Drive's hidden app folder; large bodies (photos) use a resumable upload (simple/multipart is limited to ~5 MB)
+// Returns the new file's { id, modifiedTime } (empty object if Drive didn't send it) so the next push can tell if another device wrote since.
 async function driveUploadJson(id, name, body) {
+  const meta = async (r) => { try { return (await r.json()) || {}; } catch (e) { return {}; } }, F = 'fields=id,modifiedTime';
   if (body.length < 3000000) {
-    if (id) return driveSyncFetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+    if (id) return meta(await driveSyncFetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media&${F}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body }));
     const fd = new FormData();
     fd.append('metadata', new Blob([JSON.stringify({ name, parents: ['appDataFolder'] })], { type: 'application/json' }));
     fd.append('file', new Blob([body], { type: 'application/json' }));
-    return driveSyncFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', body: fd });
+    return meta(await driveSyncFetch(`https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&${F}`, { method: 'POST', body: fd }));
   }
-  const init = await driveSyncFetch(id ? `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=resumable` : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable',
+  const init = await driveSyncFetch(id ? `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=resumable&${F}` : `https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&${F}`,
     { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'application/json' }, body: JSON.stringify(id ? {} : { name, parents: ['appDataFolder'] }) });
   const loc = init.headers.get('Location'); if (!loc) throw new Error('drive upload session');
   const r = await __origFetch(loc, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body });
   if (!r.ok) throw new Error('drive ' + r.status);
+  return meta(r);
 }
 async function cloudSyncPush() {
   if (SYNC.busy || SYNC.blocked || !hasSyncAccount() || !hasSyncPass()) return;
@@ -1324,10 +1359,13 @@ async function cloudSyncPush() {
   if (!m.at || (m.pushedAt || 0) >= m.at) return;
   SYNC.busy = true;
   try {
+    const id = await driveSyncFileId();
+    // Another device wrote the Drive copy since this device last read/wrote it: pull + merge first (the pull pushes after).
+    if (id && SYNC.lastMod !== (m.remoteMod || '')) { SYNC.busy = false; return await cloudSyncPullData({ silent: true }); }
     const payload = syncPayload();
     const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(payload), syncPass()) });
-    await driveUploadJson(await driveSyncFileId(), SYNC_FILE, body);
-    setSyncMeta({ pushedAt: m.at, base: syncKeyHashes(payload), remoteMod: '', bytes: body.length }); SYNC.okAt = Date.now(); SYNC.err = '';
+    const f = await driveUploadJson(id, SYNC_FILE, body);
+    setSyncMeta({ pushedAt: m.at, seen: m.at, base: syncKeyHashes(payload), remoteMod: (f && f.modifiedTime) || '', bytes: body.length }); SYNC.okAt = Date.now(); SYNC.err = '';
   } catch (e) { SYNC.err = syncLog('', e); }
   SYNC.busy = false; try { paintSyncBtn(); } catch (e) {}
 }
@@ -1363,9 +1401,12 @@ async function cloudMediaPush() {
   const m = mMeta(); if (!m.at || (m.pushedAt || 0) >= m.at) return;
   MEDIA_SYNC.busy = true;
   try {
+    const id = await mediaFileId();
+    // Another device wrote the photos file since this device last read/wrote it: pull + merge first (the pull pushes after).
+    if (id && MEDIA_SYNC.lastMod !== (m.remoteMod || '')) { MEDIA_SYNC.busy = false; return await cloudMediaPull(); }
     const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(mediaPayload()), syncPass()) });
-    await driveUploadJson(await mediaFileId(), SYNC_MEDIA_FILE, body);
-    setMMeta({ pushedAt: m.at, remoteMod: '', bytes: body.length });
+    const f = await driveUploadJson(id, SYNC_MEDIA_FILE, body);
+    setMMeta({ pushedAt: m.at, seen: m.at, remoteMod: (f && f.modifiedTime) || '', bytes: body.length });
   } catch (e) { MEDIA_SYNC.err = syncLog('media: ', e); }
   MEDIA_SYNC.busy = false; try { paintSyncBtn(); } catch (e) {}
 }
@@ -1401,10 +1442,20 @@ async function cloudMediaPull() {
           if (!tl.hostPhoto && data.hostPhoto) tl.hostPhoto = data.hostPhoto;
           if (!state.customLogo && data.customLogo) state.customLogo = data.customLogo;
         });
-        setMMeta({ synced: true, hash: mediaSig(), at: Date.now(), pushedAt: 0 }); push = true;
-      } else if ((remote.updatedAt || 0) > (m.at || 0)) {
-        apply(() => { tl.hostBank = (data.hostBank || []).slice(-MEDIA_BANK_MAX); tl.hostPhoto = data.hostPhoto || null; state.customLogo = data.customLogo || null; });
-        setMMeta({ synced: true, hash: mediaSig(), at: remote.updatedAt, pushedAt: remote.updatedAt });
+        setMMeta({ synced: true, hash: mediaSig(), at: Date.now(), pushedAt: 0, seen: remote.updatedAt || 0 }); push = true;
+      } else if (m.seen != null ? (remote.updatedAt || 0) !== m.seen : (remote.updatedAt || 0) > (m.at || 0)) { // cloud differs from what this device last pulled/pushed
+        if ((m.at || 0) > (m.pushedAt || 0)) { // both devices changed photos: keep photos from both, then upload
+          apply(() => {
+            const all = [...(data.hostBank || []), ...(tl.hostBank || [])];
+            tl.hostBank = all.filter((b, i) => all.findIndex(x => x.id === b.id) === i).slice(-MEDIA_BANK_MAX);
+            if (!tl.hostPhoto && data.hostPhoto) tl.hostPhoto = data.hostPhoto;
+            if (!state.customLogo && data.customLogo) state.customLogo = data.customLogo;
+          });
+          setMMeta({ synced: true, hash: mediaSig(), at: Date.now(), pushedAt: remote.updatedAt || 0, seen: remote.updatedAt || 0 }); push = true;
+        } else {
+          apply(() => { tl.hostBank = (data.hostBank || []).slice(-MEDIA_BANK_MAX); tl.hostPhoto = data.hostPhoto || null; state.customLogo = data.customLogo || null; });
+          setMMeta({ synced: true, hash: mediaSig(), at: remote.updatedAt, pushedAt: remote.updatedAt, seen: remote.updatedAt || 0 });
+        }
       } else if ((m.at || 0) > (m.pushedAt || 0)) push = true;
       if (legacyM) { setMMeta({ at: Date.now(), pushedAt: 0 }); push = true; }
     }
@@ -1432,6 +1483,7 @@ function saveState() {
     fixHistory: state.fixHistory || {},
     videoStats: state.videoStats || {},
     lastImpactTrackAt: state.lastImpactTrackAt || 0,
+    ctrIsPct: Boolean(state.ctrIsPct),
     impactTrackLog: state.impactTrackLog || null,
     brandKit: state.brandKit || null,
     refNiches: state.refNiches || [],
@@ -1472,8 +1524,16 @@ function saveState() {
       doneAt: state.thumbLab.doneAt || 0,
       deepBrief: state.thumbLab.deepBrief || null,
       titleCheck: state.thumbLab.titleCheck || null,
-      pixabayKey: vaultEncryptStr(state.thumbLab.pixabayKey || ''),
-      pexelsKey: vaultEncryptStr(state.thumbLab.pexelsKey || '')
+      formatLock: Boolean(state.thumbLab.formatLock),
+      intentLock: Boolean(state.thumbLab.intentLock),
+      textMode: state.thumbLab.textMode || 'ai',
+      debatePhotoMode: state.thumbLab.debatePhotoMode || '',
+      sentFor: String(state.thumbLab.sentFor || ''),
+      sentAt: Number(state.thumbLab.sentAt) || 0,
+      photoRoles: (state.thumbLab.photoRoles && typeof state.thumbLab.photoRoles === 'object') ? state.thumbLab.photoRoles : {},
+      oppInfo: (state.thumbLab.oppInfo && typeof state.thumbLab.oppInfo === 'object') ? state.thumbLab.oppInfo : {},
+      pixabayKey: venc(state.thumbLab.pixabayKey, 'tl_pixabay'),
+      pexelsKey: venc(state.thumbLab.pexelsKey, 'tl_pexels')
     },
     ssiroSmartMeta: {
       botName: state.ssiroSmart.botName,
@@ -1485,7 +1545,10 @@ function saveState() {
       autoEndMins: state.ssiroSmart.autoEndMins || 0,
       quotaBudget: state.ssiroSmart.quotaBudget,
       autoBanOnRepeat: state.ssiroSmart.autoBanOnRepeat,
-      cooldownSec: state.ssiroSmart.cooldownSec
+      cooldownSec: state.ssiroSmart.cooldownSec,
+      quotaUsed: Number(state.ssiroSmart.quotaUsed) || 0,
+      quotaDay: state.ssiroSmart.quotaDay || '',
+      voiceListen: Boolean(state.ssiroSmart.voiceListen)
     },
     oauth: {
       clientId: venc(state.oauth.clientId, 'oa_cid'),

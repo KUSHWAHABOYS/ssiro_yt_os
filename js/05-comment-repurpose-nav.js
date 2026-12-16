@@ -27,7 +27,7 @@ function cbActivity(kind, who, text, extra = '', more = {}) {
   b.activity = [{ at: Date.now(), kind, who, text: String(text || '').slice(0, 220), extra, ...more }, ...b.activity].slice(0, 80);
 }
 function cbToday() {
-  const b = cb(); const d = new Date().toISOString().slice(0, 10);
+  const b = cb(); const n = new Date(); const d = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; // local day, not UTC
   if (b.dayKey !== d) { b.dayKey = d; b.dayCount = 0; }
   return b;
 }
@@ -63,6 +63,8 @@ async function generateSmartRepliesForComments(commentsBatch = [], { includeLowS
   const recentSent = (cb().sent || []).slice(0, 10).map(s => String(s).slice(0, 60));
   for (let i = 0; i < targetList.length; i += 8) {
     const chunk = targetList.slice(i, i + 8);
+    // a poll can add a newer viewer message to the same thread while the AI is writing: such a draft would answer the old message
+    const snap = new Map(chunk.map(c => [c, `${c.lastAt || ''}|${(c.thread || []).length}`]));
     const payload = chunk.map(c => {
       const p = cbPerson(c.replyTo?.id || c.authorId, c.replyTo?.name || c.author);
       const ev = typeof rsMatch === 'function' ? rsMatch(`${c.videoTitle || ''} ${c.replyTo?.text || c.text}`, 3) : [];
@@ -105,6 +107,7 @@ Return STRICT JSON array: [{"id":"","kind":"","confidence":"high|low","simple":f
     const byId = {}; arr.forEach(r => { if (r && r.id) byId[String(r.id)] = r; });
     chunk.forEach(c => {
       const m = byId[c.id]; if (!m) return;
+      if (snap.get(c) !== `${c.lastAt || ''}|${(c.thread || []).length}` || c.replied) return;
       const p = cbPerson(c.replyTo?.id || c.authorId, c.replyTo?.name || c.author);
       if (m.stance) p.stance = String(m.stance).slice(0, 20);
       if (m.note) p.notes = String(m.note).slice(0, 90);
@@ -130,7 +133,7 @@ async function cbPostReply(cm, text, { auto = false } = {}) {
   let replyId = '';
   try {
     if (cm.chId && typeof cmxApi === 'function') {
-      const j = await cmxApi(cm.chId, 'POST', 'comments', { part: 'snippet' }, { snippet: { parentId: cm.topLevelId, textOriginal: t } }, 50);
+      const j = await cmxApi(cm.chId, 'POST', 'comments', { part: 'snippet' }, { snippet: { parentId: cm.topLevelId, textOriginal: t } }, 50, { manual: !auto });
       replyId = j?.id || '';
     } else {
       const r = await fetch('https://www.googleapis.com/youtube/v3/comments?part=snippet', {
@@ -284,7 +287,7 @@ function bindCommentBrainEvents() {
 }
 
 function escapeHtml(str = '') {
-  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function formatAiInlineRich(escapedLine) {
@@ -317,7 +320,7 @@ function formatAiRichHtml(rawText) {
     if (!firstBadgeDone && /^\[(?:Multi-Agent|Generated|AI\s|Analyzed)[^\]]{2,90}\]$/i.test(line)) {
       firstBadgeDone = true;
       const label = line.slice(1, -1).trim();
-      html.push(`<div class="inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-warmborder text-crimson mb-2">${escapeHtml(label)}</div>`);
+      html.push(`<div class="inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-warmborder text-crimson mb-2">${label}</div>`); // already escaped above
       continue;
     }
     firstBadgeDone = true;
@@ -725,7 +728,7 @@ function buildPlatformSafeShareText(text, vidUrl, maxEncodedLen = 1650) {
 }
 
 function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
-  const todayKey = new Date().toISOString().slice(0, 10);
+  const todayKey = ssiroLocalYmd();
   const title = (v?.optimizedTitle || v?.title || 'आज की नई पड़ताल').replace(/\*{2,}/g, '').trim();
   const shortEnt = title.split(/[:|\-–—?]/)[0].trim().slice(0, 46) || title.slice(0, 46);
   const vidUrl = getRepurposeVideoUrl(v);
@@ -806,7 +809,7 @@ function normalizeRepurposeResult(rep, v, mode = 'video_promo', tone = 'heartfel
 async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKey = false, opts = {}) {
   if (!v) return null;
   if (silentIfNoKey && getActiveProviders().length === 0) return null;
-  const todayKey = new Date().toISOString().slice(0, 10);
+  const todayKey = ssiroLocalYmd();
   const tone = opts.tone || state.repurposeTone || 'heartfelt';
   const focusNote = (opts.focusNote !== undefined ? opts.focusNote : state.repurposeFocus) || '';
   const targetCard = opts.targetCard || 'all';
@@ -1069,12 +1072,12 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
     const allItems = partsA.flat();
     const { shortsSet, liveSet, videosSet } = await setsP;
     const vids = hydrateVideosWithFixHistory(allItems.filter(it => !isPhantomVideo(it)).map(item => mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, {}, videosSet)));
-    state.videos = vids;
     const ex = state.savedChannels.findIndex(x => x.id === chItem.id);
     if (ex < 0 && state.savedChannels.length >= MAX_CONNECTED_CHANNELS) {
       showToast(`Max ${MAX_CONNECTED_CHANNELS} channels — remove one first`, 'error');
       return false;
     }
+    state.videos = vids;
     const prev = ex >= 0 ? state.savedChannels[ex] : null;
     const entry = {
       id: chItem.id,
@@ -1184,6 +1187,11 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
       freshById[v.id] = v;
     });
     const merged = allIds.map(id => freshById[id] || (missedChunks ? prevById[id] : null)).filter(Boolean);
+    // refuse a new channel over the limit before its videos replace the current list
+    if (state.savedChannels.findIndex(x => x.id === chItem.id) < 0 && state.savedChannels.length >= MAX_CONNECTED_CHANNELS) {
+      showToast(`Max ${MAX_CONNECTED_CHANNELS} channels — remove one first`, 'error');
+      return false;
+    }
     state.videos = hydrateVideosWithFixHistory(merged);
     if (missedChunks) addLog('YouTube OAuth', `${missedChunks} batch(es) busy — kept last saved data for those videos; next auto sync fills them`, 'amber');
     // Fetch real per-second audienceWatchRatio curves for the latest 3 videos via YouTube Analytics API
@@ -1242,7 +1250,7 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
     renderAll();
     return true;
   } catch (err) {
-    state.oauth.connected = false;
+    // a real 401 is handled where it happens; a network blip, quota or 5xx must not log the user out
     showToast(`Sync failed: ${err.message}`, 'error');
     return false;
   }
@@ -1412,7 +1420,10 @@ async function runUnifiedPostLoginSync(token, { keepCurrentTab = false, silent =
   }
   try {
     if (!silent) showToast('🔄 Syncing YouTube, Analytics, Drive & Search Console…');
+    const prevEm = state.oauth.userEmail; state.oauth.userEmail = ''; // a failed profile read must not pass the gate with the old email
     const gUser = await fetchGoogleUserProfile(tok);
+    if (!gUser && !document.documentElement.classList.contains('ssiro-auth-locked')) state.oauth.userEmail = prevEm;
+    if (window.SSIRO_AUTH?.googleAllowed && !window.SSIRO_AUTH.googleAllowed()) { try { saveState(); } catch (e) {} return false; } // allowlist BEFORE any data sync
     await ssiroDriveBoot(tok, gUser);
     const results = await Promise.allSettled([
       syncChannelWithToken(tok, { keepCurrentTab }),
@@ -1641,7 +1652,8 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
         if (autoSync || state.videos.length === 0 || needsAccurateResync || !state.googleServices?.lastSyncAt) {
           await runUnifiedPostLoginSync(resp.access_token, { keepCurrentTab });
         } else {
-          await fetchGoogleUserProfile(resp.access_token);
+          const prevEm = state.oauth.userEmail; state.oauth.userEmail = '';
+          if (!(await fetchGoogleUserProfile(resp.access_token)) && !document.documentElement.classList.contains('ssiro-auth-locked')) state.oauth.userEmail = prevEm;
           try { window.SSIRO_AUTH?.onAuthenticated?.('google'); } catch (e) {}
           closeModal();
           renderAll();
@@ -2310,6 +2322,8 @@ function moduleHeader(modId, extraRightHtml = '') {
 // + proactive silent token renewal so the user is not asked to sign in again and again
 // =====================================================================
 let __livePollBusy = false, __liveLastPoll = 0, __liveThumbTs = 0, __thumbBust = Date.now();
+// upload ids the sync leaves out on purpose (upcoming / never-started / 0-second): not "new" again on every poll
+const __liveSkipIds = new Set();
 function bustYtThumbs(ids) {
   const idset = ids ? new Set(ids) : null;
   document.querySelectorAll('img[src*="i.ytimg.com/vi/"]').forEach((im) => {
@@ -2336,13 +2350,14 @@ async function liveChannelPoll(force = false) {
     const first = vids.slice(0, 50);
     let changed = false;
     // new uploads on the channel
-    let newIds = [];
+    let newIds = [], missingIds = [];
     const chId = vids[0]?.channelId || '';
     if (/^UC[\w-]{22}$/.test(chId)) {
       try {
         const pl = await ytApiGet('playlistItems', { part: 'contentDetails', playlistId: 'UU' + chId.slice(2), maxResults: 10 });
         const known = new Set(vids.map(v => v.id));
-        newIds = (pl.items || []).map(x => x.contentDetails?.videoId).filter(id => id && !known.has(id));
+        missingIds = (pl.items || []).map(x => x.contentDetails?.videoId).filter(id => id && !known.has(id));
+        newIds = missingIds.filter(id => !__liveSkipIds.has(id));
       } catch (e) {}
     }
     const d = await ytApiGet('videos', { part: 'snippet,statistics', id: first.map(v => v.id).join(',') });
@@ -2373,7 +2388,12 @@ async function liveChannelPoll(force = false) {
     const fullDue = tokOk && !modalOpen && !liveUserIsTyping() && Date.now() - Number(state.googleServices?.lastSyncAt || 0) > 3 * 3600000;
     if ((newIds.length || fullDue) && o.accessToken && o.connected !== false && typeof runUnifiedPostLoginSync === 'function') {
       await runUnifiedPostLoginSync(o.accessToken, { keepCurrentTab: true, silent: true });
-      if (newIds.length) { try { showToast(`🆕 चैनल पर ${newIds.length} नया वीडियो मिला`, 'info'); } catch (e) {} }
+      if (fullDue) __liveSkipIds.clear();
+      const haveIds = new Set((state.videos || []).map(v => v.id));
+      const stillOut = missingIds.filter(id => !haveIds.has(id));
+      stillOut.forEach(id => __liveSkipIds.add(id));
+      const realNew = newIds.filter(id => haveIds.has(id)).length;
+      if (realNew) { try { showToast(`🆕 चैनल पर ${realNew} नया वीडियो मिला`, 'info'); } catch (e) {} }
     } else if (changed) {
       saveState();
       if (!liveUserIsTyping()) { try { renderAll(); } catch (e) {} }

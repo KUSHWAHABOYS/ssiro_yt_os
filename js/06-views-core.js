@@ -89,7 +89,7 @@ function renderDashboardView() {
             ${(() => {
               const curCh = state.savedChannels.find(x => x.id === state.selectedChannel);
               const breakdown = `${countVideos} Videos • ${countShorts} Shorts${countLive ? ` • ${countLive} Live` : ''}`;
-              return `${curCh?.email ? `${escapeHtml(curCh.email)} • ` : ''}${curCh?.subs ? `${curCh.subs} Subscribers • ` : ''}${breakdown}`;
+              return `${curCh?.email ? `${escapeHtml(curCh.email)} • ` : ''}${curCh?.subs ? `${escapeHtml(String(curCh.subs))} Subscribers • ` : ''}${breakdown}`;
             })()}
           </div>
         </div>
@@ -611,7 +611,7 @@ async function runImpactLedgerAnalysis() {
   // Short AI read-out only on finished windows with real numbers; otherwise the rule verdict is shown as-is.
   const done = entries.filter(r => { const lv = state.videos.find(x => x.id === r.videoId); const st = getVideoFixStatus(lv, r); return !st.inCooldown && r.impact?.before && r.impact?.after && !r.aiAnalysis; }).slice(0, 8);
   if (anyAnalytics && done.length && getActiveProviders().length) {
-    const rows = done.map(r => ({ videoId: r.videoId, title: (r.afterTitle || r.videoTitle).slice(0, 70), change: r.fixType, before: r.impact.before, after: r.impact.after, verdict: computeImpactVerdict(r).label }));
+    const rows = done.map(r => ({ videoId: r.videoId, title: String(r.afterTitle || r.videoTitle || '').slice(0, 70), change: r.fixType, before: r.impact.before, after: r.impact.after, verdict: computeImpactVerdict(r).label }));
     try {
       const ai = await runMasterAI({
         taskType: 'reasoning', json: true, maxTokens: 900,
@@ -785,14 +785,14 @@ function renderImpactView() {
                     <span class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${toneCls}">${escapeHtml(st.verdictLabel)}</span>
                   </div>
                   <div class="text-[11px] text-ink truncate">${impactKeyLine(rec, st, liveVid)}</div>
-                  ${st.inCooldown ? `<div class="h-1 w-full rounded-full bg-stone-200 overflow-hidden"><div class="h-full bg-amberpro" style="width:${pctWait}%"></div></div>` : `<div class="text-[10px] text-muted truncate">${escapeHtml(rec.fixType)} · ${new Date(rec.fixedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</div>`}
+                  ${st.inCooldown ? `<div class="h-1 w-full rounded-full bg-stone-200 overflow-hidden"><div class="h-full bg-amberpro" style="width:${pctWait}%"></div></div>` : `<div class="text-[10px] text-muted truncate">${escapeHtml(rec.fixType)} · ${rec.fixedAt && !isNaN(new Date(rec.fixedAt)) ? new Date(rec.fixedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—'}</div>`}
                 </div>
                 <i data-lucide="chevron-down" class="imp-chev w-4 h-4 text-muted shrink-0"></i>
               </summary>
               <div class="px-3 pb-3 pt-1 space-y-2.5">
                 <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
                   <span class="px-1.5 py-0.5 rounded bg-white border border-warmborder font-bold text-ink">${escapeHtml(rec.fixType)}</span>
-                  <span class="text-muted">Fixed: ${new Date(rec.fixedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                  <span class="text-muted">Fixed: ${rec.fixedAt && !isNaN(new Date(rec.fixedAt)) ? new Date(rec.fixedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</span>
                   ${(rec.cycles || []).length ? `<span class="text-muted">· Fix #${rec.cycles.length + 1}</span>` : ''}
                   ${st.inCooldown ? `<span class="text-muted">· Day ${Math.floor(st.daysSinceFix)}/${st.cooldownDays}, ${st.daysLeft} left</span>` : ''}
                 </div>

@@ -341,7 +341,7 @@ async function ytAnalyticsWithImpr(params) {
 async function ytAnalyticsVideoPages(params, { withImpr = true, pages = 5 } = {}) {
   const first = withImpr ? await ytAnalyticsWithImpr({ ...params, maxResults: 200 }) : { rows: await ytAnalyticsQuery({ ...params, maxResults: 200 }), impr: false };
   const rows = [...first.rows];
-  const pct = first.impr && rows.some(r => Number(r.videoThumbnailImpressionsClickRate) > 1); // same unit on every page
+  const pct = first.impr && !ctrIsFraction(rows.map(r => Number(r.videoThumbnailImpressionsClickRate)).filter(x => x > 0)); // same unit on every page
   let last = first.rows.length, start = 201;
   while (last === 200 && start <= 200 * pages) {
     const more = await ytAnalyticsQuery({ ...params, maxResults: 200, startIndex: start, ...(withImpr ? { metrics: first.impr ? `${AN_BASE},${AN_IMPR}` : AN_BASE } : {}) }).catch(() => []);
@@ -358,9 +358,16 @@ function channelAvgCtr(videos = state.videos) {
   const real = vs.filter(v => !v.ctrEstimated && v.ctr > 0);
   return real.length ? +(real.reduce((s, v) => s + v.ctr, 0) / real.length).toFixed(1) : null;
 }
+// CTR comes as a percent (e.g. 4.2) or, rarely, as a fraction (0.042). Real CTRs under 1% exist, so "all <= 1" is not enough:
+// fraction only when the max is <= 0.3 and no value > 1 was ever seen (state.ctrIsPct remembers that).
+function ctrIsFraction(vals) {
+  const mx = vals.length ? Math.max(...vals) : 0;
+  if (mx > 1) state.ctrIsPct = true;
+  return vals.length > 0 && !state.ctrIsPct && mx <= 0.3;
+}
 function normCtrValues(rows) {
   const vals = rows.map(r => Number(r.videoThumbnailImpressionsClickRate)).filter(x => x > 0);
-  const isFraction = vals.length > 0 && Math.max(...vals) <= 1;
+  const isFraction = ctrIsFraction(vals);
   rows.forEach(r => {
     const c = Number(r.videoThumbnailImpressionsClickRate || 0);
     r._ctr = Number(r.videoThumbnailImpressions || 0) > 0 ? (isFraction ? c * 100 : c) : null;
@@ -636,6 +643,7 @@ async function refreshVideoHealthAnalytics({ force = false } = {}) {
     const curFrom = addDays(end, -27), prevTo = addDays(end, -28), prevFrom = addDays(end, -55);
     const cur = await ytAnalyticsVideoPages({ startDate: curFrom, endDate: end, dimensions: 'video', sort: '-views' });
     const prevRows = await ytAnalyticsVideoPages({ startDate: prevFrom, endDate: prevTo, dimensions: 'video', sort: '-views', metrics: 'views' }, { withImpr: false }).then(x => x.rows).catch(() => []);
+    if (state.selectedChannel !== chId) return false; // channel switched while waiting: never give these numbers to the other channel
     const complete = cur.complete;
     const curMap = Object.fromEntries(cur.rows.map(r => [r.video, r]));
     const prevMap = Object.fromEntries(prevRows.map(r => [r.video, Number(r.views || 0)]));
@@ -709,6 +717,8 @@ async function autoTrackFixImpacts({ force = false } = {}) {
     const useAnalytics = analyticsTokenReady();
     if (useAnalytics) {
       for (const r of active) {
+        // Analytics uses the open channel's login: other channels' fixes are tracked when that channel is open
+        if (r.channelId && r.channelId !== 'live' && r.channelId !== state.selectedChannel) continue;
         try { const got = await trackFixImpact(r, state.videos.find(x => x.id === r.videoId)); if (got) tracked++; }
         catch (e) {
           if (e.message === 'auth') { errors++; lastError = 'Google login expired — दोबारा login करें'; break; }
