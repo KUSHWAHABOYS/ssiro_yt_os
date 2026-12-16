@@ -189,7 +189,7 @@ async function buildThumbFinal(vr, title, facts, tl) {
 Return STRICT JSON only, plain English, each value at most 35 words:
 {"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood"}
 Rules: follow the chosen concept and layout.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Use every attached scene image in exactly one layer and name it as IMAGE n; a third photo goes soft into the background. Items to create are used too. Nothing else is added: no extra people, props or symbols. Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
-    userPrompt: `Title: ${title}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nFormat: ${p.fmtObj.name}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
+    userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nFormat: ${p.fmtObj.name}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
     demoFallbackFn: () => '{}'
   });
   if (aiOk(res)) {
@@ -202,6 +202,43 @@ Rules: follow the chosen concept and layout.${p.noSecondPerson ? ' No second per
   if (sig !== thumbFinalSig(vr, title, tl)) return { changed: true };
   tl.finals = { ...(tl.finals || {}), [vr.id]: { sig, art, by, at: Date.now() } };
   return { ok: true, byAi: Boolean(art) };
+}
+
+// ---------- Topic card: who / when / where for THIS topic only (never carried to the next one) ----------
+function thumbTopicCard(tl = state.thumbLab) {
+  const c = tl && tl.topicCard;
+  return c && c.key === thumbTopicKey(tl) && (c.subjectEn || c.subject) ? c : null;
+}
+function thumbTopicCardLine(c) {
+  if (!c) return '';
+  const where = [c.era, c.place].filter(Boolean).join(', ');
+  return `Topic card: ${c.subjectEn || c.subject}${c.subject && c.subjectEn && c.subject !== c.subjectEn ? ` (${c.subject})` : ''}${where ? `, ${where}` : ''}.${c.visuals ? ` Looks: ${c.visuals}` : ''}${c.wiki ? `\nWikipedia (${c.wikiTitle}): ${c.wiki}` : ''}`;
+}
+// Research: the Wikipedia article of the main subject confirms who / when before any idea is written
+function thumbPromptTopicLines(tl) {
+  const c = thumbTopicCard(tl);
+  if (!c) return '';
+  const where = [c.era, c.place].filter(Boolean).join(', ');
+  return `Subject: ${c.subjectEn || c.subject}${where ? ` (${where})` : ''}. The picture is about this and nothing else.\n${c.visuals ? `True to that time and place: ${c.visuals}\n` : ''}`;
+}
+async function fetchThumbWikiFacts(card) {
+  const name = String(card?.subjectEn || '').trim();
+  if (!name) return null;
+  const get = async (u) => { const r = await fetchWithTimeout(u, {}, 9000); return r.ok ? r.json() : null; };
+  const summary = async (t) => {
+    const j = await get(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t.replace(/ /g, '_'))}`).catch(() => null);
+    return j && j.type !== 'disambiguation' && j.extract ? j : null;
+  };
+  let j = await summary(name);
+  if (!j) {
+    const sr = await get(`https://en.wikipedia.org/w/api.php?origin=*&format=json&action=query&list=search&srlimit=1&srsearch=${encodeURIComponent(name)}`).catch(() => null);
+    const t = sr?.query?.search?.[0]?.title;
+    if (t) j = await summary(t);
+  }
+  if (!j) return null;
+  card.wiki = String(j.extract).replace(/\s+/g, ' ').trim().slice(0, 600);
+  card.wikiTitle = String(j.title || name).slice(0, 90);
+  return card;
 }
 
 // ---------- The prompt. Short on purpose: image models drop rules from a long one ----------
@@ -249,7 +286,7 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
 
 STORY
 Title: "${String(title || '').slice(0, 120)}"
-${sense?.claim ? `Claim: ${sense.claim}\n` : ''}Feeling in one second: ${sense?.mood || intent.label}. ${intent.rule}
+${thumbPromptTopicLines(tl)}${sense?.claim ? `Claim: ${sense.claim}\n` : ''}Feeling in one second: ${sense?.mood || intent.label}. ${intent.rule}
 
 STRUCTURE: three layers, nothing else in the picture
 1. MAIN POINT (about ${p.twoFaces ? '40' : '45'}% of the frame, sharpest, brightest): ${main}

@@ -1412,10 +1412,12 @@ async function cloudMediaPull() {
   MEDIA_SYNC.busy = false;
   if (push) await cloudMediaPush();
 }
+['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => { window.__ssiroLastInputAt = Date.now(); }, { capture: true, passive: true }));
 function saveState() {
   try { if (window.ssiroRememberCid) window.ssiroRememberCid(state.oauth && state.oauth.clientId); } catch (e) {} // public Client ID: kept in plain storage so a logout or lost vault never asks for it again
   if (!VAULT_READY) return;
-  if (state.activeTab === 'thumbnail' && (state.thumbLab.manualTitle || state.thumbLab.concepts?.length)) state.thumbLab.lastWorkAt = Date.now();
+  // only real work counts (a tap or key in the last 2 minutes), not background saves while the tab is left open
+  if (state.activeTab === 'thumbnail' && (state.thumbLab.manualTitle || state.thumbLab.concepts?.length) && Date.now() - (window.__ssiroLastInputAt || 0) < 120000) state.thumbLab.lastWorkAt = Date.now();
   const corePayload = {
     autopilot: state.autopilot,
     dailySafeCap: state.dailySafeCap,

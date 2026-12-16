@@ -1670,7 +1670,7 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
         concepts: buildFallbackSixConcepts(topicTitle, sourceFacts, cls, fmtObj, intentObj, layoutMenu)
       })
     }),
-    ((tl.selectedWikiUrls && tl.selectedWikiUrls.length) || (tl.photoTopicKey && tl.photoTopicKey === topicTitle)) ? Promise.resolve(tl.selectedWikiUrls || []) : smartAutoFetchBestWebPhotos(topicTitle, sourceFacts, tl).then(r => { tl.photoTopicKey = topicTitle; return r; }).catch(() => [])
+    ((tl.selectedWikiUrls && tl.selectedWikiUrls.length) || (tl.photoTopicKey && tl.photoTopicKey === thumbTopicKey(tl))) ? Promise.resolve(tl.selectedWikiUrls || []) : smartAutoFetchBestWebPhotos(topicTitle, sourceFacts, tl).then(r => { tl.photoTopicKey = topicTitle; return r; }).catch(() => [])
   ]);
 
   const bannedCliche = THUMB_BANNED_HOOK_RE;
@@ -1863,7 +1863,9 @@ async function compareArenaThumbnailsWithVision(onProgress = () => {}) {
   const res = await runMasterAI({
     taskType: 'vision',
     systemPrompt: `You are a YouTube A/B Thumbnail CTR Judge. Compare ALL attached thumbnails side-by-side for Video Title: "${title}".
-Return STRICT JSON ONLY:
+${thumbTopicCard(tl) ? `${thumbTopicCardLine(thumbTopicCard(tl)).split('\nWikipedia')[0]}
+First check each thumbnail against this topic: wrong person, wrong era or style, or text about something else means it fails. A failing one scores below 50, and its reviewHindi starts with what is wrong and the one-line fix.
+` : ''}Return STRICT JSON ONLY:
 {
   "winnerSlotLabel": "A" | "B" | "C",
   "headlineHindi": "1 crisp sentence naming the winner and why it beats the old/other designs",

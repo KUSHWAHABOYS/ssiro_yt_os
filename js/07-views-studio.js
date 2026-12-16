@@ -820,7 +820,8 @@ function renderThumbnailView() {
         </div>`).join('')}
       ${infoToggle('<ul><li>Copy: सिर्फ़ इसी की हाइपर-रियलिस्टिक इमेज बनाने का प्रॉम्प्ट</li><li>बनी इमेज यहीं जोड़ें</li><li>AI चालू: ChatGPT इसे सीधे थंबनेल में बनाएगा</li><li>आज के जीवित व्यक्ति का चेहरा AI से नहीं बनता, असली फ़ोटो जोड़ें</li></ul>', 'Help')}
     </div>` : '';
-  const sense = thumbSense(tl, tl.autoSetupKey || activeTitle);
+  const sense = thumbSense(tl, activeTitle);
+  const topicCard = thumbTopicCard(tl);
   const showOpp = hasConcepts && !tl.opponentPhoto && tl.debatePhotoMode !== 'symbolic' && thumbOppWanted(tl);
   const planHtml = hasConcepts ? `
     <div id="thumbPlanBox" class="tlx-brief">
@@ -917,7 +918,7 @@ function renderThumbnailView() {
     const fontFam = getThumbFontName(tl).replace(' Bold', '').split('/')[0].trim();
     const fontPng = genImg ? '' : renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line');
     const szRule = YT_THUMB_SIZES_DB[tl.sizeRatio]?.safeZone || '';
-    const ready = thumbFinalReady(vr, tl._lastPromptCtx?.title || activeTitle, tl);
+    const ready = thumbFinalReady(vr, activeTitle, tl);
     const extActive = typeof document !== 'undefined' && document.documentElement?.dataset?.ssiroBridge === '1';
     return `
       <section id="thumbStudioSection" class="tlx-card">
@@ -1042,8 +1043,13 @@ function renderThumbnailView() {
               <input id="tlDocUploadInput" type="file" accept=".pdf,.ppt,.pptx,.pps,.ppsx,.doc,.docx,.odt,.odp,.rtf,.txt,.md,application/pdf,application/msword,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain" class="hidden" />
             </label>
             <textarea id="tlDocTextPreview" rows="3" placeholder="Script / summary" class="tlx-in tlx-ta">${escapeHtml((tl.docText || '').slice(0, 1200))}</textarea>`}
-          ${(tl.aiSummary || tl.linkSource || tl.deepBrief?.mostEngaging || tl.titleCheck?.score) ? `
+          ${(tl.aiSummary || tl.linkSource || tl.deepBrief?.mostEngaging || tl.titleCheck?.score || topicCard) ? `
           <div id="thumbAutoSetupCard" class="tlx-brief">
+            ${topicCard ? `
+              <div class="tlx-row"><b class="grow">Topic</b>${topicCard.wiki ? tlxPill('Wikipedia', true) : ''}</div>
+              <input id="tlTopicSubjectIn" type="text" value="${escapeHtml(topicCard.subjectEn || topicCard.subject)}" placeholder="Main subject (English)" class="tlx-in" />
+              ${[topicCard.era, topicCard.place].filter(Boolean).length ? `<div class="tlx-meta">${escapeHtml([topicCard.era, topicCard.place].filter(Boolean).join(' · '))}</div>` : ''}
+              ${infoToggle('<ul><li>फ़ाइल / टाइटल पढ़कर AI ने मुख्य विषय, काल और जगह पहचानी</li><li>विकिपीडिया से नाम और काल पक्का किया</li><li>प्रॉम्प्ट में यही विषय जाता है; गलत हो तो यहाँ नाम बदलें</li><li>भेजने से पहले ऐप जाँचता है कि प्रॉम्प्ट इसी टॉपिक का है</li></ul>')}` : ''}
             ${tl.deepBrief?.mostEngaging ? `<div><b>Angle</b> ${escapeHtml(tl.deepBrief.mostEngaging)}</div>` : tl.aiSummary ? `<div>${escapeHtml(tl.aiSummary)}</div>` : ''}
             ${tl.deepBrief?.viewerQuestion ? `<div class="tlx-meta">${escapeHtml(tl.deepBrief.viewerQuestion)}</div>` : ''}
             ${tl.linkSource ? `<div class="tlx-meta">Read: ${escapeHtml(tl.linkSource.title || '')} · ${tl.linkSource.hasTranscript ? 'transcript' : 'details'}</div>` : ''}

@@ -736,7 +736,7 @@ function studioVideoUrl(id) { return isYtId(id) ? `https://studio.youtube.com/vi
 function ytOpenUrl(id, type) { if (!isYtId(id)) return ''; return isOwnVideoId(id) ? studioVideoUrl(id) : (type === 'Short' ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`); }
 function ytOpenLabel(id) { return isOwnVideoId(id) ? 'Studio' : 'YouTube'; }
 const SEO_WORK_FIELDS = ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'optimizedHashtags', 'aiSuggestedTitle', 'aiSuggestedDescription'];
-const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotsComposed', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx', 'deepBrief', 'titleCheck', 'linkSource', 'aiSummary'];
+const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotsComposed', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx', 'deepBrief', 'titleCheck', 'linkSource', 'aiSummary', 'docSig', 'topicCard'];
 function hasSeoDraft(v) {
   if (!v) return false;
   const same = (a, b) => String(a || '').trim() === String(b || '').trim();
@@ -767,9 +767,12 @@ function clearThumbWork({ removeFace = false } = {}) {
   freeBlobCache();
   return before;
 }
+const THUMB_RUN = { busy: false }; // true while a Create run is writing new ideas
 // Which topic the Thumbnail Lab results belong to (title typed, document, or picked video)
 function thumbTopicKey(tl = state.thumbLab) {
   if (tl.inputMode === 'video') return `video:${state.selectedVideoId || ''}`;
+  // a document is its own topic: the file decides, never a title left in the box from before
+  if (tl.inputMode === 'doc') return `doc:${String(tl.docSig || tl.docName || '').trim()}`;
   return `${tl.inputMode || 'title'}:${String(tl.manualTitle || '').trim() || String(tl.docName || '').trim()}`;
 }
 function thumbHasResults(tl = state.thumbLab) {
@@ -783,7 +786,7 @@ function dropThumbResults(tl = state.thumbLab) {
   const keepUrls = new Set(keepOwn.map(w => w.url));
   const cache = {}; keepUrls.forEach(u => { if (tl.wikiDataUrlCache?.[u]) cache[u] = tl.wikiDataUrlCache[u]; });
   ['slotsRaw', 'slotsComposed', 'handoffVideoId', 'handoffProgress', '_lastPromptCtx'].forEach(f => { delete tl[f]; });
-  if (tl.docAutoKey) tl.docText = '';
+  if (tl.docAutoKey && tl.inputMode !== 'doc') tl.docText = '';
   Object.assign(tl, {
     aiSummary: '', deepBrief: null, titleCheck: null, sense: null, finals: {}, linkSource: tl.linkSource && thumbLinkVideoId(tl.manualTitle) === tl.linkSource.id ? tl.linkSource : null,
     detected: null, researchInsights: null, hooksPreview: [], customLockedHook: '', hookLocked: false, lockedHookIdx: 'all',
@@ -791,13 +794,13 @@ function dropThumbResults(tl = state.thumbLab) {
     arenaReview: null, handoffBanner: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', intentAuto: '', personSceneContext: null,
     wikiQuery: '', photoSearchStatus: '', wikiImages: keepOwn, selectedWikiUrls: (tl.selectedWikiUrls || []).filter(u => keepUrls.has(u)), wikiDataUrlCache: cache,
     photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '',
-    resultsFor: '', resultsAt: 0, doneAt: 0
+    resultsFor: '', resultsAt: 0, doneAt: 0, topicCard: null
   });
 }
 // Called before the Thumbs tab is drawn: finished work (pushed live) or a changed topic starts clean
 function thumbFreshCheck(tl = state.thumbLab) {
   // the app no longer writes its own summary into the brief box; clear one left from before
-  if (tl.docAutoKey) { tl.docText = ''; tl.docAutoKey = ''; }
+  if (tl.docAutoKey && tl.inputMode !== 'doc') { tl.docText = ''; tl.docAutoKey = ''; }
   if (tl.doneAt) { clearThumbWork(); return true; }
   if (tl.lastWorkAt && Date.now() - tl.lastWorkAt > 12 * 3600000 && (thumbHasResults(tl) || tl.manualTitle || tl.docText || tl.docName)) { clearThumbWork(); return true; }
   if (!thumbHasResults(tl)) return false;
