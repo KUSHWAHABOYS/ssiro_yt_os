@@ -651,7 +651,7 @@ function collectThumbSendPack(vr, buildPrompt) {
   const fullP = buildPrompt(vr);
   const aiText = (tl.textMode || 'ai') === 'ai';
   const items = thumbSendDataUrls(tl, vr).map(x => [x.d, x.name]);
-  const missingWiki = (tl.selectedWikiUrls || []).slice(0, 3).filter(u => !tl.wikiDataUrlCache?.[u]).length;
+  const missingWiki = thumbPhotoUrls(tl).filter(u => !tl.wikiDataUrlCache?.[u]).length;
   return { fullP, aiText, items, missingWiki };
 }
 function openMobileAiSendSheet(target, vr, buildPrompt) {

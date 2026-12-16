@@ -2081,7 +2081,12 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       } catch (e) {}
       tl.photoTopicKey = thumbTopicKey(tl);
     }
-    if ((tl.selectedWikiUrls || []).length > 3) tl.selectedWikiUrls = tl.selectedWikiUrls.slice(0, 3);
+    // too many: only auto-found photos give way, never one the creator gave
+    while ((tl.selectedWikiUrls || []).length > THUMB_PHOTO_MAX) {
+      const i = tl.selectedWikiUrls.map(u => thumbIsUserPhoto(tl, u)).lastIndexOf(false);
+      if (i < 0) break;
+      tl.selectedWikiUrls.splice(i, 1);
+    }
     // research: Wikipedia confirms who/when before the ideas are written
     await wikiFacts;
     // 5. hooks + 6 concepts using all of the above
@@ -2122,7 +2127,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     if (!vr) return;
     const pj = window.SSIRO_Progress ? SSIRO_Progress.begin({ hi: 'फ़ाइनल प्रॉम्प्ट बना रहा है', en: 'Building the final prompt' }) : null;
     try {
-      const pics = (tl.selectedWikiUrls || []).slice(0, 3).filter(u => !tl.wikiDataUrlCache?.[u]);
+      const pics = thumbPhotoUrls(tl).filter(u => !tl.wikiDataUrlCache?.[u]);
       if (pics.length) {
         pj?.step({ hi: 'फ़ोटो ला रहा है', en: 'Loading photos' }, 5, 30);
         await Promise.all(pics.map(async u => { const d = await urlToCompressedDataUrl(u, 900).catch(() => ''); if (d) tl.wikiDataUrlCache = { ...(tl.wikiDataUrlCache || {}), [u]: d }; }));
@@ -2184,10 +2189,19 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   });
   const ownPhotoIn = document.getElementById('tlOwnPhotoInput');
   if (ownPhotoIn) ownPhotoIn.addEventListener('change', async (e) => {
-    const files = Array.from(e.target.files || []).slice(0, 3);
-    if (!files.length) return;
     const tl = state.thumbLab;
     if (!Array.isArray(tl.selectedWikiUrls)) tl.selectedWikiUrls = [];
+    const all = Array.from(e.target.files || []);
+    // his photos come first: auto-found ones make room, his own are never pushed out
+    while (all.length > thumbPhotoRoom(tl)) {
+      const i = tl.selectedWikiUrls.map(u => thumbIsUserPhoto(tl, u)).lastIndexOf(false);
+      if (i < 0) break;
+      tl.selectedWikiUrls.splice(i, 1);
+    }
+    const files = all.slice(0, thumbPhotoRoom(tl));
+    const left = all.length - files.length;
+    e.target.value = '';
+    if (!files.length) { if (left) showToast(`${THUMB_PHOTO_MAX} फ़ोटो पूरी हैं — कोई हटाकर जोड़ें`, 'error'); return; }
     if (!Array.isArray(tl.wikiImages)) tl.wikiImages = [];
     if (!tl.wikiDataUrlCache) tl.wikiDataUrlCache = {};
     try {
@@ -2197,11 +2211,10 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         tl.wikiImages.unshift({ url: d, thumb: d, title: 'My photo', source: 'My photo', addedAt: Date.now() });
         tl.selectedWikiUrls.unshift(d);
       }
-      tl.selectedWikiUrls = tl.selectedWikiUrls.slice(0, 3);
       if (!tl.photoTopicKey) tl.photoTopicKey = thumbTopicKey(tl);
       try { saveState(); } catch (err) {}
       rebuildThumbVariantsIfReady();
-      showToast(`✅ ${files.length} अपनी फ़ोटो जुड़ गई (अब कुल ${tl.selectedWikiUrls.length} अटैच)`);
+      showToast(left ? `${files.length} फ़ोटो जुड़ी; ${left} नहीं जुड़ी — ${THUMB_PHOTO_MAX} तक जाती हैं` : `✅ ${files.length} फ़ोटो जुड़ी — कुल ${tl.selectedWikiUrls.length}, सब थंबनेल में लगेंगी`, left ? 'error' : 'success');
       renderAll();
     } catch (err) { showToast('Photo error: ' + err.message, 'error'); }
   });
@@ -2234,13 +2247,16 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const pos = arr.indexOf(img.url);
       if (pos >= 0) { arr.splice(pos, 1); showToast(`Photo removed (${arr.length} selected)`, 'info'); }
       else {
-        if (arr.length >= 3) { arr.shift(); showToast('3 max: oldest photo replaced', 'info'); }
+        if (arr.length >= THUMB_PHOTO_MAX) { showToast(`${THUMB_PHOTO_MAX} फ़ोटो पूरी हैं — पहले कोई हटाएँ`, 'error'); return; }
         arr.push(img.url);
         rememberPhotoMeta(state.thumbLab, img.url);
+        // picked by hand = his photo, never trimmed away
+        const pm = state.thumbLab.photoMeta || {};
+        if (pm[img.url]) pm[img.url] = { ...pm[img.url], p: 1 };
         state.thumbLab.photoTopicKey = thumbTopicKey(state.thumbLab);
-        showToast(`✓ Photo selected (${arr.length}/3)`, 'info');
+        showToast(`✓ Photo selected (${arr.length}/${THUMB_PHOTO_MAX})`, 'info');
         urlToCompressedDataUrl(img.url, 900).then(d => {
-          if (d) { state.thumbLab.wikiDataUrlCache = { ...(state.thumbLab.wikiDataUrlCache || {}), [img.url]: d }; showToast(`✓ Photo ${arr.length}/3 ready`); }
+          if (d) { state.thumbLab.wikiDataUrlCache = { ...(state.thumbLab.wikiDataUrlCache || {}), [img.url]: d }; showToast(`✓ Photo ${arr.length}/${THUMB_PHOTO_MAX} ready`); }
           else showToast('Download failed — pick another', 'error');
         }).catch(() => showToast('Download failed — pick another', 'error'));
       }
@@ -2266,10 +2282,12 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const f = e.target.files?.[0], tl = state.thumbLab, m = (tl.photoMissing || [])[Number(inp.getAttribute('data-miss-add'))];
     if (!f || !m) return;
     try {
+      if (!thumbPhotoRoom(tl) && !(tl.selectedWikiUrls || []).some(u => !thumbIsUserPhoto(tl, u))) { showToast(`${THUMB_PHOTO_MAX} फ़ोटो पूरी हैं — पहले कोई हटाएँ`, 'error'); return; }
       const d = await compressImageFile(f, 1000, 0.88), y = window.scrollY;
       tl.wikiDataUrlCache = { ...(tl.wikiDataUrlCache || {}), [d]: d };
       tl.wikiImages = [{ url: d, thumb: d, title: m.name, source: 'My photo', subject: m.name, addedAt: Date.now() }, ...(tl.wikiImages || [])];
-      tl.selectedWikiUrls = [d, ...(tl.selectedWikiUrls || [])].slice(0, 3);
+      tl.selectedWikiUrls = [d, ...(tl.selectedWikiUrls || [])];
+      while (tl.selectedWikiUrls.length > THUMB_PHOTO_MAX) { const i = tl.selectedWikiUrls.map(u => thumbIsUserPhoto(tl, u)).lastIndexOf(false); if (i < 0) break; tl.selectedWikiUrls.splice(i, 1); }
       tl.photoMissing = tl.photoMissing.filter(x => x !== m);
       if (!tl.photoTopicKey) tl.photoTopicKey = thumbTopicKey(tl);
       saveState(); rebuildThumbVariantsIfReady(); renderAll(); window.scrollTo(0, y);
@@ -2325,28 +2343,30 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   };
   const collectAttachedThumbImages = async (vr) => {
     const tl = state.thumbLab;
-    await Promise.all((tl.selectedWikiUrls || []).slice(0, 3).filter(u => !tl.wikiDataUrlCache?.[u]).map(async u => { const d = await urlToCompressedDataUrl(u, 900).catch(() => ''); if (d) tl.wikiDataUrlCache = { ...(tl.wikiDataUrlCache || {}), [u]: d }; }));
+    await Promise.all(thumbPhotoUrls(tl).filter(u => !tl.wikiDataUrlCache?.[u]).map(async u => { const d = await urlToCompressedDataUrl(u, 900).catch(() => ''); if (d) tl.wikiDataUrlCache = { ...(tl.wikiDataUrlCache || {}), [u]: d }; }));
     return thumbSendDataUrls(tl, vr).map(x => x.d);
   };
 
   // Check before anything leaves the app: the ideas must belong to the topic on screen and name its subject
-  const thumbSendBlocked = (vr) => {
+  const thumbSendBlocked = (vr, needData = false) => {
     const tl = state.thumbLab;
     if (THUMB_RUN.busy) return 'नया थंबनेल अभी बन रहा है — पूरा होने दें';
     if (tl.resultsFor && tl.resultsFor !== thumbTopicKey(tl)) return 'ये आइडिया इस टॉपिक के नहीं हैं — पहले ✨ Create दबाएँ';
     const c = thumbTopicCard(tl);
     const p = String(buildStrictPrompt(vr) || '').toLowerCase();
     if (c && ![c.subjectEn, c.subject].filter(Boolean).some(n => p.includes(String(n).toLowerCase()))) return `प्रॉम्प्ट में "${c.subject || c.subjectEn}" नहीं है — ✨ Create फिर दबाएँ`;
-    return '';
+    return thumbPhotoProblem(tl, vr, buildStrictPrompt(vr), needData);
   };
-  const thumbSendOk = (vr) => { const m = thumbSendBlocked(vr); if (m) showToast('⚠️ ' + m, 'error'); return !m; };
+  const thumbSendOk = (vr, needData = false) => { const m = thumbSendBlocked(vr, needData); if (m) showToast('⚠️ ' + m, 'error'); return !m; };
+  // sending: download every photo first, then check that all of them go
+  const thumbSendReady = async (vr) => { await ensureThumbPhotoData(state.thumbLab).catch(() => {}); return thumbSendOk(vr, true); };
 
   // Direct In-App AI Image Generation (Nano Banana 2.1 / 3.1 / 2.5 + OpenRouter fallback)
   document.querySelectorAll('.gen-img-var-btn').forEach(btn => {
     btn.addEventListener('click', () => withButtonLoading(btn, 'Generating 8K...', async () => {
       const vid = btn.getAttribute('data-gen-img');
       const vr = state.thumbLab.variants.find(x => x.id === vid);
-      if (!vr || !thumbSendOk(vr)) return;
+      if (!vr || !(await thumbSendReady(vr))) return;
       const gemKey = state.providers.find(p => p.id === 'gemini' && p.apiKey)?.apiKey || '';
       const orKey = state.providers.find(p => p.id === 'openrouter' && p.apiKey)?.apiKey || '';
       const allImgs = await collectAttachedThumbImages(vr);
@@ -2564,13 +2584,11 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     btn.addEventListener('click', async () => {
       const [target, vid] = btn.getAttribute('data-bridge-var').split(':');
       const vr = state.thumbLab.variants.find(x => x.id === vid);
-      if (!vr || !thumbSendOk(vr)) return;
+      if (!vr || !(await thumbSendReady(vr))) return;
       const fullP = buildStrictPrompt(vr);
       const tl = state.thumbLab;
       const imgs = thumbSendDataUrls(tl, vr).map(x => x.d);
       const fontFilesNow = target === 'chatgpt' && (tl.textMode || 'ai') !== 'overlay' ? brandFontDataUrlsSync() : [];
-      const missingPhotos = (tl.selectedWikiUrls || []).slice(0, 3).filter(u => !tl.wikiDataUrlCache?.[u]).length;
-      if (missingPhotos > 0) showToast(`⚠️ ${missingPhotos} चुनी फ़ोटो अभी डाउनलोड नहीं हुई — बाकी के साथ भेज रहा हूँ`, 'info');
 
       // Check the extension really answers; a disconnected one used to swallow the prompt silently
       const alive = await bridgeAlive();
@@ -2602,7 +2620,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       }
 
       // Send prompt + DataURL images (+ brand font files if room) to Chrome Bridge BEFORE opening tab; finished images come back on their own.
-      if (hasBridge) sendToChromeBridgeExtension(target, fullP, [...imgs, ...fontFilesNow].slice(0, 6), { returnImages: true, code: vr.id });
+      if (hasBridge) sendToChromeBridgeExtension(target, fullP, [...imgs, ...fontFilesNow].slice(0, Math.max(10, imgs.length)), { returnImages: true, code: vr.id });
 
       const hasExt = hasBridge;
       if (!hasExt && target === 'chatgpt' && imgs.length && navigator.clipboard?.write) {

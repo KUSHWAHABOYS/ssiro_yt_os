@@ -646,7 +646,7 @@ async function downloadCombinedReferenceSheet(tl) {
   const sources = [];
   if (tl.hostPhoto) sources.push({ label: 'HOST (YOU)', src: tl.hostPhoto });
   if (tl.opponentPhoto) sources.push({ label: 'OPPONENT', src: tl.opponentPhoto });
-  tl.selectedWikiUrls.slice(0, 4).forEach((u, i) => sources.push({ label: `REF ${i + 1}`, src: u }));
+  thumbPhotoUrls(tl).forEach((u, i) => sources.push({ label: `REF ${i + 1}`, src: u }));
   if (!sources.length) { showToast('Select or upload at least 1 photo first!', 'info'); return; }
 
   showToast('Preparing Reference Sheet...', 'info');

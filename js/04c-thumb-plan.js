@@ -131,6 +131,37 @@ Avoid: painting, cartoon, 3D-render or plastic look, modern objects, text, water
 Output: one image, 4:5, high resolution.`;
 }
 
+// ---------- Photos the creator gives: every one goes into the thumbnail, none is dropped ----------
+// ChatGPT / Gemini take 10 pictures in one message: face + second person + lettering card leave room for 7 photos
+const THUMB_PHOTO_MAX = 7;
+function thumbPhotoUrls(tl) { return (tl.selectedWikiUrls || []).slice(0, THUMB_PHOTO_MAX); }
+function thumbPhotoRoom(tl) { return Math.max(0, THUMB_PHOTO_MAX - (tl.selectedWikiUrls || []).length); }
+// own upload, a photo from his file, or a photo he picked by hand (auto-found photos are not his)
+function thumbIsUserPhoto(tl, u) {
+  if (String(u || '').startsWith('data:')) return true;
+  const w = (tl.wikiImages || []).find(x => x.url === u);
+  return Boolean(w?.fromDoc || w?.source === 'My photo' || tl.photoMeta?.[u]?.p);
+}
+// photos not downloaded yet are fetched before anything is sent
+async function ensureThumbPhotoData(tl) {
+  const todo = thumbPhotoUrls(tl).filter(u => !tl.wikiDataUrlCache?.[u]);
+  await Promise.all(todo.map(async u => { const d = await urlToCompressedDataUrl(u, 900).catch(() => ''); if (d) tl.wikiDataUrlCache = { ...(tl.wikiDataUrlCache || {}), [u]: d }; }));
+}
+// Check before sending: every photo is attached and the prompt asks for all of them
+function thumbPhotoProblem(tl, vr, promptText, needData = true) {
+  const urls = tl.selectedWikiUrls || [];
+  if (urls.length > THUMB_PHOTO_MAX) return `${urls.length} फ़ोटो हैं, ${THUMB_PHOTO_MAX} तक जाती हैं — कुछ हटाएँ`;
+  if (!urls.length) return '';
+  const sent = thumbSendImages(tl, vr).filter(x => x.kind === 'photo');
+  if (needData) {
+    const miss = sent.filter(x => !String(x.d || '').startsWith('data:image/')).length;
+    if (miss) return `${miss} फ़ोटो डाउनलोड नहीं हुई — फिर दबाएँ या उसे बदलें`;
+  }
+  if (sent.length !== urls.length) return 'सारी फ़ोटो अटैच नहीं हुईं — फिर दबाएँ';
+  if (!String(promptText || '').includes(`Use ALL ${urls.length} attached photo`)) return 'प्रॉम्प्ट में सारी फ़ोटो का निर्देश नहीं है — ✨ Create फिर दबाएँ';
+  return '';
+}
+
 // ---------- Images that really go to ChatGPT / Gemini: one list for the prompt and for every send button ----------
 function thumbSendImages(tl, vr, intentId = null) {
   const hp = getThumbHostPick(tl, intentId, vr);
@@ -141,8 +172,9 @@ function thumbSendImages(tl, vr, intentId = null) {
   else if (hp.photo) list.push({ kind: 'host', d: hp.photo, name: 'ssiro_1_my_face' });
   else if (hp.chart) list.push({ kind: 'chart', d: hp.chart, name: 'ssiro_2_expression_chart' });
   if (tl.opponentPhoto) list.push({ kind: 'opponent', d: tl.opponentPhoto, name: 'ssiro_4_opponent' });
-  (tl.selectedWikiUrls || []).slice(0, 3).forEach((u, i) => { const d = tl.wikiDataUrlCache?.[u]; if (d) list.push({ kind: 'photo', url: u, d, name: `ssiro_${5 + i}_evidence` }); });
-  if ((tl.textMode || 'ai') === 'ai') list.push({ kind: 'font', name: 'ssiro_9_typography', hook: `${vr?.hook1 || ''} | ${vr?.hook2 || ''}` });
+  // every photo he gave is listed, downloaded or not, so the prompt counts all of them
+  thumbPhotoUrls(tl).forEach((u, i) => list.push({ kind: 'photo', url: u, d: tl.wikiDataUrlCache?.[u] || (String(u).startsWith('data:image/') ? u : ''), name: `ssiro_${5 + i}_photo` }));
+  if ((tl.textMode || 'ai') === 'ai') list.push({ kind: 'font', name: 'ssiro_20_typography', hook: `${vr?.hook1 || ''} | ${vr?.hook2 || ''}` });
   return list;
 }
 function thumbSendDataUrls(tl, vr) {
@@ -188,7 +220,7 @@ async function buildThumbFinal(vr, title, facts, tl) {
     systemPrompt: `You are the art director who locks the final plan of ONE YouTube thumbnail. Everything is already chosen; fit it into three layers and keep it simple enough to read in one second on a phone.
 Return STRICT JSON only, plain English, each value at most 35 words:
 {"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood"}
-Rules: follow the chosen concept and layout.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Use every attached scene image in exactly one layer and name it as IMAGE n; a third photo goes soft into the background. Items to create are used too. Nothing else is added: no extra people, props or symbols. Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
+Rules: follow the chosen concept and layout.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Every attached photo MUST be clearly visible in the picture; name each one as IMAGE n. If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none is dropped, hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
     userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nFormat: ${p.fmtObj.name}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
     demoFallbackFn: () => '{}'
   });
@@ -276,6 +308,10 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
     if (x.kind === 'font') return `- ${n} = lettering sample. Copy only the letter style; never show this card.`;
     return `- ${n} = ${thumbPhotoName(tl, x.url)}. Show the real thing unchanged: same shape, script, damage and colour.`;
   });
+  // the creator's rule: every photo he gives is used, all of them
+  const photoNums = imgs.map((x, i) => x.kind === 'photo' ? i + 1 : 0).filter(Boolean);
+  const nPhotos = photoNums.length;
+  const photoRule = nPhotos ? `Use ALL ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} (IMAGE ${photoNums.join(', IMAGE ')}). Every one must be clearly visible and recognisable in the final thumbnail. None may be dropped, merged away, hidden, blurred into the background or replaced by something invented.${nPhotos > 2 ? ` The main and second points use the first photos; each further photo sits as its own clear inset panel or framed card, at least 12% of the frame, with a thin clean edge.` : ''} Count them before you finish: ${nPhotos} photo${nPhotos > 1 ? 's' : ''} in, ${nPhotos} visible.\n` : 'Use every attached scene image.\n';
   const makeLines = make.map(m => `- ${m.name}: no photo exists here, so create it, hyper-realistic: ${m.look ? `${m.look}; ` : ''}${missingKindLook(m)}.`);
   if (aiOpp) makeLines.push(`- The opponent: create a fictional person (not any real individual), face large, clear and photorealistic: ${thumbOpponentLook(tl, title)}.`);
 
@@ -288,7 +324,7 @@ STORY
 Title: "${String(title || '').slice(0, 120)}"
 ${thumbPromptTopicLines(tl)}${sense?.claim ? `Claim: ${sense.claim}\n` : ''}Feeling in one second: ${sense?.mood || intent.label}. ${intent.rule}
 
-STRUCTURE: three layers, nothing else in the picture
+STRUCTURE: three layers${nPhotos > 2 ? ', plus the photo panels listed under ATTACHED IMAGES' : ''}, nothing else in the picture
 1. MAIN POINT (about ${p.twoFaces ? '40' : '45'}% of the frame, sharpest, brightest): ${main}
 2. SECOND POINT (${p.twoFaces ? 'about 35%, also large, face clear, opposite expression' : 'about 25%, clearly smaller'}): ${second || 'none; leave the space calm'}
 3. BACKGROUND (simple, ${funny ? '' : 'darker, '}soft focus, no detail that competes): ${back}
@@ -298,7 +334,7 @@ ${overlay ? 'HEADLINE\nWrite no text at all. Keep the headline area clean and da
 ${h2 ? `Line 1: "${h1}" in ${bk.enabled ? bk.line1Color : 'the accent colour'}\nLine 2: "${h2}" in ${bk.enabled ? bk.line2Color : 'white'}` : `"${h1}" in ${bk.enabled ? bk.line1Color : 'the accent colour'}, one line`}
 Font: ${typo}. Large, readable on a phone, no outline, no box; only a soft shadow where needed. Never over a face.`}
 
-${imgLines.length ? `ATTACHED IMAGES, in order\n${imgLines.join('\n')}\nUse every scene image once; a third photo blends softly into the background.\n` : 'No image is attached.\n'}${makeLines.length ? `\nCREATE YOURSELF\n${makeLines.join('\n')}\n` : ''}${skip.length ? `\nLeave out: ${skip.join(', ')}.\n` : ''}${!host ? '\nDo not invent a presenter.\n' : ''}
+${imgLines.length ? `ATTACHED IMAGES, in order\n${imgLines.join('\n')}\n${photoRule}` : 'No image is attached.\n'}${makeLines.length ? `\nCREATE YOURSELF\n${makeLines.join('\n')}\n` : ''}${skip.length ? `\nLeave out: ${skip.join(', ')}.\n` : ''}${!host ? '\nDo not invent a presenter.\n' : ''}
 LOOK
 ${funny ? 'Comedy with a premium film look: real textures, big clear expressions, playful. Objects of the claim may have expressive faces. The joke is the absurd claim itself, never a person, faith, deity or community; nothing sexual.' : 'Premium and photorealistic, like one real photograph: same light on everything, clean edges, natural skin.'}
 Light: ${light}. Colours: ${palette}; two main colours and one accent.

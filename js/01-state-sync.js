@@ -1462,7 +1462,7 @@ function saveState() {
       lineMode: state.thumbLab.lineMode,
       wikiQuery: (state.thumbLab.wikiQuery || '').slice(0, 140),
       photoCategory: state.thumbLab.photoCategory || 'all',
-      selectedWikiUrls: (state.thumbLab.selectedWikiUrls || []).slice(0, 6),
+      selectedWikiUrls: (state.thumbLab.selectedWikiUrls || []).slice(0, 7),
       photoMeta: Object.fromEntries(Object.entries(state.thumbLab.photoMeta || {}).filter(([u]) => !u.startsWith('data:') && (state.thumbLab.selectedWikiUrls || []).includes(u))),
       photoMissing: (state.thumbLab.photoMissing || []).slice(0, 6),
       photoTopicKey: (state.thumbLab.photoTopicKey || '').slice(0, 220),
