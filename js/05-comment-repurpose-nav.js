@@ -1077,6 +1077,9 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
       showToast(`Max ${MAX_CONNECTED_CHANNELS} channels — remove one first`, 'error');
       return false;
     }
+    // an SEO draft he has not pushed yet stays with the video
+    const prevVids = {}; [...(ex >= 0 ? (state.savedChannels[ex].videos || []) : []), ...(state.selectedChannel === chItem.id ? (state.videos || []) : [])].forEach(pv => { if (pv && pv.id) prevVids[pv.id] = pv; });
+    vids.forEach(v => { const pv = prevVids[v.id]; if (pv) SEO_WORK_FIELDS.forEach(f => { if (pv[f] !== undefined && pv[f] !== '' && v[f] === undefined) v[f] = pv[f]; }); });
     state.videos = vids;
     const prev = ex >= 0 ? state.savedChannels[ex] : null;
     const entry = {
@@ -1184,6 +1187,8 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
       const v = mapYtApiItemToVideo(item, chItem.id, shortsSet, liveSet, retentionMap, videosSet), pv = prevById[v.id];
       if (pv && !v.retentionReal && pv.retentionReal) { v.avgRetention = pv.avgRetention; v.retentionReal = true; }
       if (pv && pv.retentionCurveReal && !v.retentionCurveReal) { v.retentionCurve = pv.retentionCurve; v.retentionLabels = pv.retentionLabels; v.retentionCurveReal = true; v._retentionChecked = pv._retentionChecked; }
+      // an SEO draft he has not pushed yet stays with the video
+      if (pv) SEO_WORK_FIELDS.forEach(f => { if (pv[f] !== undefined && pv[f] !== '' && v[f] === undefined) v[f] = pv[f]; });
       freshById[v.id] = v;
     });
     const merged = allIds.map(id => freshById[id] || (missedChunks ? prevById[id] : null)).filter(Boolean);

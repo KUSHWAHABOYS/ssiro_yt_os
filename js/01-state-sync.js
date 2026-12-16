@@ -1383,11 +1383,41 @@ const MEDIA_SYNC = { busy: false, timer: null, applying: false };
 const mMeta = () => { try { return JSON.parse(localStorage.getItem(SYNC_MEDIA_META)) || {}; } catch (e) { return {}; } };
 const setMMeta = (m) => { try { localStorage.setItem(SYNC_MEDIA_META, JSON.stringify({ ...mMeta(), ...m })); } catch (e) {} };
 function mediaSig() { const tl = state.thumbLab || {}; return syncHash(JSON.stringify([(tl.hostBank || []).map(b => [b.id, b.tag, (b.dataUrl || '').length]), (tl.hostPhoto || '').length, (state.customLogo || '').length])); }
-function mediaPayload() { const tl = state.thumbLab || {}; return { hostBank: tl.hostBank || [], hostPhoto: tl.hostPhoto || null, customLogo: state.customLogo || null }; }
+function mediaPayload() { const tl = state.thumbLab || {}; return { hostBank: tl.hostBank || [], hostPhoto: tl.hostPhoto || null, customLogo: state.customLogo || null, gone: mMeta().gone || {} }; }
+// Per-photo sync: a photo deleted on one device is remembered (90 days) so a sync never brings it back.
+const MEDIA_GONE_DAYS = 90;
+function mediaSnap() {
+  const tl = state.thumbLab || {};
+  return { ids: (tl.hostBank || []).map(b => b.id), hostSig: syncHash(String(tl.hostPhoto || '')), logoSig: syncHash(String(state.customLogo || '')), hadHost: Boolean(tl.hostPhoto), hadLogo: Boolean(state.customLogo) };
+}
+function mediaNoteGone(m) {
+  const tl = state.thumbLab || {}, now = Date.now(), gone = { ...(m.gone || {}) };
+  const ids = new Set((tl.hostBank || []).map(b => b.id));
+  (m.ids || []).forEach(id => { if (!ids.has(id)) gone['id:' + id] = now; });
+  if (m.hadHost && !tl.hostPhoto) gone.__host = now; else if (tl.hostPhoto && syncHash(String(tl.hostPhoto)) !== m.hostSig) delete gone.__host;
+  if (m.hadLogo && !state.customLogo) gone.__logo = now; else if (state.customLogo && syncHash(String(state.customLogo)) !== m.logoSig) delete gone.__logo;
+  Object.keys(gone).forEach(k => { if (now - (gone[k] || 0) > MEDIA_GONE_DAYS * 86400000) delete gone[k]; });
+  return gone;
+}
+// joins this device's photos with the cloud's, one photo at a time; deletions from either side win
+function mediaMergeApply(data, m, { preferCloud = false } = {}) {
+  const tl = state.thumbLab, gone = { ...(m.gone || {}) };
+  Object.entries(data.gone || {}).forEach(([k, t]) => { if ((t || 0) > (gone[k] || 0)) gone[k] = t; });
+  const all = preferCloud ? [...(data.hostBank || [])] : [...(data.hostBank || []), ...(tl.hostBank || [])];
+  tl.hostBank = all.filter((b, i) => b && all.findIndex(x => x.id === b.id) === i && !gone['id:' + b.id]).slice(-MEDIA_BANK_MAX);
+  const hostSame = syncHash(String(tl.hostPhoto || '')) === m.hostSig, logoSame = syncHash(String(state.customLogo || '')) === m.logoSig;
+  // one picture (host photo, logo): the cloud wins when it is the newer side; a delete on this device stays; a delete in the cloud wins over an untouched copy here
+  const one = (mine, cloud, same, key) => preferCloud ? (cloud || null)
+    : mine ? ((same && (data.gone || {})[key] && !cloud) ? null : mine)
+    : ((m.gone || {})[key] ? null : (cloud || null));
+  tl.hostPhoto = one(tl.hostPhoto, data.hostPhoto, hostSame, '__host');
+  state.customLogo = one(state.customLogo, data.customLogo, logoSame, '__logo');
+  return gone;
+}
 function cloudMediaMarkDirty() {
   if (MEDIA_SYNC.applying) return;
   const h = mediaSig(), m = mMeta(); if (h === m.hash) return;
-  setMMeta({ hash: h, at: Date.now() });
+  setMMeta({ hash: h, at: Date.now(), gone: mediaNoteGone(m), ...mediaSnap() });
   if (SYNC.ready) { clearTimeout(MEDIA_SYNC.timer); MEDIA_SYNC.timer = setTimeout(cloudMediaPush, 8000); }
 }
 async function mediaFileId() {
@@ -1406,7 +1436,7 @@ async function cloudMediaPush() {
     if (id && MEDIA_SYNC.lastMod !== (m.remoteMod || '')) { MEDIA_SYNC.busy = false; return await cloudMediaPull(); }
     const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(mediaPayload()), syncPass()) });
     const f = await driveUploadJson(id, SYNC_MEDIA_FILE, body);
-    setMMeta({ pushedAt: m.at, seen: m.at, remoteMod: (f && f.modifiedTime) || '', bytes: body.length });
+    setMMeta({ pushedAt: m.at, seen: m.at, remoteMod: (f && f.modifiedTime) || '', bytes: body.length, ...mediaSnap() });
   } catch (e) { MEDIA_SYNC.err = syncLog('media: ', e); }
   MEDIA_SYNC.busy = false; try { paintSyncBtn(); } catch (e) {}
 }
@@ -1435,26 +1465,19 @@ async function cloudMediaPull() {
       }
       MEDIA_SYNC.cloud = (data.hostBank || []).length;
       const apply = (fn) => { MEDIA_SYNC.applying = true; fn(); saveState(); MEDIA_SYNC.applying = false; try { renderAll(); } catch (e) {} };
-      if (!m.synced) { // first sync on this device: merge, keep photos from both
-        apply(() => {
-          const all = [...(data.hostBank || []), ...(tl.hostBank || [])];
-          tl.hostBank = all.filter((b, i) => all.findIndex(x => x.id === b.id) === i).slice(-MEDIA_BANK_MAX);
-          if (!tl.hostPhoto && data.hostPhoto) tl.hostPhoto = data.hostPhoto;
-          if (!state.customLogo && data.customLogo) state.customLogo = data.customLogo;
-        });
-        setMMeta({ synced: true, hash: mediaSig(), at: Date.now(), pushedAt: 0, seen: remote.updatedAt || 0 }); push = true;
+      if (!m.synced) { // first sync on this device: merge, keep photos from both (minus ones deleted elsewhere)
+        let gone = {};
+        apply(() => { gone = mediaMergeApply(data, m); });
+        setMMeta({ synced: true, hash: mediaSig(), at: Date.now(), pushedAt: 0, seen: remote.updatedAt || 0, gone, ...mediaSnap() }); push = true;
       } else if (m.seen != null ? (remote.updatedAt || 0) !== m.seen : (remote.updatedAt || 0) > (m.at || 0)) { // cloud differs from what this device last pulled/pushed
-        if ((m.at || 0) > (m.pushedAt || 0)) { // both devices changed photos: keep photos from both, then upload
-          apply(() => {
-            const all = [...(data.hostBank || []), ...(tl.hostBank || [])];
-            tl.hostBank = all.filter((b, i) => all.findIndex(x => x.id === b.id) === i).slice(-MEDIA_BANK_MAX);
-            if (!tl.hostPhoto && data.hostPhoto) tl.hostPhoto = data.hostPhoto;
-            if (!state.customLogo && data.customLogo) state.customLogo = data.customLogo;
-          });
-          setMMeta({ synced: true, hash: mediaSig(), at: Date.now(), pushedAt: remote.updatedAt || 0, seen: remote.updatedAt || 0 }); push = true;
+        if ((m.at || 0) > (m.pushedAt || 0)) { // both devices changed photos: join them photo by photo (deletes on either side stay deleted), then upload
+          let gone = {};
+          apply(() => { gone = mediaMergeApply(data, m); });
+          setMMeta({ synced: true, hash: mediaSig(), at: Date.now(), pushedAt: remote.updatedAt || 0, seen: remote.updatedAt || 0, gone, ...mediaSnap() }); push = true;
         } else {
-          apply(() => { tl.hostBank = (data.hostBank || []).slice(-MEDIA_BANK_MAX); tl.hostPhoto = data.hostPhoto || null; state.customLogo = data.customLogo || null; });
-          setMMeta({ synced: true, hash: mediaSig(), at: remote.updatedAt, pushedAt: remote.updatedAt, seen: remote.updatedAt || 0 });
+          let gone = {};
+          apply(() => { gone = mediaMergeApply(data, m, { preferCloud: true }); });
+          setMMeta({ synced: true, hash: mediaSig(), at: remote.updatedAt, pushedAt: remote.updatedAt, seen: remote.updatedAt || 0, gone, ...mediaSnap() });
         }
       } else if ((m.at || 0) > (m.pushedAt || 0)) push = true;
       if (legacyM) { setMMeta({ at: Date.now(), pushedAt: 0 }); push = true; }

@@ -2065,7 +2065,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       tl.selectedWikiUrls = (tl.selectedWikiUrls || []).filter(u => tl.wikiImages?.some(w => w.url === u && (w.fromDoc || (w.source === 'My photo' && String(u).startsWith('data:image/')))));
       tl.photoMissing = []; tl.photoMeta = {};
     }
-    const keepPhotos = samePhotoTopic && Boolean((tl.selectedWikiUrls || []).length || (tl.wikiImages || []).length || (tl.photoMissing || []).length);
+    // photos he gave himself are the thumbnail's photos: no web photos are added beside them (Find photos still searches on his tap)
+    const ownGiven = (tl.selectedWikiUrls || []).some(u => thumbIsUserPhoto(tl, u));
+    const keepPhotos = ownGiven || (samePhotoTopic && Boolean((tl.selectedWikiUrls || []).length || (tl.wikiImages || []).length || (tl.photoMissing || []).length));
     const queries = (Array.isArray(plan.photoQueries) ? plan.photoQueries : [plan.photoQuery]).map(q => String(q || '').trim()).filter(Boolean);
     tl.wikiQuery = queries[0] || tl.wikiQuery || '';
     stepLbl(keepPhotos ? '2/3 आपकी फ़ोटो…' : '2/3 फ़ोटो ढूँढ रहा…', { hi: keepPhotos ? 'आपकी चुनी फ़ोटो ले रहा है (2/3)' : 'फ़ोटो ढूँढ रहा है (2/3)', en: keepPhotos ? 'Using your picked photos (2/3)' : 'Finding photos (2/3)' }, 30, 55);

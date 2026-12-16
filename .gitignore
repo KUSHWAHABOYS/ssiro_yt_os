@@ -15,3 +15,4 @@ android/
 pc-engine/launcher.log
 pc-engine/preview_cache/
 pc-engine/*.log
+pc-engine/update_backup/

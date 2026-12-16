@@ -623,6 +623,8 @@ async function ownRefFps() {
 
 function sendToChromeBridgeExtension(target, prompt, images = [], opts = {}) {
   rememberSentRefs(images).catch(() => {});
+  // remember which topic these pictures are for, so a late reply never lands in a newer topic
+  if (opts.returnImages) { try { const tl = state.thumbLab; tl.sentFor = thumbTopicKey(tl); tl.sentAt = Date.now(); saveState(); } catch (e) {} }
   try {
     // 1. Existing yt-seo Chrome Bridge protocol (SSIRO_CHATGPT_SEND / SSIRO_GEMINI_SEND)
     const legacyType = target === 'gemini' ? 'SSIRO_GEMINI_SEND' : 'SSIRO_CHATGPT_SEND';
@@ -641,6 +643,11 @@ window.addEventListener('message', (event) => {
 // (logo, face, topic photo) is thrown away, and nothing is marked Winner until the review or the creator picks one.
 async function receiveReturnedThumbs(images) {
   const tl = state.thumbLab;
+  // pictures made for an earlier topic (or a send over 2 hours old) are not put into this topic's slots
+  if (tl.sentFor && (tl.sentFor !== thumbTopicKey(tl) || Date.now() - (tl.sentAt || 0) > 2 * 3600000)) {
+    showToast('ये थंबनेल पिछले टॉपिक के हैं — नए टॉपिक में नहीं डाले', 'info');
+    return;
+  }
   if (!Array.isArray(tl.slots)) tl.slots = [null, null, null];
   const own = await ownRefFps();
   const keep = [];
@@ -855,7 +862,6 @@ function thumbFreshCheck(tl = state.thumbLab) {
   // the app no longer writes its own summary into the brief box; clear one left from before
   if (tl.docAutoKey && tl.inputMode !== 'doc') { tl.docText = ''; tl.docAutoKey = ''; }
   if (tl.doneAt) { clearThumbWork(); return true; }
-  if (tl.lastWorkAt && Date.now() - tl.lastWorkAt > 12 * 3600000 && (thumbHasResults(tl) || tl.manualTitle || tl.docText || tl.docName)) { clearThumbWork(); return true; }
   if (!thumbHasResults(tl)) return false;
   if (!tl.resultsFor) {
     // older saves: results made for another title than the one in the box now
@@ -902,8 +908,8 @@ function autoSenseClean({ silent = false } = {}) {
   if (seo.videos) { freed += seo.freed; done.push(`${seo.videos} applied SEO drafts`); }
   if (state.seoPushSuccess && Date.now() - new Date(state.seoPushSuccess.at || state.seoPushSuccess.time || 0).getTime() > 86400000) state.seoPushSuccess = null;
   const tl = state.thumbLab;
-  const stale = tl.lastWorkAt && Date.now() - tl.lastWorkAt > 7 * 86400000;
-  if ((tl.doneAt && Date.now() - tl.doneAt > 30 * 60000) || stale) { freed += clearThumbWork(); done.push(stale ? '7-day-old thumbnail draft' : 'published thumbnail draft'); }
+  // only a thumbnail already pushed live is cleared; unfinished work is never wiped for age
+  if (tl.doneAt && Date.now() - tl.doneAt > 30 * 60000) { freed += clearThumbWork(); done.push('published thumbnail draft'); }
   const sel = new Set(tl.selectedWikiUrls || []);
   Object.keys(tl.wikiDataUrlCache || {}).forEach(k => { if (!sel.has(k)) { freed += tl.wikiDataUrlCache[k].length; delete tl.wikiDataUrlCache[k]; } });
   Object.entries(state.videoXray || {}).forEach(([k, x]) => { if (x?.at && Date.now() - x.at > 30 * 86400000) delete state.videoXray[k]; });

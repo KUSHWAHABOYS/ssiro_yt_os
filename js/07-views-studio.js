@@ -794,7 +794,7 @@ function renderThumbnailView() {
   if (typeof thumbFreshCheck === 'function' && thumbFreshCheck(state.thumbLab)) { try { saveState(); } catch (e) {} }
   const v = getSelectedVideo() || { id: 'custom_thumb', title: state.thumbLab.manualTitle || state.thumbLab.docName || '', ctr: 0, views: 0, duration: '00:00', thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: 'NONE', thumbTextNew: 'NEW', transcript: '', description: '' };
   const tl = state.thumbLab;
-  const activeTitle = tl.inputMode === 'video' ? v.title : (tl.manualTitle || tl.docName || 'Your Video Title');
+  const activeTitle = tl.inputMode === 'video' ? v.title : ((tl.linkSource && thumbLinkVideoId(tl.manualTitle) === tl.linkSource.id && tl.linkSource.title) || tl.manualTitle || tl.docName || 'Your Video Title');
   const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
   const activeSub = fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0];
   const activeConcept = (tl.concepts && tl.concepts[tl.selectedConceptIdx || 0]) || null;
