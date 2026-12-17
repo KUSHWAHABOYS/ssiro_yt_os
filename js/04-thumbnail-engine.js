@@ -936,9 +936,9 @@ function renderFontBlueprintDataUrl(hookRaw, fontFam = 'Khand', lineMode = '2lin
     const l2 = (lineMode === '1line' || !rawL2) ? '' : String(rawL2).trim();
     const fFor = (t) => (bk.enabled ? brandFontFor(t) : fontFam);
     const c = document.createElement('canvas');
-    c.width = 960; c.height = 420;
+    c.width = 960; c.height = 520;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#071020'; ctx.fillRect(0, 0, 960, 420);
+    ctx.fillStyle = '#071020'; ctx.fillRect(0, 0, 960, 520);
     ctx.fillStyle = '#11192e'; ctx.fillRect(0, 0, 960, 52);
     ctx.fillStyle = '#10B981'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center';
     ctx.fillText(`FONT SPECIMEN: ${bk.enabled ? `${bk.hindiFont.toUpperCase()} (HINDI) + ${bk.englishFont.toUpperCase()} (ENGLISH)` : fontFam.toUpperCase()} · ${l2 ? '2-LINE' : '1-LINE'}`, 480, 34);
@@ -960,6 +960,13 @@ function renderFontBlueprintDataUrl(hookRaw, fontFam = 'Khand', lineMode = '2lin
     ctx.fillText('अ आ इ क ख ग घ च ज ट त द न प ब म य र ल व श स ह', 300, 386, 560);
     ctx.font = `700 28px "${bk.enabled ? bk.englishFont : fontFam}", sans-serif`;
     ctx.fillText('ABCDEFG 0123456789', 780, 386, 300);
+    // v225: the typography written on the card itself, so it reaches the image AI even when the text prompt is cut or dropped
+    const fm = typeof fontMeta === 'function' ? fontMeta(bk.enabled ? bk.hindiFont : fontFam) : null;
+    ctx.fillStyle = '#0b1424'; ctx.fillRect(0, 420, 960, 100);
+    ctx.fillStyle = '#e5e7eb'; ctx.font = 'bold 19px monospace';
+    ctx.fillText(`FONT ${String(fm?.id || (bk.enabled ? bk.hindiFont : fontFam)).toUpperCase()} ${fm?.weight || 700} · LINE 1 ${c1} · LINE 2 ${c2} · SOFT DARK GLOW, NO OUTLINE`, 480, 456, 920);
+    ctx.fillStyle = '#10B981';
+    ctx.fillText('WRITE THE HEADLINE IN EXACTLY THIS LETTERING · NEVER SHOW THIS CARD', 480, 494, 920);
     return c.toDataURL('image/png');
   } catch (e) { return null; }
 }
@@ -1619,7 +1626,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   };
 
   if (!candidates.length) {
-    tl.wikiImages = [];
+    tl.wikiImages = (tl.wikiImages || []).filter(w => w.fromDoc || w.source === 'My photo');
     setMissing(new Set());
     tl.photoSearchStatus = `${neededNames.join(' | ') || queries[0] || ''} • no real photo found`;
     return [];
@@ -1673,7 +1680,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
       const vres = await runMasterAI({
         taskType: 'vision', json: true, maxTokens: 500, timeoutMs: 30000,
         systemPrompt: 'You check reference photos for a YouTube history thumbnail. Return STRICT JSON ONLY: {"photos":{"1":"<exact subject name from the list, or none>"},"pick":[numbers, best first]}',
-        userPrompt: `Video topic: "${titleStr || typedQ}". Subjects asked for: ${subjList}. The contact sheet shows numbered photos 1-${withImg.length}. For EVERY number say which listed subject the photo clearly and really shows (a statue, relief, painting or real photo of that person; the real pillar, inscription, site, object or book), or "none" if it shows anything else (another person, an unrelated modern scene, a map, a logo, a plain text page, a different building). Then "pick" up to 3 of the matching photos that work best in a thumbnail (sharp, no watermark, not text-heavy), covering different subjects first.`,
+        userPrompt: `Video topic: "${titleStr || typedQ}". Subjects asked for: ${subjList}. The contact sheet shows numbered photos 1-${withImg.length}. For EVERY number say which listed subject the photo clearly and really shows (a statue, relief, painting or real photo of that person; the real pillar, inscription, site, object or book), or "none" if it shows anything else (another person, an unrelated modern scene, a map, a logo, a plain text page, a different building). Then "pick" 3 or 4 of the matching photos that work best together in one thumbnail (sharp, no watermark, not text-heavy): different subjects first, and one wide photo of the real place or site for the background if there is one.`,
         images: [{ dataUrl: sheet.toDataURL('image/jpeg', 0.82), label: 'Numbered contact sheet' }],
         demoFallbackFn: () => '{}'
       });
@@ -1692,22 +1699,26 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
         const pickNums = Array.isArray(pj.pick) ? pj.pick.map(n => Number(n) - 1).filter(n => n >= 0 && n < withImg.length && !bad.has(withImg[n])) : [];
         const pickedItems = pickNums.map(n => withImg[n]);
         finalList = finalList.filter(x => !bad.has(x));
-        pickedIndices = pickedItems.slice(0, 3).map(x => finalList.indexOf(x)).filter(i => i >= 0);
+        pickedIndices = pickedItems.slice(0, 4).map(x => finalList.indexOf(x)).filter(i => i >= 0);
       }
     } catch (e) {}
   }
   if (!pickedIndices.length) {
     // no AI eye: one best photo per subject (article photos first)
     const seenSubj = new Set();
-    finalList.forEach((x, i) => { if (pickedIndices.length < 3 && !seenSubj.has(x.subject)) { seenSubj.add(x.subject); pickedIndices.push(i); } });
+    finalList.forEach((x, i) => { if (pickedIndices.length < 4 && !seenSubj.has(x.subject)) { seenSubj.add(x.subject); pickedIndices.push(i); } });
   }
+  // v225: one photo was too few — with more good photos found, at least 3 go (a further view of the same subject is fine)
+  for (let i = 0; i < finalList.length && pickedIndices.length < Math.min(3, finalList.length); i++) if (!pickedIndices.includes(i)) pickedIndices.push(i);
 
-  tl.wikiImages = finalList.map(x => ({ url: x.url, thumb: x.dataUrl || x.thumb, title: x.title, source: x.source, subject: x.subject || '' }));
+  // pictures from his own file or upload stay in the grid beside the web photos
+  const ownPics = (tl.wikiImages || []).filter(w => w.fromDoc || w.source === 'My photo');
+  tl.wikiImages = [...ownPics, ...finalList.map(x => ({ url: x.url, thumb: x.dataUrl || x.thumb, title: x.title, source: x.source, subject: x.subject || '' }))];
   setMissing(new Set(finalList.map(x => String(x.subject || '').toLowerCase()).filter(Boolean)));
   if (!Array.isArray(tl.selectedWikiUrls)) tl.selectedWikiUrls = [];
   pickedIndices.forEach(i => {
-    const u = tl.wikiImages[i]?.url;
-    if (u && !tl.selectedWikiUrls.includes(u) && tl.selectedWikiUrls.length < 2) { tl.selectedWikiUrls.push(u); rememberPhotoMeta(tl, u); }
+    const u = finalList[i]?.url;
+    if (u && !tl.selectedWikiUrls.includes(u) && tl.selectedWikiUrls.length < Math.min(4, THUMB_PHOTO_MAX)) { tl.selectedWikiUrls.push(u); rememberPhotoMeta(tl, u); }
   });
   tl.photoSearchStatus = `${neededNames.join(' | ')} • ${tl.wikiImages.length} photos${tl.photoMissing.length ? ` • not found: ${tl.photoMissing.map(m => m.label || m.name).join(', ')}` : ''}`;
   return tl.wikiImages;

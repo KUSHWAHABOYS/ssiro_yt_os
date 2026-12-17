@@ -888,19 +888,20 @@ function renderThumbnailView() {
     ${wikiSel.length ? `
       <div class="tlx-sub tlx-row"><span class="grow">Attached · ${wikiSel.length}</span><button type="button" id="tlClearWikiBtn" class="tlx-link danger">Clear</button></div>
       <div class="tlx-thumbs">
-        ${wikiSel.map((u, idx) => { const r = thumbPhotoRole(tl, u); const rl = { topic: 'Topic / proof', me: 'Me', target: 'Target' }[r]; return `<div class="tlx-thumb on ${r === 'topic' ? '' : 'role-' + r}"><img src="${escapeHtml(u)}" alt="" loading="lazy" /><button type="button" data-wiki-remove-url="${idx}" class="wiki-remove-url-btn tlx-x" aria-label="Remove">✕</button><button type="button" data-photo-role="${idx}" class="photo-role-btn tlx-role" title="${rl} (tap to change)" aria-label="${rl}">${tlxIco(r === 'me' ? 'user-round' : r === 'target' ? 'crosshair' : 'image')}</button></div>`; }).join('')}
+        ${wikiSel.map((u, idx) => { const r = thumbPhotoRole(tl, u); const rl = { topic: 'Topic / proof', me: 'Me', target: 'Target' }[r]; return `<div class="tlx-thumb on ${r === 'topic' ? '' : 'role-' + r}"><img src="${escapeHtml(tl.wikiDataUrlCache?.[u] || (tl.wikiImages || []).find(w => w.url === u)?.thumb || u)}" alt="" loading="lazy" /><button type="button" data-wiki-remove-url="${idx}" class="wiki-remove-url-btn tlx-x" aria-label="Remove">✕</button><button type="button" data-photo-role="${idx}" class="photo-role-btn tlx-role" title="${rl} (tap to change)" aria-label="${rl}">${tlxIco(r === 'me' ? 'user-round' : r === 'target' ? 'crosshair' : 'image')}</button></div>`; }).join('')}
       </div>
       ${wikiSel.map((u, idx) => { if (thumbPhotoRole(tl, u) !== 'target') return ''; const o = tl.oppInfo?.[u] || {}; return `
       <div class="tlx-row"><span class="tlx-meta">${tlxIco('crosshair')}</span><input data-target-name="${idx}" type="text" value="${escapeHtml(o.name || '')}" placeholder="Target name (creator / channel)" class="target-name-in tlx-in grow" /><button type="button" data-target-find="${idx}" class="target-find-btn tlx-btn sq" title="Find on YouTube" aria-label="Find on YouTube">${tlxIco('search')}</button></div>
       ${o.channel ? `<div class="tlx-meta">YouTube: ${escapeHtml(o.channel)}${o.subs ? ` · ${escapeHtml(o.subs)} subs` : ''}</div>` : o.checked ? '<div class="tlx-meta">YouTube पर यह चैनल नहीं मिला</div>' : ''}`; }).join('')}
       ${infoToggle('<ul><li>हर फ़ोटो के कोने वाला बटन दबाकर बताएँ: टॉपिक/सबूत, मैं, या टारगेट।</li><li>टारगेट = जिस क्रिएटर, चैनल या लोगो पर वीडियो है। वह थंबनेल में बड़ा और साफ़, आपके सामने आता है।</li><li>✨ Create आपकी फ़ोटो खुद पहचानता है; आपका चुना हुआ हमेशा चलता है।</li><li>टारगेट का नाम लिखें और 🔍 दबाएँ: YouTube पर चैनल ढूँढता है।</li></ul>', 'Photo roles')}` : ''}
     ${(tl.wikiImages || []).length ? `
+      ${(tl.wikiImages || []).some(w => w.fromDoc) ? `<div class="tlx-meta">${tlxIco('file-text')}${(tl.wikiImages || []).filter(w => w.fromDoc).length} from your file · tap to pick</div>` : ''}
       <div class="tlx-photogrid">
         ${tl.wikiImages.map((img, i) => { const s = wikiSel.includes(img.url); return `
           <button type="button" data-wiki-toggle="${i}" class="wiki-pick-btn tlx-photo ${s ? 'on' : ''}" title="${escapeHtml(img.title)} (${escapeHtml(img.source || 'Free')})">
             <img src="${escapeHtml(img.thumb)}" alt="" loading="lazy" />
             <span class="tlx-photo-tick">${s ? '✓' : '+'}</span>
-            ${img.subject && (tl.photoSubjects || []).length > 1 ? `<span class="tlx-photo-cap">${escapeHtml(img.subject)}</span>` : ''}
+            ${img.subject && (img.fromDoc || (tl.photoSubjects || []).length > 1) ? `<span class="tlx-photo-cap">${escapeHtml(img.subject)}</span>` : ''}
           </button>`; }).join('')}
       </div>
       <button type="button" id="dlRefSheetBtn" class="tlx-link">${tlxIco('download')}Reference sheet (PNG)</button>` : ''}

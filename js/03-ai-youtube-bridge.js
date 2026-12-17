@@ -641,7 +641,23 @@ async function ownRefFps() {
   return [...sentRefFps().fps, ...(await Promise.all(srcs.map(imgFingerprint))).filter(Boolean)];
 }
 
+// ChatGPT opens a prompt from the link only while the link stays short; a long Hindi prompt is pasted instead (never cut)
+function chatgptLinkFor(fullP) { const q = encodeURIComponent(String(fullP || '')); return q.length <= 7000 ? `https://chatgpt.com/?q=${q}` : 'https://chatgpt.com/'; }
+// v225: only pictures go through the bridge (a .ttf font file made ChatGPT refuse the upload), at most 10.
+// Resolves true when the extension confirms it stored the prompt + pictures, false when it stays silent.
 function sendToChromeBridgeExtension(target, prompt, images = [], opts = {}) {
+  images = (images || []).filter(d => typeof d === 'string' && d.startsWith('data:image/')).slice(0, 10);
+  const acked = new Promise((resolve) => {
+    const kind = target === 'gemini' ? 'gemini' : 'chatgpt';
+    const on = (e) => {
+      if (e.source !== window || e.data?.type !== 'SSIRO_BRIDGE_ACK' || (e.data.kind && e.data.kind !== kind)) return;
+      window.removeEventListener('message', on); clearTimeout(t); resolve(e.data.ok !== false);
+    };
+    window.addEventListener('message', on);
+    const t = setTimeout(() => { window.removeEventListener('message', on); resolve(false); }, opts.ackMs || 3000);
+  });
+  const bv = parseFloat(document.documentElement.dataset.ssiroBridgeVersion || '0');
+  if (bv && bv < 4 && !window.__ssiroBridgeOldTold) { window.__ssiroBridgeOldTold = true; setTimeout(() => showToast('Bridge extension 4.0 आया है — GitHub से chrome-bridge-extension फ़ोल्डर फिर लेकर chrome://extensions में Reload करें', 'info'), 2500); }
   rememberSentRefs(images).catch(() => {});
   // remember which topic these pictures are for, so a late reply never lands in a newer topic
   if (opts.returnImages) { try { const tl = state.thumbLab; tl.sentFor = thumbTopicKey(tl); tl.sentAt = Date.now(); saveState(); } catch (e) {} }
@@ -652,7 +668,18 @@ function sendToChromeBridgeExtension(target, prompt, images = [], opts = {}) {
     // returnImages: the extension watches the reply and sends finished thumbnails back on its own.
     window.postMessage({ type: legacyType, prompt, images, returnImages: Boolean(opts.returnImages), code: opts.code || '' }, '*');
   } catch (e) { /* safe fallback */ }
+  return acked;
 }
+// v225: the extension reports what really happened in the ChatGPT / Gemini tab (photos attached, prompt length, sent or not)
+window.addEventListener('message', (event) => {
+  if (event.source !== window || event.data?.type !== 'SSIRO_SEND_RESULT') return;
+  const r = event.data || {};
+  const where = r.target === 'gemini' ? 'Gemini' : 'ChatGPT';
+  const want = Number(r.files || 0), got = Number(r.attached ?? want);
+  const textOk = !r.promptLen || Number(r.inBox || 0) >= Number(r.promptLen) * 0.9;
+  if (r.sent && got >= want && textOk) showToast(`✅ ${where}: ${want} फ़ोटो + पूरा prompt (${r.promptLen || ''} अक्षर) भेजा`);
+  else showToast(`⚠️ ${where}: ${got}/${want} फ़ोटो लगीं${textOk ? '' : ', prompt अधूरा'}${r.sent ? '' : ', Send नहीं दबा'} — वहीं जाँचें`, 'error');
+});
 
 // Listen for thumbnails returned back from the existing SSIRO Chrome Bridge Extension
 window.addEventListener('message', (event) => {
@@ -783,8 +810,10 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
     const files = pack.items.map(([d, n]) => dataUrlToFile(d, n));
     try {
       if (!navigator.share || (navigator.canShare && !navigator.canShare({ files }))) throw new Error('nosupport');
-      await navigator.share({ files, title: 'SSIRO Thumbnail' });
-      showToast(`Paste the prompt in ${label}`);
+      try { navigator.clipboard?.writeText(pack.fullP).catch(() => {}); } catch (e) {}
+      const withText = { files, text: pack.fullP, title: 'SSIRO Thumbnail' };
+      await navigator.share(!navigator.canShare || navigator.canShare(withText) ? withText : { files, title: 'SSIRO Thumbnail' });
+      showToast(`पूरा prompt कॉपी है — ${label} में लंबा दबाकर Paste करें`);
     } catch (e) {
       if (e?.name === 'AbortError') return;
       showToast('Browser cannot share photos — save and attach', 'error');

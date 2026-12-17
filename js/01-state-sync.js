@@ -1495,6 +1495,7 @@ async function cloudMediaPull() {
 function saveState() {
   try { if (window.ssiroRememberCid) window.ssiroRememberCid(state.oauth && state.oauth.clientId); } catch (e) {} // public Client ID: kept in plain storage so a logout or lost vault never asks for it again
   if (!VAULT_READY) return;
+  try { if (typeof thumbPhotoPersistSoon === 'function') thumbPhotoPersistSoon(); } catch (e) {} // v225: his photos are kept on this device
   // only real work counts (a tap or key in the last 2 minutes), not background saves while the tab is left open
   if (state.activeTab === 'thumbnail' && (state.thumbLab.manualTitle || state.thumbLab.concepts?.length) && Date.now() - (window.__ssiroLastInputAt || 0) < 120000) state.thumbLab.lastWorkAt = Date.now();
   const corePayload = {

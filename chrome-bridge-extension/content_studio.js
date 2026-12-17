@@ -1,5 +1,5 @@
 ﻿document.documentElement.dataset.ssiroBridge = '1';
-document.documentElement.dataset.ssiroBridgeVersion = '3.9';
+document.documentElement.dataset.ssiroBridgeVersion = '4.0';
 (function () {
   function isExtensionAlive() {
     try {
@@ -27,10 +27,10 @@ document.documentElement.dataset.ssiroBridgeVersion = '3.9';
   }
 
   // The app asks "are you there?" before sending; only a live extension answers (an old tab after an extension reload stays silent)
-  const ack = (ok, kind) => { try { window.postMessage({ type: 'SSIRO_BRIDGE_ACK', ok, kind, version: '3.9', ts: Date.now() }, '*'); } catch (e) {} };
+  const ack = (ok, kind) => { try { window.postMessage({ type: 'SSIRO_BRIDGE_ACK', ok, kind, version: '4.0', ts: Date.now() }, '*'); } catch (e) {} };
   window.addEventListener('message', (event) => {
     if (event.source !== window || !event.data || !isExtensionAlive()) return;
-    if (event.data.type === 'SSIRO_BRIDGE_PING') { try { window.postMessage({ type: 'SSIRO_BRIDGE_PONG', version: '3.9', nonce: event.data.nonce || '' }, '*'); } catch (e) {} return; }
+    if (event.data.type === 'SSIRO_BRIDGE_PING') { try { window.postMessage({ type: 'SSIRO_BRIDGE_PONG', version: '4.0', nonce: event.data.nonce || '' }, '*'); } catch (e) {} return; }
     try {
       if (event.data.type === 'SSIRO_DISPATCH_AI' && typeof event.data.prompt === 'string') {
         const tgt = event.data.target === 'gemini' ? 'gemini' : 'chatgpt';
@@ -123,6 +123,9 @@ document.documentElement.dataset.ssiroBridgeVersion = '3.9';
       if (area === 'local' && changes.ssiro_returned_thumbs && changes.ssiro_returned_thumbs.newValue) {
         relayReturnedThumbs();
       }
+      // v4.0: what happened in the ChatGPT / Gemini tab (photos attached, prompt length, sent) goes back to the app
+      const r = area === 'local' && changes.ssiro_send_result && changes.ssiro_send_result.newValue;
+      if (r && Date.now() - Number(r.ts || 0) < 120000) { try { window.postMessage({ type: 'SSIRO_SEND_RESULT', ...r }, '*'); } catch (e) {} }
     });
     window.addEventListener('focus', relayReturnedThumbs);
     setTimeout(relayReturnedThumbs, 600);

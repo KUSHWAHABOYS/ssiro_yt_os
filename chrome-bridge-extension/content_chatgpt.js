@@ -29,7 +29,7 @@
       const bin = atob(b64);
       const arr = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-      if (mime.startsWith('font/')) return new File([arr], named || `brand_font_${idx + 1}.ttf`, { type: mime });
+      if (!mime.startsWith('image/')) return null; // v4.0: only pictures (a font file made the whole upload fail)
       const ext = mime.includes('png') ? 'png' : 'jpg';
       return new File([arr], `ssiro_ref_${idx + 1}.${ext}`, { type: mime });
     } catch (e) { return null; }
@@ -141,17 +141,30 @@
     return ssiroAttachRobust(findChatGptEditor, editor, files);
   }
 
-  function waitAndClickSend(prompt, attemptsLeft, onSent) {
+
+  // v4.0: how much of the prompt really sits in the chat box, and a report back to SSIRO
+  const ssiroBare = (t) => String(t || '').replace(/\s+/g, '');
+  function ssiroBoxLen() { const ed = findChatGptEditor(); return ed ? ssiroBare(ed.value || ed.innerText || '').length : 0; }
+  function ssiroFormImgs() { const ed = findChatGptEditor(); const zone = ed && (ed.closest('form') || ed.closest('fieldset') || ed.parentElement?.parentElement?.parentElement); return zone ? zone.querySelectorAll('img').length : 0; }
+  function ssiroReport(r) { try { if (isAlive()) chrome.storage.local.set({ ssiro_send_result: { target: 'chatgpt', ...r, ts: Date.now() } }); } catch (e) {} }
+  function ssiroEnsureFullPrompt(prompt) {
+    const want = ssiroBare(prompt).length;
+    if (ssiroBoxLen() >= want * 0.9) return;
     const ed = findChatGptEditor();
-    if (ed && ((ed.value || ed.innerText || '').trim().length < Math.min(20, prompt.length))) {
-      insertTextProseMirror(ed, prompt);
-    }
+    if (!ed) return;
+    try { if (ed.tagName !== 'TEXTAREA') ed.innerHTML = ''; } catch (e) {}
+    insertTextProseMirror(ed, prompt);
+  }
+  function waitAndClickSend(prompt, attemptsLeft, onSent) {
+    ssiroEnsureFullPrompt(prompt);
     const sendBtn =
       document.querySelector('button[data-testid="send-button"]') ||
       document.querySelector('#composer-submit-button') ||
       document.querySelector('button[aria-label*="Send"]');
     if (sendBtn && !sendBtn.disabled && sendBtn.getAttribute('aria-disabled') !== 'true') {
+      const inBox = ssiroBoxLen();
       sendBtn.click();
+      if (window.__ssiroJob) { ssiroReport({ ...window.__ssiroJob, inBox, sent: true }); window.__ssiroJob = null; }
       showBridgeBadge('✅ SSIRO: Prompt & Photos Sent!', true);
       if (onSent) onSent();
       return;
@@ -159,6 +172,7 @@
     if (attemptsLeft > 0) {
       setTimeout(() => waitAndClickSend(prompt, attemptsLeft - 1, onSent), 500);
     } else {
+      if (window.__ssiroJob) { ssiroReport({ ...window.__ssiroJob, inBox: ssiroBoxLen(), sent: false }); window.__ssiroJob = null; }
       showBridgeBadge('⚠️ SSIRO: Ready — click Send manually!', true);
     }
   }
@@ -325,7 +339,10 @@
     showBridgeBadge(`⚡ SSIRO: Inserting prompt & ${validFiles.length} photos...`, false);
     insertTextProseMirror(editor, prompt);
     attachFilesToChatGPT(editor, validFiles);
+    const imgBase = ssiroFormImgs();
+    window.__ssiroJob = { files: validFiles.length, promptLen: ssiroBare(prompt).length, attached: validFiles.length };
     const sendDelay = validFiles.length ? (validFiles.length * 800 + 4500) : 550;
+    if (validFiles.length) setTimeout(() => { if (window.__ssiroJob) window.__ssiroJob.attached = Math.min(validFiles.length, Math.max(0, ssiroFormImgs() - imgBase)) || (ssiroAttachCount() > 0 ? validFiles.length : 0); }, sendDelay - 200);
     setTimeout(() => waitAndClickSend(prompt, 40, ret ? () => watchAndReturn(before, `ChatGPT_${ret.code || 'Thumbnail'}`, 3, null) : null), sendDelay);
   }
 

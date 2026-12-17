@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v224';
+const APP_VERSION = 'v225';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -1743,6 +1743,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const ext = file.name.split('.').pop().toLowerCase();
       let extracted = '';
       const docPhotos = [];
+      const docPrints = [];
       if (!state.thumbLab.wikiDataUrlCache) state.thumbLab.wikiDataUrlCache = {};
       if (!Array.isArray(state.thumbLab.selectedWikiUrls)) state.thumbLab.selectedWikiUrls = [];
 
@@ -1757,40 +1758,23 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
           const tc = await page.getTextContent();
           // pdf.js already gives the spaces as their own items: joining with ' ' split every Hindi word apart
           extracted += tc.items.map(it => (it.str || '') + (it.hasEOL ? '\n' : '')).join('') + '\n';
-          if (docPhotos.length < 6) {
+          if (docPhotos.length < SSIRO_DOC_PHOTO_MAX) {
             try {
-              const ops = await page.getOperatorList();
-              const paintOp = pdfjsLib.OPS?.paintImageXObject;
-              for (let j = 0; j < ops.fnArray.length && docPhotos.length < 6; j++) {
-                if (ops.fnArray[j] !== paintOp) continue;
-                const imgName = ops.argsArray[j]?.[0];
-                if (!imgName) continue;
-                const imgObj = await new Promise(res => {
-                  try { page.objs.get(imgName, v => res(v)); } catch (e) { res(null); }
-                });
-                if (!imgObj || !imgObj.data || (imgObj.width || 0) < 140 || (imgObj.height || 0) < 120) continue;
-                const cv = document.createElement('canvas');
-                cv.width = imgObj.width; cv.height = imgObj.height;
-                const cctx = cv.getContext('2d');
-                const imgData = cctx.createImageData(imgObj.width, imgObj.height);
-                const src = imgObj.data;
-                if (src.length === imgObj.width * imgObj.height * 4) imgData.data.set(src);
-                else if (src.length === imgObj.width * imgObj.height * 3) {
-                  for (let p = 0, q = 0; p < src.length; p += 3, q += 4) {
-                    imgData.data[q] = src[p]; imgData.data[q + 1] = src[p + 1]; imgData.data[q + 2] = src[p + 2]; imgData.data[q + 3] = 255;
-                  }
-                } else continue;
-                cctx.putImageData(imgData, 0, 0);
-                const px = imgData.data; let wCnt = 0; const step = 12;
-                for (let k = 0; k < px.length; k += 4 * step) if (px[k] > 235 && px[k + 1] > 235 && px[k + 2] > 235) wCnt++;
-                if (wCnt / (px.length / (4 * step)) > 0.85) continue;
-                const dUrl = cv.toDataURL('image/jpeg', 0.88);
-                const idKey = `pdf_obj_${i}_${j}_${Date.now()}`;
-                state.thumbLab.wikiDataUrlCache[idKey] = dUrl;
-                docPhotos.push({ url: idKey, thumb: dUrl, title: `PDF Photo p.${i}`, source: 'PDF', fromDoc: true });
-              }
+              const got = await ssiroPdfPagePhotos(page, docPrints);
+              got.forEach((g, k) => {
+                if (docPhotos.length >= SSIRO_DOC_PHOTO_MAX) return;
+                const idKey = `pdf_obj_${i}_${k}_${Date.now()}`;
+                state.thumbLab.wikiDataUrlCache[idKey] = g.dUrl;
+                docPhotos.push({ url: idKey, thumb: g.dUrl, title: `PDF p.${i}${got.length > 1 ? ` #${k + 1}` : ''}`, source: 'PDF', fromDoc: true, scan: Boolean(g.scan) });
+              });
             } catch (e) {}
           }
+        }
+        // a scanned PDF (one full-page picture on most pages): those page pictures are pages, not photos
+        const scans = docPhotos.filter(d => d.scan);
+        if (scans.length >= 4 && scans.length >= maxPages * 0.6) {
+          scans.forEach(d => { const k = docPhotos.indexOf(d); if (k >= 0) docPhotos.splice(k, 1); });
+          showToast('यह PDF स्कैन किए पन्नों का है — पन्ने फ़ोटो नहीं गिने; अंदर की फ़ोटो चाहिए तो Word या असली फ़ोटो डालें', 'info');
         }
         // Hindi that the PDF keeps only as hidden text comes out broken: read the pages as pictures instead
         if (ssiroDevaGarble(extracted) > 0.15) extracted = await ssiroPdfReadByVision(pdf, extracted, file.name);
@@ -1812,16 +1796,12 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
           await ssiroLoadLib('./vendor/mammoth.browser.min.js');
           if (window.mammoth) extracted = (await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })).value || '';
         }
-        const media = names.filter(n => /^(ppt|word)\/media\/.+\.(png|jpe?g|webp)$|^Pictures\/.+\.(png|jpe?g|webp)$/i.test(n)).slice(0, 6);
-        for (let m = 0; m < media.length; m++) {
-          try {
-            const dUrl = await zip[media[m]].dataUrl();
-            if (dUrl.length < 12000) continue; // icons and bullets, not photos
-            const idKey = `doc_img_${m}_${Date.now()}`;
-            state.thumbLab.wikiDataUrlCache[idKey] = dUrl;
-            docPhotos.push({ url: idKey, thumb: dUrl, title: `${/^p/.test(ext) ? 'Slide' : 'Doc'} Photo ${m + 1}`, source: ext.toUpperCase(), fromDoc: true });
-          } catch (e) {}
-        }
+        const officePics = await ssiroOfficePhotos(zip, names, docPrints);
+        officePics.forEach((g, m) => {
+          const idKey = `doc_img_${m}_${Date.now()}`;
+          state.thumbLab.wikiDataUrlCache[idKey] = g.dUrl;
+          docPhotos.push({ url: idKey, thumb: g.dUrl, title: `${/^p/.test(ext) ? 'Slide' : 'Doc'} picture ${m + 1}`, source: ext.toUpperCase(), fromDoc: true });
+        });
       } else if (['doc', 'ppt', 'pps', 'pot', 'dot'].includes(ext)) {
         // old 97-2003 Word/PowerPoint: pull the readable text out of the binary file
         extracted = ssiroLegacyOfficeText(new Uint8Array(await file.arrayBuffer()));
@@ -1835,12 +1815,21 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         extracted = await file.text();
       }
       if (docPhotos.length) {
-        state.thumbLab.wikiImages = [...docPhotos, ...(state.thumbLab.wikiImages || [])].slice(0, 12);
-        docPhotos.forEach(dp => {
-          if (state.thumbLab.selectedWikiUrls.length < 4 && !state.thumbLab.selectedWikiUrls.includes(dp.url)) {
-            state.thumbLab.selectedWikiUrls.push(dp.url);
-          }
-        });
+        // every picture of the file is shown; the best-fitting ones start ticked, he changes the ticks, only ticked ones are sent
+        const tlD = state.thumbLab;
+        tlD.wikiImages = [...docPhotos];
+        tlD.selectedWikiUrls = [];
+        tlD.photoSearchStatus = `${docPhotos.length} pictures from your file`;
+        renderAll();
+        showToast(`${docPhotos.length} फ़ोटो फ़ाइल से निकलीं — सही वाली चुन रहा हूँ…`, 'info');
+        const ranked = await ssiroRankDocPhotos(tlD, docPhotos, `${file.name}\n${ssiroDevaClean(extracted).replace(/\s+/g, ' ').slice(0, 600)}`);
+        const order = ranked ? [...docPhotos].sort((a, b) => (b.rel || 0) - (a.rel || 0)) : docPhotos;
+        tlD.wikiImages = order;
+        const pickN = Math.min(4, THUMB_PHOTO_MAX);
+        tlD.selectedWikiUrls = order.filter(d => !ranked || (d.rel || 0) >= 6).slice(0, pickN).map(d => d.url);
+        if (!tlD.selectedWikiUrls.length && order.length) tlD.selectedWikiUrls = order.slice(0, Math.min(2, pickN)).map(d => d.url);
+        tlD.photoTopicKey = '';
+        thumbPhotoPersistSoon();
       }
       // judged before cleaning: cleaning removes the broken codes but not the wrong letters around them
       state.thumbLab.docGarbled = ssiroDevaGarble(extracted) > 0.15;
@@ -2095,7 +2084,10 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     }
     // photos he gave himself are the thumbnail's photos: no web photos are added beside them (Find photos still searches on his tap)
     const ownGiven = (tl.selectedWikiUrls || []).some(u => thumbIsUserPhoto(tl, u));
-    const keepPhotos = ownGiven || (samePhotoTopic && Boolean((tl.selectedWikiUrls || []).length || (tl.wikiImages || []).length || (tl.photoMissing || []).length));
+    // v225: his file had fitting pictures (or he has not judged them yet): no web search; only a file without a fitting picture is searched
+    const docPics = (tl.wikiImages || []).filter(w => w.fromDoc);
+    const docFits = docPics.length && (docPics.some(w => (w.rel || 0) >= 6) || !docPics.some(w => typeof w.rel === 'number'));
+    const keepPhotos = ownGiven || docFits || (samePhotoTopic && Boolean((tl.selectedWikiUrls || []).length || (tl.wikiImages || []).length || (tl.photoMissing || []).length));
     const queries = (Array.isArray(plan.photoQueries) ? plan.photoQueries : [plan.photoQuery]).map(q => String(q || '').trim()).filter(Boolean);
     tl.wikiQuery = queries[0] || tl.wikiQuery || '';
     stepLbl(keepPhotos ? '2/3 आपकी फ़ोटो…' : '2/3 फ़ोटो ढूँढ रहा…', { hi: keepPhotos ? 'आपकी चुनी फ़ोटो ले रहा है (2/3)' : 'फ़ोटो ढूँढ रहा है (2/3)', en: keepPhotos ? 'Using your picked photos (2/3)' : 'Finding photos (2/3)' }, 30, 55);
@@ -2425,7 +2417,12 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   };
   const thumbSendOk = (vr, needData = false) => { const m = thumbSendBlocked(vr, needData); if (m) showToast('⚠️ ' + m, 'error'); return !m; };
   // sending: download every photo first, then check that all of them go
-  const thumbSendReady = async (vr) => { await ensureThumbPhotoData(state.thumbLab).catch(() => {}); return thumbSendOk(vr, true); };
+  const thumbSendReady = async (vr) => {
+    // the lettering card is drawn in the real font only once that font is loaded (else the card showed a plain font)
+    const fam = (() => { try { const bk = getBrandKit(); return bk.enabled ? [bk.hindiFont, bk.englishFont] : [getThumbFontName(state.thumbLab).replace(' Bold', '')]; } catch (e) { return ['Khand']; } })();
+    await Promise.all([ensureThumbPhotoData(state.thumbLab).catch(() => {}), Promise.race([Promise.all(fam.map(f => document.fonts?.load?.(`700 80px "${f}"`, 'अआक AB') || null)), new Promise(r => setTimeout(r, 2500))]).catch(() => {})]);
+    return thumbSendOk(vr, true);
+  };
 
   // Direct In-App AI Image Generation (Nano Banana 2.1 / 3.1 / 2.5 + OpenRouter fallback)
   document.querySelectorAll('.gen-img-var-btn').forEach(btn => {
@@ -2558,7 +2555,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const label = target === 'gemini' ? 'Gemini' : 'ChatGPT';
     const targetUrl = target === 'gemini'
       ? 'https://gemini.google.com/app'
-      : `https://chatgpt.com/?q=${encodeURIComponent(fullP.slice(0, 3200))}`;
+      : chatgptLinkFor(fullP);
     openModal(`Send to ${label}`, `
       <div class="space-y-3 text-xs">
         <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">
@@ -2663,52 +2660,63 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     btn.addEventListener('click', async () => {
       const [target, vid] = btn.getAttribute('data-bridge-var').split(':');
       const vr = state.thumbLab.variants.find(x => x.id === vid);
-      if (!vr || !(await thumbSendReady(vr))) return;
+      if (!vr) return;
+      const label = target === 'gemini' ? 'Gemini' : 'ChatGPT';
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.matchMedia?.('(pointer: coarse)').matches && window.innerWidth < 900);
+      // v225: everything that needs the tap itself happens NOW, before any waiting: the full prompt goes to the clipboard
+      // and on a PC the new tab is opened (a tab opened after a long photo download was blocked as a pop-up).
+      let earlyP = '';
+      try { earlyP = buildStrictPrompt(vr); navigator.clipboard?.writeText(earlyP).catch(() => {}); } catch (e) {}
+      let win = null;
+      if (!isMobile) { try { win = window.open('', '_blank'); if (win) { win.opener = null; try { win.document.title = `Opening ${label}…`; win.document.body.innerHTML = `<p style="font:16px sans-serif;padding:24px">Opening ${label}…</p>`; } catch (e) {} } } catch (e) { win = null; } }
+      const go = (url) => { if (win && !win.closed) { try { win.location.href = url; return; } catch (e) {} } window.open(url, '_blank', 'noopener,noreferrer'); };
+      if (!(await thumbSendReady(vr))) { try { win?.close(); } catch (e) {} return; }
       const fullP = buildStrictPrompt(vr);
+      if (fullP !== earlyP) { try { navigator.clipboard?.writeText(fullP).catch(() => {}); } catch (e) {} }
       const tl = state.thumbLab;
       tl.lastSendTarget = target;
       if (tl.refine && tl.refine.topic === thumbTopicKey(tl) && (tl.refine.byVar?.[vr.id] || []).length) {
         const fi = [0, 1, 2].find(i => thumbSlotVariantId(tl, i) === vr.id && sanitizeImageUrl(tl.slots[i]));
         if (fi !== undefined) tl.refine.target = [fi];
       }
+      // only pictures are sent: photos + the lettering card (which carries the font, colours and shadow in writing)
       const imgs = thumbSendDataUrls(tl, vr).map(x => x.d);
-      const fontFilesNow = target === 'chatgpt' && thumbTextMode(tl) !== 'overlay' ? brandFontDataUrlsSync() : [];
 
       // Check the extension really answers; a disconnected one used to swallow the prompt silently
-      const alive = await bridgeAlive();
-      const hasBridge = alive !== false;
+      const alive = isMobile && document.documentElement.dataset.ssiroBridge !== '1' ? false : await bridgeAlive();
+      let hasBridge = alive !== false;
       if (alive === false && document.documentElement.dataset.ssiroBridge === '1') {
         showToast('⚠️ Bridge extension का कनेक्शन टूटा — यह पेज एक बार Reload करें। अभी prompt कॉपी करके भेज रहा हूँ।', 'error');
       }
-      // With the bridge, the extension types the prompt + photos; ?q= would trigger a second, photo-less generation.
-      const targetUrl = target === 'gemini'
-        ? 'https://gemini.google.com/app'
-        : (hasBridge ? 'https://chatgpt.com/' : `https://chatgpt.com/?q=${encodeURIComponent(fullP.slice(0, 3200))}`);
 
-      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.matchMedia?.('(pointer: coarse)').matches && window.innerWidth < 900);
       if (isMobile && !hasBridge) {
         const pack = collectThumbSendPack(vr, buildStrictPrompt);
         let files = [];
         try { files = pack.items.map(([d, n]) => dataUrlToFile(d, n)); } catch (e) {}
-        try { navigator.clipboard?.writeText(pack.fullP).catch(() => {}); } catch (e) {}
         const shareData = files.length ? { files, text: pack.fullP, title: 'SSIRO Thumbnail' } : { text: pack.fullP, title: 'SSIRO Thumbnail' };
         if (navigator.share && (!navigator.canShare || navigator.canShare(shareData))) {
           try {
             await navigator.share(shareData);
-            showToast(`✅ Sent ${files.length} photos + prompt (prompt copied)`);
+            showToast(`✅ ${files.length} फ़ोटो भेजीं · पूरा prompt कॉपी है — ${label} में लंबा दबाकर Paste करें`);
             return;
           } catch (e) { if (e?.name === 'AbortError') return; }
         }
+        // the tap's permission ran out while photos were downloading: one more tap on Share in the sheet sends them
         openMobileAiSendSheet(target, vr, buildStrictPrompt);
         return;
       }
 
-      // Send prompt + DataURL images (+ brand font files if room) to Chrome Bridge BEFORE opening tab; finished images come back on their own.
-      if (hasBridge) sendToChromeBridgeExtension(target, fullP, [...imgs, ...fontFilesNow].slice(0, Math.max(10, imgs.length)), { returnImages: true, code: vr.id });
+      if (hasBridge) {
+        const ok = await sendToChromeBridgeExtension(target, fullP, imgs, { returnImages: true, code: vr.id });
+        if (!ok) {
+          hasBridge = false;
+          showToast(`⚠️ Bridge ने prompt नहीं लिया — prompt कॉपी है, ${label} में Ctrl+V करें। Extension को chrome://extensions में Reload करें।`, 'error');
+        }
+      }
+      const targetUrl = target === 'gemini' ? 'https://gemini.google.com/app' : (hasBridge ? 'https://chatgpt.com/' : chatgptLinkFor(fullP));
 
-      const hasExt = hasBridge;
-      if (!hasExt && target === 'chatgpt' && imgs.length && navigator.clipboard?.write) {
-        // Focus is STILL on SSIRO tab -> copy Combined Photos PNG into clipboard BEFORE window.open!
+      if (!hasBridge && imgs.length && navigator.clipboard?.write) {
+        // no bridge on a PC: the prompt is in the box (or clipboard) and all photos go to the clipboard as one picture
         try {
           const c = document.createElement('canvas');
           c.width = Math.min(1600, imgs.length * 420); c.height = 420;
@@ -2725,17 +2733,12 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
             im.onerror = res; im.src = dUrl;
           })));
           const blob = await new Promise(res => c.toBlob(res, 'image/png'));
-          if (blob) await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          window.open(targetUrl, '_blank', 'noopener,noreferrer');
-          showToast(`✅ Prompt sent + ${imgs.length} photos copied`);
-          return;
+          if (blob && target === 'chatgpt' && targetUrl !== 'https://chatgpt.com/') await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
         } catch (e) {}
       }
-
-      if (target === 'gemini' || !hasExt) copyText(fullP, 'Prompt copied — chat box में Paste करें');
-      else { try { navigator.clipboard?.writeText(fullP).catch(() => {}); } catch (e) {} } // backup if the page loads slowly
-      window.open(targetUrl, '_blank', 'noopener,noreferrer');
-      showToast(hasExt ? `✅ Sent prompt + ${imgs.length} photos — बनी थंबनेल अपने-आप स्लॉट में आएगी` : `✅ ${target} opened`);
+      go(targetUrl);
+      if (hasBridge) showToast(`✅ ${imgs.length} फ़ोटो + पूरा prompt ${label} को दिया — बनी थंबनेल अपने-आप स्लॉट में आएगी`);
+      else showToast(target === 'chatgpt' && targetUrl !== 'https://chatgpt.com/' ? `✅ Prompt ChatGPT में · ${imgs.length} फ़ोटो कॉपी — Ctrl+V करें` : `✅ पूरा prompt कॉपी — ${label} में Ctrl+V करें, फिर फ़ोटो जोड़ें`);
     });
   });
 
@@ -3876,6 +3879,7 @@ document.addEventListener('keydown', (e) => {
 
 initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); if (new URLSearchParams(location.search).get('preview') === '1' && typeof DEFAULT_VIDEOS !== 'undefined' && !state.videos.length) { state.videos = DEFAULT_VIDEOS.map(x => ({ ...x })); if (typeof applyVideoStatsAndHealth === 'function') applyVideoStatsAndHealth(state.videos); state.selectedVideoId = state.videos[0].id; state.theme = 'dark'; } try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup().then(() => renderDesktopStatusBar()); } catch (e) {} try { renderAll(); renderDesktopStatusBar(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { await detectOllamaOnStartup(); renderAll(); renderDesktopStatusBar(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
+  .then(() => (typeof thumbPhotoRestore === 'function' ? thumbPhotoRestore() : false).then(ok => { if (ok && state.activeTab === 'thumbnail') { try { renderAll(); } catch (e) {} } }).catch(() => {}))
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
   .then(() => { setTimeout(() => { try { if (typeof testAllProviders === 'function' && (Date.now() - Number(localStorage.getItem('ssiro_keys_tested_at') || 0) > 6 * 3600000 || state.providers.some(p => p.apiKey && p.status !== 'ok'))) testAllProviders({ silent: true }); } catch (e) {} }, 2500); setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); registerWeeklyAuditJob(); if (window.SSIRO_24x7) SSIRO_24x7.register('tracking', { label: { hi: 'वीडियो हेल्थ + फ़िक्स का असर (Analytics)', en: 'Video health + fix impact (Analytics)' }, everyMin: 360, firstDelayMin: 60, when: () => (state.oauth.connected || state.oauth.refreshToken) && state.videos?.length ? true : 'YouTube लॉगिन नहीं', run: async () => { await runBackgroundTracking(); return 'हेल्थ और असर अपडेट'; } }); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
 setInterval(() => { if (state.oauth.refreshToken) ensureFreshToken(); }, 10 * 60000);
@@ -3976,6 +3980,134 @@ async function ssiroUnzip(buf) {
     };
   }
   return out;
+}
+// ---------- v225: every real picture inside a PDF / Word / PowerPoint file, shown for the creator to pick ----------
+const SSIRO_DOC_PHOTO_MAX = 24;
+function ssiroCanvasFromPdfImg(o) {
+  try {
+    const w = o?.width | 0, h = o?.height | 0;
+    if (!w || !h) return null;
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    // Chrome's pdf.js gives a ready picture (bitmap) and no pixel data: the old reader skipped every such photo
+    if (o.bitmap) { ctx.drawImage(o.bitmap, 0, 0); return cv; }
+    if (typeof ImageBitmap !== 'undefined' && o instanceof ImageBitmap) { ctx.drawImage(o, 0, 0); return cv; }
+    const src = o.data; if (!src) return null;
+    const id = ctx.createImageData(w, h), d = id.data, n = w * h;
+    if (src.length === n * 4) d.set(src);
+    else if (src.length === n * 3) { for (let p = 0, q = 0; p < src.length; p += 3, q += 4) { d[q] = src[p]; d[q + 1] = src[p + 1]; d[q + 2] = src[p + 2]; d[q + 3] = 255; } }
+    else if (src.length === n) { for (let p = 0, q = 0; p < n; p++, q += 4) { d[q] = d[q + 1] = d[q + 2] = src[p]; d[q + 3] = 255; } }
+    else if (src.length === Math.ceil(w / 8) * h) { // 1 bit per pixel
+      const rb = Math.ceil(w / 8);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = (src[y * rb + (x >> 3)] >> (7 - (x & 7))) & 1 ? 255 : 0, q = (y * w + x) * 4; d[q] = d[q + 1] = d[q + 2] = v; d[q + 3] = 255; }
+    } else return null;
+    ctx.putImageData(id, 0, 0);
+    return cv;
+  } catch (e) { return null; }
+}
+// a real photo, not a blank page, a flat colour block or a line: gives its 8x8 fingerprint, or '' to skip it
+function ssiroPhotoPrint(cv) {
+  try {
+    const t = document.createElement('canvas'); t.width = 24; t.height = 24;
+    const g = t.getContext('2d'); g.drawImage(cv, 0, 0, 24, 24);
+    const px = g.getImageData(0, 0, 24, 24).data;
+    let white = 0, sum = 0, sum2 = 0; const lum = [];
+    for (let k = 0; k < px.length; k += 4) { const l = px[k] * 0.3 + px[k + 1] * 0.59 + px[k + 2] * 0.11; lum.push(l); sum += l; sum2 += l * l; if (px[k] > 235 && px[k + 1] > 235 && px[k + 2] > 235) white++; }
+    const n = lum.length, mean = sum / n, sd = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    if (white / n > 0.85 || sd < 10) return '';
+    const s8 = document.createElement('canvas'); s8.width = 8; s8.height = 8;
+    const g8 = s8.getContext('2d'); g8.drawImage(cv, 0, 0, 8, 8);
+    const p8 = g8.getImageData(0, 0, 8, 8).data; const l8 = [];
+    for (let k = 0; k < p8.length; k += 4) l8.push(p8[k] * 0.3 + p8[k + 1] * 0.59 + p8[k + 2] * 0.11);
+    const m8 = l8.reduce((a, b) => a + b, 0) / l8.length;
+    return l8.map(v => (v > m8 ? '1' : '0')).join('');
+  } catch (e) { return 'x' + Math.random(); }
+}
+function ssiroPrintNear(a, b) { if (!a || !b || a.length !== b.length) return false; let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n <= 4; }
+function ssiroCanvasJpeg(cv, max = 1280) {
+  const sc = Math.min(1, max / Math.max(cv.width, cv.height));
+  if (sc >= 1) return cv.toDataURL('image/jpeg', 0.88);
+  const o = document.createElement('canvas'); o.width = Math.round(cv.width * sc); o.height = Math.round(cv.height * sc);
+  o.getContext('2d').drawImage(cv, 0, 0, o.width, o.height);
+  return o.toDataURL('image/jpeg', 0.88);
+}
+// all pictures painted on one PDF page (XObjects, inline pictures, repeated ones), with whether one covers the whole page (a scan)
+async function ssiroPdfPagePhotos(page, prints) {
+  const out = [];
+  const OPS = window.pdfjsLib?.OPS || {};
+  const paint = new Set([OPS.paintImageXObject, OPS.paintImageXObjectRepeat, OPS.paintJpegXObject].filter(v => v !== undefined));
+  const inline = OPS.paintInlineImageXObject;
+  const ops = await page.getOperatorList();
+  const vp = page.getViewport({ scale: 1 }); const pageAsp = vp.width / Math.max(1, vp.height);
+  const getObj = (name) => new Promise((res) => {
+    const store = String(name).startsWith('g_') ? page.commonObjs : page.objs;
+    const t = setTimeout(() => res(null), 4000);
+    try { if (store.has && store.has(name)) { clearTimeout(t); res(store.get(name)); } else store.get(name, (v) => { clearTimeout(t); res(v); }); } catch (e) { clearTimeout(t); res(null); }
+  });
+  let painted = 0;
+  for (let j = 0; j < ops.fnArray.length; j++) {
+    const fn = ops.fnArray[j];
+    if (!paint.has(fn) && fn !== inline) continue;
+    painted++;
+    const o = fn === inline ? ops.argsArray[j]?.[0] : await getObj(ops.argsArray[j]?.[0]);
+    if (!o || (o.width || 0) < 140 || (o.height || 0) < 120) continue;
+    const cv = ssiroCanvasFromPdfImg(o);
+    if (!cv) continue;
+    const pr = ssiroPhotoPrint(cv);
+    if (!pr || prints.some(x => ssiroPrintNear(x, pr))) continue; // blank, flat, or the same logo again
+    prints.push(pr);
+    out.push({ dUrl: ssiroCanvasJpeg(cv), cover: Math.abs(o.width / o.height - pageAsp) < 0.06 });
+  }
+  if (out.length === 1 && painted === 1 && out[0].cover) out[0].scan = true;
+  return out;
+}
+// Word / PowerPoint / OpenDocument pictures, in document order, as small JPEGs
+async function ssiroOfficePhotos(zip, names, prints) {
+  const num = (n) => parseInt((n.match(/(\d+)\.[a-z]+$/i) || [0, 0])[1], 10) || 0;
+  const media = names.filter(n => /^(ppt|word|xl)\/media\/.+\.(png|jpe?g|webp|gif|bmp)$|^Pictures\/.+\.(png|jpe?g|webp|gif|bmp)$/i.test(n)).sort((a, b) => num(a) - num(b)).slice(0, 60);
+  const out = [];
+  for (const n of media) {
+    if (out.length >= SSIRO_DOC_PHOTO_MAX) break;
+    try {
+      const d = await zip[n].dataUrl();
+      if (d.length < 9000) continue; // icons and bullets
+      const im = await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = d; });
+      if (!im || im.width < 140 || im.height < 120) continue;
+      const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; cv.getContext('2d').drawImage(im, 0, 0);
+      const pr = ssiroPhotoPrint(cv);
+      if (!pr || prints.some(x => ssiroPrintNear(x, pr))) continue;
+      prints.push(pr);
+      out.push({ dUrl: ssiroCanvasJpeg(cv), name: n.split('/').pop() });
+    } catch (e) {}
+  }
+  return out;
+}
+// One vision look at all pictures from the file: what each one shows, how well it fits the topic and where it belongs.
+// Without a vision key every picture stays, in file order. Never names a person from the face.
+async function ssiroRankDocPhotos(tl, photos, topicText) {
+  if (!photos.length || !getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id))) return false;
+  try {
+    const imgs = [];
+    for (let i = 0; i < photos.length; i++) imgs.push({ dataUrl: await thumbShrinkDataUrl(photos[i].thumb, 288), label: `PICTURE ${i + 1}` });
+    const res = await runMasterAI({
+      taskType: 'vision', json: true, maxTokens: 1400, temperature: 0.1, deadlineMs: 60000, quiet: true,
+      systemPrompt: 'These pictures come from the creator\'s own document for one YouTube video. For each picture say what kind of thing it shows and how useful it is for that video\'s thumbnail. Describe only what is visible or written on it; never identify a real person from the face (a name printed on the picture may be used). Return STRICT JSON ONLY: {"pics":[{"n":1,"kind":"inscription|book|manuscript|statue|deity|person|coin|artifact|place|map|chart|screenshot|text page|other","subject":"English, max 8 words","rel":0-10,"layer":"main|second|background|inset|none"}]} rel 8-10 = shows the topic\'s key proof or subject; 0-3 = decoration, chart, text page, logo.',
+      userPrompt: `Video topic: ${String(topicText || '').slice(0, 700)}`,
+      images: imgs,
+      demoFallbackFn: () => '{}'
+    });
+    if (/^Demo/.test(res.providerUsed || '')) return false;
+    const j = extractJsonFromAI(res.text || '') || {};
+    let n = 0;
+    (Array.isArray(j.pics) ? j.pics : []).forEach(x => {
+      const ph = photos[Number(x.n) - 1]; if (!ph) return;
+      n++;
+      ph.kind = String(x.kind || '').slice(0, 20); ph.subject = String(x.subject || '').slice(0, 60);
+      ph.rel = Math.max(0, Math.min(10, Number(x.rel) || 0)); ph.layer = String(x.layer || '').slice(0, 12);
+      if (ph.subject) ph.title = `${ph.title} · ${ph.subject}`.slice(0, 80);
+    });
+    return n > 0;
+  } catch (e) { return false; }
 }
 function ssiroXmlText(xml = '') {
   return String(xml).replace(/<(w:tab|a:tab|text:tab)\b[^>]*\/?>/g, ' ').replace(/<\/(w:p|a:p|text:p|text:h)>|<(w:br|a:br|text:line-break)\b[^>]*\/?>/g, '\n')

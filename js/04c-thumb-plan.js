@@ -409,6 +409,32 @@ async function fetchThumbWikiFacts(card) {
   return card;
 }
 
+// ---------- v225: which attached topic photo goes where (background / main / second / inset) ----------
+const THUMB_BG_RX = /\b(temple|fort|site|ruins?|cave|place|landscape|city|river|mountain|stupa|palace|monument|excavation|village|ghat|valley|hill|map|town|street|building|campus)\b|मंदिर|किला|क़िला|स्थल|गुफा|नगर|नदी|पर्वत|पहाड़|खंडहर|स्तूप|महल|नक्शा|गाँव|घाट/i;
+const THUMB_FG_RX = /\b(inscription|edict|book|manuscript|page|coin|seal|statue|idol|sculpture|deity|god|goddess|person|portrait|king|artifact|artefact|pillar|plate|stone|scripture|text|document)\b|अभिलेख|शिलालेख|पुस्तक|किताब|ग्रंथ|पांडुलिपि|सिक्का|मूर्ति|देवी|देवता|भगवान|राजा|व्यक्ति|ताम्रपत्र/i;
+function thumbPhotoKindText(tl, u) {
+  const w = (tl.wikiImages || []).find(x => x.url === u) || {};
+  return `${w.kind || ''} ${w.subject || ''} ${w.title || ''} ${thumbPhotoName(tl, u)}`;
+}
+function thumbPhotoLayerPlan(tl, imgs, secondIsPerson) {
+  const topic = imgs.map((x, i) => ({ x, n: i + 1 })).filter(o => o.x.kind === 'photo' && o.x.role === 'topic');
+  const plan = { main: 0, second: 0, back: 0, inset: [] };
+  if (!topic.length) return plan;
+  const kindOf = (o) => {
+    const w = (tl.wikiImages || []).find(z => z.url === o.x.url) || {};
+    if (w.layer === 'background' || w.layer === 'main' || w.layer === 'second' || w.layer === 'inset') return w.layer;
+    const t = thumbPhotoKindText(tl, o.x.url);
+    return THUMB_FG_RX.test(t) ? 'fg' : THUMB_BG_RX.test(t) ? 'background' : 'fg';
+  };
+  const left = [];
+  topic.forEach(o => { const k = kindOf(o); if (k === 'background' && !plan.back && topic.length > 1) plan.back = o.n; else left.push({ ...o, k }); });
+  const firstOf = (want) => { const i = left.findIndex(o => o.k === want); return i >= 0 ? left.splice(i, 1)[0].n : 0; };
+  plan.main = firstOf('main') || (left.length ? left.shift().n : 0);
+  if (!secondIsPerson) plan.second = firstOf('second') || (left.length ? left.shift().n : 0);
+  plan.inset = left.map(o => o.n);
+  return plan;
+}
+
 // ---------- The prompt. Short on purpose: image models drop rules from a long one ----------
 function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   tl._lastPromptCtx = { title, facts, cls };
@@ -442,6 +468,10 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const light = art?.light || lay?.light || 'one clear key light on the main point';
   const placement = (tgtN && p.twoKey ? 'The creator and the target face each other from opposite sides; the topic or proof sits between or behind them. ' : '') + (art?.placement || c.composition || lay?.layout || getThumbPosePatternSpec(vr.shortCode || 'A', fmtObj.id, cls, intent.id, tl.patternOverride));
 
+  // v225: topic photos get their own layer: a place goes behind, a proof (inscription, book, statue, deity, person) in front
+  const secondIsPerson = Boolean(p.twoFaces || tgtN || hasOpp || aiOpp || host);
+  const lp = p.twoFaces || tgtN ? { main: 0, second: 0, back: 0, inset: [] } : thumbPhotoLayerPlan(tl, imgs, secondIsPerson);
+  const useImg = (n) => n ? ` (use IMAGE ${n}, the real photo, unchanged)` : '';
   const imgLines = imgs.map((x, i) => {
     const n = `IMAGE ${i + 1}`;
     if (x.kind === 'host') return `- ${n} = the creator. Use this photo as it is: same face, expression, hair and pose. Only cut out, light and colour-match.`;
@@ -459,8 +489,8 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   // when people hold main and second (creator + target, or two faces), topic photos never push them out
   const where = p.twoFaces
     ? (topicNums.length ? ` Main and second are the people; the topic photo${topicNums.length > 1 ? 's' : ''} (IMAGE ${topicNums.join(', IMAGE ')}) sit${topicNums.length > 1 ? '' : 's'} between or behind them${topicNums.length > 1 ? ', extra ones as clear inset panels at least 12% of the frame' : ''}.` : '')
-    : (nPhotos > 2 ? ` The main and second points use the first photos; each further photo sits as its own clear inset panel or framed card, at least 12% of the frame, with a thin clean edge.` : '');
-  const photoRule = nPhotos ? `Use ALL ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} (IMAGE ${photoNums.join(', IMAGE ')}). Every one must be clearly visible and recognisable in the final thumbnail. None may be dropped, merged away, hidden, blurred into the background or replaced by something invented.${where} Count them before you finish: ${nPhotos} photo${nPhotos > 1 ? 's' : ''} in, ${nPhotos} visible.\n` : 'Use every attached scene image.\n';
+    : (lp.inset.length ? ` IMAGE ${lp.inset.join(', IMAGE ')} ${lp.inset.length > 1 ? 'each sit' : 'sits'} as ${lp.inset.length > 1 ? 'their own clear inset panels' : 'its own clear inset panel'} or framed card${lp.inset.length > 1 ? 's' : ''}, at least 12% of the frame, with a thin clean edge.` : '');
+  const photoRule = nPhotos ? `Use ALL ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} (IMAGE ${photoNums.join(', IMAGE ')}). Every one must be clearly visible and recognisable in the final thumbnail. None may be dropped, merged away, hidden, blurred away or replaced by something invented${lp.back ? ` (IMAGE ${lp.back} is the background: darker and a little softer, but still clearly the same place)` : ''}.${where} Count them before you finish: ${nPhotos} photo${nPhotos > 1 ? 's' : ''} in, ${nPhotos} visible.\n` : 'Use every attached scene image.\n';
   // only what this concept's three layers show is created; the other missing photos belong to other concepts
   const layerText = `${main} ${second} ${back}`;
   const makeHere = thumbMakeForLayers(make, layerText);
@@ -470,7 +500,12 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const tCheck = tl.titleCheck && String(tl.titleCheck.title || '').trim() === String(title || '').trim() ? tl.titleCheck : null;
   const weakTitle = Boolean(tCheck?.score && tCheck.score < 7);
 
+  const headBlock = overlay ? 'HEADLINE\nWrite no text at all: no letters, script or numbers anywhere, also not on stones, coins or pages. Keep the headline area clean and dark; the real font is added later.' : thumbHeadlineSpec({ h1, h2, bk, typo, fontIdx: imgs.findIndex(x => x.kind === 'font'), tall });
+
+  // v225: the headline and its typography come first, so a cut or shortened prompt never loses them
   return `Create ONE finished YouTube thumbnail now. ${sz.ratio}, ${w}x${h} px. No questions, no options${weakTitle ? '; the only text you write is the title help after the image' : ', no reply text'}.
+
+${headBlock}
 
 STORY
 Title: "${String(title || '').slice(0, 120)}"
@@ -479,12 +514,10 @@ ${thumbPromptTopicLines(tl)}${sense?.claim ? `Claim: ${sense.claim}\n` : ''}${tl
 ${thumbStyleLines(tl, p)}
 
 STRUCTURE: three layers${nPhotos > 2 ? ', plus the photo panels listed under ATTACHED IMAGES' : ''}, nothing else in the picture
-1. MAIN POINT (about ${p.twoFaces ? '40' : '45'}% of the frame, sharpest, brightest): ${main}
-2. SECOND POINT (${p.twoKey ? 'about 35%, opposite side, as large and clear as the main point' : p.twoFaces ? 'about 35%, also large, face clear, opposite expression' : 'about 25%, clearly smaller'}): ${second || 'none; leave the space calm'}
-3. BACKGROUND (simple, ${funny ? '' : 'darker, '}soft focus, no detail that competes): ${back}
+1. MAIN POINT (about ${p.twoFaces ? '40' : '45'}% of the frame, sharpest, brightest): ${main}${useImg(lp.main)}
+2. SECOND POINT (${p.twoKey ? 'about 35%, opposite side, as large and clear as the main point' : p.twoFaces ? 'about 35%, also large, face clear, opposite expression' : 'about 25%, clearly smaller'}): ${second || (lp.second ? 'the second real proof' : 'none; leave the space calm')}${useImg(lp.second)}
+3. BACKGROUND (simple, ${funny ? '' : 'darker, '}soft focus, no detail that competes): ${lp.back ? 'the real place in the attached photo' : back}${useImg(lp.back)}
 Placement: ${placement}
-
-${overlay ? 'HEADLINE\nWrite no text at all: no letters, script or numbers anywhere, also not on stones, coins or pages. Keep the headline area clean and dark; the real font is added later.' : thumbHeadlineSpec({ h1, h2, bk, typo, fontIdx: imgs.findIndex(x => x.kind === 'font'), tall })}
 
 ${imgLines.length ? `ATTACHED IMAGES, in order\n${imgLines.join('\n')}\n${photoRule}` : 'No image is attached.\n'}${makeLines.length ? `\nCREATE YOURSELF\n${makeLines.join('\n')}\n` : ''}${skip.length ? `\nLeave out: ${skip.join(', ')}.\n` : ''}${!host ? '\nDo not invent a presenter.\n' : ''}
 LOOK
@@ -592,4 +625,66 @@ async function pickThumbFacesForConcepts(tl, ctx = {}) {
   if (!pick) { tl.facePick = null; return false; }
   tl.facePick = { key, ...pick, at: Date.now() };
   return true;
+}
+
+// ---------- v225: his chosen photos and the pictures from his file survive a reload ----------
+// On a phone the app is often closed while he is in ChatGPT; photos lived only in memory, so the next send found
+// "photo not downloaded" or went without them. They are now kept on this device (IndexedDB), never uploaded.
+const THUMB_PHOTO_DB = 'ssiro_thumb_photos';
+let __thumbPhotoSig = '', __thumbPhotoTimer = 0, __thumbPhotoReady = false;
+setTimeout(() => { __thumbPhotoReady = true; }, 15000); // nothing is written over the kept photos before they are read back
+function thumbPhotoDb() {
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === 'undefined') return resolve(null);
+      const req = indexedDB.open(THUMB_PHOTO_DB, 1);
+      req.onupgradeneeded = () => { try { req.result.createObjectStore('p'); } catch (e) {} };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+}
+function thumbPhotoRecord(tl) {
+  const sel = (tl.selectedWikiUrls || []).slice(0, THUMB_PHOTO_MAX);
+  const own = (tl.wikiImages || []).filter(w => w.fromDoc || w.source === 'My photo').slice(0, 30);
+  const cache = {};
+  [...sel, ...own.map(w => w.url)].forEach(u => { const d = tl.wikiDataUrlCache?.[u] || (String(u).startsWith('data:image/') ? '' : ''); if (d) cache[u] = d; });
+  const meta = {};
+  sel.forEach(u => { const w = (tl.wikiImages || []).find(x => x.url === u); if (w) meta[u] = { title: w.title || '', subject: w.subject || '', source: w.source || '', kind: w.kind || '', layer: w.layer || '', rel: w.rel ?? null, fromDoc: Boolean(w.fromDoc), thumb: String(w.thumb || '').startsWith('data:') ? '' : (w.thumb || '') }; });
+  return { docSig: tl.docSig || '', topic: typeof thumbTopicKey === 'function' ? thumbTopicKey(tl) : '', sel, own: own.map(w => ({ ...w, thumb: '' })), cache, meta, at: Date.now() };
+}
+function thumbPhotoPersistSoon() {
+  try {
+    if (!__thumbPhotoReady) return;
+    const tl = state.thumbLab || {};
+    const sig = `${typeof thumbTopicKey === 'function' ? thumbTopicKey(tl) : ''}|${(tl.selectedWikiUrls || []).join(',')}|${(tl.wikiImages || []).filter(w => w.fromDoc || w.source === 'My photo').map(w => w.url).join(',')}|${(tl.selectedWikiUrls || []).filter(u => tl.wikiDataUrlCache?.[u]).length}`;
+    if (sig === __thumbPhotoSig) return;
+    clearTimeout(__thumbPhotoTimer);
+    __thumbPhotoTimer = setTimeout(async () => {
+      const db = await thumbPhotoDb(); if (!db) return;
+      try { const tx = db.transaction('p', 'readwrite'); tx.objectStore('p').put(thumbPhotoRecord(state.thumbLab), 'cur'); tx.oncomplete = () => { __thumbPhotoSig = sig; try { db.close(); } catch (e) {} }; tx.onerror = () => { try { db.close(); } catch (e) {} }; } catch (e) { try { db.close(); } catch (e2) {} }
+    }, 1200);
+  } catch (e) {}
+}
+async function thumbPhotoRestore() {
+  try { return await thumbPhotoRestoreCore(); } finally { __thumbPhotoReady = true; }
+}
+async function thumbPhotoRestoreCore() {
+  try {
+    const tl = state.thumbLab;
+    const db = await thumbPhotoDb(); if (!db) return false;
+    const rec = await new Promise((res) => { try { const r = db.transaction('p', 'readonly').objectStore('p').get('cur'); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); } catch (e) { res(null); } });
+    try { db.close(); } catch (e) {}
+    if (!rec || (rec.topic || '') !== (typeof thumbTopicKey === 'function' ? thumbTopicKey(tl) : '')) return false;
+    let n = 0;
+    tl.wikiDataUrlCache = tl.wikiDataUrlCache || {};
+    Object.entries(rec.cache || {}).forEach(([u, d]) => { if (!tl.wikiDataUrlCache[u] && String(d).startsWith('data:image/')) { tl.wikiDataUrlCache[u] = d; n++; } });
+    const have = new Set((tl.wikiImages || []).map(w => w.url));
+    const back = (rec.own || []).filter(w => !have.has(w.url) && tl.wikiDataUrlCache[w.url]).map(w => ({ ...w, thumb: tl.wikiDataUrlCache[w.url] }));
+    // a picked web photo keeps its name and place in the grid too
+    const sel = (tl.selectedWikiUrls || []).filter(u => !have.has(u) && !back.some(w => w.url === u) && rec.meta?.[u]).map(u => ({ url: u, ...rec.meta[u], thumb: tl.wikiDataUrlCache[u] || rec.meta[u].thumb || u }));
+    if (back.length || sel.length) tl.wikiImages = [...back, ...sel, ...(tl.wikiImages || [])];
+    __thumbPhotoSig = '';
+    return n > 0 || back.length > 0;
+  } catch (e) { return false; }
 }
