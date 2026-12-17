@@ -216,7 +216,13 @@ function getActiveProviders() {
   });
 }
 
-const FIX_COOLDOWN_DAYS = 14;
+const FIX_COOLDOWN_DAYS = 14;      // YouTube's own title/thumbnail test runs up to 14 days: no new change inside this window
+const FIX_LOWDATA_DAYS = 28;       // too few impressions after 14 days: keep watching up to 28 days
+const FIX_REST_DAYS = 60;          // 2 fixes with no gain, or too little traffic to measure: leave the video for 60 days
+const FIX_WORKED_DAYS = 90;        // a fix that worked is not touched for 90 days ("don't change what's working")
+const FIX_MIN_IMPR = 1000;         // fewer impressions than this after the fix = not enough to judge
+const FIX_MIN_VIEWS = 100;         // same, when impressions are not available
+const FIX_NEW_VIDEO_DAYS = 21;     // younger than this at the fix: the before-days hold the launch spike, no fair compare
 
 function computeVideoPerformanceScore(v = {}) {
   const ctr = !v.ctrEstimated ? Number(v.ctr || 0) : 0;
@@ -252,7 +258,7 @@ function recordVideoFixInHistory(v, fixType = 'SEO Fix', beforeSnap = null, opts
   if (existing && opts.liveVerified === true) {
     const prevSt = getVideoFixStatus(v, existing);
     if (!prevSt.inCooldown) {
-      cycles.push({ fixType: existing.fixType, from: existing.cycleStartAt || existing.fixedAt, verdict: prevSt.verdict, label: prevSt.verdictLabel, before: existing.impact?.before || null, after: existing.impact?.after || null });
+      cycles.push({ fixType: existing.fixType, from: existing.cycleStartAt || existing.fixedAt, verdict: prevSt.verdict, code: existing.judged?.code || '', label: prevSt.verdictLabel, before: existing.impact?.before || null, after: existing.impact?.after || null });
       existing = null;
     }
   }
@@ -418,7 +424,7 @@ async function trackFixImpact(rec, video) {
   const baseTo = addDays(cycleStart, -1);
   const postFrom = addDays(lastChange, 1);
   const dataEnd = dayStr(Date.now() - IMPACT_LAG_DAYS * 86400000);
-  const capEnd = addDays(lastChange, Number(rec.cooldownDays || FIX_COOLDOWN_DAYS));
+  const capEnd = addDays(lastChange, FIX_LOWDATA_DAYS); // the verdict is frozen at 14 days unless traffic was too low
   const postTo = dataEnd < capEnd ? dataEnd : capEnd;
   const hasBase = baseFrom <= baseTo;
   const hasPost = postFrom <= postTo;
@@ -440,24 +446,40 @@ async function trackFixImpact(rec, video) {
   return rec.impact;
 }
 
+// Verdict by YouTube's own yardsticks: watch time first (its A/B test picks the winner by watch time),
+// then views, impressions and CTR. CTR up while viewers leave sooner is clickbait, not a win.
 function computeImpactVerdict(rec) {
   const b = rec.impact?.before, a = rec.impact?.after;
-  if (!b || !a || a.days < 3) return { code: 'pending', label: a ? 'Data आ रहा है' : 'YouTube data 2-3 दिन में', reasons: [], approx: false };
+  if (!a || a.days < 3) return { code: 'pending', label: a ? 'Data आ रहा है' : 'YouTube data 2-3 दिन में', reasons: [], approx: false };
+  const pubMs = new Date(rec.publishedAt || 0).getTime();
+  const ageAtFix = pubMs ? (new Date(rec.cycleStartAt || rec.fixedAt).getTime() - pubMs) / 86400000 : 999;
+  if (!b || b.days < 7 || ageAtFix < FIX_NEW_VIDEO_DAYS) return { code: 'no_base', label: '🆕 New video — no fair compare', reasons: ['बदलाव से पहले के दिनों में launch वाली भीड़ थी, तुलना ठीक नहीं'], approx: false };
+  const pct = (x, y) => (x > 0 ? Math.round((y - x) / x * 100) : (y > 0 ? 100 : 0));
   const vGain = +(a.viewsPerDay - b.viewsPerDay).toFixed(1);
-  const vPct = b.viewsPerDay > 0 ? Math.round(vGain / b.viewsPerDay * 100) : (a.viewsPerDay > 0 ? 100 : 0);
+  const vPct = pct(b.viewsPerDay, a.viewsPerDay);
   const minAbs = Math.max(1, b.viewsPerDay * 0.1);
+  const wPct = pct(b.watchMinPerDay, a.watchMinPerDay);
+  const wGain = +(a.watchMinPerDay - b.watchMinPerDay).toFixed(1);
+  const minW = Math.max(2, b.watchMinPerDay * 0.1);
   const ctrD = a.ctr != null && b.ctr != null ? +(a.ctr - b.ctr).toFixed(2) : null;
-  const imPct = a.imprPerDay != null && b.imprPerDay ? Math.round((a.imprPerDay - b.imprPerDay) / b.imprPerDay * 100) : null;
+  const imPct = a.imprPerDay != null && b.imprPerDay ? pct(b.imprPerDay, a.imprPerDay) : null;
+  const avpPct = a.avp != null && b.avp ? pct(b.avp, a.avp) : null;
+  const imprTotal = a.imprPerDay != null ? Math.round(a.imprPerDay * a.days) : null;
+  const enough = imprTotal != null ? imprTotal >= FIX_MIN_IMPR : a.views >= FIX_MIN_VIEWS;
   const reasons = [];
   let up = false;
-  if (vPct >= 20 && vGain >= minAbs) { up = true; reasons.push(`Views/day ${b.viewsPerDay} → ${a.viewsPerDay} (+${vPct}%)`); }
-  if (ctrD != null && ctrD >= 0.5 && (imPct == null || imPct > -20)) { up = true; reasons.push(`CTR ${b.ctr}% → ${a.ctr}%`); }
-  if (imPct != null && imPct >= 25 && (ctrD == null || ctrD > -0.5)) { up = true; reasons.push(`Impressions/day +${imPct}%`); }
-  const down = vPct <= -20 && -vGain >= minAbs;
-  const base = { vPct, vGain, ctrD, imPct, approx: false };
+  if (wPct >= 15 && wGain >= minW) { up = true; reasons.push(`Watch time/day ${b.watchMinPerDay} → ${a.watchMinPerDay} min (+${wPct}%)`); }
+  if (vPct >= 20 && vGain >= minAbs && wPct > -10) { up = true; reasons.push(`Views/day ${b.viewsPerDay} → ${a.viewsPerDay} (+${vPct}%)`); }
+  if (ctrD != null && ctrD >= 0.5 && (imPct == null || imPct > -20) && wPct >= 0 && (avpPct == null || avpPct > -10)) { up = true; reasons.push(`CTR ${b.ctr}% → ${a.ctr}%`); }
+  if (imPct != null && imPct >= 25 && (ctrD == null || ctrD > -0.5) && wPct >= 0) { up = true; reasons.push(`Impressions/day +${imPct}%`); }
+  const clickbait = ctrD != null && ctrD >= 0.5 && avpPct != null && avpPct <= -15 && wPct <= 0;
+  const down = (wPct <= -20 && -wGain >= minW) || (vPct <= -20 && -vGain >= minAbs && wPct <= 0);
+  const base = { vPct, vGain, wPct, ctrD, imPct, avpPct, imprTotal, enough, approx: false };
+  if (clickbait) return { code: 'declined', label: '⚠️ CTR up, watch down', reasons: [`CTR ${b.ctr}% → ${a.ctr}% पर Avg viewed ${b.avp}% → ${a.avp}%`], ...base };
   if (up && !down) return { code: 'improved', label: '🚀 Worked', reasons, ...base };
-  if (down && !up) return { code: 'declined', label: '📉 Dropped', reasons: [`Views/day ${b.viewsPerDay} → ${a.viewsPerDay} (${vPct}%)`], ...base };
-  return { code: 'no_change', label: '➖ No real gain', reasons: [`Views/day ${b.viewsPerDay} → ${a.viewsPerDay}${ctrD != null ? ` · CTR ${b.ctr}% → ${a.ctr}%` : ''}`], ...base };
+  if (!enough) return { code: 'low_data', label: '💤 Too little traffic', reasons: [`${imprTotal != null ? `${imprTotal} impressions` : `${a.views} views`} — फ़ैसले के लिए कम`], ...base };
+  if (down && !up) return { code: 'declined', label: '📉 Dropped', reasons: [`Watch time/day ${b.watchMinPerDay} → ${a.watchMinPerDay} min · Views/day ${b.viewsPerDay} → ${a.viewsPerDay}`], ...base };
+  return { code: 'no_change', label: '➖ No real gain', reasons: [`Watch time/day ${b.watchMinPerDay} → ${a.watchMinPerDay} min · Views/day ${b.viewsPerDay} → ${a.viewsPerDay}${ctrD != null ? ` · CTR ${b.ctr}% → ${a.ctr}%` : ''}`], ...base };
 }
 // Fallback when Analytics is unavailable: Data API view snapshots vs lifetime average (approximate).
 function computeApproxImpactVerdict(rec, v) {
@@ -485,19 +507,34 @@ function getVideoFixStatus(v, fixEntry = null) {
   }
   const cooldownDays = Number(rec.cooldownDays || FIX_COOLDOWN_DAYS);
   const daysSinceFix = Math.max(0, (Date.now() - new Date(rec.fixedAt || Date.now()).getTime()) / 86400000);
-  const inCooldown = daysSinceFix < cooldownDays && !rec.forceRecheck;
-  const daysLeft = inCooldown ? Math.max(1, Math.ceil(cooldownDays - daysSinceFix)) : 0;
+  const lag = typeof IMPACT_LAG_DAYS === 'number' ? IMPACT_LAG_DAYS : 2;
+  const judgeAt = cooldownDays + lag, lowAt = FIX_LOWDATA_DAYS + lag; // 14 days of data + YouTube's 2-day delay
   const iv = rec.impact?.source === 'analytics' ? computeImpactVerdict(rec) : computeApproxImpactVerdict(rec, v);
-  let verdict, verdictLabel, verdictTone = 'amber', needsRecheck = false;
-  if (inCooldown) { verdict = 'waiting'; verdictLabel = `⏳ Tracking ${Math.min(cooldownDays, Math.floor(daysSinceFix))}/${cooldownDays}d`; }
+  // the verdict is given once, after the full window, and then kept (more days later must not flip it)
+  let judged = rec.judged && rec.judged.at >= new Date(rec.fixedAt || 0).getTime() ? rec.judged : null;
+  if (!judged && !rec.forceRecheck && daysSinceFix >= judgeAt && iv.code !== 'pending' && !(iv.code === 'low_data' && daysSinceFix < lowAt)) {
+    judged = rec.judged = { code: iv.code, label: iv.label, reasons: iv.reasons || [], at: Date.now() };
+  }
+  const waitDays = !judged && iv.code === 'low_data' && daysSinceFix >= judgeAt ? FIX_LOWDATA_DAYS : cooldownDays;
+  const inCooldown = !judged && !rec.forceRecheck && daysSinceFix < (waitDays === cooldownDays ? judgeAt : lowAt);
+  const daysLeft = inCooldown ? Math.max(1, Math.ceil((waitDays === cooldownDays ? judgeAt : lowAt) - daysSinceFix)) : 0;
+  const lastCycle = (rec.cycles || []).slice(-1)[0];
+  const code = judged?.code || iv.code;
+  let verdict, verdictLabel, verdictTone = 'amber', needsRecheck = false, restore = false, freeAt = 0;
+  const dayOf = (n) => new Date(new Date(rec.fixedAt).getTime() + n * 86400000).getTime();
+  if (inCooldown) { verdict = 'waiting'; verdictLabel = waitDays === cooldownDays ? `⏳ Tracking ${Math.min(cooldownDays, Math.floor(daysSinceFix))}/${cooldownDays}d` : `⏳ Low traffic — tracking ${Math.min(FIX_LOWDATA_DAYS, Math.floor(daysSinceFix))}/${FIX_LOWDATA_DAYS}d`; }
   else if (rec.forceRecheck) { verdict = 'needs_recheck'; verdictLabel = '🔁 Re-fix'; verdictTone = 'crimson'; needsRecheck = true; }
-  else if (iv.code === 'improved') { verdict = 'improved'; verdictLabel = iv.label; verdictTone = 'emerald'; }
-  else if (iv.code === 'pending') { verdict = 'pending_data'; verdictLabel = '⏳ Data pending'; }
-  else { verdict = 'needs_recheck'; verdictLabel = iv.code === 'declined' ? '📉 Dropped — re-fix' : '➖ No gain — re-fix'; verdictTone = 'crimson'; needsRecheck = true; }
+  else if (code === 'improved') { verdict = 'improved'; verdictLabel = judged?.label || iv.label; verdictTone = 'emerald'; freeAt = dayOf(FIX_WORKED_DAYS); }
+  else if (code === 'pending') { verdict = 'pending_data'; verdictLabel = '⏳ Data pending'; }
+  else if (code === 'no_base') { verdict = 'no_base'; verdictLabel = '🆕 New video — no compare'; freeAt = dayOf(FIX_LOWDATA_DAYS); }
+  else if (code === 'low_data') { verdict = 'rested'; verdictLabel = '💤 Too little traffic — rest 60d'; freeAt = dayOf(FIX_REST_DAYS); }
+  else if (code === 'declined') { verdict = 'needs_recheck'; verdictLabel = `${judged?.label || iv.label} — restore old title`; verdictTone = 'crimson'; needsRecheck = true; restore = true; }
+  else if (lastCycle?.code === 'no_change') { verdict = 'rested'; verdictLabel = '💤 2× no gain — rest 60d'; freeAt = dayOf(FIX_REST_DAYS); }
+  else { verdict = 'needs_recheck'; verdictLabel = '➖ No gain — re-fix'; verdictTone = 'crimson'; needsRecheck = true; }
   const afterScore = v ? computeVideoPerformanceScore(v) : Number(rec.beforeScore || 0);
   return {
-    isFixed: true, inCooldown, daysSinceFix, daysLeft, cooldownDays,
-    verdict, verdictLabel, verdictTone, needsRecheck, impact: iv,
+    isFixed: true, inCooldown, daysSinceFix, daysLeft, cooldownDays: waitDays,
+    verdict, verdictLabel, verdictTone, needsRecheck, restore, freeAt, impact: iv, judged,
     curViews, curCtr: Number(v?.ctr || 0), curRet,
     viewsDelta: curViews - Number(rec.beforeViews || 0),
     retDelta: Math.round(curRet - Number(rec.beforeRetention || 0)),
@@ -512,9 +549,13 @@ function getVideoFixLock(v) {
   if (!rec || rec.liveVerified !== true || rec.reset217) return { locked: false, refix: false }; // taken out of Impact Fix: checked again
   const st = getVideoFixStatus(v, rec);
   if (st.inCooldown) return { locked: true, refix: false, st, reason: `🔒 Tracking — ${st.daysLeft}d left` };
-  if (st.verdict === 'improved') return { locked: true, refix: false, st, reason: 'Fix worked — leave it' };
   if (st.verdict === 'pending_data') return { locked: true, refix: false, st, reason: 'Waiting for YouTube data' };
-  return { locked: false, refix: true, st, reason: st.verdictLabel };
+  // worked (90 days), new video (28 days), too little traffic or 2× no gain (60 days): left alone, then back to the normal check
+  if (['improved', 'no_base', 'rested'].includes(st.verdict)) {
+    if (Date.now() < st.freeAt) return { locked: true, refix: false, st, reason: st.verdict === 'improved' ? 'Fix worked — leave it' : st.verdictLabel };
+    return { locked: false, refix: false, st };
+  }
+  return { locked: false, refix: true, restore: Boolean(st.restore), st, reason: st.verdictLabel };
 }
 
 // Which half of a fix is still open while the video is being tracked: 'thumb' (SEO done, thumbnail not), 'seo' (the reverse), '' (nothing).
@@ -693,8 +734,9 @@ async function autoTrackFixImpacts({ force = false } = {}) {
   const recs = Object.values(state.fixHistory || {}).filter(r => r?.liveVerified === true && r.videoId && !/^(vid_|studio_|custom)/.test(r.videoId));
   const active = recs.filter(r => {
     const d = (Date.now() - new Date(r.fixedAt).getTime()) / 86400000;
-    const wantDays = Math.min(Number(r.cooldownDays || FIX_COOLDOWN_DAYS), Math.floor(d - IMPACT_LAG_DAYS));
-    return !r.archived && (d <= Number(r.cooldownDays || FIX_COOLDOWN_DAYS) + IMPACT_LAG_DAYS + 2 || (r.impact?.after?.days || 0) < wantDays);
+    const wantDays = Math.min(FIX_LOWDATA_DAYS, Math.floor(d - IMPACT_LAG_DAYS));
+    if (r.archived || (r.judged && r.judged.at >= new Date(r.fixedAt).getTime())) return false; // verdict given: nothing more to fetch
+    return d <= FIX_LOWDATA_DAYS + IMPACT_LAG_DAYS + 2 || (r.impact?.after?.days || 0) < wantDays;
   });
   if (!active.length) return { ran: false, count: 0 };
   if (!force && state.lastImpactTrackAt && Date.now() - state.lastImpactTrackAt < 20 * 3600000) return { ran: false };

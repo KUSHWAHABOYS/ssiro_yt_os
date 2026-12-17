@@ -1101,7 +1101,7 @@ async function applyFixToYouTube(videoId, opts = {}) {
   const pushLock = getVideoFixLock(v);
   const stageLeft = fixStageLeft(v);
   const stageOk = (opts.newThumbnailDataUrl && pushLock.st?.inCooldown && !state.fixHistory?.[v.id]?.thumbFixed) || stageLeft === 'seo';
-  if (pushLock.locked && !stageOk && !opts.allowLocked) { showToast(stageLeft === 'thumb' ? 'SEO पहले ही लग चुका है — अब नया थंबनेल जोड़ें' : `${pushLock.reason} — locked for 14 days`, 'info'); return false; }
+  if (pushLock.locked && !stageOk && !opts.allowLocked) { showToast(stageLeft === 'thumb' ? 'SEO पहले ही लग चुका है — अब नया थंबनेल जोड़ें' : pushLock.reason, 'info'); return false; }
   const isLivePush = Boolean(state.oauth.connected && state.oauth.accessToken && isRealVideo);
 
   if (!isLivePush) {

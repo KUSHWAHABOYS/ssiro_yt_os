@@ -970,6 +970,13 @@ function uapTitleLocked(chId, v) {
   if (rec && rec.liveVerified && !rec.reset217 && typeof getVideoFixStatus === 'function' && getVideoFixStatus(v, rec).inCooldown) return true;
   return c.log.some(e => e.kind === 'meta' && e.videoId === id && !e.undone && Date.now() - e.at < FIX_COOLDOWN_DAYS * 86400000);
 }
+// Impact Fix found the last change made things worse: the title from before that change goes back
+function uapRestoreTitle(v) {
+  const rec = state.fixHistory?.[v?.id];
+  if (!rec || !rec.liveVerified || rec.reset217 || rec.archived || typeof getVideoFixLock !== 'function') return '';
+  const old = String(rec.videoTitle || '').trim();
+  return getVideoFixLock(v).restore && old && old !== String(v.title || '').trim() ? old : '';
+}
 async function uapFixOne(chId, v, { auto = false } = {}) {
   const c = uapCh(chId);
   const durSec = Number(v.durationSec) || String(v.duration || '').split(':').map(Number).reduce((a, b) => a * 60 + (b || 0), 0);
@@ -1015,7 +1022,9 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
       if (it.draft) {
         // title: a new one only if the rules call it weak or the AI judged the current one off the video
         const lockT = uapTitleLocked(chId, v) && seoTitleComplete(it.title, it.kind);
-        if (lockT || (!plan.title && it.draft.keepTitle && seoTitleComplete(it.title, it.kind))) { it.draft.title = seoTrimTitle(it.title); it.draft.keepTitle = true; it.titleLocked = lockT; }
+        const oldT = !lockT ? uapRestoreTitle(v) : '';
+        if (oldT && seoTitleComplete(oldT, it.kind)) { it.draft.title = seoTrimTitle(oldT); it.draft.keepTitle = false; it.titleRestored = true; if (!gaps.includes('Title')) gaps.push('Title'); }
+        else if (lockT || (!plan.title && it.draft.keepTitle && seoTitleComplete(it.title, it.kind))) { it.draft.title = seoTrimTitle(it.title); it.draft.keepTitle = true; it.titleLocked = lockT; }
         else if (String(it.draft.title || '').trim() !== String(it.title || '').trim() && !gaps.includes('Title')) gaps.push('Title');
         // tags: the AI kept the current tags that fit the transcript and replaced the rest; never left empty
         if (!it.draft.tags?.length) it.draft.tags = [...(it.tags || [])];
@@ -1408,7 +1417,7 @@ function uapFixSection(chId) {
     ${!c.fixPerDay ? '<div class="text-[11px] font-bold text-crimson">⚠ Daily Fix is off (0/day)</div>' : ''}
     ${uapFixLogHtml(c)}
     ${uapWatchStrip(chId)}
-    ${helpToggle('uap_fix', '<ul class="fa-bullets"><li>रोज़ 2-3 वीडियो, अच्छी तरह जाँचकर</li><li>Title, description, tags और 3 hashtags पूरे हों तभी YouTube पर लगते हैं, तभी Impact Fix में जाते हैं</li><li>AI का जवाब कटा तो दोबारा लिखवाता है, आधा कभी नहीं लगाता</li><li>Impact Fix वाले (14 दिन) वीडियो का title नहीं बदलता, बाकी सुधरता है</li><li>चैनल के सभी वीडियो पर नज़र, चाहे 1000 हों या 10,000</li><li>सबसे कमज़ोर वीडियो पहले, फिर बाकी सब बारी-बारी</li><li>ट्रांसक्रिप्ट पढ़कर बताता है कि वीडियो क्यों नहीं चल रहा</li><li>पहले पूरा ट्रांसक्रिप्ट, फिर टाइटल, डिस्क्रिप्शन, टैग</li><li>ट्रांसक्रिप्ट नहीं मिला तो कुछ नहीं लिखता, अगले दिन फिर</li><li>थंबनेल नहीं छेड़ता</li><li>Auto apply चालू: रोज़ 4-5 वीडियो सीधे YouTube पर</li><li>पुराने फिक्स (14 दिन वाले भी) एक बार ट्रांसक्रिप्ट से दोबारा जाँचे जाते हैं</li><li>ऐप खुला रहना ज़रूरी, PC पर खुला रखना सबसे अच्छा</li><li>हर डिस्क्रिप्शन में चैनल के 3-5 Related Videos</li><li>सोशल लिंक तभी, जब इस चैनल के लिए सेव हों</li><li>ठीक हुआ वीडियो दोबारा तभी, जब फिर कमज़ोर हो</li><li>Growing और नए वीडियो को छेड़ा नहीं जाता</li><li>हर बदलाव से पहले YouTube पॉलिसी जाँच</li><li>एक वीडियो 45 दिन में एक बार, बदलाव 1-3 घंटे के फ़ासले पर</li></ul>', 'How does it work?')}
+    ${helpToggle('uap_fix', '<ul class="fa-bullets"><li>रोज़ 2-3 वीडियो, अच्छी तरह जाँचकर</li><li>Title, description, tags और 3 hashtags पूरे हों तभी YouTube पर लगते हैं, तभी Impact Fix में जाते हैं</li><li>AI का जवाब कटा तो दोबारा लिखवाता है, आधा कभी नहीं लगाता</li><li>Impact Fix वाले (14 दिन) वीडियो का title नहीं बदलता, बाकी सुधरता है</li><li>14 दिन बाद watch time से फ़ैसला: घटा तो पुराना title वापस, बढ़ा तो 90 दिन नहीं छेड़ते</li><li>चैनल के सभी वीडियो पर नज़र, चाहे 1000 हों या 10,000</li><li>सबसे कमज़ोर वीडियो पहले, फिर बाकी सब बारी-बारी</li><li>ट्रांसक्रिप्ट पढ़कर बताता है कि वीडियो क्यों नहीं चल रहा</li><li>पहले पूरा ट्रांसक्रिप्ट, फिर टाइटल, डिस्क्रिप्शन, टैग</li><li>ट्रांसक्रिप्ट नहीं मिला तो कुछ नहीं लिखता, अगले दिन फिर</li><li>थंबनेल नहीं छेड़ता</li><li>Auto apply चालू: रोज़ 3 तक वीडियो सीधे YouTube पर</li><li>पुराने फिक्स (14 दिन वाले भी) एक बार ट्रांसक्रिप्ट से दोबारा जाँचे जाते हैं</li><li>ऐप खुला रहना ज़रूरी, PC पर खुला रखना सबसे अच्छा</li><li>हर डिस्क्रिप्शन में चैनल के 3-5 Related Videos</li><li>सोशल लिंक तभी, जब इस चैनल के लिए सेव हों</li><li>ठीक हुआ वीडियो दोबारा तभी, जब फिर कमज़ोर हो</li><li>Growing और नए वीडियो को छेड़ा नहीं जाता</li><li>हर बदलाव से पहले YouTube पॉलिसी जाँच</li><li>एक वीडियो 45 दिन में एक बार, बदलाव 1-3 घंटे के फ़ासले पर</li></ul>', 'How does it work?')}
     <div class="text-[10px] font-bold text-ink">Today's plan</div>
     ${slotsHtml}
     ${okToday.length ? `<div class="text-[10px] text-emerald-700">✓ ${okToday.length} checked today, already good — not touched</div>` : ''}

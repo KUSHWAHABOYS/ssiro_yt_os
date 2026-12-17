@@ -686,18 +686,20 @@ function impactStatusStrip(totalTracked) {
 }
 const IMPACT_HOW_HTML = `<dl class="ssiro-help-rows">
   <dt>कब</dt><dd>Title, Description, Tags या Thumbnail YouTube पर बदलते ही।</dd>
-  <dt>क्या</dt><dd>Views/दिन, Impressions/दिन, CTR और Avg viewed %।</dd>
-  <dt>तुलना</dt><dd>बदलाव से पहले के 14 दिन बनाम बाद के दिन।</dd>
-  <dt>Data</dt><dd>YouTube Analytics से, 2–3 दिन देर से। Login न हो तो views गिनती (अनुमान)।</dd>
-  <dt>नतीजा</dt><dd>Views/दिन +20% या CTR +0.5 pt = Worked। वरना Re-fix।</dd>
-  <dt>Lock</dt><dd>14 दिन वीडियो नहीं छेड़ा जाता। Worked वाले कभी नहीं।</dd>
-  <dt>Update</dt><dd>दिन में एक बार अपने-आप, या Refresh दबाएँ।</dd>
+  <dt>क्या</dt><dd>सबसे पहले Watch time/दिन (YouTube भी इसी से जीत तय करता है), फिर Views, Impressions, CTR और Avg viewed %।</dd>
+  <dt>तुलना</dt><dd>बदलाव से पहले के 14 दिन बनाम बाद के 14 दिन। Data 2 दिन देर से आता है, इसलिए फ़ैसला 16वें दिन।</dd>
+  <dt>Lock</dt><dd>इन 14 दिनों में वीडियो नहीं छेड़ा जाता, वरना पता नहीं चलेगा कि किस बदलाव से फ़र्क पड़ा।</dd>
+  <dt>कम data</dt><dd>1000 से कम impressions हों तो 28 दिन तक देखते हैं। फिर भी कम हों तो 60 दिन आराम।</dd>
+  <dt>Worked</dt><dd>Watch time या Views साफ़ बढ़े। 90 दिन तक नहीं छेड़ते।</dd>
+  <dt>Dropped</dt><dd>Watch time घटा, या CTR बढ़ा पर लोग जल्दी छोड़ गए (clickbait)। पुराना title वापस लगता है।</dd>
+  <dt>No gain</dt><dd>एक बार फिर सुधारते हैं। दूसरी बार भी फ़र्क नहीं तो 60 दिन आराम।</dd>
+  <dt>नई वीडियो</dt><dd>21 दिन से कम पुरानी वीडियो की तुलना ठीक नहीं होती, 28 दिन बाद आम जाँच में लौटती है।</dd>
 </dl>`;
 function impactKeyLine(rec, st, liveVid) {
   const b = rec.impact?.before, a = rec.impact?.after;
   const pctTxt = (x, y) => (x > 0 ? `${Math.round((y - x) / x * 100) >= 0 ? '+' : ''}${Math.round((y - x) / x * 100)}%` : '');
   if (a && b) {
-    const parts = [`Views/दिन ${b.viewsPerDay} → <b class="${a.viewsPerDay >= b.viewsPerDay ? 'text-emerald-700' : 'text-crimson'}">${a.viewsPerDay}</b> ${pctTxt(b.viewsPerDay, a.viewsPerDay)}`];
+    const parts = [`Watch ${b.watchMinPerDay} → <b class="${a.watchMinPerDay >= b.watchMinPerDay ? 'text-emerald-700' : 'text-crimson'}">${a.watchMinPerDay}</b> min/दिन ${pctTxt(b.watchMinPerDay, a.watchMinPerDay)}`, `Views/दिन ${b.viewsPerDay} → ${a.viewsPerDay}`];
     if (a.ctr != null && b.ctr != null) parts.push(`CTR ${b.ctr} → ${a.ctr}%`);
     return parts.join(' · ');
   }
@@ -722,17 +724,18 @@ function renderImpactView() {
     active: live.filter(x => x.st.inCooldown || x.st.verdict === 'pending_data'),
     improved: live.filter(x => x.st.verdict === 'improved'),
     refix: live.filter(x => x.st.verdict === 'needs_recheck'),
+    rest: live.filter(x => x.st.verdict === 'rested' || x.st.verdict === 'no_base'),
     archived: enrichedAll.filter(x => x.rec.archived)
   };
   const enriched = lists[filterMode] || lists.all;
   const statTile = (key, label, n, tone) => {
     const on = filterMode === key;
-    return `<button type="button" data-impact-filter="${on && key !== 'all' ? 'all' : key}" aria-pressed="${on}" class="impact-filter-pill wrap-ok min-w-0 px-2.5 py-2 rounded-2xl border text-left transition ${on ? 'border-ink bg-white ring-1 ring-ink/20' : 'border-warmborder bg-white hover:border-ink/50'}">
+    return `<button type="button" data-impact-filter="${on && key !== 'all' ? 'all' : key}" aria-pressed="${on}" class="impact-filter-pill wrap-ok min-w-0 px-2 py-2 rounded-2xl border text-left transition ${on ? 'border-ink bg-white ring-1 ring-ink/20' : 'border-warmborder bg-white hover:border-ink/50'}">
       <div class="text-[10px] font-semibold text-muted truncate">${label}</div>
       <div class="text-lg font-extrabold leading-tight ${n ? tone : 'text-muted'}">${n}</div>
     </button>`;
   };
-  const listTitle = { all: 'All', active: 'Tracking', improved: 'Worked', refix: 'Re-fix', archived: 'Archived' }[filterMode] || 'All';
+  const listTitle = { all: 'All', active: 'Tracking', improved: 'Worked', refix: 'Re-fix', rest: 'Resting', archived: 'Archived' }[filterMode] || 'All';
 
   return `
     ${moduleHeader('impact', `
@@ -747,11 +750,12 @@ function renderImpactView() {
 
     ${impactStatusStrip(live.length)}
 
-    ${enrichedAll.length ? `<div class="grid grid-cols-4 gap-2">
+    ${enrichedAll.length ? `<div class="grid grid-cols-5 gap-1.5">
       ${statTile('all', 'All', lists.all.length, 'text-ink')}
       ${statTile('active', 'Tracking', lists.active.length, 'text-amber-700')}
       ${statTile('improved', 'Worked', lists.improved.length, 'text-emerald-700')}
       ${statTile('refix', 'Re-fix', lists.refix.length, 'text-crimson')}
+      ${statTile('rest', 'Resting', lists.rest.length, 'text-muted')}
     </div>` : ''}
 
     ${infoToggle(IMPACT_HOW_HTML, 'How is it measured?')}
@@ -796,9 +800,10 @@ function renderImpactView() {
                   ${(rec.cycles || []).length ? `<span class="text-muted">· Fix #${rec.cycles.length + 1}</span>` : ''}
                   ${st.inCooldown ? `<span class="text-muted">· Day ${Math.floor(st.daysSinceFix)}/${st.cooldownDays}, ${st.daysLeft} left</span>` : ''}
                 </div>
-                ${titleChanged ? `<div class="text-[10px] text-muted line-clamp-1">Old title: ${escapeHtml(rec.videoTitle)}</div>` : ''}
+                ${titleChanged ? `<div class="text-[10px] ${st.restore ? 'text-crimson font-semibold' : 'text-muted'} line-clamp-2">Old title${st.restore ? ' (Auto-fix इसे वापस लगाएगा)' : ''}: ${escapeHtml(rec.videoTitle)}</div>` : ''}
                 ${b || a ? `
-                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                    ${impactMetricTile('Watch min / day', b?.watchMinPerDay, a?.watchMinPerDay)}
                     ${impactMetricTile('Views / day', b?.viewsPerDay, a?.viewsPerDay)}
                     ${impactMetricTile('Impressions / day', b?.imprPerDay, a?.imprPerDay)}
                     ${impactMetricTile('CTR', b?.ctr, a?.ctr, '%', 2)}
@@ -812,7 +817,7 @@ function renderImpactView() {
                     ${impactMetricTile('Likes', rec.beforeLikes, rec.afterLikes ?? liveVid?.likes, '', 0)}
                   </div>
                 `}
-                ${(iv.reasons || []).length && !st.inCooldown ? `<div class="text-[11px] text-ink">${escapeHtml(iv.reasons.join(' · '))}${iv.approx ? ' <span class="text-muted">(approx)</span>' : ''}</div>` : ''}
+                ${((st.judged?.reasons || iv.reasons) || []).length && !st.inCooldown ? `<div class="text-[11px] text-ink">${escapeHtml((st.judged?.reasons || iv.reasons).join(' · '))}${iv.approx ? ' <span class="text-muted">(approx)</span>' : ''}</div>` : ''}
                 ${rec.aiAnalysis ? `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-ink leading-relaxed">${escapeHtml(rec.aiAnalysis)}</div>` : ''}
                 <div class="text-[10px] ${rec.impactError ? 'text-crimson' : 'text-muted'}">${rec.impactError ? `Check failed: ${escapeHtml(rec.impactError)}` : checked ? `Analytics check: ${fmtImpactWhen(checked)}` : im?.source === 'analytics' ? '' : 'No Analytics data yet — estimated from view count'}</div>
                 <div class="grid ${st.verdict === 'needs_recheck' && liveVid ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5">
