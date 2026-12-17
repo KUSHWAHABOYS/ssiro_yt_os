@@ -1307,6 +1307,7 @@ function stripPromptGatesForDirectApi(fullPrompt = '') {
     .replace(/=== STEP 0 — CTR TITLE RANKING GATE ===[\s\S]*?(?==== STEP 1)/i, '')
     .replace(/\n*=== AFTER THE IMAGE ===[\s\S]*$/, '')
     .replace(/; the only text you write is the title help after the image/, ', no reply text')
+    .replace(/No questions or options before the image; after it, write only the short notes asked at the end\./, 'No questions, no options, no reply text.')
     .replace(/• Check if Creator Portrait[^\n]+/i, '• GENERATE THE FINAL 8K THUMBNAIL IMAGE DIRECTLY NOW using all attached images and rules below.');
 }
 
@@ -1788,13 +1789,13 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
     {"hindi":"2-5 words","hinglish":"...","english":"...","score":8.8}
   ],
   "concepts": [
-    {"num":1,"layoutId":"one id from LAYOUT MENU","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","palette":"English, max 8 words: 2 main colours + 1 accent that fit the mood","composition":"English, max 14 words: where the eye goes first, second, and where the headline sits","hookHindi":"2-5 words","hookHinglish":"2-5 words","hookEnglish":"2-5 words"}
+    {"num":1,"layoutId":"an id from the IDEAS menu if you borrowed it, else \"new\"","layoutName":"English, 2-4 words: name of this layout","layout":"English, max 30 words: the composition YOU designed for THIS topic: what sits where, size, camera angle","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","palette":"English, max 8 words: 2 main colours + 1 accent that fit the mood","composition":"English, max 14 words: where the eye goes first, second, and where the headline sits","hookHindi":"2-5 words","hookHinglish":"2-5 words","hookEnglish":"2-5 words"}
   ]
 }
 STRICT RULES:
 0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number. No concept shows readable writing other than the headline: an inscription or page appears only as an attached photo, never as new letters or script.
-1. USER SELECTION LOCK: every concept must clearly look like the chosen Style (Format + Sub-Style given below); pick layouts that fit that style. Strictly respect the user's chosen Format, Sub-Style, Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected! Items listed under "to be AI-made" have no real photo: plan them as AI-created visuals, never as attached photos.
-2. "concepts" MUST have EXACTLY 6 items and each MUST use a DIFFERENT layoutId from the LAYOUT MENU (the menu is ordered fresh-first for this channel; prefer the top ones that truly fit this topic). Never describe a generic "face on one side, text on the other" scene: place THIS video's real subject, evidence and people exactly as that layout says. YouTube penalises channels whose thumbnails all look alike, so the 6 must look clearly different from each other.
+1. STYLE = MOOD ONLY: the chosen Format (and Sub-Style, if the user picked one) sets the feel, light and finish of every concept, never one fixed composition. Decide each layout yourself from THIS topic's own story and key evidence, so two videos in the same style never look the same. Strictly respect the user's chosen Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected! Items listed under "to be AI-made" have no real photo: plan them as AI-created visuals, never as attached photos.
+2. "concepts" MUST have EXACTLY 6 items, each with its own clearly different layout. The LAYOUT IDEAS menu is only inspiration (ordered fresh-first for this channel): borrow one only when it truly fits this topic, and at least 3 of the 6 must be new layouts you design from this topic's evidence (layoutId "new"). Always fill "layout" with the composition for THIS video. Never describe a generic "face on one side, text on the other" scene. YouTube penalises channels whose thumbnails all look alike, so the 6 must look clearly different from each other.
 3. HOOKS = the words written on the thumbnail. ${THUMB_HEADLINE_RULE} Write like a real Hindi YouTuber speaking plainly, NOT like an AI or a news channel. Each hook is 1 line or 2 short lines "Line 1 | Line 2", every line a complete phrase (never end on का/की/के/में). Line 1 names the concrete subject (a name, place, object, inscription or number that really appears in the Title/Context); Line 2, if any, is the honest question or contrast the video answers. The 6 hooks use different angles and different opening words (claim, question, date contrast, claim vs proof, what the source says, a hidden fact), all true to the material. Good pattern (use the real facts): "अशोक का शिलालेख | क्या लिखा है?", "दशरथ जातक | रामायण से पुराना?", "सिंधु लिपि | पढ़ी गई?". Bad: long sentences, "इतिहासकार चुप क्यों?", "सबसे बड़ा खुलासा", anything not about this topic.
 4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.
 5. DEEP BRIEF FIRST: read the whole material, decide deepBrief.mostEngaging, then build EVERY concept and hook around that moment and its keyEvidence (not around generic channel visuals).
@@ -1804,14 +1805,14 @@ STRICT RULES:
       userPrompt: `Title: ${topicTitle}
 Size Ratio: ${tl.sizeRatio || '16:9'} | Line Mode: ${tl.lineMode || '2line'}
 Format: ${fmtObj.name}
-Style: ${activeSub.name}: ${activeSub.blueprint} ${typeof THUMB_FORMAT_LOOK !== 'undefined' ? (THUMB_FORMAT_LOOK[fmtObj.id] || '') : ''}
+Style mood (not a layout): ${typeof THUMB_FORMAT_LOOK !== 'undefined' ? (THUMB_FORMAT_LOOK[fmtObj.id] || '') : ''}${typeof thumbSubStyleHint === 'function' && thumbSubStyleHint(tl) ? ` ${thumbSubStyleHint(tl)}` : ''}
 Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${tl.mood || 'auto'} | Pattern: ${tl.patternOverride || 'auto'}
 Brand Font: ${selectedFontName}
 Niche: ${cls.niche}
 Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic' ? `AI (${tl.opponentAiPrompt || 'a fictional opponent'})` : 'NO — do not add any opponent, stranger or second person; besides the creator use only real objects, texts, inscriptions, places or symbols')}, ${targetNames.length ? `target=YES [${targetNames.join(', ')}] (the creator or channel this video talks about, attached as a photo or logo: in EVERY concept it is one of the two key points, large and clear, opposite the creator), ` : ''}attached_topic_photos=${wikiTitles.length}${wikiTitles.length ? ` [${wikiTitles.join(', ')}]` : ''}${aiMakeNames.length ? `, to be AI-made (no real photo found)=[${aiMakeNames.join(', ')}]` : ''}.
 ${sense ? `UNDERSTOOD BY AI: ${sense.understood}${sense.claim ? `\nCore claim: ${sense.claim}` : ''}${sense.literal && intentObj.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense.mood || intentObj.label}\nOpponent, if one is shown: ${thumbOpponentLook(tl, topicTitle)}\n` : ''}ALREADY USED:
 ${pastThumbIdeas().map(x => `- ${x}`).join('\n') || '- none yet'}
-LAYOUT MENU (id — name — layout):
+LAYOUT IDEAS (optional inspiration; id — name — layout):
 ${layoutMenu.map(c => `${c.id} — ${c.name} — ${c.layout}`).join('\n')}
 ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${thumbFeedbackPromptLine()}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sampleThumbSource(sourceFacts, 6000)}`,
       demoFallbackFn: () => JSON.stringify({
@@ -1854,17 +1855,24 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
       if (hit) usedLayouts.add(hit.id);
       return hit;
     };
+    // v227: a layout the AI designed for this topic gets its own id; a borrowed menu id keeps the menu's id
+    const runTag = Date.now().toString(36).slice(-5);
     tl.concepts = rawConcepts.slice(0, 6).map((c, i) => {
-      const lay = layoutFor(String(c.layoutId || '').trim());
+      const own = String(c.layout || '').replace(/\s+/g, ' ').trim().slice(0, 260);
+      const wantId = String(c.layoutId || '').trim();
+      const inMenu = layoutMenu.some(m => m.id === wantId && !usedLayouts.has(m.id));
+      const lay = own && !inMenu ? null : layoutFor(wantId);
+      const layoutId = lay?.id || `ai_${runTag}_${i + 1}`;
       return {
       num: i + 1,
-      layoutId: lay?.id || '',
+      layoutId,
+      layout: own || lay?.layout || '',
       title: c.title || `Concept ${i + 1}`,
-      subStyleName: lay?.name || fmtObj.name,
-      subStyleBlueprint: lay?.layout || activeSub.blueprint,
+      subStyleName: String(c.layoutName || '').slice(0, 40) || lay?.name || fmtObj.name,
+      subStyleBlueprint: own || lay?.layout || '',
       main: String(c.main || '').slice(0, 260), second: String(c.second || '').slice(0, 220), background: String(c.background || '').slice(0, 160),
       mainHindi: String(c.mainHindi || '').slice(0, 120), secondHindi: String(c.secondHindi || '').slice(0, 120), backgroundHindi: String(c.backgroundHindi || '').slice(0, 90),
-      whatIsShown: c.whatIsShown || [c.main, c.second, c.background].filter(Boolean).join('; ') || lay?.layout || activeSub.blueprint,
+      whatIsShown: c.whatIsShown || [c.main, c.second, c.background].filter(Boolean).join('; ') || own || lay?.layout || '',
       whatIsShownHindi: c.whatIsShownHindi || '',
       whyItWorks: c.whyItWorks || '',
       whyItWorksHindi: c.whyItWorksHindi || c.whyItWorks || '',
@@ -1902,7 +1910,7 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
       problem: String(tc.problemHindi || '').slice(0, 200),
       betterTitles: (Array.isArray(tc.betterTitles) ? tc.betterTitles : []).map(t => String(t || '').trim()).filter(Boolean).slice(0, 3)
     } : null;
-    tl.researchInsights = { curiosityQuestion: parsed.curiosityQuestion || '', bestVisualAnchor: parsed.bestVisualAnchor || activeSub.blueprint };
+    tl.researchInsights = { curiosityQuestion: parsed.curiosityQuestion || '', bestVisualAnchor: parsed.bestVisualAnchor || '' };
     tl.detected = { ...cls, aiGenerated: !String(aiRes.providerUsed || '').includes('Demo'), summary: aiRes.providerUsed };
     tl.hookWarn = String(aiRes.providerUsed || '').includes('Demo') ? 'AI key सक्रिय नहीं — ये टेम्पलेट हुक हैं। AI Manager में Gemini/OpenAI key जोड़ें।'
       : /^API Error/.test(aiRes.providerUsed || '') ? 'AI अभी व्यस्त था — टेम्पलेट हुक दिख रहे हैं। "↻ Fresh ideas" दबाएँ।' : '';

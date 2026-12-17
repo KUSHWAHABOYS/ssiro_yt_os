@@ -199,10 +199,10 @@ function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
     const lay = typeof findThumbConcept === 'function' ? findThumbConcept(cc.layoutId) : null;
     return {
       id: code, shortCode: code,
-      layoutId: lay?.id || '',
+      layoutId: lay?.id || cc.layoutId || '',
       layoutSpec: lay ? conceptMockSpec(lay, tl, code) : null,
-      label: `Variant ${code} — ${lay?.name || cc.subStyleName || fmtObj.name}`,
-      angle: lay ? `${lay.name}: ${lay.layout}` : `${cc.subStyleName || fmtObj.name}: ${cc.whatIsShown || ''}`,
+      label: `Variant ${code} — ${cc.layoutId && /^ai_/.test(cc.layoutId) ? (cc.subStyleName || fmtObj.name) : (lay?.name || cc.subStyleName || fmtObj.name)}`,
+      angle: cc.layout ? `${cc.subStyleName || lay?.name || fmtObj.name}: ${cc.layout}` : lay ? `${lay.name}: ${lay.layout}` : `${cc.subStyleName || fmtObj.name}: ${cc.whatIsShown || ''}`,
       lighting: lay?.light || 'Light chosen to fit the emotion',
       hooks: hookSet[k], activeLang: (tl.variants || []).find(x => x.id === code)?.activeLang || 'hindi',
       hindiGuide: { layout: lay?.hi || cc.whatIsShownHindi || '', cameraExp: lay?.camera || '', lightingStyle: lay?.light || '' }
@@ -1084,7 +1084,8 @@ function renderThumbnailView() {
             ${Object.values(YT_THUMB_FORMATS_DB).map(f => `<button type="button" data-thumb-fmt="${f.id}" class="thumb-fmt-pill tlx-chip ${tl.formatLock && f.id === fmtObj.id ? 'on' : ''}">${f.icon} ${escapeHtml(f.name.split('/')[0].trim())}</button>`).join('')}
           </div>
           <select id="thumbSubStyleSel" class="tlx-in" aria-label="Sub-style">
-            ${fmtObj.subStyles.map(s => `<option value="${s.id}" ${s.id === activeSub?.id ? 'selected' : ''}>${escapeHtml(fmtObj.name.split('/')[0].trim())} · ${escapeHtml(s.name)}</option>`).join('')}
+            <option value="" ${tl.subStyleLock ? '' : 'selected'}>${escapeHtml(fmtObj.name.split('/')[0].trim())} · AI picks layout per topic</option>
+            ${fmtObj.subStyles.map(s => `<option value="${s.id}" ${tl.subStyleLock && s.id === activeSub?.id ? 'selected' : ''}>${escapeHtml(fmtObj.name.split('/')[0].trim())} · ${escapeHtml(s.name)}</option>`).join('')}
           </select>
           <div class="tlx-sub">Intent</div>
           <div class="tlx-chips">

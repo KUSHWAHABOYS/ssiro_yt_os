@@ -131,15 +131,15 @@ Avoid: painting, cartoon, 3D-render or plastic look, modern objects, text, water
 Output: one image, 4:5, high resolution.`;
 }
 
-// ---------- Style: the format and sub-style the creator picked must be visible in the picture ----------
-// what every thumbnail of a format must look like, whatever the sub-style
+// ---------- Style: the format sets only the mood and finish; the layout is decided fresh for every topic ----------
+// v227: no layout words here (no split, scale, narrator-on-third...), so videos of one style never all look alike
 const THUMB_FORMAT_LOOK = {
-  documentary: 'A frame from a premium history documentary: real light, real stone, cloth and metal textures, period-correct details. Never a cartoon or cheap poster look.',
-  debate: 'Two sides readable in one second: a hard split or clear divide, warm light on one side and cool light on the other, the clash or the answer to the claim obvious.',
-  podcast: 'A real podcast studio: broadcast microphones on boom arms in the foreground, dark acoustic set, warm and teal rim light. The topic shows as a screen or inset inside the set.',
-  explainer: 'One idea explained visually: one hero object large and sharp, at most one clean arrow, line, scale or map cue, calm empty space around it. Clear before beautiful.',
-  news: 'Photojournalistic and urgent: crisp real-photo feel, one red or gold highlight frame around the proof. No fake channel logo, ticker or breaking-news banner.',
-  mystery_rev: 'Low-key and mysterious: dark frame, one strong light source on the clue, haze or dust in the beam. The clue is the brightest thing in the picture.',
+  documentary: 'Premium history-documentary feel: real light, real stone, cloth and metal textures, period-correct details, serious and cinematic. Never a cartoon or cheap poster look.',
+  debate: 'Debate energy: the clash or the answer to the claim is obvious in one second, strong contrast of light and mood between the two sides of the argument.',
+  podcast: 'Conversation feel: warm, intimate studio-like light, talk-show energy, the guest or the topic feels close and personal.',
+  explainer: 'Clear teaching feel: one idea readable at once, clean and calm, generous empty space, clear before beautiful.',
+  news: 'Photojournalistic and urgent: crisp real-photo feel, high clarity, one strong highlight on the proof. No fake channel logo, ticker or breaking-news banner.',
+  mystery_rev: 'Low-key and mysterious: dark tones, one strong light source, haze or dust, the clue is the brightest thing.',
   funny: 'Comedy with a film look: bright clean colours, big clear expressions, the absurd claim shown literally. The joke is the claim, never a person, faith or community.'
 };
 function thumbStyleOf(tl) {
@@ -147,15 +147,21 @@ function thumbStyleOf(tl) {
   const sub = (fmt.subStyles || []).find(s => s.id === tl.subStyleId) || fmt.subStyles?.[0] || null;
   return { fmt, sub };
 }
+// a sub-style the creator picked by hand is a direction for the feel; it never fixes the composition
+function thumbSubStyleHint(tl) {
+  const { sub } = thumbStyleOf(tl);
+  return tl.subStyleLock && sub ? `Sub-style feel the creator picked: ${sub.name} (${sub.blueprint}). Keep its feel; adapt the composition to this topic.` : '';
+}
 // one block for the final prompt and the art director
 function thumbStyleLines(tl, p = {}) {
-  const { fmt, sub } = thumbStyleOf(tl);
+  const { fmt } = thumbStyleOf(tl);
   const people = p.noSecondPerson
     ? 'People: only the attached faces. Any other person this style mentions (guest, opponent, researcher, crowd) becomes an object, inscription, map or inset of the topic.'
     : 'People: only the attached faces and the second person listed below; nobody else.';
-  return `STYLE (the creator's pick; the finished picture must clearly look like this)
-${fmt.name}${sub ? ` / ${sub.name}: ${sub.blueprint}` : ''}
-${THUMB_FORMAT_LOOK[fmt.id] || ''}
+  const hint = thumbSubStyleHint(tl);
+  return `STYLE MOOD (${fmt.name}; sets the feel, light and finish only, not the layout)
+${THUMB_FORMAT_LOOK[fmt.id] || ''}${hint ? `\n${hint}` : ''}
+The composition comes from THIS topic, as described under STRUCTURE.
 ${people}`;
 }
 
@@ -356,8 +362,8 @@ async function buildThumbFinal(vr, title, facts, tl) {
     systemPrompt: `You are the art director who locks the final plan of ONE YouTube thumbnail. Everything is already chosen; fit it into three layers and keep it simple enough to read in one second on a phone.
 Return STRICT JSON only, plain English, each value at most 35 words:
 {"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood"}
-Rules: the plan must clearly look like the chosen Style (format and sub-style); follow the chosen concept and layout inside that style.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Every attached photo MUST be clearly visible in the picture; name each one as IMAGE n. If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none is dropped, hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Never plan readable writing other than the headline: no invented inscription, letters, script or numbers on stones, coins, pages or signs; an inscription appears only as an attached photo.${tgtN.length ? ` ${tgtN.join(' and ')} ${tgtN.length > 1 ? 'are' : 'is'} the TARGET (who the video talks about): ${p.twoKey ? 'main and second are the creator and the target on opposite sides, both large and clear' : 'the target is the main point, large and clear'}; topic photos sit between, behind or as panels.` : ''} Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
-    userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}${tl.deepBrief?.mustNotMisrepresent ? `\nDo not show wrongly: ${tl.deepBrief.mustNotMisrepresent}` : ''}${p.concept?.composition ? `\nComposition idea: ${p.concept.composition}` : ''}${p.concept?.palette ? `\nColours idea: ${p.concept.palette}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
+Rules: the Style sets only the mood, light and finish; the layout is the chosen concept's own composition for this topic, so follow that concept.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Every attached photo MUST be clearly visible in the picture; name each one as IMAGE n. If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none is dropped, hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Never plan readable writing other than the headline: no invented inscription, letters, script or numbers on stones, coins, pages or signs; an inscription appears only as an attached photo.${tgtN.length ? ` ${tgtN.join(' and ')} ${tgtN.length > 1 ? 'are' : 'is'} the TARGET (who the video talks about): ${p.twoKey ? 'main and second are the creator and the target on opposite sides, both large and clear' : 'the target is the main point, large and clear'}; topic photos sit between, behind or as panels.` : ''} Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
+    userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.concept?.layout ? p.concept.layout : p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}${tl.deepBrief?.mustNotMisrepresent ? `\nDo not show wrongly: ${tl.deepBrief.mustNotMisrepresent}` : ''}${p.concept?.composition ? `\nComposition idea: ${p.concept.composition}` : ''}${p.concept?.palette ? `\nColours idea: ${p.concept.palette}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
     demoFallbackFn: () => '{}'
   });
   if (aiOk(res)) {
@@ -436,6 +442,12 @@ function thumbPhotoLayerPlan(tl, imgs, secondIsPerson) {
 }
 
 // ---------- The prompt. Short on purpose: image models drop rules from a long one ----------
+// v227: the image AI also reads the brief and gives its own ideas, so one send brings 2-3 different concepts
+function thumbAfterImageAsk(fmtObj, tl) {
+  return `Below the image, in short simple Hindi (English only inside the prompts):
+IDEAS: 2-3 short suggestions that would make THIS thumbnail more engaging on a phone (what to make bigger, change or remove).
+MORE CONCEPTS: 2 different thumbnail concepts of your own for this same video, in the same ${fmtObj?.name || 'style'} mood but each with a clearly different layout from the one above and from each other. For each: one Hindi line on what it shows, then a complete ready-to-paste English image prompt in a code block that keeps the same attached photos, faces, headline, text rules and size. Do not make images for these; the creator will ask for the one he likes.`;
+}
 function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   tl._lastPromptCtx = { title, facts, cls };
   const p = thumbPickedParts(vr, title, facts, tl);
@@ -466,7 +478,7 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const back = art?.background || c.background || 'one simple real setting of the topic, softly out of focus';
   const palette = c.palette || lay?.palette || (THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary)[0];
   const light = art?.light || lay?.light || 'one clear key light on the main point';
-  const placement = (tgtN && p.twoKey ? 'The creator and the target face each other from opposite sides; the topic or proof sits between or behind them. ' : '') + (art?.placement || c.composition || lay?.layout || getThumbPosePatternSpec(vr.shortCode || 'A', fmtObj.id, cls, intent.id, tl.patternOverride));
+  const placement = (tgtN && p.twoKey ? 'The creator and the target face each other from opposite sides; the topic or proof sits between or behind them. ' : '') + (art?.placement || [c.layout, c.composition].filter(Boolean).join(' ') || lay?.layout || getThumbPosePatternSpec(vr.shortCode || 'A', fmtObj.id, cls, intent.id, tl.patternOverride));
 
   // v225: topic photos get their own layer: a place goes behind, a proof (inscription, book, statue, deity, person) in front
   const secondIsPerson = Boolean(p.twoFaces || tgtN || hasOpp || aiOpp || host);
@@ -503,7 +515,7 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const headBlock = overlay ? 'HEADLINE\nWrite no text at all: no letters, script or numbers anywhere, also not on stones, coins or pages. Keep the headline area clean and dark; the real font is added later.' : thumbHeadlineSpec({ h1, h2, bk, typo, fontIdx: imgs.findIndex(x => x.kind === 'font'), tall });
 
   // v225: the headline and its typography come first, so a cut or shortened prompt never loses them
-  return `Create ONE finished YouTube thumbnail now. ${sz.ratio}, ${w}x${h} px. No questions, no options${weakTitle ? '; the only text you write is the title help after the image' : ', no reply text'}.
+  return `Create ONE finished YouTube thumbnail now. ${sz.ratio}, ${w}x${h} px. No questions or options before the image; after it, write only the short notes asked at the end.
 
 ${headBlock}
 
@@ -528,10 +540,11 @@ Make it look different from a standard "face left, gold text right, blue backgro
 RULES
 Keep a 5% margin${tall ? '; top 12% and bottom 20% free' : '; bottom-right corner empty for the time stamp'}. No watermark, border, emoji, extra people, extra props or small text. Add no logo of your own; an attached logo stays exactly as given.
 TEXT: ${overlay ? 'none at all' : 'the headline is the only text you write'}. No other letters, words, numbers or script anywhere: not on stones, inscriptions, coins, books, papers, signs, screens or clothes. An inscription or manuscript is shown only from an attached photo, unchanged; if none is attached, its surface shows worn, unreadable marks, never letters. Text already inside an attached image (a logo, a page) stays exactly as it is.
-FACES AND LOGOS: every attached face stays the same person and every attached logo stays the same; never redraw, swap, fade, shrink or hide them. ${funny ? '' : intent.id === 'tribute' ? 'Dignified tone, no arrows or crosses. ' : 'At most one small pointer on the key detail. '}${THUMB_SENSITIVITY_RULES}${weakTitle ? `
+FACES AND LOGOS: every attached face stays the same person and every attached logo stays the same; never redraw, swap, fade, shrink or hide them. ${funny ? '' : intent.id === 'tribute' ? 'Dignified tone, no arrows or crosses. ' : 'At most one small pointer on the key detail. '}${THUMB_SENSITIVITY_RULES}
 
 === AFTER THE IMAGE ===
-The title scored ${tCheck.score}/10${tCheck.problem ? ` (${tCheck.problem})` : ''}. Write 3 better Hindi titles for this thumbnail: under 70 characters, main search phrase early, same facts. Numbered list only.` : ''}`;
+${thumbAfterImageAsk(fmtObj, tl)}${weakTitle ? `
+TITLE: the title scored ${tCheck.score}/10${tCheck.problem ? ` (${tCheck.problem})` : ''}. Write 3 better Hindi titles for this thumbnail: under 70 characters, main search phrase early, same facts. Numbered list.` : ''}`;
 }
 
 // ---------- Face bank: of his 15-30 own photos, the one that fits each concept of THIS topic ----------

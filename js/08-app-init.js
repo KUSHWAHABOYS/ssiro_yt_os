@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v226';
+const APP_VERSION = 'v227';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -1590,6 +1590,13 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     });
   });
   document.getElementById('thumbSubStyleSel')?.addEventListener('change', e => {
+    if (!e.target.value) { // v227: AI designs the layout for each topic; the style keeps only its mood
+      state.thumbLab.subStyleLock = false;
+      try { saveState(); } catch (err) {}
+      rebuildThumbVariantsIfReady();
+      renderAll();
+      return;
+    }
     state.thumbLab.subStyleId = e.target.value;
     state.thumbLab.subStyleLock = true;
     try { saveState(); } catch (err) {}
