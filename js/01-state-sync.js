@@ -564,6 +564,7 @@ function repairJsonText(rawText) {
   s = s.slice(start);
   const tryP = (t) => { try { return JSON.parse(t); } catch (e) { return undefined; } };
   const noTrail = (t) => t.replace(/,(\s*[}\]])/g, '$1');
+  repairJsonText.lastCut = false; // true when the text was cut off and had to be closed by hand (its last value may be half-written)
   let v = tryP(s);
   if (v !== undefined) return v;
   const lastClose = Math.max(s.lastIndexOf('}'), s.lastIndexOf(']'));
@@ -584,6 +585,7 @@ function repairJsonText(rawText) {
       else cuts.push([i + 1, stack.slice()]);
     } else if (ch === ',' && stack.length) cuts.push([i, stack.slice()]);
   }
+  if (stack.length) repairJsonText.lastCut = true;
   if (stack.length) { // cut off mid-value: close the open string and brackets as they are
     v = tryP(noTrail(s.replace(/,\s*$/, '') + (inStr ? '"' : '')) + stack.slice().reverse().join(''));
     if (v !== undefined) return v;

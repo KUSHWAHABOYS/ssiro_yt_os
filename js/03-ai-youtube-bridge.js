@@ -227,6 +227,7 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
       if (res.ok) {
         const data = await res.json();
         const txt = (data?.candidates?.[0]?.content?.parts || []).map(pt => pt.text || '').join('');
+        if (txt && data?.candidates?.[0]?.finishReason === 'MAX_TOKENS') throw Object.assign(new Error(`Gemini ${mName} reply cut off (out of tokens)`), { status: 0, truncated: true, partialText: txt });
         if (txt) { if (prov.model !== mName) { prov.model = mName; try { saveState(); } catch (e) {} } return txt; } // remember the model that works
         lastErr = `Gemini ${mName} empty response (${data?.candidates?.[0]?.finishReason || 'no candidates'})`;
       } else {
@@ -295,8 +296,19 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
   const data = await res.json();
   const msgObj = data?.choices?.[0]?.message || {};
   const content = msgObj.content || ''; // reasoning_content is the model's thinking, not the answer
+  if (content && data?.choices?.[0]?.finish_reason === 'length') throw Object.assign(new Error(`${prov.name} reply cut off (out of tokens)`), { status: 0, truncated: true, partialText: content });
   if (!content) throw new Error('Empty AI response');
   return content;
+}
+// A reply that stopped because the token budget ran out is asked again once with twice the budget,
+// so a half-written title or description never reaches the caller as if it were finished.
+async function callProviderFull(prov, systemPrompt, userPrompt, history, images, opts) {
+  try { return await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts); }
+  catch (e) {
+    if (!e.truncated || (opts.signal && opts.signal.aborted)) throw e;
+    const more = Math.min(12000, Math.max(3000, (opts.maxTokens || 1800) * 2));
+    return await callSingleProvider(prov, systemPrompt, userPrompt, history, images, { ...opts, maxTokens: more, timeoutMs: Math.round((opts.timeoutMs || 30000) * 1.5) });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -399,15 +411,22 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
   const accept = (prov, content) => {
     if (!wantJson) return content;
     const parsed = typeof repairJsonText === 'function' ? repairJsonText(content) : null;
-    if (parsed && typeof parsed === 'object') return JSON.stringify(parsed);
+    // A reply that was cut off mid-value only "parses" because the repair closed it: try the next AI first
+    if (parsed && typeof parsed === 'object' && !repairJsonText.lastCut) return JSON.stringify(parsed);
     if (!bestRaw) bestRaw = { text: content, prov };
-    throw Object.assign(new Error('reply was not valid JSON'), { status: 0, badJson: true });
+    throw Object.assign(new Error(parsed ? 'reply was cut off' : 'reply was not valid JSON'), { status: 0, badJson: true });
+  };
+  const keepCut = (prov, err) => { // both tries ran out of tokens: keep the longer partial only as a last resort
+    if (!err || !err.truncated || !err.partialText) return;
+    if (!wantJson) { if (!bestRaw || bestRaw.text.length < err.partialText.length) bestRaw = { text: err.partialText, prov }; return; }
+    if (!bestRaw) bestRaw = { text: err.partialText, prov };
   };
   const attempt = async (prov) => {
     try {
       await paceProvider(prov);
-      return accept(prov, await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts));
+      return accept(prov, await callProviderFull(prov, systemPrompt, userPrompt, history, images, opts));
     } catch (err) {
+      keepCut(prov, err);
       const h = PROVIDER_HEALTH[prov.id] || (PROVIDER_HEALTH[prov.id] = { coolUntil: 0, ewma: 0, discovered: false });
       if ((err.status === 404 || err.status === 410) && !h.discovered && !outer.signal.aborted) { // model retired -> discover once per session
         h.discovered = true;
@@ -416,7 +435,7 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
         if (prov.model && prov.model !== prevModel) {
           saveState();
           addLog('Master Manager', `Auto-healed ${prov.name} -> ${prov.model}`, 'emerald');
-          return accept(prov, await callSingleProvider(prov, systemPrompt, userPrompt, history, images, opts));
+          return accept(prov, await callProviderFull(prov, systemPrompt, userPrompt, history, images, opts));
         }
       }
       throw err;
@@ -428,7 +447,7 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
     const finish = (val) => { if (done) return; done = true; clearTimeout(hedgeTimer); resolve(val); };
     const fail = () => {
       if (bestRaw) { // nobody gave clean JSON: hand back the best raw reply so the caller's own parser/fallback can still use it
-        finish({ text: bestRaw.text, providerUsed: `${bestRaw.prov.name} (${bestRaw.prov.model})`, partial: true });
+        finish({ text: bestRaw.text, providerUsed: `${bestRaw.prov.name} (${bestRaw.prov.model})`, partial: true, cut: true });
         return;
       }
       if (allowRetry && errors.length && errors.every(e => /429|quota|rate|timeout|abort|network|fetch|5\d\d|empty|overload|unavailable/i.test(e))) { finish(null); return; }
@@ -536,9 +555,10 @@ WRITING RULES (100% HUMANIZED, ZERO AI VIBES):
 
 Please return cleanly:
 1. 3 Natural High-CTR Hindi/Hinglish Titles
-2. Clean, Humanized SEO Description (Chapters only from real timestamps, 4-5 hashtags at the bottom)${kb ? `\n   Copy these blocks exactly, once, near the end:\n${kb.text}\n\n${kb.disclaimer}` : ''}
+2. Clean, Humanized SEO Description (Chapters only from real timestamps, exactly 3 hashtags at the bottom)${kb ? `\n   Copy these blocks exactly, once, near the end:\n${kb.text}\n\n${kb.disclaimer}` : ''}
 3. 10 Real-Search YouTube Tags (comma-separated)
-4. Exact Timestamps to CUT (slow parts) vs EXTRACT as Shorts.`;
+4. Exact Timestamps to CUT (slow parts) vs EXTRACT as Shorts.
+${typeof SEO_COMPLETE_RULES === 'string' ? SEO_COMPLETE_RULES : ''}`;
 }
 
 // YouTube wants a 16:9 image under 2 MB: center-crop to 16:9, resize to 1280x720, JPEG (quality lowered until it fits).
@@ -1069,10 +1089,11 @@ async function applyFixToYouTube(videoId, opts = {}) {
     ctr: v.ctr,
     views: v.views,
     avgRetention: v.avgRetention,
-    healthScore: v.healthScore
+    healthScore: v.healthScore,
+    description: v.description || ''
   };
-  const safeTitle = String(v.optimizedTitle || v.title || '').replace(/[<>]/g, '').trim().slice(0, 100);
-  const safeDesc = String(v.optimizedDescription || v.description || '').replace(/[<>]/g, '').trim().slice(0, 5000);
+  const safeTitle = seoTrimTitle(String(v.optimizedTitle || v.title || '').replace(/[<>]/g, ''));
+  const safeDesc = seoTrimDesc(String(v.optimizedDescription || v.description || '').replace(/[<>]/g, ''), 5000);
   const safeTags = trimTagsForYouTube(v.optimizedTags?.length ? v.optimizedTags : (v.tags || []));
   if (!safeTitle) { showToast('Title cannot be empty!', 'error'); return false; }
 
@@ -1099,6 +1120,13 @@ async function applyFixToYouTube(videoId, opts = {}) {
     return false;
   }
 
+  // same completeness rule as Daily Fix: nothing half-written goes live
+  const touchedBefore = Boolean(state.fixHistory?.[v.id]?.seoFixed);
+  if (hasSeoChange && typeof seoCompleteness === 'function') {
+    const chk = seoCompleteness({ title: safeTitle, description: safeDesc, tags: safeTags, kind: v.type === 'Short' ? 'short' : 'long', prev: touchedBefore ? '' : (v.description || '') });
+    if (!chk.ok) { showToast(`⛔ अधूरा — YouTube पर नहीं लगाया: ${chk.missing.join(' · ')}`, 'error'); addLog('SEO check', `${String(v.title).slice(0, 50)}: ${chk.missing.join('; ')}`, 'crimson'); return false; }
+  }
+  opts.__prevOwn = touchedBefore ? '' : (v.description || '');
   if (hasSeoChange && typeof metaPolicyCheck === 'function') {
     if (typeof deStuffTags === 'function') { const ds = deStuffTags(safeTags); safeTags.length = 0; safeTags.push(...ds); }
     const pc = metaPolicyCheck({ title: safeTitle, description: safeDesc, tags: safeTags, oldTitle: v.title, oldDesc: v.description, transcript: v.transcript || '', otherTitles: (state.videos || []).filter(x => x.id !== v.id).map(x => x.title), chId: state.selectedChannel });
@@ -1199,7 +1227,14 @@ async function applyFixToYouTubeLocked(v, { opts, beforeSnap, safeTitle, safeDes
   if (liveChanged) {
     // Every live change is tracked for 14 days — SEO-only and thumbnail-only too.
     const fixLabel = seoUpdatedNow && thumbUpdatedNow ? 'SEO + Thumbnail' : seoUpdatedNow ? 'SEO' : 'Thumbnail';
-    recordVideoFixInHistory(v, fixLabel, beforeSnap, { liveVerified: true, seoFixed: seoUpdatedNow, trOk: Boolean(window.__seoTr?.[v.id]), thumbFixed: thumbUpdatedNow || v.thumbAudit?.verdict === 'strong' });
+    const tracked = recordVideoFixInHistory(v, fixLabel, beforeSnap, { liveVerified: true, seoFixed: seoUpdatedNow, trOk: Boolean(window.__seoTr?.[v.id]), thumbFixed: thumbUpdatedNow || v.thumbAudit?.verdict === 'strong', prevDescription: seoUpdatedNow ? (opts.__prevOwn || '') : (v.description || '') });
+    if (!tracked) {
+      v.lastEditedAt = new Date().toISOString();
+      const miss = state.seoIncomplete?.[v.id]?.missing || [];
+      showToast(`✅ ${fixLabel} लगा · Impact Fix में तब जुड़ेगा जब ये पूरे हों: ${miss.join(', ')}`, 'info');
+      saveState(); renderAll();
+      return true;
+    }
     if (!thumbPassed && v.thumbAudit?.verdict === 'weak' && state.fixHistory?.[v.id] && !state.fixHistory[v.id].thumbFixed) state.fixHistory[v.id].thumbPending = true;
     v.applied = true;
     v.status = 'healthy';
@@ -1519,18 +1554,23 @@ async function openFixReviewModal(videoId) {
         : raw.replace(/^API Error\s*/i, '').slice(0, 60);
     };
     if (stTxt) stTxt.textContent = `⏳ Fixing weak fields (${[needTitle && 'Title', needDesc && 'Description', needTags && 'Tags'].filter(Boolean).join(', ')})…`;
-    let res = await runMasterAI({ taskType: 'seo', manual: true, systemPrompt, userPrompt, maxTokens: needDesc ? 2000 : 700, demoFallbackFn: () => '{}' });
+    let res = await runMasterAI({ taskType: 'seo', manual: true, systemPrompt, userPrompt, maxTokens: needDesc ? 4000 : 1200, demoFallbackFn: () => '{}' });
     if (run !== draftRun) return;
-    if (!aiOk(res)) { // second try: a smaller request fits free-tier limits (Groq/GitHub) and slow models
+    if (!aiOk(res) || res.cut) { // second try: a smaller request fits free-tier limits (Groq/GitHub) and slow models
       if (stTxt) stTxt.textContent = '⏳ AI व्यस्त — छोटे सवाल से दोबारा कोशिश…';
       const small = buildProSeoPrompts(v, curT, curD, tgNow, false, thumbCtx, needDesc ? 2000 : 800);
-      res = await runMasterAI({ taskType: 'seo', manual: true, fresh: true, systemPrompt: small.systemPrompt, userPrompt: small.userPrompt, maxTokens: needDesc ? 1300 : 500, demoFallbackFn: () => '{}' });
+      res = await runMasterAI({ taskType: 'seo', manual: true, fresh: true, systemPrompt: small.systemPrompt, userPrompt: small.userPrompt, maxTokens: needDesc ? 2600 : 900, demoFallbackFn: () => '{}' });
       if (run !== draftRun) return;
     }
     if (!aiOk(res)) { useLocal(failWhy(res)); return; }
     try {
       const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags, origDesc: v.description || curD, chaptersOk, durSec });
       if (!r.title && !r.description && !r.tags?.length) throw new Error('empty');
+      if (r.cut?.length) { // a cut-off part is not used: the rule-based fix fills it, nothing half-written is offered
+        const lf = localSeoFallback(v, r.title || curT, curD, tgNow, { needTitle: r.cut.includes('Title'), needDesc: r.cut.includes('Description'), needTags: false });
+        if (r.cut.includes('Title') && lf.title) r.title = lf.title;
+        if (r.cut.includes('Description') && lf.description) r.description = lf.description;
+      }
       // AI sent the old title back (or a weaker one): use the rule-based title instead
       if (needTitle && (!r.title || r.title.trim() === curT.trim())) { const lt = localSeoFallback(v, curT, curD, tgNow, { needTitle: true, needDesc: false, needTags: false }).title; if (lt) r.title = lt; }
       if (needTags && !r.tags?.length) { const lg = localSeoFallback(v, r.title || curT, r.description || curD, tgNow, { needTitle: false, needDesc: false, needTags: true }).tags; if (lg?.length) r.tags = lg; }

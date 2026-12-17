@@ -233,7 +233,19 @@ function computeVideoPerformanceScore(v = {}) {
 function recordVideoFixInHistory(v, fixType = 'SEO Fix', beforeSnap = null, opts = {}) {
   if (!v || !v.id) return null;
   if (!state.fixHistory || typeof state.fixHistory !== 'object') state.fixHistory = {};
+  // Impact Fix only tracks videos whose title, description, tags and 3 hashtags are complete (v217 rule)
+  if (opts.liveVerified === true && !opts.skipCheck) {
+    const chk = seoCompleteness({ title: v.title, description: v.description, tags: v.tags || [], kind: v.type === 'Short' ? 'short' : 'long', prev: opts.prevDescription || '' });
+    if (!state.seoIncomplete || typeof state.seoIncomplete !== 'object') state.seoIncomplete = {};
+    if (!chk.ok) {
+      state.seoIncomplete[v.id] = { at: Date.now(), missing: chk.missing.slice(0, 5), title: String(v.title || '').slice(0, 90) };
+      if (state.fixHistory[v.id] && !state.fixHistory[v.id].reset217) { state.fixHistory[v.id].archived = true; state.fixHistory[v.id].reset217 = Date.now(); }
+      return null;
+    }
+    delete state.seoIncomplete[v.id];
+  }
   let existing = state.fixHistory[v.id] || null;
+  if (existing?.reset217) existing = null; // taken out of Impact Fix as incomplete: a complete fix starts a fresh 14 days
   const nowIso = new Date().toISOString();
   const cycles = Array.isArray(existing?.cycles) ? existing.cycles.slice(-4) : [];
   // A finished 14-day cycle is closed; a new live change starts a fresh experiment.
@@ -289,6 +301,7 @@ function recordVideoFixInHistory(v, fixType = 'SEO Fix', beforeSnap = null, opts
     lastCheckedAt: nowIso,
     forceRecheck: false,
     archived: false,
+    reset217: 0,
     aiAnalysis: ''
   };
   state.fixHistory[v.id] = entry;
@@ -496,7 +509,7 @@ function getVideoFixStatus(v, fixEntry = null) {
 // Lock rule: tracking (14d) → locked; worked → never touch again; no gain / dropped → back to queue.
 function getVideoFixLock(v) {
   const rec = state.fixHistory?.[v?.id];
-  if (!rec || rec.liveVerified !== true) return { locked: false, refix: false };
+  if (!rec || rec.liveVerified !== true || rec.reset217) return { locked: false, refix: false }; // taken out of Impact Fix: checked again
   const st = getVideoFixStatus(v, rec);
   if (st.inCooldown) return { locked: true, refix: false, st, reason: `🔒 Tracking — ${st.daysLeft}d left` };
   if (st.verdict === 'improved') return { locked: true, refix: false, st, reason: 'Fix worked — leave it' };
@@ -507,7 +520,7 @@ function getVideoFixLock(v) {
 // Which half of a fix is still open while the video is being tracked: 'thumb' (SEO done, thumbnail not), 'seo' (the reverse), '' (nothing).
 function fixStageLeft(v) {
   const rec = state.fixHistory?.[v?.id];
-  if (!rec || rec.liveVerified !== true || !getVideoFixStatus(v, rec).inCooldown) return '';
+  if (!rec || rec.liveVerified !== true || rec.reset217 || !getVideoFixStatus(v, rec).inCooldown) return '';
   if (rec.seoFixed && !rec.thumbFixed) return 'thumb';
   if (rec.thumbFixed && !rec.seoFixed) return 'seo';
   return '';
@@ -950,6 +963,86 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
     overall: Math.round(titleScore * 0.45 + descScore * 0.40 + tagsScore * 0.15) // YouTube treats tags as a weak signal
   };
 }
+
+// ---------------------------------------------------------------------------
+// ONE completeness rule for every place that writes or pushes title / description / tags / hashtags.
+// A cut-off AI reply looks finished after JSON repair; this check catches it before YouTube or Impact Fix sees it.
+// ---------------------------------------------------------------------------
+const SEO_DANGLING_RE = /(?:^|\s)(और|का|की|के|में|से|को|पर|ने|या|व|तथा|एवं|लेकिन|कि|जो|बनाम|तो|भी|एक|इस|उस|ये|वो|सबसे|and|or|vs\.?|of|the|to|in|on|with|for|a|an|by|from|is|are|but)$/i;
+const SEO_BAD_END_RE = /[|:\-–—,&(\/+=#@'"“‘«]$/;
+// Written into every SEO prompt so all tools follow the same formula
+const SEO_COMPLETE_RULES = `COMPLETENESS (hard rule, checked by code before anything goes live):
+- Title: one finished phrase of 40-90 characters (Shorts 25-70), never ends with a connector word (और, का, की, के, में, से, vs, and, of…) or with | : - , and every bracket or quote it opens is closed.
+- Description: every sentence is finished and ends with । ? ! or . — keep the main text to about 600-1500 characters so it is never cut off.
+- Tags: 10-15 (Shorts 6-12) real search phrases. Hashtags: exactly 3.
+Write shorter rather than leave anything half-written.`;
+function seoTrimTitle(t, max = 100) {
+  let s = String(t || '').replace(/\s+/g, ' ').trim();
+  if (s.length > max) {
+    s = s.slice(0, max + 1);
+    const cut = s.lastIndexOf(' ');
+    s = (cut > max * 0.6 ? s.slice(0, cut) : s.slice(0, max)).trim();
+  }
+  for (let i = 0; i < 4; i++) { // drop a dangling separator or connector left at the end
+    const before = s;
+    s = s.replace(/[\s|:\-–—,&\/+]+$/, '').trim();
+    if (SEO_DANGLING_RE.test(s) && s.split(' ').length > 3) s = s.replace(SEO_DANGLING_RE, '').trim();
+    if (s === before) break;
+  }
+  return s;
+}
+// Cuts a long description at a line break, never in the middle of a sentence
+function seoTrimDesc(d, max = 4900) {
+  const s = String(d || '').trim();
+  if (s.length <= max) return s;
+  const part = s.slice(0, max);
+  const nl = part.lastIndexOf('\n');
+  return (nl > max * 0.6 ? part.slice(0, nl) : part.replace(/\s+\S*$/, '')).trim();
+}
+function seoHashtagsOf(desc) {
+  return [...new Set((String(desc || '').match(/(^|\s)#[\w\u0900-\u097F]+/g) || []).map(h => h.trim().toLowerCase()))];
+}
+// The main text of a description: everything before chapters / sources / related / links / disclaimer / hashtag lines
+function seoMainText(desc) {
+  const tail = /^\s*(⏱️?\s*Chapters:|\d{1,2}:\d{2}|📚|📌|📣|📺|🌐|🤝|⚖️|🎬|🔗|📘|📸|𝕏|✈️|💬|Disclaimer|Copyright|अस्वीकरण|#[^\s#]+)/i;
+  const lines = String(desc || '').replace(/\r\n/g, '\n').split('\n');
+  const i = lines.findIndex((l, k) => k > 0 && tail.test(l));
+  return (i < 0 ? lines : lines.slice(0, i)).join('\n').trim();
+}
+const seoLineFinished = (l) => {
+  const s = String(l || '').trim();
+  if (!s) return true;
+  if (/^([•\-*✅👉▶➡️🔹🔸⭐📍]|\d+[.)])\s*/u.test(s) && s.length < 160) return !SEO_DANGLING_RE.test(s) && !SEO_BAD_END_RE.test(s); // bullet line
+  if (s.length < 40) return !SEO_DANGLING_RE.test(s) && !/[,&(\-–—]$/.test(s); // short line / heading
+  return /[।॥.!?…)\]"”'»:]$|[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]$/u.test(s) && !SEO_DANGLING_RE.test(s.replace(/[.।]$/, ''));
+};
+const seoBalanced = (s) => {
+  const n = (re) => (s.match(re) || []).length;
+  return n(/\(/g) === n(/\)/g) && n(/\[/g) === n(/\]/g) && n(/“/g) === n(/”/g) && n(/"/g) % 2 === 0;
+};
+// title, description (full text as it will go live), tags, kind 'short'|'long' -> { ok, missing: [Hindi reasons] }
+// prev = the description that was already live: his own lines from it are never called "cut"
+function seoCompleteness({ title = '', description = '', tags = [], kind = 'long', body = null, prev = '' } = {}) {
+  const short = kind === 'short' || kind === 'Short';
+  const t = String(title || '').replace(/\s+/g, ' ').trim();
+  const d = String(description || '').trim();
+  const tagList = (Array.isArray(tags) ? tags : String(tags || '').split(',')).map(x => String(x).trim()).filter(Boolean);
+  const missing = [];
+  if (t.length < (short ? 15 : 20)) missing.push('टाइटल बहुत छोटा');
+  else if (t.length > 100) missing.push('टाइटल 100 अक्षर से लंबा');
+  if (t && (SEO_BAD_END_RE.test(t) || SEO_DANGLING_RE.test(t) || !seoBalanced(t))) missing.push('टाइटल अधूरा (बीच में कटा)');
+  const main = body != null ? String(body).trim() : seoMainText(d);
+  if (d.length < (short ? 60 : 250) || main.length < (short ? 40 : 150)) missing.push('डिस्क्रिप्शन बहुत छोटा');
+  const had = String(prev || '');
+  const prose = main.split('\n').map(x => x.trim()).filter(x => x && !/^\d{1,2}:\d{2}/.test(x) && !/^#/.test(x) && !(had && had.includes(x)));
+  if ((prose.length && !seoLineFinished(prose[prose.length - 1])) || prose.some(l => l.length >= 40 && SEO_DANGLING_RE.test(l))) missing.push('डिस्क्रिप्शन अधूरा (वाक्य बीच में कटा)');
+  if (main && !seoBalanced(main.replace(/'/g, ''))) missing.push('डिस्क्रिप्शन में खुला ब्रैकेट/कोट');
+  if (tagList.length < (short ? 5 : 8)) missing.push(`टैग कम (${tagList.length})`);
+  if (seoHashtagsOf(d).length < 3) missing.push('3 हैशटैग नहीं');
+  return { ok: missing.length === 0, missing };
+}
+window.seoCompleteness = seoCompleteness;
+const seoTitleComplete = (t, kind = 'long') => { const s = String(t || '').trim(); return s.length >= ((kind === 'short' || kind === 'Short') ? 15 : 20) && s.length <= 100 && !SEO_BAD_END_RE.test(s) && !SEO_DANGLING_RE.test(s) && seoBalanced(s); };
 
 const DEFAULT_CHANNEL_DISCLAIMER = 'Disclaimer: यह वीडियो केवल शैक्षिक, ऐतिहासिक और शोधपरक उद्देश्य से बनाया गया है। इसमें प्रस्तुत तथ्य उपलब्ध ग्रंथों, अभिलेखों और संदर्भों पर आधारित हैं। Copyright Disclaimer under Section 107 of the Copyright Act 1976: allowance is made for fair use for purposes such as criticism, comment, news reporting, scholarship, and research.';
 
@@ -1518,6 +1611,7 @@ CHANNEL SEPARATION: write only as "${chName}". Never mention, name or link any o
 ONLY generate the weak fields requested below. Return STRICT JSON only: {${jsonKeys.join(', ')}}
 
 ${sections.join('\n\n')}
+${SEO_COMPLETE_RULES}
 FACT LOCK: use only facts present in the title, description or transcript. Do not add dates, numbers or claims of your own.`;
 
   const userPrompt = `Channel: ${chName}
@@ -1537,8 +1631,12 @@ ${tr ? `Video transcript (what is really said in the video; read all of it):\n${
 function normalizeSeoAiReply(parsed, { needTitle = true, needDesc = true, needTags = true, origDesc = '', chaptersOk = true, durSec = 0 } = {}) {
   const p = parsed && typeof parsed === 'object' ? parsed : {};
   const out = {};
-  if (needTitle && p.title) out.title = String(p.title).replace(/\*+/g, '').replace(/\s+/g, ' ').trim().slice(0, 98);
-  if (needDesc && p.description) {
+  out.cut = [];
+  // same completeness rule everywhere: a cut-off title or description is dropped, never shown as ready
+  if (needTitle && p.title) { const t = seoTrimTitle(String(p.title).replace(/\*+/g, ''), 98); if (seoTitleComplete(t)) out.title = t; else out.cut.push('Title'); }
+  const descMain = needDesc && p.description ? seoMainText(String(p.description)).split('\n').map(x => x.trim()).filter(x => x && !/^\d{1,2}:\d{2}/.test(x) && !/^#/.test(x)) : [];
+  if (descMain.length && (!seoLineFinished(descMain[descMain.length - 1]) || descMain.some(l => l.length >= 40 && SEO_DANGLING_RE.test(l)))) out.cut.push('Description');
+  if (needDesc && p.description && !out.cut.includes('Description')) {
     let d = mergeChannelKitIntoDescription(cleanSeoChapters(String(p.description), { dur: durSec, allow: chaptersOk }), origDesc);
     let tagsLine = (d.trim().split('\n').pop() || '').trim();
     let hs = /^(#[^\s#]+\s*)+$/.test(tagsLine) ? tagsLine.split(/\s+/) : [];

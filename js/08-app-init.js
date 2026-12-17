@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v191';
+const APP_VERSION = 'v217';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -565,7 +565,8 @@ function bindViewEvents() {
           if (typeof ensureSeoTranscript === 'function' && !(await ensureSeoTranscript(v, { noPc: true, noGemini: true }))) return;
           const { needTitle, needDesc, allGood, systemPrompt, userPrompt, chaptersOk, durSec } = buildProSeoPrompts(v, v.title, v.description, v.tags || [], false);
           if (allGood) return;
-          const res = await runMasterAI({ taskType: 'seo', systemPrompt, userPrompt, demoFallbackFn: () => '{}' });
+          const res = await runMasterAI({ taskType: 'seo', systemPrompt, userPrompt, maxTokens: needDesc ? 4000 : 1200, demoFallbackFn: () => '{}' });
+          if (res.cut) return; // cut-off reply: no half suggestion
           const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags: false, origDesc: v.description || '', chaptersOk, durSec });
           let changed = false;
           if (r.title) {
@@ -686,10 +687,11 @@ function bindViewEvents() {
       taskType: 'seo',
       systemPrompt,
       userPrompt,
-      maxTokens: needDesc ? 2000 : 700,
+      maxTokens: needDesc ? 4000 : 1200,
       demoFallbackFn: () => ''
     });
     if (!aiOk(res)) { showToast('AI unavailable — add a key or retry', 'error'); return; }
+    if (res.cut) { showToast('AI का जवाब बीच में कटा — अधूरा नहीं भरा, फिर से दबाएँ', 'error'); return; }
     try {
       const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags, origDesc: v.description || curDesc, chaptersOk, durSec });
       const updated = [];
@@ -743,7 +745,7 @@ function bindViewEvents() {
     if (!trX) { showToast('📄 Transcript needed — no captions found. Open Review Fix and tap 📋 to paste it', 'error'); return; }
     const res = await runMasterAI({
       taskType: 'seo',
-      json: true, maxTokens: 500,
+      json: true, maxTokens: 900,
       systemPrompt: `Write 3 YouTube title options in Hindi (Devanagari, with English/Hinglish search words where natural) for a history/archaeology channel. Each 45-70 characters, main search keyword within the first 40 characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.
 Return STRICT JSON array: [{"angle":"Curiosity","title":"..."},{"angle":"Evidence","title":"..."},{"angle":"Question","title":"..."}]`,
       userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nOriginal title: ${v.title}\nDescription: ${(v.description || '').slice(0, 600)}\n\nVideo transcript (every title must say what the video really says):\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(trX, 6000) : trX.slice(0, 6000)}`,
@@ -753,7 +755,8 @@ Return STRICT JSON array: [{"angle":"Curiosity","title":"..."},{"angle":"Evidenc
     try {
       const m = res.text.match(/\[[\s\S]*\]/);
       const arr = JSON.parse(m ? m[0] : res.text);
-      if (Array.isArray(arr) && arr.length) state.abTitles = arr.slice(0, 3);
+      if (res.cut) throw new Error('cut');
+      if (Array.isArray(arr) && arr.length) state.abTitles = arr.slice(0, 3).map(x => ({ ...x, title: seoTrimTitle(x?.title || '', 98) })).filter(x => seoTitleComplete(x.title));
     } catch (e) { showToast('Incomplete AI reply — retry', 'error'); return; }
     showToast(`3 A/B Title hooks ready via ${res.providerUsed}`);
     renderAll();
@@ -3610,8 +3613,9 @@ document.getElementById('runAuditBtn').addEventListener('click', () => {
         const sp = buildProSeoPrompts(vid, vid.title, vid.description || '', vid.tags || [], true);
         if (sp.allGood) continue;
         const { systemPrompt, userPrompt } = sp;
-        const res = await runMasterAI({ taskType: 'seo', json: true, maxTokens: 2200, systemPrompt, userPrompt, demoFallbackFn: () => '' });
+        const res = await runMasterAI({ taskType: 'seo', json: true, maxTokens: 4500, systemPrompt, userPrompt, demoFallbackFn: () => '' });
         if (!aiOk(res)) { aiDown = true; continue; }
+        if (res.cut) continue; // never keep a cut-off draft
         try {
           const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle: sp.needTitle, needDesc: sp.needDesc, needTags: sp.needTags, origDesc: vid.description || '', chaptersOk: sp.chaptersOk, durSec: sp.durSec });
           if (r.title) vid.optimizedTitle = r.title;
