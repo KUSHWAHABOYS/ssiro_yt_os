@@ -1074,6 +1074,34 @@ function thumbHeadlineCheck(text, material = '') {
   }) || (thumbDigits(t).match(/\d{2,}/g) || []).length > 0;
   return tied ? { ok: true, words: words.length } : { ok: false, why: 'off_topic', words: words.length };
 }
+// v229: a headline word that is a near-miss of a word in the title or material is copied from there (बोध -> बौद्ध)
+const THUMB_SPELL_SKIP = new Set(['पर', 'या', 'का', 'की', 'के', 'है', 'हैं', 'सच', 'झूठ', 'और', 'में', 'से', 'को', 'क्या', 'कौन', 'कब', 'कहाँ', 'क्यों', 'कैसे', 'नहीं', 'सही', 'गलत']);
+function thumbSpellSkel(w) { return String(w || '').replace(/[\u0900-\u0903\u093A-\u094F\u0951-\u0957\u0962\u0963]/g, ''); }
+function thumbEditDist(a, b) {
+  a = [...a]; b = [...b]; const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+function thumbHeadlineSpellFix(text, material = '') {
+  const t = String(text || '');
+  const mat = [...new Set(String(material || '').replace(/[|।!?.,"“”'‘’:;()–—\-\[\]]/g, ' ').split(/\s+/).filter(w => /[\u0900-\u097F]/.test(w)))];
+  if (!t || !mat.length) return t;
+  const has = new Set(mat);
+  return t.replace(/[\u0900-\u097F]+/g, (w) => {
+    if (has.has(w) || THUMB_SPELL_SKIP.has(w) || [...w].length < 3) return w;
+    const sk = thumbSpellSkel(w);
+    if ([...sk].length < 2) return w;
+    const near = mat.filter(m => m[0] === w[0] && [...m].length >= 3 && thumbEditDist(thumbSpellSkel(m), sk) <= 1 && thumbEditDist(m, w) <= 3 && Math.abs([...m].length - [...w].length) <= 2);
+    // closest spelling first; on a tie, the one with the same vowel sounds (ो/ौ, ि/ी, ु/ू, े/ै), then the one nearer the start (the title)
+    const fam = (x) => [...x].map(ch => ({ 'ो': 'o', 'ौ': 'o', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'e', 'ा': 'a' })[ch]).filter(Boolean);
+    const wf = fam(w);
+    const score = (m) => thumbEditDist(m, w) * 10 - fam(m).filter(f => wf.includes(f)).length * 3;
+    const best = [...new Set(near)].sort((a, b) => score(a) - score(b) || mat.indexOf(a) - mat.indexOf(b));
+    if (!best.length || (best[1] && score(best[1]) === score(best[0]) && thumbSpellSkel(best[1]) !== thumbSpellSkel(best[0]))) return w;
+    return best[0];
+  });
+}
 // Plain topic-tied headlines used when every AI headline fails the check
 function thumbHeadlineFallbacks(title = '', subject = '', debate = false) {
   const subjW = seoKwWords(subject).length ? seoKwWords(subject) : seoKwWords(seoTargetKeyword(title, []));
@@ -1085,7 +1113,7 @@ function thumbHeadlineFallbacks(title = '', subject = '', debate = false) {
     return head ? `${head} | ${tail}` : tail;
   });
 }
-if (typeof window !== 'undefined') Object.assign(window, { thumbHeadlineCheck, thumbHeadlineFallbacks });
+if (typeof window !== 'undefined') Object.assign(window, { thumbHeadlineCheck, thumbHeadlineFallbacks, thumbHeadlineSpellFix });
 function seoKeywordChecks(title = '', desc = '', tagList = [], kind = 'long') {
   const kw = seoTargetKeyword(title, tagList);
   const kwW = seoKwWords(kw);

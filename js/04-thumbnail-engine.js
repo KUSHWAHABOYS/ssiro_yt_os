@@ -810,7 +810,7 @@ const YT_MOOD_DIRECTIVES = {
 const THUMB_BANNED_HOOK_RE = /(असली सच|पूरा सच|पूरी पड़ताल|सबूत क्या|प्रमाण देखिए|स्रोत बोलते|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;
 // A headline that is too long, dramatic or off-topic is dropped (never cut in half); '' = not usable
 function thumbHookFit(raw, material = '') {
-  const h = String(raw || '').replace(/\*{2,}/g, '').replace(/\s+/g, ' ').trim();
+  const h = thumbHeadlineSpellFix(String(raw || '').replace(/\*{2,}/g, '').replace(/\s+/g, ' ').trim(), material);
   if (!h || THUMB_BANNED_HOOK_RE.test(h)) return '';
   const two = h.split('|').map(x => x.trim()).filter(Boolean).slice(0, 2).join(' | ');
   return thumbHeadlineCheck(two, material).ok ? two : '';
@@ -931,7 +931,9 @@ function renderFontBlueprintDataUrl(hookRaw, fontFam = 'Khand', lineMode = '2lin
   try {
     if (typeof document === 'undefined' || !document.createElement) return null;
     const bk = getBrandKit();
-    const { line1, line2: rawL2 } = splitHookIntoTwoLines(hookRaw || 'असली प्रमाण?');
+    const tlS = (typeof state !== 'undefined' && state.thumbLab) || {};
+    const spellSrc = [tlS.manualTitle, tlS._lastPromptCtx?.title, tlS.docText, tlS.topicCard?.subject].filter(Boolean).join('\n');
+    const { line1, line2: rawL2 } = splitHookIntoTwoLines(thumbHeadlineSpellFix(hookRaw || 'असली प्रमाण?', spellSrc));
     const l1 = String(line1 || 'असली प्रमाण?').trim();
     const l2 = (lineMode === '1line' || !rawL2) ? '' : String(rawL2).trim();
     const fFor = (t) => (bk.enabled ? brandFontFor(t) : fontFam);
@@ -1800,7 +1802,7 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   ]
 }
 STRICT RULES:
-0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number. No concept shows readable writing other than the headline: an inscription or page appears only as an attached photo, never as new letters or script.
+0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number. No concept shows readable writing other than the headline: an inscription or page appears only as an attached photo, never as new letters or script. A manuscript, page, inscription or coin may be KEY POINT 1 only when its real photo is attached; otherwise make KEY POINT 1 something else and keep such objects small, closed or out of focus. Every headline word is spelled exactly as in the Title or material (check each matra, e.g. बौद्ध, not बोध). Plan at most 3 things per concept (hero, one proof, headline) and no decorative props.
 1. STYLE = MOOD ONLY: the chosen Format (and Sub-Style, if the user picked one) sets the feel, light and finish of every concept, never one fixed composition. Decide each layout yourself from THIS topic's own story and key evidence, so two videos in the same style never look the same. Strictly respect the user's chosen Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected! Items listed under "to be AI-made" have no real photo: plan them as AI-created visuals, never as attached photos.
 2. "concepts" MUST have EXACTLY 6 items, each with its own clearly different layout. The LAYOUT IDEAS menu is only inspiration (ordered fresh-first for this channel): borrow one only when it truly fits this topic, and at least 3 of the 6 must be new layouts you design from this topic's evidence (layoutId "new"). Always fill "layout" with the composition for THIS video. Never describe a generic "face on one side, text on the other" scene. YouTube penalises channels whose thumbnails all look alike, so the 6 must look clearly different from each other.
 3. HOOKS = the words written on the thumbnail. ${THUMB_HEADLINE_RULE} Write like a real Hindi YouTuber speaking plainly, NOT like an AI or a news channel. Each hook is 1 line or 2 short lines "Line 1 | Line 2", every line a complete phrase (never end on का/की/के/में). Line 1 names the concrete subject (a name, place, object, inscription or number that really appears in the Title/Context); Line 2, if any, is the honest question or contrast the video answers. The 6 hooks use different angles and different opening words (claim, question, date contrast, claim vs proof, what the source says, a hidden fact), all true to the material. Good pattern (use the real facts): "अशोक का शिलालेख | क्या लिखा है?", "दशरथ जातक | रामायण से पुराना?", "सिंधु लिपि | पढ़ी गई?". Bad: long sentences, "इतिहासकार चुप क्यों?", "सबसे बड़ा खुलासा", anything not about this topic.

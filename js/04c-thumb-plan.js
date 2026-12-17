@@ -215,10 +215,12 @@ name: only text that is written in the picture itself (the channel name in a log
   const arr = Array.isArray(j.photos) ? j.photos : [];
   tl.photoRoles = { ...(tl.photoRoles || {}) };
   tl.oppInfo = { ...(tl.oppInfo || {}) };
+  tl.photoKinds = { ...(tl.photoKinds || {}) };
   list.forEach((x, i) => {
     const r = arr.find(a => Number(a.n) === i + 1) || {};
     const role = THUMB_ROLES.includes(r.role) ? r.role : 'topic';
     tl.photoRoles[x.u] = role === 'me' && imgs[0]?.label !== 'CREATOR' ? 'topic' : role;
+    tl.photoKinds[x.u] = ['logo', 'face'].includes(r.kind) ? r.kind : 'other';
     if (tl.photoRoles[x.u] === 'target') tl.oppInfo[x.u] = { ...(tl.oppInfo[x.u] || {}), kind: ['logo', 'face'].includes(r.kind) ? r.kind : 'other', name: String(r.name || '').replace(/\s+/g, ' ').trim().slice(0, 60), auto: true };
   });
   return true;
@@ -398,7 +400,7 @@ async function buildThumbFinal(vr, title, facts, tl) {
     systemPrompt: `You are the art director who locks the final plan of ONE YouTube thumbnail. Everything is already chosen; fit it into three layers and keep it simple enough to read in one second on a phone.
 Return STRICT JSON only, plain English, each value at most 35 words:
 {"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood","textZone":"left | right | top | bottom: the calm area for the headline","depth":"which element is sharp in front, which is a framed inset, which is blurred, darkened or blended into the background, and how strongly"}
-Rules: the Style sets only the mood, light and finish; the layout is the chosen concept's own composition for this topic, so follow that concept.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Every attached photo MUST be clearly visible in the picture; name each one as IMAGE n. If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none is dropped, hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Never plan readable writing other than the headline: no invented inscription, letters, script or numbers on stones, coins, pages or signs; an inscription appears only as an attached photo.${tgtN.length ? ` ${tgtN.join(' and ')} ${tgtN.length > 1 ? 'are' : 'is'} the TARGET (who the video talks about): ${p.twoKey ? 'main and second are the creator and the target on opposite sides, both large and clear' : 'the target is the main point, large and clear'}; topic photos sit between, behind or as panels.` : ''} Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
+Rules: the Style sets only the mood, light and finish; the layout is the chosen concept's own composition for this topic, so follow that concept.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Every attached photo MUST be clearly visible in the picture; name each one as IMAGE n. If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none is dropped, hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Never plan readable writing other than the headline: no invented inscription, letters, script or numbers on stones, coins, pages or signs; an inscription appears only as an attached photo. The main point may be a manuscript, page, inscription or coin only when its real photo is attached. No decorative props (pots, herbs, candles, extra books); the background is one quiet, dark setting. Insets sit in one tidy column away from the headline and out of the bottom-right time-stamp corner.${tgtN.length ? ` ${tgtN.join(' and ')} ${tgtN.length > 1 ? 'are' : 'is'} the TARGET (who the video talks about): ${p.twoKey ? 'main and second are the creator and the target on opposite sides, both large and clear' : 'the target is the main point, large and clear'}; topic photos sit between, behind or as panels.` : ''} Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
     userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.concept?.layout ? p.concept.layout : p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}${tl.deepBrief?.mustNotMisrepresent ? `\nDo not show wrongly: ${tl.deepBrief.mustNotMisrepresent}` : ''}${p.concept?.composition ? `\nComposition idea: ${p.concept.composition}` : ''}${p.concept?.palette ? `\nColours idea: ${p.concept.palette}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
     demoFallbackFn: () => '{}'
   });
@@ -494,7 +496,8 @@ const THUMB_FINISH_ACCENT = {
 function thumbFinishBlock(fmtId, funny = false, topicType = '') {
   const acc = THUMB_FINISH_ACCENT[topicType] || THUMB_FINISH_ACCENT[fmtId] || THUMB_FINISH_ACCENT.documentary;
   return `- Grade like a top channel's thumbnail: deep, clean blacks; a bright, crisp hero; strong local contrast; no muddy greys, no flat or washed-out midtones.
-- ${funny ? 'A light vignette' : 'A heavy dark vignette'} so the edges fall away and the hero pops in the middle of the attention.
+- ${funny ? 'A light vignette' : 'A heavy dark vignette: the outer quarter of the frame falls to near-black'} so the edges fall away and the hero pops in the middle of the attention. Shadows reach true black; only the hero, the headline and the glow are bright.
+- Every layer and every attached photo shares this one grade: no layer may look brighter, bluer or flatter than the rest (except an attached logo, whose colours stay exactly as given).
 - Texture detail on the hero: every crack, grain, pore, carving, thread or brush mark visible and sharp, like a 100 mm macro product shot. Edges crisp, never soft or smeared.
 - Light: one clear key light, a thin rim light that separates the hero from the background, and a soft glow or light source behind or below it. For this topic: ${acc}.
 - Palette discipline: two main colours and one accent, used on purpose (headline, glow, one detail); nothing else colourful.
@@ -523,7 +526,8 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const bk = getBrandKit();
   const typo = bk.enabled ? brandTypographyLine() : `${getThumbFontName(tl, cls).replace(' Bold', '')} Bold`;
   const line = (t) => String(t || '').replace(/\s*\|\s*/g, ' ').trim();
-  const h1 = line(vr.hook1 || c.hookHindi), h2 = (tl.lineMode || '2line') === '1line' ? '' : line(vr.hook2);
+  const spellSrc = [title, facts, tl.docText, tl.topicCard?.subject].filter(Boolean).join('\n');
+  const h1 = thumbHeadlineSpellFix(line(vr.hook1 || c.hookHindi), spellSrc), h2 = (tl.lineMode || '2line') === '1line' ? '' : thumbHeadlineSpellFix(line(vr.hook2), spellSrc);
   const hasOpp = Boolean(tl.opponentPhoto);
 
   // a target (the creator / channel he answers) is always one of the two key points, whatever the style
@@ -551,7 +555,8 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
     if (x.kind === 'font') return `- ${n} = lettering sample. Copy only the letter style; never show this card.`;
     if (x.role === 'me') return `- ${n} = the creator (his own photo). Keep his face exactly: same person, features, hair and glasses. Only cut out, light and colour-match.`;
     if (x.role === 'target') { const o = tl.oppInfo?.[x.url] || {}; return `- ${n} = ${thumbTargetLabel(tl, x.url)}. A KEY POINT: large (at least 25% of the frame), sharp, fully visible, never faded, darkened, blurred, cropped or hidden. Keep it exactly as given: ${o.kind === 'logo' ? 'same logo shape, colours and letters; never redraw or restyle it' : 'same face and expression'}.`; }
-    return `- ${n} = ${thumbPhotoName(tl, x.url)}. Show the real thing unchanged: same shape, script, damage and colour.`;
+    if (tl.photoKinds?.[x.url] === 'logo') return `- ${n} = ${thumbPhotoName(tl, x.url)}, a logo the creator chose on purpose. Keep it exactly as given: same shape, colours and letters, no colour grading, clear and readable, at least 12% of the frame, as a clean card or badge; never in the bottom-right time-stamp corner.`;
+    return `- ${n} = ${thumbPhotoName(tl, x.url)}. Show the real thing unchanged: same shape, script and damage. Only its colour grade is matched to the scene (same warmth, contrast and black level; a bright daylight or blue sky becomes the scene's darker, warmer tones).`;
   });
   // the creator's rule: every photo he gives is used, all of them
   const photoNums = imgs.map((x, i) => x.kind === 'photo' ? i + 1 : 0).filter(Boolean);
@@ -560,7 +565,7 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   // when people hold main and second (creator + target, or two faces), topic photos never push them out
   const where = p.twoFaces
     ? (topicNums.length ? ` Main and second are the people; the topic photo${topicNums.length > 1 ? 's' : ''} (IMAGE ${topicNums.join(', IMAGE ')}) sit${topicNums.length > 1 ? '' : 's'} between or behind them${topicNums.length > 1 ? ', extra ones as clear inset panels at least 12% of the frame' : ''}.` : '')
-    : (lp.inset.length ? ` IMAGE ${lp.inset.join(', IMAGE ')} ${lp.inset.length > 1 ? 'each sit' : 'sits'} as ${lp.inset.length > 1 ? 'their own clear inset panels' : 'its own clear inset panel'} or framed card${lp.inset.length > 1 ? 's' : ''}, at least 12% of the frame, with a thin clean edge.` : '');
+    : (lp.inset.length ? ` IMAGE ${lp.inset.join(', IMAGE ')} ${lp.inset.length > 1 ? 'sit together as one tidy column of framed cards' : 'sits as one framed card'} on the side away from the headline, ${lp.inset.length > 1 ? 'each ' : ''}at least 12% of the frame, same thin light border and soft shadow${lp.inset.length > 1 ? ', small even gaps, never overlapping' : ''}. The lowest card ends above y 80%, so the bottom-right time-stamp corner stays empty.` : '');
   const photoRule = nPhotos ? `Use ALL ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} (IMAGE ${photoNums.join(', IMAGE ')}). Every one must be clearly visible and recognisable in the final thumbnail. None may be dropped, merged away, hidden, blurred away or replaced by something invented${lp.back ? ` (IMAGE ${lp.back} is the background: darker and a little softer, but still clearly the same place)` : ''}.${where} Count them before you finish: ${nPhotos} photo${nPhotos > 1 ? 's' : ''} in, ${nPhotos} visible.\n` : 'Use every attached scene image.\n';
   // only what this concept's three layers show is created; the other missing photos belong to other concepts
   const layerText = `${main} ${second} ${back}`;
@@ -606,7 +611,7 @@ ${thumbPromptTopicLines(tl)}${typeLine}${heroLine}${qLine}${sense?.claim ? `Clai
 ${thumbStyleLines(tl, p)}
 
 4. LAYERS, from back to front (like Photoshop layers; nothing else in the picture${nPhotos > 2 ? ' except the photo panels listed under ATTACHED IMAGES' : ''})
-L1 BACKGROUND, full canvas: ${lp.back ? 'the real place in the attached photo' : back}${useImg(lp.back)}. Depth-of-field blur like a f/1.8 lens, ${funny ? 'a little darker' : 'about 30% darker'} than the hero and slightly desaturated, graded to the colours below. No detail that competes.
+L1 BACKGROUND, full canvas: ${lp.back ? 'the real place in the attached photo' : back}${useImg(lp.back)}. Depth-of-field blur like a f/1.8 lens, ${funny ? 'a little darker' : 'about 50% darker'} than the hero and slightly desaturated, graded to the colours below. No detail that competes.
 L2 SECOND POINT, ${twoBig ? 'about 35% of the canvas, sharp, opposite side' : 'about 20-25% of the canvas, sharp but a little less bright than the hero'}: ${second || (lp.second ? 'the second real proof' : 'none; leave the space calm')}${useImg(lp.second)}.${!twoBig && (lp.second || /photo|inscription|coin|seal|manuscript|page|map/i.test(String(second || ''))) ? ' Shown as a clean framed card: thin light border, soft drop shadow, at most a 3 degree tilt.' : ''}
 L3 HERO, ${p.twoFaces ? 'about 40%' : 'about 40-50%'} of the canvas, the sharpest and brightest thing: ${main}${useImg(lp.main)}. Cut out cleanly, a thin rim light on the edge that faces the light, a soft contact shadow so it sits in the scene. A face here: eyes tack-sharp, real skin texture, a genuine expression that fits the topic.
 L4 HEADLINE on top, as section 2 says.
@@ -633,11 +638,12 @@ No plastic or waxy skin, airbrushed faces, fake glow or halos, over-done HDR, ov
 
 9. RULES
 No watermark, border, emoji, extra people, extra props or small text. Add no logo of your own; an attached logo stays exactly as given.
-TEXT: ${overlay ? 'none at all' : 'the headline is the only text you write'}. No other letters, words, numbers or script anywhere: not on stones, inscriptions, coins, books, papers, signs, screens or clothes. An inscription or manuscript is shown only from an attached photo, unchanged; if none is attached, its surface shows worn, unreadable marks, never letters. Text already inside an attached image (a logo, a page) stays exactly as it is.
+PROPS: nothing beyond the layers above; no extra pots, herbs, candles, books, scrolls or decor.
+TEXT: ${overlay ? 'none at all' : 'the headline is the only text you write'}. No other letters, words, numbers or script anywhere: not on stones, inscriptions, coins, books, papers, signs, screens or clothes. An inscription or manuscript is shown only from an attached photo, unchanged; if none is attached, keep it small, rolled, closed, seen edge-on or out of focus so no writing can be seen; never fill a page or stone with pretend letters. Text already inside an attached image (a logo, a page) stays exactly as it is.
 FACES AND LOGOS: every attached face stays the same person and every attached logo stays the same; never redraw, swap, fade, shrink or hide them. ${funny ? '' : intent.id === 'tribute' ? 'Dignified tone, no arrows or crosses. ' : ''}${THUMB_SENSITIVITY_RULES}
 
 10. CHECK BEFORE YOU FINISH
-${overlay ? '' : `Headline: exact words and spelling, inside the TEXT ZONE, letter height inside the size range, natural proportions with no stretch, fully readable at phone size. `}Hero sharp and brightest; background soft and darker; ${nPhotos ? `all ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} visible and unchanged; ` : ''}time-stamp area empty; deep blacks and a crisp, detailed hero; nothing in the picture looks AI-made.
+${overlay ? '' : `Headline: exact words and spelling, inside the TEXT ZONE, letter height inside the size range, natural proportions with no stretch, fully readable at phone size. `}Hero sharp and brightest; background soft and darker; ${nPhotos ? `all ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} visible and unchanged; ` : ''}time-stamp corner empty (no card, logo or letter in it); every photo graded like the rest; no pretend writing on any page or stone; no extra props; deep blacks and a crisp, detailed hero; nothing in the picture looks AI-made.
 
 === AFTER THE IMAGE ===
 ${thumbAfterImageAsk(fmtObj, tl)}${weakTitle ? `
