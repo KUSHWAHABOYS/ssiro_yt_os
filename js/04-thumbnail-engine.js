@@ -1049,12 +1049,15 @@ function getThumbHostPick(tl, intentId = null, vr = null) {
   let best = null;
   const rank = [...singles].sort((a, b) => { const ia = order.indexOf(a.tag), ib = order.indexOf(b.tag); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
   const pinned = tl.pinnedKey ? singles.find(b => thumbBankKey(b) === tl.pinnedKey) : null;
+  // the photo the topic pick chose for this concept (his own expression pick still wins)
+  const topicPick = !pinned && !(tl.repick > 0) && !userKey && typeof thumbFacePickFor === 'function' ? thumbFacePickFor(tl, vr) : null;
   if (pinned) best = pinned;
   else if ((tl.repick || 0) > 0 && rank.length) best = rank[tl.repick % rank.length];
+  else if (topicPick) best = topicPick.b;
   else for (const t of order) { best = singles.find(b => b.tag === t); if (best) break; }
   const chart = bank.find(b => b.tag === 'chart')?.dataUrl || null;
   const photo = best?.dataUrl || tl.hostPhoto || null;
-  return { photo, chart, matched: Boolean(best && best.tag === want), tag: best?.tag || null, want, pinned: Boolean(pinned), total: singles.length };
+  return { photo, chart, matched: Boolean(best && best.tag === want), tag: best?.tag || null, want, pinned: Boolean(pinned), byTopic: Boolean(topicPick), why: topicPick?.why || '', total: singles.length };
 }
 
 const THUMB_SENSITIVITY_RULES = 'Respect every community, religion, caste, region and person: no mocking or caricature of real people, no insulting depiction of deities or sacred symbols, no gore or violence, no party flags or political logos unless they are in the attached evidence, no fake quotes.';

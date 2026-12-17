@@ -285,6 +285,27 @@ function thumbPhotoName(tl, u) {
 }
 
 // ---------- Step 3: the final plan (one AI call over everything that was picked) ----------
+// The headline as the image AI must write it: exact words, letter by letter, font, size, colour, shadow and place
+function thumbAksharas(t) {
+  const s = String(t || '').trim();
+  try { return [...new Intl.Segmenter('hi', { granularity: 'grapheme' }).segment(s)].map(x => x.segment).filter(x => x.trim()); }
+  catch (e) { return s.match(/[\u0900-\u097F][\u093A-\u094F\u0951-\u0957\u0962\u0963\u0900-\u0903]*(?:\u094D[\u0915-\u0939\u0958-\u095F][\u093A-\u094F\u0900-\u0903]*)*|\S/g) || []; }
+}
+function thumbHeadlineSpec({ h1 = '', h2 = '', bk = {}, typo = '', fontIdx = -1, tall = false }) {
+  const fm = typeof fontMeta === 'function' ? fontMeta(bk.enabled ? bk.hindiFont : String(typo).replace(/ Bold$/, '')) : null;
+  const fontLine = bk.enabled ? typo : `"${fm?.id || typo}" (${fm?.spec || 'Bold 700'}; free font: ${typeof GF === 'function' ? GF(fm?.id || typo) : ''})`;
+  const c1 = bk.enabled ? bk.line1Color : '#FFD700', c2 = bk.enabled ? bk.line2Color : '#FFFFFF', sh = bk.strokeColor || '#000000';
+  const spell = (t) => thumbAksharas(t).join(' · ');
+  const lines = h2 ? `Line 1: "${h1}"\nLine 2: "${h2}"` : `One line: "${h1}"`;
+  return `HEADLINE: write exactly these Hindi words and no other text anywhere in the picture
+${lines}
+Letter by letter (check every matra and half letter): ${h2 ? `Line 1 = ${spell(h1)} | Line 2 = ${spell(h2)}` : spell(h1)}
+Font: ${fontLine}${fontIdx >= 0 ? `; copy the letter shapes from the lettering sample (IMAGE ${fontIdx + 1})` : ''}. Heavy bold Devanagari, tight spacing.
+Size: ${h2 ? `Line 1 letters about ${tall ? 9 : 17}% of the picture height, Line 2 about ${tall ? 6 : 12}%` : `letters about ${tall ? 9 : 17}% of the picture height`}; the headline block covers about ${tall ? 80 : 40}% of the width and stays readable on a phone at 160 px wide.
+Colour: ${h2 ? `Line 1 ${c1}, Line 2 ${c2}` : c1}, flat solid fill; a soft ${sh} shadow or glow behind the letters so they read on any background; no box, no hard outline, no gradient, no 3D.
+Place: on the calmest part of the picture as the placement above says, inside the 5% margin, never over a face or the main proof, never in the bottom-right corner.
+Devanagari: one unbroken top line (shirorekha) over each word, every matra on the right letter, no missing, extra or mirrored letters, no English letters.`;
+}
 // Which of the AI-made items (no real photo found) a concept actually shows, matched by name or kind in its layers
 const THUMB_MAKE_STOP = new Set(['ancient', 'india', 'indian', 'inscription', 'statue', 'temple', 'stupa', 'pillar', 'edict', 'manuscript', 'book', 'site', 'coin', 'seal', 'king', 'emperor', 'dynasty', 'the', 'of', 'and', 'from', 'with', 'portrait', 'photo', 'image']);
 function thumbMakeForLayers(make = [], text = '') {
@@ -463,9 +484,7 @@ STRUCTURE: three layers${nPhotos > 2 ? ', plus the photo panels listed under ATT
 3. BACKGROUND (simple, ${funny ? '' : 'darker, '}soft focus, no detail that competes): ${back}
 Placement: ${placement}
 
-${overlay ? 'HEADLINE\nWrite no text at all: no letters, script or numbers anywhere, also not on stones, coins or pages. Keep the headline area clean and dark; the real font is added later.' : `HEADLINE (exact Hindi, every matra correct, no other words anywhere)
-${h2 ? `Line 1: "${h1}" in ${bk.enabled ? bk.line1Color : 'the accent colour'}\nLine 2: "${h2}" in ${bk.enabled ? bk.line2Color : 'white'}` : `"${h1}" in ${bk.enabled ? bk.line1Color : 'the accent colour'}, one line`}
-Font: ${typo}. Large, readable on a phone, no outline, no box; only a soft shadow where needed. Never over a face.`}
+${overlay ? 'HEADLINE\nWrite no text at all: no letters, script or numbers anywhere, also not on stones, coins or pages. Keep the headline area clean and dark; the real font is added later.' : thumbHeadlineSpec({ h1, h2, bk, typo, fontIdx: imgs.findIndex(x => x.kind === 'font'), tall })}
 
 ${imgLines.length ? `ATTACHED IMAGES, in order\n${imgLines.join('\n')}\n${photoRule}` : 'No image is attached.\n'}${makeLines.length ? `\nCREATE YOURSELF\n${makeLines.join('\n')}\n` : ''}${skip.length ? `\nLeave out: ${skip.join(', ')}.\n` : ''}${!host ? '\nDo not invent a presenter.\n' : ''}
 LOOK
@@ -480,4 +499,97 @@ FACES AND LOGOS: every attached face stays the same person and every attached lo
 
 === AFTER THE IMAGE ===
 The title scored ${tCheck.score}/10${tCheck.problem ? ` (${tCheck.problem})` : ''}. Write 3 better Hindi titles for this thumbnail: under 70 characters, main search phrase early, same facts. Numbered list only.` : ''}`;
+}
+
+// ---------- Face bank: of his 15-30 own photos, the one that fits each concept of THIS topic ----------
+// One vision call looks at small copies of all his photos with the topic card and the 6 concepts, and names the best photo per concept.
+// Without a vision key: his photos' saved looks + expression are matched against the concept text. His own pin / expression pick still wins.
+function thumbShrinkDataUrl(d, max = 288) {
+  return new Promise((resolve) => {
+    setTimeout(() => resolve(d), 4000); // a picture that never loads is sent as it is
+    try {
+      if (typeof Image === 'undefined' || typeof document === 'undefined') return resolve(d);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const sc = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * sc)); c.height = Math.max(1, Math.round(img.height * sc));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.8));
+        } catch (e) { resolve(d); }
+      };
+      img.onerror = () => resolve(d);
+      img.src = d;
+    } catch (e) { resolve(d); }
+  });
+}
+const THUMB_FACE_WEAK = new Set(['hand', 'hands', 'head', 'face', 'eyes', 'looking', 'look', 'standing', 'one', 'side', 'frame', 'camera', 'creator', 'light', 'dark', 'real', 'clean', 'big']);
+function thumbFaceWords(t) { return (String(t || '').toLowerCase().match(/[a-z\u0900-\u097f]{3,}/g) || []).filter(w => !THUMB_MAKE_STOP.has(w) && !THUMB_FACE_WEAK.has(w)); }
+function thumbConceptText(c) {
+  const lay = typeof findThumbConcept === 'function' ? findThumbConcept(c.layoutId) : null;
+  return [c.title, c.main, c.second, c.back, c.hook, lay?.name, lay?.layout].filter(Boolean).join(' ');
+}
+// the bank photo picked for this variant's concept on this topic, or null
+function thumbFacePickFor(tl, vr) {
+  const fp = tl.facePick;
+  if (!fp || !fp.byLayout || fp.key !== (typeof thumbTopicKey === 'function' ? thumbTopicKey(tl) : fp.key)) return null;
+  const lid = vr?.layoutId || tl.concepts?.[tl.selectedConceptIdx || 0]?.layoutId || '';
+  const key = fp.byLayout[lid];
+  if (!key) return null;
+  const b = (tl.hostBank || []).find(x => x.tag !== 'chart' && thumbBankKey(x) === key);
+  return b ? { b, why: fp.why?.[lid] || '', by: fp.by || '' } : null;
+}
+function thumbFaceTextPick(tl, singles) {
+  const out = { byLayout: {}, why: {} };
+  if (!singles.some(b => b.desc)) return out;
+  for (const c of (tl.concepts || [])) {
+    if (!c.layoutId) continue;
+    const words = new Set(thumbFaceWords(thumbConceptText(c)));
+    const wantTag = THUMB_INTENT_TO_TAG[conceptFaceTag(findThumbConcept(c.layoutId), '')] || conceptFaceTag(findThumbConcept(c.layoutId), '');
+    let best = null, bestScore = 0;
+    singles.forEach(b => {
+      const s = thumbFaceWords(b.desc).filter(w => words.has(w)).length + (wantTag && b.tag === wantTag ? 1.5 : 0);
+      if (s > bestScore) { bestScore = s; best = b; }
+    });
+    if (best) { out.byLayout[c.layoutId] = thumbBankKey(best); out.why[c.layoutId] = String(best.desc || '').slice(0, 90); }
+  }
+  return out;
+}
+async function pickThumbFacesForConcepts(tl, ctx = {}) {
+  const singles = (tl.hostBank || []).filter(b => b.tag !== 'chart' && String(b.dataUrl || '').startsWith('data:image/'));
+  const concepts = (tl.concepts || []).filter(c => c.layoutId);
+  if (singles.length < 2 || !concepts.length) return false;
+  const key = typeof thumbTopicKey === 'function' ? thumbTopicKey(tl) : '';
+  const canVision = getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id));
+  let pick = null;
+  if (canVision) {
+    try {
+      const list = singles.slice(0, 16);
+      const imgs = [];
+      for (let i = 0; i < list.length; i++) imgs.push({ dataUrl: await thumbShrinkDataUrl(list[i].dataUrl, 288), label: `PHOTO ${i + 1}` });
+      const card = tl.topicCard || {};
+      const res = await runMasterAI({
+        taskType: 'vision', json: true, maxTokens: 900, temperature: 0.1, deadlineMs: 45000, quiet: true,
+        systemPrompt: `These are ${list.length} photos of the same YouTube creator. For each thumbnail concept below pick the ONE photo that fits it best: the pose, hand gesture, look direction, expression, clothing, setting and props must suit that concept and this topic (e.g. pointing for an exposing layout, thinking for a mystery, holding a book for a book topic, formal clothes for a serious history topic). Never judge who the person is. Return STRICT JSON ONLY: {"photos":[{"n":1,"look":"English, max 15 words: pose, hands, expression, clothing, setting, props"}],"picks":[{"id":"<concept id>","n":3,"why":"English, max 12 words"}]}`,
+        userPrompt: `Topic: ${ctx.topicTitle || tl.manualTitle || ''}\nAbout: ${[card.subjectEn, card.era, card.place].filter(Boolean).join(', ')}\nMood: ${tl.sense?.mood || ''}\nSummary: ${String(tl.aiSummary || '').slice(0, 400)}\nConcepts:\n${concepts.map(c => `- id ${c.layoutId}: ${String(thumbConceptText(c)).slice(0, 220)}`).join('\n')}`,
+        images: imgs,
+        demoFallbackFn: () => '{}'
+      });
+      if (!/^Demo/.test(res.providerUsed || '')) {
+        const j = extractJsonFromAI(res.text || '') || {};
+        (Array.isArray(j.photos) ? j.photos : []).forEach(p => { const b = list[Number(p.n) - 1]; if (b && p.look) b.desc = String(p.look).replace(/\s+/g, ' ').trim().slice(0, 120); });
+        const byLayout = {}, why = {};
+        (Array.isArray(j.picks) ? j.picks : []).forEach(p => {
+          const b = list[Number(p.n) - 1];
+          if (b && concepts.some(c => c.layoutId === p.id)) { byLayout[p.id] = thumbBankKey(b); why[p.id] = String(p.why || '').slice(0, 90); }
+        });
+        if (Object.keys(byLayout).length) pick = { byLayout, why, by: 'vision' };
+      }
+    } catch (e) {}
+  }
+  if (!pick) { const t = thumbFaceTextPick(tl, singles); if (Object.keys(t.byLayout).length) pick = { ...t, by: 'text' }; }
+  if (!pick) { tl.facePick = null; return false; }
+  tl.facePick = { key, ...pick, at: Date.now() };
+  return true;
 }

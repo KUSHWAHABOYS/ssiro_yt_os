@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v223';
+const APP_VERSION = 'v224';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -1894,19 +1894,20 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     for (const f of files) {
       try {
         const dataUrl = await compressImageFile(f, 1024, 0.86);
-        let tag = 'auto';
+        let tag = 'auto', desc = '';
         if (canVision) {
           const r = await runMasterAI({
-            taskType: 'vision', json: true, maxTokens: 120, timeoutMs: 30000,
-            systemPrompt: 'Classify this photo of a YouTube creator. Return STRICT JSON ONLY: {"type":"single|chart","expression":"shock|confident|curious|smile|serious"}. "chart" = one image containing a grid/collage of many photos of the same person.',
+            taskType: 'vision', json: true, maxTokens: 160, timeoutMs: 30000,
+            systemPrompt: 'Classify this photo of a YouTube creator. Never judge who the person is. Return STRICT JSON ONLY: {"type":"single|chart","expression":"shock|confident|curious|smile|serious","look":"English, max 15 words: pose, hands, expression, clothing, setting, props"}. "chart" = one image containing a grid/collage of many photos of the same person.',
             userPrompt: 'Classify the photo.',
             images: [{ dataUrl, label: 'Creator photo' }],
             demoFallbackFn: () => '{}'
           });
           const j = extractJsonFromAI(r.text || '') || {};
           tag = j.type === 'chart' ? 'chart' : (THUMB_BANK_TAGS[j.expression] ? j.expression : 'auto');
+          desc = String(j.look || '').replace(/\s+/g, ' ').trim().slice(0, 120);
         }
-        tl.hostBank.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), dataUrl, tag });
+        tl.hostBank.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), dataUrl, tag, ...(desc ? { desc } : {}) });
       } catch (err) {}
     }
     tl.hostBank = tl.hostBank.slice(-MEDIA_BANK_MAX);
@@ -2128,6 +2129,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     try { provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle: ctx.topicTitle, sourceFacts: ctx.sourceFacts, cls: ctx.cls, tl, counterHint }); }
     finally { delete tl.__freshRun; }
     tl.handoffBanner = '';
+    // his own photo bank: the best photo for each concept of this topic
+    try { await pickThumbFacesForConcepts(tl, ctx); } catch (e) {}
     addLog('Thumbnail Lab', `Built ${tl.concepts?.length || 0} concepts + A/B/C (${provUsed || 'AI'})`, 'emerald');
     // A/B/C get three different hooks (a real test); the creator can still lock one hook for all
     tl.lockedHookIdx = 'all'; tl.hookLocked = false; tl.customLockedHook = '';
@@ -2758,7 +2761,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   });
   document.getElementById('thumbTextModeSel')?.addEventListener('change', (e) => {
     state.thumbLab.textMode = e.target.value; state.thumbLab.textModeSet = true;
-    saveState();
+    rebuildThumbVariantsIfReady(); // the prompt's HEADLINE part changes with this pick
+    saveState(); renderAll();
     showToast(e.target.value === 'overlay' ? 'AI makes image without text — add real font after' : 'AI writes the headline');
   });
   document.querySelectorAll('.thumb-fb-btn').forEach(btn => {

@@ -905,7 +905,7 @@ function applySavedStateObj(saved) {
       debatePhotoMode: saved.thumbLabMeta.debatePhotoMode || state.thumbLab.debatePhotoMode, // '' = keep the app default
       wikiDataUrlCache: state.thumbLab.wikiDataUrlCache || {}
     };
-    if (!saved.thumbLabMeta.textModeSet) state.thumbLab.textMode = 'overlay'; // v221: real-font headline is the default until he picks one himself
+    if (!saved.thumbLabMeta.textModeSet || !saved.thumbLabMeta.textModeV224) { state.thumbLab.textMode = 'ai'; state.thumbLab.textModeV224 = true; } // v224 (once for everyone): the image AI writes the headline with full typography (the phone share path never brings the image back for a real-font overlay)
   }
   if (saved.ssiroSmartMeta && typeof saved.ssiroSmartMeta === 'object') {
     state.ssiroSmart = { ...state.ssiroSmart, ...saved.ssiroSmartMeta, running: false, botToken: '', botTokenExp: 0, botRefreshToken: vdec(saved.ssiroSmartMeta.botRefreshToken || '', 'bot_rt') };
@@ -1558,6 +1558,7 @@ function saveState() {
       intentLock: Boolean(state.thumbLab.intentLock),
       textMode: thumbTextMode(state.thumbLab),
       textModeSet: Boolean(state.thumbLab.textModeSet),
+      textModeV224: Boolean(state.thumbLab.textModeV224),
       debatePhotoMode: state.thumbLab.debatePhotoMode || '',
       sentFor: String(state.thumbLab.sentFor || ''),
       sentAt: Number(state.thumbLab.sentAt) || 0,

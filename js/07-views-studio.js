@@ -839,7 +839,7 @@ function renderThumbnailView() {
     </div>
     ${bank.filter(b => b.tag !== 'chart').length ? `
       <div class="tlx-note">
-        <span class="${hp.pinned ? 'tlx-accent' : 'tlx-okc'}">${hp.pinned ? 'Pinned by you' : 'Auto: ' + escapeHtml(THUMB_BANK_TAGS[hp.tag] || 'photo')}</span>
+        <span class="${hp.pinned ? 'tlx-accent' : 'tlx-okc'}"${hp.why ? ` title="${escapeHtml(hp.why)}"` : ''}>${hp.pinned ? 'Pinned by you' : hp.byTopic ? 'Auto: topic match' : 'Auto: ' + escapeHtml(THUMB_BANK_TAGS[hp.tag] || 'photo')}</span>
         <span class="grow"></span>
         ${hp.total > 1 ? `<button type="button" id="faceRepickBtn" class="tlx-chip">${tlxIco('refresh-cw')}Re-pick</button>` : ''}
         ${(hp.pinned || tl.repick) ? `<button type="button" id="faceAutoBtn" class="tlx-chip">${tlxIco('sparkles')}Auto</button>` : ''}

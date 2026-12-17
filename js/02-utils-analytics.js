@@ -1033,7 +1033,7 @@ function ssiroDevaGarble(t) {
 function ssiroLegacyHindiFont(xmlOrText = '') { return /Kruti\s*Dev|Chanakya|DevLys|Walkman-Chanakya|Agra|Shusha/i.test(String(xmlOrText).slice(0, 400000)); }
 window.ssiroDevaClean = ssiroDevaClean; window.ssiroDevaGarble = ssiroDevaGarble; window.ssiroLegacyHindiFont = ssiroLegacyHindiFont;
 // Headline text: drawn in a real font by default (spec 8.3: image AI makes the picture, text is set by a real text engine)
-function thumbTextMode(tl) { const t = tl || (typeof state !== 'undefined' ? state.thumbLab : null) || {}; return t.textMode === 'ai' ? 'ai' : 'overlay'; }
+function thumbTextMode(tl) { const t = tl || (typeof state !== 'undefined' ? state.thumbLab : null) || {}; return t.textMode === 'overlay' ? 'overlay' : 'ai'; }
 window.thumbTextMode = thumbTextMode;
 // Output frame for the chosen size; 'custom' uses his own width and height
 const THUMB_FRAMES = { '16:9': [1280, 720], '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '3:2': [1280, 853], '4:3': [1280, 960] };
