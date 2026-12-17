@@ -930,6 +930,30 @@ def scout_loop():
 
 threading.Thread(target=scout_loop, daemon=True).start()
 
+# v226: keep this PC's copy of the app, the engine and the Chrome extension folder up to date while the engine runs
+# (every 3 h; the same checked, backed-up update that runs at start). Set "auto_update": false in studio_config.json to stop it.
+UPDATE_STATE = {"at": 0.0, "changed": 0, "ext_dir": ""}
+
+
+def self_update_loop():
+    try:
+        import engine_launcher
+        UPDATE_STATE["ext_dir"] = str(engine_launcher.extension_dir())
+    except Exception:
+        return
+    time.sleep(15 * 60)
+    while True:
+        if CFG.get("auto_update", True) is not False:
+            try:
+                n = engine_launcher.update_from_github()
+                UPDATE_STATE.update(at=time.time(), changed=int(n or 0))
+            except Exception:
+                pass
+        time.sleep(3 * 3600)
+
+
+threading.Thread(target=self_update_loop, daemon=True).start()
+
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *a):
@@ -1128,6 +1152,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "wifi_pin": str(CFG["pin"]) if self._local_trusted() else "",  # shown only to the app on this same PC
                 "lan_mode": CFG.get("lan_mode") is True,
                 "ota_mode": "Full Auto-Update (UI + Engine)",
+                "extension_dir": UPDATE_STATE.get("ext_dir", "") if self._local_trusted() else "",
+                "last_update": UPDATE_STATE.get("at", 0),
             })
         elif parsed.path == "/api/ollama/status":
             self._json(get_ollama_status())

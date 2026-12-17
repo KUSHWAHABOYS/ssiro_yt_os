@@ -7,6 +7,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO_ZIP = "https://codeload.github.com/KUSHWAHABOYS/ssiro_yt_os/zip/refs/heads/main"
 KEEP = {"studio_config.json", "sync_local", "__pycache__", "launcher.log", "update_backup"}
+EXT = "chrome-bridge-extension"  # the Chrome extension folder; kept up to date on this PC too
+
+
+def extension_dir():
+    """Where the up-to-date Chrome extension folder is on this PC (load it from here in chrome://extensions)."""
+    return (HERE.parent / EXT) if (HERE.parent / "index.html").exists() else (HERE / EXT)
 NO_WIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -78,6 +84,8 @@ def update_from_github():
                 dest = HERE.joinpath(*parts[1:])
             elif repo_dir is not None:
                 dest = repo_dir.joinpath(*parts)
+            elif parts[0] == EXT:  # engine folder copied on its own: the extension still comes along, inside it
+                dest = HERE.joinpath(*parts)
             else:
                 continue
             b = z.read(name)
@@ -86,7 +94,7 @@ def update_from_github():
             plan.append((dest, b))
         if not plan:
             log("update ok, 0 files changed")
-            return
+            return 0
         backup = HERE / "update_backup"
         written = []
         try:
@@ -110,8 +118,11 @@ def update_from_github():
                 except Exception:
                     pass
             log(f"update rolled back: {e}")
-            return
-        log(f"update ok, {len(written)} files changed (old copies in update_backup)")
+            return None
+        ext_n = sum(1 for d in written if EXT in d.parts)
+        log(f"update ok, {len(written)} files changed (old copies in update_backup)"
+            + (f"; Chrome extension updated in {extension_dir()} - press Reload in chrome://extensions" if ext_n else ""))
+        return len(written)
     except Exception as e:
         log(f"update skipped: {e}")
 

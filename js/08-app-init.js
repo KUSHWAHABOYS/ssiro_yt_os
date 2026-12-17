@@ -77,10 +77,14 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v225';
+const APP_VERSION = 'v226';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
-  if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
+  if (window.__tabReady) {
+    try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {}
+    // v226: a section you open here is shown on your other device too (not the one restored at start)
+    try { if (window.__lastTab && window.__lastTab !== state.activeTab) syncNotePlace(state.activeTab); window.__lastTab = state.activeTab; } catch (e) {}
+  }
   destroyCharts();
   renderSidebarNav();
   renderHeaderAndPoolStatus();
@@ -1234,7 +1238,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (data && data.kind === 'ssiro-full') { // full backup (v3): every synced section, keys and photos
         SYNC.applying = true;
         try {
-          SYNC_KEYS.forEach(k => { if (data.data && k in data.data) state[k] = data.data[k]; });
+          SYNC_ALL.forEach(k => { if (k !== 'place' && data.data && k in data.data) syncSet(k, data.data[k]); });
           applySyncSecrets(data.data?._sec, true);
           if (data.clientId && !state.oauth.clientId) state.oauth.clientId = data.clientId;
           const md = data.media || {};

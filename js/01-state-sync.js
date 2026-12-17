@@ -1067,10 +1067,162 @@ function syncLog(prefix, e) {
   return m;
 }
 const SYNC = { blocked: false, busy: false, ready: false, timer: null, warned: false, applying: false };
+// v226: SYNC_KEYS above were only a part of the app. These parts carry every other section's data and
+// settings (and the screen you were on), so phone and PC show the same thing. Keys, tokens and
+// device-only things (folders on the PC, quota counters, photo files) stay on each device.
+const SYNC_STATE_EXTRA = ['autopilot', 'dailySafeCap', 'scheduleHours', 'theme', 'repurposeMode', 'repurposeTone', 'repurposeFocus', 'commentScope', 'autoClean', 'uploadPilot', 'refAutoCollect', 'chatMessages'];
+// Section settings that live in their own localStorage keys
+const SYNC_LS_KEYS = ['ssiro_poster_v2', 'ssiro_clipstudio', 'ssiro_rev_v1', 'ssiro_mgr_kb', 'ssiro_ui_lang', 'ssiro_plm_cfg', 'ssiro_open_v1', 'ssiro_ak_tab', 'ssiro_planner_help_hidden'];
+const SYNC_TL_SKIP = /^(pixabayKey|pexelsKey|lastWorkAt|selectedWikiUrls|photoMeta|photoRoles)$/;
+const syncIsData = (u) => /^data:|^blob:/.test(String(u || ''));
+const syncObj = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+const SYNC_DEV_KEY = 'ssiro_dev_id', SYNC_PLACE_KEY = 'ssiro_place';
+const syncDevId = () => { try { let d = localStorage.getItem(SYNC_DEV_KEY); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem(SYNC_DEV_KEY, d); } return d; } catch (e) { return 'dev'; } };
+const syncPlace = () => { try { return JSON.parse(localStorage.getItem(SYNC_PLACE_KEY)) || {}; } catch (e) { return {}; } };
+// Called when you open a section: the other device can open the same one.
+function syncNotePlace(tab) {
+  if (!tab || SYNC.applying) return;
+  const p = syncPlace(); if (p.tab === tab) return;
+  try { localStorage.setItem(SYNC_PLACE_KEY, JSON.stringify({ tab, at: Date.now(), dev: syncDevId() })); } catch (e) {}
+  try { cloudSyncMarkDirty(); } catch (e) {}
+}
+const SYNC_HOLD = { edits: {} }; // video edits for channels/videos this device hasn't loaded yet (kept, never dropped)
+const SYNC_VID_FIELDS = ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'aiSuggestedTitle', 'status', 'issues', 'applied', 'lastEditedAt', 'clips', 'transcript'];
+const SYNC_PARTS = {
+  // Thumbnail Lab choices (title, style, font, format…). Web photo picks travel; photo files from your PDF stay on the device that has them.
+  tl: {
+    get() {
+      const t = state.thumbLab || {}, o = {};
+      let core = {}; try { core = JSON.parse(localStorage.getItem(CORE_STORAGE_KEY) || '{}').thumbLabMeta || {}; } catch (e) {}
+      Object.keys(core).forEach(k => { if (!SYNC_TL_SKIP.test(k) && t[k] !== undefined) o[k] = t[k]; });
+      ['manualTitle', 'selectedFont', 'formatId', 'subStyleId', 'intent', 'mood', 'lineMode', 'sizeRatio', 'refId', 'inputMode', 'textMode'].forEach(k => { if (t[k] !== undefined) o[k] = t[k]; });
+      if (typeof o.manualTitle === 'string') o.manualTitle = o.manualTitle.slice(0, 220);
+      const urls = (t.selectedWikiUrls || []).filter(u => !syncIsData(u)).slice(0, 7);
+      o.selectedWikiUrls = urls;
+      o.photoMeta = Object.fromEntries(Object.entries(syncObj(t.photoMeta)).filter(([u]) => urls.includes(u)));
+      o.photoRoles = Object.fromEntries(Object.entries(syncObj(t.photoRoles)).filter(([u]) => !syncIsData(u)));
+      return o;
+    },
+    set(v) {
+      v = syncObj(v); const t = state.thumbLab;
+      Object.entries(v).forEach(([k, x]) => { if (!SYNC_TL_SKIP.test(k)) t[k] = x; });
+      const mine = (t.selectedWikiUrls || []).filter(syncIsData);
+      t.selectedWikiUrls = [...(v.selectedWikiUrls || []), ...mine].slice(0, 7);
+      t.photoMeta = { ...Object.fromEntries(Object.entries(syncObj(t.photoMeta)).filter(([u]) => syncIsData(u))), ...syncObj(v.photoMeta) };
+      t.photoRoles = { ...Object.fromEntries(Object.entries(syncObj(t.photoRoles)).filter(([u]) => syncIsData(u))), ...syncObj(v.photoRoles) };
+    }
+  },
+  // SSIRO Smart (live chat bot) settings — not its login, not today's quota count
+  ss: {
+    get() { const s = state.ssiroSmart || {}; const o = {}; ['botName', 'channelKnowledge', 'quickText', 'promoText', 'liveMins', 'autoEndMins', 'quotaBudget', 'autoBanOnRepeat', 'cooldownSec', 'voiceListen'].forEach(k => { if (s[k] !== undefined) o[k] = s[k]; }); return o; },
+    set(v) { Object.assign(state.ssiroSmart, syncObj(v)); }
+  },
+  // Clip Lab settings — the output folder is a path on one PC, so it stays there
+  cl: {
+    get() { const c = state.clipperLab || {}, o = {}; ['platform', 'sourceUrl', 'clipFormat', 'compressTargetMb', 'voicePolish', 'watermarkText', 'burnCaptions', 'fadeEdges', 'studioTimestamps', 'smartBleep', 'autoRecommendStyle', 'selectedSkills'].forEach(k => { if (c[k] !== undefined) o[k] = c[k]; }); return o; },
+    set(v) { Object.assign(state.clipperLab, syncObj(v)); }
+  },
+  // Comment brain (people you talk to, reply style) — the WhatsApp key stays on the device
+  cb: {
+    get() { const b = state.commentBrain; if (!b || typeof b !== 'object') return null; return { ...b, people: Object.fromEntries(Object.entries(syncObj(b.people)).slice(-300)), wa: { ...syncObj(b.wa), key: '' } }; },
+    set(v) { if (!v || typeof v !== 'object') return; const key = state.commentBrain?.wa?.key || ''; state.commentBrain = { ...v, wa: { ...syncObj(v.wa), key } }; try { cb(); } catch (e) {} }
+  },
+  // Your edits on your own videos (new title, description, tags, fix status, clips)
+  ve: {
+    get() {
+      const o = {};
+      (state.savedChannels || []).forEach(ch => {
+        const m = {};
+        (ch.videos || []).forEach(v => {
+          if (!v?.id) return;
+          const edited = v.applied || v.lastEditedAt || (v.optimizedTitle && v.optimizedTitle !== v.title) || (v.optimizedDescription && v.optimizedDescription !== v.description) || (v.clips && v.clips.length) || (v.status && v.status !== 'pending');
+          if (!edited) return;
+          const e = {}; SYNC_VID_FIELDS.forEach(k => { if (v[k] !== undefined) e[k] = v[k]; });
+          if (e.optimizedDescription === v.description) delete e.optimizedDescription;
+          if (typeof e.optimizedDescription === 'string') e.optimizedDescription = e.optimizedDescription.slice(0, 5000);
+          if (typeof e.transcript === 'string') e.transcript = e.transcript.slice(0, 1200);
+          if (Array.isArray(e.clips)) e.clips = e.clips.slice(0, 40);
+          m[v.id] = e;
+        });
+        const held = SYNC_HOLD.edits[ch.id] || {};
+        Object.keys(held).forEach(id => { if (!m[id] && !(ch.videos || []).some(v => v.id === id)) m[id] = held[id]; });
+        if (Object.keys(m).length) o[ch.id] = Object.fromEntries(Object.entries(m).slice(-120));
+      });
+      Object.keys(SYNC_HOLD.edits).forEach(cid => { if (!o[cid] && !(state.savedChannels || []).some(c => c.id === cid)) o[cid] = SYNC_HOLD.edits[cid]; });
+      return o;
+    },
+    set(v) {
+      v = syncObj(v);
+      Object.entries(v).forEach(([cid, vids]) => {
+        const ch = (state.savedChannels || []).find(c => c.id === cid);
+        Object.entries(syncObj(vids)).forEach(([id, e]) => {
+          const vid = ch && (ch.videos || []).find(x => x.id === id);
+          if (vid) Object.assign(vid, e);
+          else { (SYNC_HOLD.edits[cid] = SYNC_HOLD.edits[cid] || {})[id] = e; }
+        });
+      });
+      // keep the selected channel's working copy in step
+      try { const cur = (state.savedChannels || []).find(c => c.id === state.selectedChannel); if (cur && Array.isArray(state.videos) && state.videos !== cur.videos) state.videos.forEach(x => { const e = syncObj(v[cur.id])[x.id]; if (e) Object.assign(x, e); }); } catch (e) {}
+    }
+  },
+  // Section settings kept in their own storage keys
+  ls: {
+    get() { const o = {}; SYNC_LS_KEYS.forEach(k => { try { const x = localStorage.getItem(k); if (x != null && x.length < 200000) o[k] = x; } catch (e) {} }); return o; },
+    set(v) {
+      v = syncObj(v);
+      Object.entries(v).forEach(([k, x]) => {
+        if (!SYNC_LS_KEYS.includes(k) || typeof x !== 'string') return;
+        let cur = null; try { cur = localStorage.getItem(k); } catch (e) {}
+        if (cur === x) return;
+        if (k === 'ssiro_clipstudio') { // the save folder is a path on one PC
+          try { const mine = JSON.parse(cur || '{}'), o = JSON.parse(x); o.outDir = mine.outDir || ''; o.outFolder = mine.outFolder || ''; x = JSON.stringify(o); } catch (e) {}
+        }
+        try { localStorage.setItem(k, x); } catch (e) {}
+        syncRefreshLs(k, x);
+      });
+    }
+  },
+  // The section you were on, so the other device opens the same one
+  place: {
+    get() { const p = syncPlace(); return p.tab ? p : null; },
+    set(v) {
+      if (!v || !v.tab || v.dev === syncDevId()) return;
+      const p = syncPlace(); if ((p.at || 0) >= (v.at || 0)) return;
+      try { localStorage.setItem(SYNC_PLACE_KEY, JSON.stringify(v)); } catch (e) {}
+      const busy = Date.now() - (window.__ssiroLastInputAt || 0) < 60000; // never pull the screen away while you are working on this device
+      const ok = typeof AGENT_MODULES === 'undefined' || AGENT_MODULES.some(m => m.id === v.tab);
+      if (!busy && ok && state.activeTab !== v.tab) { state.activeTab = v.tab; SYNC.placeMoved = v.tab; }
+    }
+  }
+};
+// Modules that read their storage once at start get the new values right away
+function syncRefreshLs(k, x) {
+  try {
+    if (k === 'ssiro_poster_v2' && typeof PS !== 'undefined') { const p = JSON.parse(x || '{}'); ['tpl', 'ratio', 'fontHi', 'fontEn'].forEach(f => { if (p[f] !== undefined) PS[f] = p[f]; }); }
+    else if (k === 'ssiro_clipstudio' && window.CS) { const p = JSON.parse(x || '{}'); ['url', 'length', 'model', 'analysis', 'sel', 'filter', 'partMin', 'results'].forEach(f => { if (p[f] !== undefined) window.CS[f] = p[f]; }); if (window.CS.analysis && window.CS.status === 'idle') window.CS.status = 'ready'; }
+    else if (k === 'ssiro_ui_lang' && window.SSIRO_Progress?.setLang && SSIRO_Progress.lang() !== x) SSIRO_Progress.setLang(x);
+  } catch (e) {}
+}
+const SYNC_ALL = [...SYNC_KEYS, ...SYNC_STATE_EXTRA, ...Object.keys(SYNC_PARTS)];
+const syncGet = (k) => SYNC_PARTS[k] ? SYNC_PARTS[k].get() : state[k];
+const syncSet = (k, v) => { if (SYNC_PARTS[k]) SYNC_PARTS[k].set(v); else state[k] = v; };
+// A section setting saved straight to storage (not through saveState) still goes to the cloud
+(() => {
+  try {
+    if (typeof Storage === 'undefined' || Storage.prototype.__ssiroSync) return;
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      orig.call(this, k, v);
+      try { if (SYNC_LS_KEYS.includes(k) && !SYNC.applying && this === window.localStorage) { clearTimeout(SYNC.lsT); SYNC.lsT = setTimeout(() => { try { cloudSyncMarkDirty(); } catch (e) {} }, 900); } } catch (e) {}
+    };
+    Storage.prototype.__ssiroSync = true;
+  } catch (e) {}
+})();
 const syncMeta = () => { try { return JSON.parse(localStorage.getItem(SYNC_META_KEY)) || {}; } catch (e) { return {}; } };
 const setSyncMeta = (m) => { try { localStorage.setItem(SYNC_META_KEY, JSON.stringify({ ...syncMeta(), ...m })); } catch (e) {} };
 function syncPayload() {
-  const o = {}; SYNC_KEYS.forEach(k => { if (state[k] !== undefined) o[k] = state[k]; });
+  const o = {}; SYNC_ALL.forEach(k => { const v = syncGet(k); if (v !== undefined && v !== null) o[k] = v; });
+  if (Array.isArray(o.chatMessages)) o.chatMessages = o.chatMessages.slice(-30);
   // Same limits as the device copy, so the Drive file never grows without end.
   if (o.repliedComments) o.repliedComments = Object.fromEntries(Object.entries(o.repliedComments).slice(-250));
   if (o.videoXray) o.videoXray = Object.fromEntries(Object.entries(o.videoXray).slice(-15));
@@ -1097,7 +1249,7 @@ function applySyncSecrets(sec, overwrite) {
   if (sec.pexelsKey && (overwrite || !state.thumbLab.pexelsKey)) state.thumbLab.pexelsKey = sec.pexelsKey;
 }
 // Per-section fingerprints of what the cloud last held, so edits made on two devices merge section by section.
-const syncKeyHashes = (d) => { const o = {}; SYNC_KEYS.forEach(k => { if (d && k in d) o[k] = syncHash(JSON.stringify(d[k] ?? null)); }); return o; };
+const syncKeyHashes = (d) => { const o = {}; SYNC_ALL.forEach(k => { if (d && k in d) o[k] = syncHash(JSON.stringify(d[k] ?? null)); }); return o; };
 function syncHash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return `${str.length}_${h >>> 0}`; }
 function cloudSyncMarkDirty() {
   if (SYNC.applying) return;
@@ -1294,10 +1446,13 @@ async function cloudSyncPullData({ silent = true } = {}) {
         // First sync on this device: merge instead of overwrite, so nothing from either device is lost.
         const empty = v => v == null || v === '' || (Array.isArray(v) ? !v.length : (typeof v === 'object' && !Object.keys(v).length));
         SYNC.applying = true;
-        SYNC_KEYS.forEach(k => {
+        const firstLocal = syncPayload();
+        SYNC_ALL.forEach(k => {
           if (!(k in remote.data)) return;
           if (k === 'competitors') { const all = [...(remote.data.competitors || []), ...(state.competitors || [])]; state.competitors = all.filter((c, i) => all.findIndex(x => x.id === c.id) === i).slice(0, 8); }
-          else if (empty(state[k])) state[k] = remote.data[k];
+          else if (k === 'place' || k === 've' || k === 'ls') syncSet(k, remote.data[k]); // newer screen wins; edits and settings fill in
+          else if (!SYNC_KEYS.includes(k) && remote.data[k] != null) syncSet(k, remote.data[k]); // settings: a new device takes the ones you already use
+          else if (empty(firstLocal[k])) syncSet(k, remote.data[k]);
         });
         applySyncSecrets(remote.data._sec, false);
         saveState(); SYNC.applying = false;
@@ -1315,13 +1470,13 @@ async function cloudSyncPullData({ silent = true } = {}) {
         const localDirty = (m.at || 0) > (m.pushedAt || 0) && m.base && typeof m.base === 'object';
         let keptLocal = false;
         SYNC.applying = true;
-        SYNC_KEYS.forEach(k => {
+        const local = syncPayload(); // hash the same trimmed copy that was pushed, so an unchanged section never looks "changed here"
+        SYNC_ALL.forEach(k => {
           if (!(k in remote.data)) return;
-          if (localDirty && m.base[k]) {
-            const lh = syncHash(JSON.stringify(state[k] ?? null)), rh = syncHash(JSON.stringify(remote.data[k] ?? null));
-            if (lh !== m.base[k] && rh === m.base[k]) { keptLocal = true; return; }
-          }
-          state[k] = remote.data[k];
+          const lh = syncHash(JSON.stringify(local[k] ?? null)), rh = syncHash(JSON.stringify(remote.data[k] ?? null));
+          if (lh === rh) return;
+          if (localDirty && m.base[k] && lh !== m.base[k] && rh === m.base[k]) { keptLocal = true; return; }
+          syncSet(k, remote.data[k]);
         });
         applySyncSecrets(remote.data._sec, !localDirty);
         saveState();
