@@ -1533,6 +1533,7 @@ function saveState() {
       manualTitle: (state.thumbLab.manualTitle || '').slice(0, 220),
       sizeRatio: state.thumbLab.sizeRatio,
       exportFmt: state.thumbLab.exportFmt || 'jpg',
+      customW: state.thumbLab.customW || 0, customH: state.thumbLab.customH || 0, lastSendTarget: state.thumbLab.lastSendTarget || '',
       selectedFont: state.thumbLab.selectedFont,
       refId: state.thumbLab.refId || '',
       formatId: state.thumbLab.formatId,

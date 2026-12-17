@@ -1933,3 +1933,9 @@ body.dark-mode .wk-best { color: #6ee7b7; }
 .tlx-role .tlx-i{width:14px;height:14px}
 .tlx-thumb.role-me{border-color:#3B82F6}.tlx-thumb.role-me .tlx-role{background:#3B82F6}
 .tlx-thumb.role-target{border-color:#EF4444}.tlx-thumb.role-target .tlx-role{background:#EF4444}
+/* v222: automatic check card + custom size */
+.tlx-auto{display:flex;flex-direction:column;gap:8px;font-size:13px}
+.tlx-auto-fix{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:12px;background:var(--bg-subtle)}
+.tlx-auto-fix .tlx-row{flex-wrap:nowrap}
+.tlx-custom-size{flex-wrap:nowrap;gap:8px}
+.tlx-custom-size .tlx-in{width:92px;flex:0 0 92px;text-align:center;padding:10px 6px}

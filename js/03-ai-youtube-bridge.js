@@ -684,20 +684,22 @@ async function receiveReturnedThumbs(images) {
   const aIsCurrent = Boolean(tl.handoffVideoId && sanitizeImageUrl(tl.slots[0]));
   const order = aIsCurrent ? [1, 2] : [1, 2, 0];
   let accepted = 0; const landed = [];
+  // a picture sent again after a failed check replaces the slot that failed (the old one stays in its history)
+  const fixFor = tl.refine && tl.refine.topic === thumbTopicKey(tl) ? (tl.refine.target || []).slice() : [];
   keep.slice(-order.length).forEach(({ safeUrl, code }) => {
-    let idx = order.find(i => !sanitizeImageUrl(tl.slots[i]));
+    let idx = fixFor.length ? fixFor.shift() : order.find(i => !sanitizeImageUrl(tl.slots[i]));
     if (idx === undefined) { idx = order[(tl.nextReturnSlot || 0) % order.length]; tl.nextReturnSlot = ((tl.nextReturnSlot || 0) + 1) % order.length; }
-    tl.slots[idx] = safeUrl;
+    thumbPutSlot(idx, safeUrl);
     tl.slotCodes = { ...(tl.slotCodes || {}), [idx]: String(code || '').toUpperCase() };
     accepted++;
     landed.push(idx);
   });
-  if (accepted) { tl.arenaReview = null; tl.winnerSlot = null; }
+  if (accepted) { tl.arenaReview = null; tl.winnerSlot = null; if (tl.refine) tl.refine.target = fixFor; }
   try { saveState(); } catch (e) {}
   if (accepted) showToast(`${accepted} thumbnail(s) received${refs ? ` · ${refs} भेजी गई फ़ोटो छोड़ी` : ''}`);
   else if (refs) showToast(`भेजी गई ${refs} फ़ोटो वापस आई थीं, उन्हें Test में नहीं रखा`, 'info');
   if (accepted && state.activeTab === 'thumbnail') renderAll();
-  if (landed.length) autoRealFontSlots(landed); // AI pictures come without text: headline goes on in the real font
+  if (landed.length) thumbAfterLanding(landed); // headline goes on in the real font, then the 100-point check runs by itself
 }
 
 // ---------------------------------------------------------------------------
@@ -818,7 +820,7 @@ function studioVideoUrl(id) { return isYtId(id) ? `https://studio.youtube.com/vi
 function ytOpenUrl(id, type) { if (!isYtId(id)) return ''; return isOwnVideoId(id) ? studioVideoUrl(id) : (type === 'Short' ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`); }
 function ytOpenLabel(id) { return isOwnVideoId(id) ? 'Studio' : 'YouTube'; }
 const SEO_WORK_FIELDS = ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'optimizedHashtags', 'aiSuggestedTitle', 'aiSuggestedDescription'];
-const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotsComposed', 'textSide', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx', 'deepBrief', 'titleCheck', 'linkSource', 'aiSummary', 'docSig', 'topicCard'];
+const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'refine', 'sideTried', 'lastSide', 'autoStatus', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx', 'deepBrief', 'titleCheck', 'linkSource', 'aiSummary', 'docSig', 'topicCard'];
 function hasSeoDraft(v) {
   if (!v) return false;
   const same = (a, b) => String(a || '').trim() === String(b || '').trim();
@@ -867,7 +869,7 @@ function dropThumbResults(tl = state.thumbLab) {
   const keepOwn = (tl.wikiImages || []).filter(w => w.source === 'My photo' && (w.addedAt || 0) > since);
   const keepUrls = new Set(keepOwn.map(w => w.url));
   const cache = {}; keepUrls.forEach(u => { if (tl.wikiDataUrlCache?.[u]) cache[u] = tl.wikiDataUrlCache[u]; });
-  ['slotsRaw', 'slotsComposed', 'textSide', 'slotCodes', 'handoffVideoId', 'handoffProgress', '_lastPromptCtx'].forEach(f => { delete tl[f]; });
+  ['slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'refine', 'sideTried', 'lastSide', 'autoStatus', 'slotCodes', 'handoffVideoId', 'handoffProgress', '_lastPromptCtx'].forEach(f => { delete tl[f]; });
   if (tl.docAutoKey && tl.inputMode !== 'doc') tl.docText = '';
   Object.assign(tl, {
     aiSummary: '', deepBrief: null, titleCheck: null, sense: null, finals: {}, linkSource: tl.linkSource && thumbLinkVideoId(tl.manualTitle) === tl.linkSource.id ? tl.linkSource : null,

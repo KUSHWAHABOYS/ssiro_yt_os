@@ -1008,6 +1008,17 @@ function seoTargetKeyword(title = '', tags = []) {
 // Headline text: drawn in a real font by default (spec 8.3: image AI makes the picture, text is set by a real text engine)
 function thumbTextMode(tl) { const t = tl || (typeof state !== 'undefined' ? state.thumbLab : null) || {}; return t.textMode === 'ai' ? 'ai' : 'overlay'; }
 window.thumbTextMode = thumbTextMode;
+// Output frame for the chosen size; 'custom' uses his own width and height
+const THUMB_FRAMES = { '16:9': [1280, 720], '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '3:2': [1280, 853], '4:3': [1280, 960] };
+function thumbFrame(tl) {
+  const t = tl || (typeof state !== 'undefined' ? state.thumbLab : null) || {};
+  if (t.sizeRatio === 'custom') {
+    const cl = (v, d) => Math.max(320, Math.min(3840, Math.round(Number(v) || d)));
+    return [cl(t.customW, 1280), cl(t.customH, 720)];
+  }
+  return THUMB_FRAMES[t.sizeRatio] || THUMB_FRAMES['16:9'];
+}
+window.thumbFrame = thumbFrame;
 const THUMB_HEADLINE_MAX_WORDS = 5;
 const THUMB_DRAMA_RE = /(खुलासा|रहस्य|सनसनी|चौंका|हैरान|होश उड़|बवाल|धमाका|तहलका|शॉकिंग|shocking|exposed|बेनकाब|सबसे बड़ा|कोई नहीं जानता|किसी को नहीं पता|99%|असली सच|पूरा सच|पूरी पड़ताल|सबूत क्या|प्रमाण देखिए|स्रोत बोलते|पूरा विश्लेषण|अंतिम निष्कर्ष|बोलती बंद|मुँह तोड़|मुंहतोड़|धज्जि|हिला दिया|उड़ा दी|!!|\?\?)/i;
 const THUMB_HEADLINE_RULE = `THUMBNAIL HEADLINE (the words written on the picture): 2-5 words in total, at most 2 short lines, plain spoken Hindi, calm and factual. It names or points to THIS video's real subject (a person, place, object, text or number that appears in the title or material), so a new viewer knows the topic at a glance. It may add what the title does not say, but never claims more than the material shows. No hype or made-up drama (खुलासा, रहस्य, सनसनी, हैरान, बवाल, धमाका, बेनकाब, सबसे बड़ा, कोई नहीं जानता, 99%, बोलती बंद), no "!!", and no number that is not in the material.`;

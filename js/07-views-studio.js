@@ -976,7 +976,7 @@ function renderThumbnailView() {
     const src = sanitizeImageUrl((tl.slots || [])[idx]);
     const isWin = winner === idx && !!src;
     const role = idx === 0 && (tl.handoffVideoId || src) ? 'Current' : 'New';
-    const composed = Boolean(src && (tl.slotsComposed || [])[idx] === (tl.slots || [])[idx] && sanitizeImageUrl((tl.slotsRaw || [])[idx]));
+    const hist = ((tl.slotHistory || {})[idx] || []).length;
     return `
       <div class="tlx-slot ${isWin ? 'win' : ''}">
         <div class="tlx-slot-top"><b>${ltr}</b><span>${role}</span>${isWin ? tlxPill('Winner', true) : ''}</div>
@@ -985,11 +985,9 @@ function renderThumbnailView() {
                 : `<span class="tlx-slot-empty">${tlxIco('image-plus')}<span>Add ${ltr}</span></span>`}
           <input data-slot-upload="${idx}" type="file" accept="image/*" class="slot-upload-input hidden" />
         </label>
-        <div class="tlx-acts tlx-ico-acts" style="--n:${composed ? 5 : 3}">
+        <div class="tlx-acts tlx-ico-acts" style="--n:${hist ? 3 : 2}">
           <button type="button" data-pick-winner="${idx}" class="pick-winner-btn tlx-btn ${isWin ? 'ok' : ''}" title="Pick as winner" aria-label="Pick slot ${ltr} as winner">${tlxIco('trophy')}</button>
-          <button type="button" data-realfont-slot="${idx}" class="realfont-slot-btn tlx-btn" title="Headline in real font" aria-label="Headline in real font" ${src ? '' : 'disabled'}>${tlxIco('type')}</button>
-          ${composed ? `<button type="button" data-side-slot="${idx}" class="side-slot-btn tlx-btn" title="Move headline to other side" aria-label="Move headline to other side">${tlxIco('arrow-left-right')}</button>
-          <button type="button" data-revert-slot="${idx}" class="revert-slot-btn tlx-btn" title="Original picture (no text)" aria-label="Original picture">${tlxIco('undo-2')}</button>` : ''}
+          ${hist ? `<button type="button" data-undo-slot="${idx}" class="undo-slot-btn tlx-btn" title="Previous version (${hist})" aria-label="Previous version of slot ${ltr}">${tlxIco('history')}</button>` : ''}
           <button type="button" data-paste-slot="${idx}" class="paste-slot-btn tlx-btn" title="Paste image" aria-label="Paste image">${tlxIco('clipboard-paste')}</button>
         </div>
         ${src ? (() => { const fbt = thumbSlotFeedback(src)?.tags || []; return `<details class="tlx-mini"${fbt.length ? ' open' : ''}><summary>Feedback${fbt.length ? ` · ${fbt.length}` : ''}</summary><div class="tlx-fb">${THUMB_FB_TAGS.map(([k, l]) => `<button type="button" data-fb-slot="${idx}" data-fb-tag="${k}" class="thumb-fb-btn ${fbt.includes(k) ? 'on' : ''}">${l}</button>`).join('')}</div></details>`; })() : ''}
@@ -1009,6 +1007,7 @@ function renderThumbnailView() {
           <option value="1:1" ${tl.sizeRatio === '1:1' ? 'selected' : ''}>1:1 Square</option>
           <option value="3:2" ${tl.sizeRatio === '3:2' ? 'selected' : ''}>3:2 Landscape</option>
           <option value="4:3" ${tl.sizeRatio === '4:3' ? 'selected' : ''}>4:3 Classic</option>
+          <option value="custom" ${tl.sizeRatio === 'custom' ? 'selected' : ''}>Custom</option>
         </select>
         <select id="thumbLineModeSel" class="tlx-in" aria-label="Lines">
           <option value="2line" ${tl.lineMode === '2line' ? 'selected' : ''}>2 lines</option>
@@ -1018,6 +1017,13 @@ function renderThumbnailView() {
     `)}
 
     <div class="tlx" data-m-skip>
+    ${tl.sizeRatio === 'custom' ? (() => { const [cw, ch] = thumbFrame(tl); return `
+      <div class="tlx-card tlx-row tlx-custom-size">
+        <span class="tlx-meta grow">Custom size (px)</span>
+        <input id="thumbCustomW" type="number" inputmode="numeric" min="320" max="3840" value="${cw}" class="tlx-in" aria-label="Width" />
+        <span class="tlx-meta">×</span>
+        <input id="thumbCustomH" type="number" inputmode="numeric" min="320" max="3840" value="${ch}" class="tlx-in" aria-label="Height" />
+      </div>`; })() : ''}
     ${tl.handoffProgress?.active ? `
       <div id="thumbHandoffProgressBox" class="tlx-card tlx-alert">
         <div class="tlx-row"><span class="tlx-strong tlx-accent grow">Redesign running</span><span class="tlx-meta tlx-trunc">${escapeHtml(tl.handoffProgress.videoTitle || '')}</span></div>
@@ -1170,7 +1176,20 @@ function renderThumbnailView() {
     <!-- 5. TEST & UPLOAD -->
     <section id="thumbArenaSection" class="tlx-card">
       <div class="tlx-head"><h3>${tlxIco('scale')}Test &amp; Upload</h3></div>
-      ${helpToggle('thumb_test', '<ul class="fa-bullets"><li>AI से बनी इमेज आते ही हेडलाइन असली फ़ॉन्ट में अपने-आप लगती है</li><li>⇆ से हेडलाइन दूसरी तरफ़, ↶ से बिना टेक्स्ट वाली असली इमेज</li><li>Compare हर इमेज को 100 अंक में जाँचता है; बड़ी गलती (विषय गलत, चेहरे पर टेक्स्ट, बिगड़ी लिखावट) हो तो 49 से ऊपर नहीं</li><li>Feedback दबाएँ: अगली बार के idea आपकी पसंद-नापसंद से बनेंगे</li><li>4 खानों वाला बटन: सारी इमेज छोटे आकार में, सफ़ेद और काली स्क्रीन पर</li></ul>', 'How testing works')}
+      ${helpToggle('thumb_test', '<ul class="fa-bullets"><li>AI से बनी इमेज आते ही हेडलाइन असली फ़ॉन्ट में अपने-आप लगती है, चेहरे से दूर वाली तरफ़</li><li>2 इमेज आते ही 100 अंक की जाँच अपने-आप चलती है (Gemini key चाहिए)</li><li>हेडलाइन चेहरे पर हो या पढ़ी न जाए तो वह अपने-आप दूसरी तरफ़ चली जाती है</li><li>इमेज में गलती हो तो सुधार उसी डिज़ाइन के प्रॉम्प्ट में जुड़ जाता है; PC पर Bridge से अपने-आप दोबारा भेजा जाता है (एक टॉपिक में 2 बार तक)</li><li>फ़ोन पर: ऊपर वाले कार्ड से सुधरा प्रॉम्प्ट एक टैप में भेजें</li><li>हर पुरानी इमेज बची रहती है: घड़ी वाला बटन पिछला version लाता है</li><li>Feedback दबाएँ: अगली बार के idea आपकी पसंद-नापसंद से बनेंगे</li></ul>', 'How testing works')}
+      ${(() => {
+        const st = tl.autoStatus, rf = tl.refine && tl.refine.topic === thumbTopicKey(tl) ? tl.refine : null;
+        const pend = rf ? Object.entries(rf.byVar || {}).filter(([, f]) => (f || []).length) : [];
+        if (!(st && st.msg) && !pend.length) return '';
+        return `<div class="tlx-card tlx-auto">
+          ${st && st.msg ? `<div class="tlx-row"><span class="grow tlx-strong">${tlxIco('wand-sparkles')} ${escapeHtml(st.msg)}</span></div>` : ''}
+          ${pend.map(([id, f]) => `<div class="tlx-auto-fix">
+            <div class="tlx-row"><b class="grow">Fix · ${escapeHtml(id)}</b>
+              <button type="button" data-bridge-var="gemini:${escapeHtml(id)}" class="bridge-var-btn tlx-btn tlx-brand sq" title="Send fixed prompt to Gemini" aria-label="Send fixed prompt to Gemini">${TLX_GEMINI_SVG('fix' + id)}</button>
+              <button type="button" data-bridge-var="chatgpt:${escapeHtml(id)}" class="bridge-var-btn tlx-btn tlx-brand tlx-gpt sq" title="Send fixed prompt to ChatGPT" aria-label="Send fixed prompt to ChatGPT">${TLX_GPT_SVG}</button></div>
+            <details class="tlx-mini"><summary>What the fix adds</summary><ul class="fa-bullets tlx-meta">${f.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></details></div>`).join('')}
+        </div>`;
+      })()}
       <div class="tlx-slots">${slotsHtml}</div>
       <div class="tlx-arena-bot">
         <div class="tlx-ab-ctl">

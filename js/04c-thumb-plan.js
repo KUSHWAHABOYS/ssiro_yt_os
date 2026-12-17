@@ -382,7 +382,8 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const sense = thumbSense(tl, title);
   const funny = intent.id === 'funny' || fmtObj.id === 'funny';
   const art = thumbFinalReady(vr, title, tl) ? tl.finals[vr.id].art : null;
-  const sz = YT_THUMB_SIZES_DB[tl.sizeRatio] || YT_THUMB_SIZES_DB['16:9'];
+  let sz = YT_THUMB_SIZES_DB[tl.sizeRatio] || YT_THUMB_SIZES_DB['16:9'];
+  if (tl.sizeRatio === 'custom') { const [cw, ch] = thumbFrame(tl); const gd = (a, b) => (b ? gd(b, a % b) : a), g = gd(cw, ch); sz = { ratio: `${cw / g}:${ch / g}`, res: `${cw}x${ch}`, safeZone: 'Keep text and faces inside 6% margins.' }; }
   const [w, h] = String(sz.res || '1920x1080').split('x');
   const tall = Number(h) > Number(w);
   const overlay = thumbTextMode(tl) === 'overlay';

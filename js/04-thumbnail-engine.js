@@ -1111,16 +1111,14 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
   const img = new Image();
   await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = srcUrl; });
   // Exact output frame for the chosen size (AI images often come 3:2 or square): cover-crop, so text is never cut later
-  const FRAMES = { '16:9': [1280, 720], '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '3:2': [1280, 853], '4:3': [1280, 960] };
-  const ratio = opts.ratio || state.thumbLab?.sizeRatio || '16:9';
-  const [W, H] = FRAMES[ratio] || FRAMES['16:9'];
-  const vertical = H > W;
+  const [W, H] = opts.frame || (opts.ratio ? (THUMB_FRAMES[opts.ratio] || THUMB_FRAMES['16:9']) : thumbFrame(state.thumbLab));
+  const vertical = H > W * 1.05;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const ctx = c.getContext('2d');
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   { const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height, sc = Math.max(W / iw, H / ih);
     const sw = W / sc, sh = H / sc; ctx.drawImage(img, (iw - sw) / 2, Math.max(0, (ih - sh) * 0.4), sw, sh, 0, 0, W, H); }
-  // choose the calmer side (less detail) for the text
+  // choose the calmer side (less detail, no face) for the text
   let side = opts.side || 'auto';
   if (side === 'auto' && !vertical) {
     const detail = (x0) => {
@@ -1146,36 +1144,43 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
     const costL = detail(0) * (1 + 3 * skin(0)) + faceL * 4000, costR = detail(Math.round(W * 0.58)) * (1 + 3 * skin(Math.round(W * 0.58))) + faceR * 4000;
     side = costL <= costR ? 'left' : 'right';
   }
+  if (vertical) side = 'center';
+  try { if (typeof opts.onSide === 'function') opts.onSide(side); } catch (e) {}
+  const centered = side === 'center';
   const lines = [String(line1 || '').trim(), String(line2 || '').trim()].filter(Boolean);
-  const boxW = vertical ? W * 0.92 : W * 0.54;
-  const startY = vertical ? H * 0.56 : H * 0.14;
+  const boxW = centered ? W * 0.9 : W * 0.54;
+  const scale = Math.max(0.6, Math.min(1.5, Number(opts.scale) || 1));
+  const yShift = Math.max(-0.12, Math.min(0.5, Number(opts.y) || 0));
+  const startY = (vertical ? H * 0.56 : centered ? H * 0.08 : H * 0.14) + yShift * H;
+  const shadowOn = opts.shadow !== false;
   // readability: measure how dark/calm the text area is; dark areas get no backing
   const area = (() => {
     try {
-      const x0 = vertical ? Math.round(W * 0.04) : (side === 'left' ? 0 : Math.round(W * 0.46));
-      const y0 = Math.round(startY), w = Math.round(boxW), h = Math.round(Math.min(H - startY, H * (vertical ? 0.4 : 0.6)));
+      const x0 = centered ? Math.round(W * 0.05) : (side === 'left' ? 0 : Math.round(W * 0.46));
+      const y0 = Math.max(0, Math.round(startY)), w = Math.round(boxW), h = Math.max(8, Math.round(Math.min(H - y0, H * (vertical ? 0.4 : 0.6))));
       const d = ctx.getImageData(x0, y0, w, h).data;
       let lum = 0, edge = 0, n = 0;
       for (let i = 4; i < d.length; i += 24) { lum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; edge += Math.abs(d[i] - d[i - 4]); n++; }
       return { lum: lum / Math.max(1, n), edge: edge / Math.max(1, n) };
     } catch (e) { return { lum: 128, edge: 20 }; }
   })();
-  const needsLift = area.lum > 70 || area.edge > 18;
+  const needsLift = shadowOn && (area.lum > 70 || area.edge > 18);
   const scrimA = !needsLift ? 0 : Math.min(0.5, 0.18 + Math.max(0, area.lum - 70) / 400 + Math.max(0, area.edge - 18) / 120);
-  const g = vertical ? ctx.createLinearGradient(0, H * 0.45, 0, H) : (side === 'left' ? ctx.createLinearGradient(0, 0, W * 0.6, 0) : ctx.createLinearGradient(W, 0, W * 0.4, 0));
+  const g = vertical ? ctx.createLinearGradient(0, H * 0.45, 0, H) : centered ? ctx.createLinearGradient(0, 0, 0, H * 0.6) : (side === 'left' ? ctx.createLinearGradient(0, 0, W * 0.6, 0) : ctx.createLinearGradient(W, 0, W * 0.4, 0));
   if (scrimA > 0) { g.addColorStop(0, `rgba(0,0,0,${scrimA.toFixed(2)})`); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
   let y = startY;
   const bkC = getBrandKit();
   const colors = [opts.accent || (bkC.enabled ? bkC.line1Color : '#FFD700'), opts.second || (bkC.enabled ? bkC.line2Color : '#FFFFFF')];
   try { if (bkC.enabled) await Promise.all([document.fonts.load(`700 120px "${bkC.hindiFont}"`, lines.join('')), document.fonts.load(`700 120px "${bkC.englishFont}"`, 'AB12')]); } catch (e) {}
+  const base = Math.min(H, W * 0.5625);
   lines.forEach((txt, i) => {
     const lineFont = bkC.enabled ? brandFontFor(txt) : fontFam;
-    let size = Math.round(H * (vertical ? 0.13 : (i === 0 ? 0.28 : 0.24)));
+    let size = Math.round(H * (vertical ? 0.13 : (i === 0 ? 0.28 : 0.24)) * scale);
     const lw = (typeof fontMeta === 'function' && bkC.enabled ? fontMeta(lineFont).weight : 700) || 700;
     ctx.font = `${lw} ${size}px "${lineFont}", "Noto Sans Devanagari", sans-serif`;
     while (ctx.measureText(txt).width > boxW && size > 24) { size -= 4; ctx.font = `${lw} ${size}px "${lineFont}", "Noto Sans Devanagari", sans-serif`; }
     const tw = ctx.measureText(txt).width;
-    const x = vertical ? (W - tw) / 2 : (side === 'left' ? W * 0.05 : W * 0.95 - tw);
+    const x = centered ? (W - tw) / 2 : (side === 'left' ? W * 0.05 : W * 0.95 - tw);
     y += size;
     // no outline: soft faded glow only when the area needs it
     ctx.fillStyle = colors[i] || '#FFFFFF';
@@ -1184,9 +1189,62 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
     ctx.fillText(txt, x, y);
     y += size * 0.12;
   });
+  // badge layer: one small tag (e.g. भाग 2, LIVE) in the top corner away from the headline
+  const badge = String(opts.badge || '').trim().slice(0, 18);
+  if (badge) {
+    const bs = Math.round(base * 0.075);
+    ctx.font = `700 ${bs}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
+    const bw = ctx.measureText(badge).width + bs * 1.1, bh = bs * 1.5;
+    const bx = side === 'left' ? W - bw - W * 0.03 : W * 0.03, by = H * 0.04;
+    ctx.fillStyle = opts.badgeColor || '#DC2626';
+    const r = bh * 0.22;
+    ctx.beginPath(); ctx.moveTo(bx + r, by); ctx.arcTo(bx + bw, by, bx + bw, by + bh, r); ctx.arcTo(bx + bw, by + bh, bx, by + bh, r); ctx.arcTo(bx, by + bh, bx, by, r); ctx.arcTo(bx, by, bx + bw, by, r); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#FFFFFF'; ctx.fillText(badge, bx + bs * 0.55, by + bh * 0.72);
+  }
   return bestJpegDataUrl(c);
 }
 
+// Put the chosen headline on a slot in a real font. The clean picture stays in slotsRaw, so text is never stacked twice.
+// Headline placement is automatic: side picked from the picture (faces, calm area), moved by the quality check if needed
+function thumbAutoBadge(tl) {
+  const t = `${tl.manualTitle || ''} ${tl.deepBrief?.hookType || ''}`;
+  const m = t.match(/(?:भाग|पार्ट|part|ep(?:isode)?)\s*[-#:]?\s*(\d{1,3})/i);
+  if (m) return `भाग ${m[1]}`;
+  return /\blive\b|लाइव/i.test(tl.manualTitle || '') ? 'LIVE' : '';
+}
+// Every change to a slot keeps the version before it (up to 8, this session), so nothing is lost
+function pushSlotHistory(idx) {
+  const tl = state.thumbLab, cur = sanitizeImageUrl((tl.slots || [])[idx]);
+  if (!cur) return;
+  tl.slotHistory = tl.slotHistory || {};
+  const h = tl.slotHistory[idx] = tl.slotHistory[idx] || [];
+  if (h[h.length - 1]?.src === cur) return;
+  h.push({ src: cur, raw: (tl.slotsRaw || [])[idx] || null, composed: (tl.slotsComposed || [])[idx] === cur, score: thumbQcRow(tl, idx)?.score ?? null, at: Date.now() });
+  if (h.length > 8) h.shift();
+}
+function undoSlot(idx) {
+  const tl = state.thumbLab, h = tl.slotHistory?.[idx];
+  if (!h || !h.length) return false;
+  const v = h.pop();
+  tl.slots[idx] = v.src;
+  tl.slotsRaw = tl.slotsRaw || []; tl.slotsComposed = tl.slotsComposed || [];
+  tl.slotsRaw[idx] = v.raw; tl.slotsComposed[idx] = v.composed ? v.src : null;
+  return true;
+}
+// A new picture into a slot: the old one goes into the slot's history first
+function thumbPutSlot(idx, url) {
+  const tl = state.thumbLab;
+  const safe = sanitizeImageUrl(url);
+  if (!safe) return false;
+  if (!Array.isArray(tl.slots)) tl.slots = [null, null, null];
+  pushSlotHistory(idx);
+  tl.slots[idx] = safe;
+  if (tl.slotsRaw) tl.slotsRaw[idx] = null;
+  if (tl.slotsComposed) tl.slotsComposed[idx] = null;
+  if (tl.sideTried) delete tl.sideTried[idx];
+  if (tl.textSide) delete tl.textSide[idx];
+  return true;
+}
 // Put the chosen headline on a slot in a real font. The clean picture stays in slotsRaw, so text is never stacked twice.
 async function applyRealFontToSlot(idx, opts = {}) {
   const tl = state.thumbLab;
@@ -1194,20 +1252,24 @@ async function applyRealFontToSlot(idx, opts = {}) {
   tl.slotsComposed = tl.slotsComposed || [];
   const raw = sanitizeImageUrl((tl.slotsComposed[idx] && tl.slotsComposed[idx] === tl.slots[idx] && tl.slotsRaw[idx]) || tl.slots[idx]);
   if (!raw) return false;
-  const vr = (tl.variants || []).find(x => x.id === (tl.slotCodes?.[idx] || ['A', 'B', 'C'][idx])) || (tl.variants || [])[0] || {};
+  const vr = (tl.variants || []).find(x => x.id === thumbSlotVariantId(tl, idx)) || (tl.variants || [])[0] || {};
   const hk = splitHookIntoTwoLines(String(tl.customLockedHook || '').trim() || `${vr.hook1 || ''} | ${vr.hook2 || ''}`);
   if (!hk.line1) { if (!opts.silent) showToast('Pick a headline first', 'error'); return false; }
   const fontFam = getThumbFontName(tl).replace(' Bold', '').split('/')[0].trim();
+  const out = await composeRealFontThumbnail(raw, hk.line1, tl.lineMode === '1line' ? '' : hk.line2, {
+    font: fontFam, side: (tl.textSide || {})[idx] || 'auto', badge: thumbAutoBadge(tl),
+    onSide: (s) => { tl.lastSide = { ...(tl.lastSide || {}), [idx]: s }; }
+  });
+  pushSlotHistory(idx);
   tl.slotsRaw[idx] = raw;
-  tl.slots[idx] = tl.slotsComposed[idx] = await composeRealFontThumbnail(raw, hk.line1, tl.lineMode === '1line' ? '' : hk.line2, { font: fontFam, side: (tl.textSide || {})[idx] || 'auto' });
+  tl.slots[idx] = tl.slotsComposed[idx] = out;
   return true;
 }
 // Export a slot at the exact size, in JPG, PNG or WebP (spec 5)
 async function exportThumbSlot(idx, fmt = 'jpg') {
   const tl = state.thumbLab, src = sanitizeImageUrl((tl.slots || [])[idx]);
   if (!src) return false;
-  const FR = { '16:9': [1280, 720], '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '3:2': [1280, 853], '4:3': [1280, 960] };
-  const [W, H] = FR[tl.sizeRatio] || FR['16:9'];
+  const [W, H] = thumbFrame(tl);
   const img = new Image();
   await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = src; });
   const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -1219,14 +1281,6 @@ async function exportThumbSlot(idx, fmt = 'jpg') {
   if (fmt === 'webp' && !String(url).startsWith('data:image/webp')) { url = c.toDataURL('image/jpeg', 0.92); fmt = 'jpg'; showToast('WebP not supported here — saved as JPG', 'info'); }
   const a = document.createElement('a'); a.href = dataUrlToBlobUrl(url); a.download = `ssiro_thumb_${['A', 'B', 'C'][idx]}_${W}x${H}.${fmt}`;
   document.body.appendChild(a); a.click(); a.remove();
-  return true;
-}
-// Back to the clean picture (no headline)
-function revertSlotText(idx) {
-  const tl = state.thumbLab;
-  const raw = sanitizeImageUrl((tl.slotsRaw || [])[idx]);
-  if (!raw || !tl.slotsComposed || tl.slotsComposed[idx] !== tl.slots[idx]) return false;
-  tl.slots[idx] = raw; tl.slotsComposed[idx] = null;
   return true;
 }
 // Pictures that the image AI made come back without text: in real-font mode the headline goes on by itself
@@ -1658,6 +1712,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
 
 async function generateWithLocalGpu(prompt, sizeRatio = '16:9') {
   const dims = sizeRatio === '9:16' ? [768, 1344] : sizeRatio === '1:1' ? [1024, 1024] : sizeRatio === '4:5' ? [896, 1120] : [1344, 768];
+  if (sizeRatio === 'custom') { const [cw, ch] = thumbFrame(state.thumbLab); dims.splice(0, 2, ...(ch > cw * 1.05 ? [768, 1344] : cw > ch * 1.05 ? [1344, 768] : [1024, 1024])); }
   try {
     const res = await fetchWithTimeout('http://127.0.0.1:7860/sdapi/v1/txt2img', {
       method: 'POST',
@@ -1952,15 +2007,133 @@ async function thumbLocalChecks(src) {
   try {
     const img = new Image();
     await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = src; });
-    const w = img.naturalWidth, h = img.naturalHeight, want = { '16:9': 16 / 9, '9:16': 9 / 16, '4:5': 0.8, '1:1': 1, '3:2': 1.5, '4:3': 4 / 3 }[state.thumbLab?.sizeRatio || '16:9'] || 16 / 9;
-    if (Math.abs(w / h - want) > 0.03) out.push(`${w}×${h}: आकार ${state.thumbLab?.sizeRatio || '16:9'} नहीं, YouTube किनारे काटेगा`);
-    if (Math.max(w, h) < 1280) out.push(`${w}×${h}: छोटी इमेज, 1280 चौड़ाई बेहतर`);
+    const w = img.naturalWidth, h = img.naturalHeight, fr = thumbFrame(state.thumbLab), want = fr[0] / fr[1];
+    if (Math.abs(w / h - want) > 0.03) out.push(`${w}×${h}: आकार ${fr[0]}×${fr[1]} जैसा नहीं, किनारे कटेंगे`);
+    if (Math.max(w, h) < Math.min(1280, Math.max(fr[0], fr[1]))) out.push(`${w}×${h}: छोटी इमेज, 1280 चौड़ाई बेहतर`);
     if (String(src).startsWith('data:')) { const kb = Math.round(String(src).length * 0.75 / 1024); if (kb > 2000) out.push(`${kb} KB: 2 MB से बड़ी, upload रुक सकता है`); }
   } catch (e) { out.push('इमेज पढ़ी नहीं जा सकी'); }
   return out;
 }
 
-async function compareArenaThumbnailsWithVision(onProgress = () => {}) {
+// ---------- Automatic loop after the 100-point check (spec 15–16): nothing to do by hand ----------
+// 1. our own headline broke a rule -> it moves to the other side (then the centre) by itself
+// 2. the picture broke a rule -> the fixes go into that design's prompt and it is sent again (up to 2 rounds a topic)
+const THUMB_PASS_SCORE = 70, THUMB_MAX_ROUNDS = 2;
+const THUMB_TEXT_FAILS = ['garbled_headline', 'text_over_face', 'too_much_text', 'unreadable_small'];
+const THUMB_QC_FIX = {
+  wrong_topic: 'Show exactly this topic: the right person, place and era from the brief, nothing from another subject.',
+  misleading: 'Show only what the video really covers; nothing that suggests a false claim or event.',
+  fake_text: 'No writing anywhere in the picture: no letters, numbers or script on stones, coins, walls, signs or pages.',
+  garbled_headline: 'Write the headline exactly as given, every letter and matra correct, and no other words.',
+  text_over_face: 'Keep faces and the key subject on one side; leave the other 45% of the frame calm and dark for the headline.',
+  unreadable_small: 'Make the main subject much bigger and simpler so it still reads at phone size.',
+  too_much_text: 'No text in the picture except the given headline.',
+  reference_changed: 'Use the attached reference photo exactly: same face, same logo, not redrawn or restyled.',
+  cluttered: 'One main subject and at most two supporting things on a plain background; remove the rest.'
+};
+const THUMB_QC_PART_FIX = {
+  topic: 'Make the subject unmistakably this topic (right person, place, era).',
+  concept: 'One single clear idea a new viewer gets in 2 seconds.',
+  relevance: 'Every object in the frame must belong to this video; drop anything generic.',
+  composition: 'One clear focal point, large; nothing important cut at the edges.',
+  typography: 'Headline large, bold, high contrast, away from faces.',
+  color: 'Strong contrast: a bright subject against a darker plain background, 2–3 colours only.',
+  mobile: 'Bigger subject, fewer details, so it works at small phone size.',
+  clarity: 'Simplify: fewer elements, clearer action or emotion.',
+  accuracy: 'Nothing false or exaggerated; true to the topic and era.'
+};
+function thumbSlotVariantId(tl, idx) { return String(tl.slotCodes?.[idx] || ['A', 'B', 'C'][idx]).toUpperCase(); }
+function thumbQcRow(tl, idx) { return (tl.arenaReview?.slots || []).find(x => String(x.label || '').toUpperCase()[0] === ['A', 'B', 'C'][idx]) || null; }
+function thumbQcPlan(row, overlay) {
+  const fails = row?.fails || [];
+  const textHere = overlay ? fails.filter(f => THUMB_TEXT_FAILS.includes(f)) : [];
+  const imgFails = fails.filter(f => !textHere.includes(f));
+  const weak = THUMB_QC_PARTS.filter(([k, max]) => typeof row?.parts?.[k] === 'number' && row.parts[k] < max * 0.6 && !(overlay && k === 'typography')).map(([k]) => k);
+  const low = (row?.score ?? 100) < THUMB_PASS_SCORE;
+  const fixes = [...new Set([...imgFails.map(f => THUMB_QC_FIX[f]), ...weak.map(k => THUMB_QC_PART_FIX[k])].filter(Boolean))];
+  const textOnly = textHere.length && !imgFails.length;
+  return { textHere, fixes: fixes.length ? fixes : (low ? [THUMB_QC_PART_FIX.concept, THUMB_QC_PART_FIX.mobile] : []), needImage: imgFails.length > 0 || (low && !textOnly) };
+}
+// The fixes for one design, put into its prompt (before the after-image part, so direct API sends keep them too)
+function thumbWithRevision(prompt, tl, vrId) {
+  const r = tl.refine;
+  const fx = r && r.topic === thumbTopicKey(tl) ? r.byVar?.[vrId] : null;
+  if (!fx || !fx.length) return prompt;
+  const rev = `=== REVISION — the last image of this design failed the quality check ===\nKeep the same idea, subject and layout, and make a NEW image that fixes:\n${fx.map(f => `• ${f}`).join('\n')}\nEverything above still applies.\n\n`;
+  const p = String(prompt || '');
+  const at = p.indexOf('=== AFTER THE IMAGE ===');
+  return at > 0 ? p.slice(0, at) + rev + p.slice(at) : `${p}\n\n${rev.trim()}`;
+}
+async function thumbAutoFixAfterReview() {
+  const tl = state.thumbLab, rev = tl.arenaReview;
+  const out = { moved: 0, refine: [] };
+  if (!rev || !(rev.slots || []).length) return out;
+  const overlay = thumbTextMode(tl) === 'overlay';
+  const topic = thumbTopicKey(tl);
+  if (!tl.refine || tl.refine.topic !== topic) tl.refine = { topic, round: 0, byVar: {}, target: [] };
+  for (const idx of [0, 1, 2]) {
+    if (idx === 0 && tl.handoffVideoId) continue; // the video's current thumbnail is only compared
+    const row = thumbQcRow(tl, idx);
+    if (!row || !sanitizeImageUrl(tl.slots[idx])) continue;
+    const plan = thumbQcPlan(row, overlay);
+    if (plan.textHere.length && tl.slotsComposed?.[idx] === tl.slots[idx]) {
+      tl.sideTried = tl.sideTried || {};
+      const t = tl.sideTried[idx] = tl.sideTried[idx] || [];
+      const cur = (tl.lastSide || {})[idx];
+      if (cur && !t.includes(cur)) t.push(cur);
+      const next = ['left', 'right', 'center'].find(s => !t.includes(s));
+      if (next) {
+        t.push(next);
+        tl.textSide = { ...(tl.textSide || {}), [idx]: next };
+        try { if (await applyRealFontToSlot(idx, { silent: true })) out.moved++; } catch (e) {}
+      }
+    }
+    const vid = thumbSlotVariantId(tl, idx);
+    if (plan.needImage) { tl.refine.byVar[vid] = plan.fixes; out.refine.push({ idx, score: row.score }); }
+    else delete tl.refine.byVar[vid];
+  }
+  out.refine.sort((a, b) => a.score - b.score);
+  return out;
+}
+let THUMB_AUTO_T = null, THUMB_AUTO_BUSY = false;
+// called whenever pictures land in the slots: headline on, then the check runs by itself once they stop arriving
+function thumbAfterLanding(idxs = [], delay = 12000) {
+  autoRealFontSlots(idxs).catch(() => 0).finally(() => {
+    clearTimeout(THUMB_AUTO_T);
+    THUMB_AUTO_T = setTimeout(() => { thumbAutoQc().catch(() => {}); }, delay);
+  });
+}
+function thumbAutoSay(msg) {
+  state.thumbLab.autoStatus = { msg, at: Date.now() };
+  try { saveState(); } catch (e) {}
+  if (state.activeTab === 'thumbnail') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); }
+}
+async function thumbAutoQc(depth = 0) {
+  const tl = state.thumbLab;
+  if (tl.autoQc === false || THUMB_AUTO_BUSY) return;
+  if ([0, 1, 2].filter(i => sanitizeImageUrl((tl.slots || [])[i])).length < 2) return;
+  THUMB_AUTO_BUSY = true;
+  let again = false;
+  try {
+    thumbAutoSay('100-point check चल रहा है…');
+    const rev = await compareArenaThumbnailsWithVision(() => {}, { quiet: true });
+    if (!rev || !(rev.slots || []).length) { thumbAutoSay(rev ? '' : 'Auto check के लिए Gemini key चाहिए'); return; }
+    const fx = await thumbAutoFixAfterReview();
+    if (fx.moved && !fx.refine.length && depth < 1) { again = true; return; }
+    if (!fx.refine.length) { tl.refine.byVar = {}; thumbAutoSay(`पास: Slot ${['A', 'B', 'C'][tl.winnerSlot ?? 0]} सबसे अच्छा`); return; }
+    const worst = fx.refine[0], L = ['A', 'B', 'C'][worst.idx];
+    if (tl.refine.round >= THUMB_MAX_ROUNDS) { thumbAutoSay(`Slot ${L} अभी भी ${worst.score}/100: सुधरा प्रॉम्प्ट तैयार, 2 बार अपने-आप भेज चुका`); return; }
+    const sent = typeof window.thumbAutoResend === 'function' ? await window.thumbAutoResend(worst.idx) : false;
+    if (sent) { tl.refine.round++; tl.refine.target = [worst.idx]; thumbAutoSay(`Slot ${L} ${worst.score}/100: सुधरा प्रॉम्प्ट अपने-आप भेजा (round ${tl.refine.round})`); }
+    else thumbAutoSay(`Slot ${L} ${worst.score}/100: सुधरा प्रॉम्प्ट तैयार, नीचे से भेजें`);
+  } finally {
+    THUMB_AUTO_BUSY = false;
+    if (again) thumbAutoQc(depth + 1).catch(() => {});
+  }
+}
+window.thumbAfterLanding = thumbAfterLanding;
+
+async function compareArenaThumbnailsWithVision(onProgress = () => {}, o = {}) {
   const tl = state.thumbLab;
   const v = getSelectedVideo();
   const title = (tl.inputMode === 'video' && v?.title) ? v.title : (tl.manualTitle || 'YouTube Video');
@@ -1971,7 +2144,7 @@ async function compareArenaThumbnailsWithVision(onProgress = () => {}) {
   })).filter(s => s.src);
 
   if (loaded.length < 2) {
-    showToast('Add at least 2 thumbnails', 'info');
+    if (!o.quiet) showToast('Add at least 2 thumbnails', 'info');
     return null;
   }
   onProgress('Preparing images…');
@@ -2026,7 +2199,7 @@ Return STRICT JSON ONLY:
   });
 
   if (/^(Demo|API Error)/.test(res.providerUsed || '')) {
-    showToast('AI Vision unavailable — add a Gemini key', 'error');
+    if (!o.quiet) showToast('AI Vision unavailable — add a Gemini key', 'error');
     return null;
   }
   try {

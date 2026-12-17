@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v221';
+const APP_VERSION = 'v222';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -1681,6 +1681,12 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   });
   const tlSize = document.getElementById('thumbSizeSel');
   if (tlSize) tlSize.addEventListener('change', e => { state.thumbLab.sizeRatio = e.target.value; rebuildThumbVariantsIfReady(); renderAll(); });
+  ['thumbCustomW', 'thumbCustomH'].forEach(id => document.getElementById(id)?.addEventListener('change', e => {
+    const v = Math.max(320, Math.min(3840, Math.round(Number(e.target.value) || 0)));
+    if (!v) return;
+    state.thumbLab[id === 'thumbCustomW' ? 'customW' : 'customH'] = v;
+    saveState(); rebuildThumbVariantsIfReady(); renderAll();
+  }));
   const tlTitleIn = document.getElementById('tlManualTitleInput');
   if (tlTitleIn) tlTitleIn.addEventListener('input', e => {
     const tl = state.thumbLab;
@@ -2378,7 +2384,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const tl = state.thumbLab;
     // Rebuild fresh from the topic on screen now (never from an older topic's saved copy)
     const ctx = getActiveThumbContext();
-    vr.prompt = buildVariantPromptFromData(vr, ctx.topicTitle, ctx.sourceFacts, tl.detected || ctx.cls, tl);
+    vr.prompt = thumbWithRevision(buildVariantPromptFromData(vr, ctx.topicTitle, ctx.sourceFacts, tl.detected || ctx.cls, tl), tl, vr.id);
     if (typeof markThumbConceptUsed === 'function') markThumbConceptUsed(tl, vr);
     return vr.prompt;
   };
@@ -2512,12 +2518,12 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const idx = ['A', 'B', 'C'].indexOf(vid);
       const imgUrl = state.thumbLab.generatedImages?.[vid];
       if (idx >= 0 && imgUrl) {
-        state.thumbLab.slots[idx] = imgUrl;
+        thumbPutSlot(idx, imgUrl);
         state.thumbLab.slotCodes = { ...(state.thumbLab.slotCodes || {}), [idx]: vid };
         state.thumbLab.arenaReview = null;
         showToast(`Variant ${vid} loaded into Test Arena Slot ${vid}!`);
         renderAll();
-        autoRealFontSlots([idx]);
+        thumbAfterLanding([idx]);
       }
     });
   });
@@ -2623,6 +2629,17 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     renderImgsInModal();
   };
 
+  window.thumbAutoResend = async (idx) => {
+    const tl = state.thumbLab;
+    if (THUMB_RUN.busy) return false;
+    const vr = (tl.variants || []).find(x => x.id === thumbSlotVariantId(tl, idx));
+    if (!vr || thumbSendBlocked(vr)) return false;
+    if ((await bridgeAlive()) !== true) return false;
+    const fullP = buildStrictPrompt(vr);
+    const imgs = await collectAttachedThumbImages(vr);
+    sendToChromeBridgeExtension(tl.lastSendTarget || 'chatgpt', fullP, imgs.slice(0, 10), { returnImages: true, code: vr.id });
+    return true;
+  };
   document.querySelectorAll('.bridge-var-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       const [target, vid] = btn.getAttribute('data-bridge-var').split(':');
@@ -2630,6 +2647,11 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       if (!vr || !(await thumbSendReady(vr))) return;
       const fullP = buildStrictPrompt(vr);
       const tl = state.thumbLab;
+      tl.lastSendTarget = target;
+      if (tl.refine && tl.refine.topic === thumbTopicKey(tl) && (tl.refine.byVar?.[vr.id] || []).length) {
+        const fi = [0, 1, 2].find(i => thumbSlotVariantId(tl, i) === vr.id && sanitizeImageUrl(tl.slots[i]));
+        if (fi !== undefined) tl.refine.target = [fi];
+      }
       const imgs = thumbSendDataUrls(tl, vr).map(x => x.d);
       const fontFilesNow = target === 'chatgpt' && thumbTextMode(tl) !== 'overlay' ? brandFontDataUrlsSync() : [];
 
@@ -2714,7 +2736,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const idx = Number(inp.getAttribute('data-slot-upload'));
       const f = e.target.files?.[0];
       if (!f) return;
-      thumbSlotDataUrl(f).then(d => { state.thumbLab.slots[idx] = d; state.thumbLab.arenaReview = null; try { saveState(); } catch (e) {} showToast(`Slot ${['A','B','C'][idx]} thumbnail loaded!`); renderAll(); }).catch(err => showToast('Image load failed: ' + err.message, 'error'));
+      thumbSlotDataUrl(f).then(d => { thumbPutSlot(idx, d); state.thumbLab.arenaReview = null; try { saveState(); } catch (e) {} showToast(`Slot ${['A','B','C'][idx]} thumbnail loaded!`); renderAll(); if (idx > 0 || !state.thumbLab.handoffVideoId) thumbAfterLanding([idx], 4000); }).catch(err => showToast('Image load failed: ' + err.message, 'error'));
       inp.value = '';
     });
   });
@@ -2723,33 +2745,17 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     saveState();
     showToast(e.target.value === 'overlay' ? 'AI makes image without text — add real font after' : 'AI writes the headline');
   });
-  document.querySelectorAll('.realfont-slot-btn').forEach(btn => {
-    btn.addEventListener('click', () => withButtonLoading(btn, '...', async () => {
-      const idx = Number(btn.getAttribute('data-realfont-slot'));
-      try {
-        if (await applyRealFontToSlot(idx)) { saveState(); renderAll(); showToast(`Slot ${['A', 'B', 'C'][idx]}: headline applied`); }
-      } catch (e) { showToast('Could not apply text — re-add image', 'error'); }
-    }));
-  });
   document.querySelectorAll('.thumb-fb-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       toggleThumbFeedback(Number(btn.getAttribute('data-fb-slot')), btn.getAttribute('data-fb-tag'));
       saveState(); const y = window.scrollY; renderAll(); window.scrollTo(0, y);
     });
   });
-  document.querySelectorAll('.revert-slot-btn').forEach(btn => {
+  document.querySelectorAll('.undo-slot-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      const idx = Number(btn.getAttribute('data-revert-slot'));
-      if (revertSlotText(idx)) { state.thumbLab.arenaReview = null; saveState(); renderAll(); showToast(`Slot ${['A', 'B', 'C'][idx]}: original picture`); }
+      const idx = Number(btn.getAttribute('data-undo-slot'));
+      if (undoSlot(idx)) { state.thumbLab.arenaReview = null; saveState(); const y = window.scrollY; renderAll(); window.scrollTo(0, y); showToast(`Slot ${['A', 'B', 'C'][idx]}: previous version`); }
     });
-  });
-  document.querySelectorAll('.side-slot-btn').forEach(btn => {
-    btn.addEventListener('click', () => withButtonLoading(btn, '...', async () => {
-      const tl = state.thumbLab, idx = Number(btn.getAttribute('data-side-slot'));
-      const cur = (tl.textSide || {})[idx] || 'auto';
-      tl.textSide = { ...(tl.textSide || {}), [idx]: cur === 'left' ? 'right' : 'left' };
-      try { if (await applyRealFontToSlot(idx)) { tl.arenaReview = null; saveState(); renderAll(); } } catch (e) { showToast('Could not move text', 'error'); }
-    }));
   });
   document.querySelectorAll('.paste-slot-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
@@ -2762,11 +2768,12 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
           if (imgType) {
             const blob = await item.getType(imgType);
             const d = await thumbSlotDataUrl(blob);
-            state.thumbLab.slots[idx] = d;
+            thumbPutSlot(idx, d);
             state.thumbLab.arenaReview = null;
             try { saveState(); } catch (e) {}
             showToast(`📋 Pasted into Slot ${['A', 'B', 'C'][idx]}`);
             renderAll();
+            if (idx > 0 || !state.thumbLab.handoffVideoId) thumbAfterLanding([idx], 4000);
             return;
           }
         }
@@ -3914,10 +3921,11 @@ document.addEventListener('paste', (ev) => {
   if (targetIdx === undefined) return;
   const r = new FileReader();
   r.onload = (e) => {
-    state.thumbLab.slots[targetIdx] = e.target.result;
+    thumbPutSlot(targetIdx, e.target.result);
     state.thumbLab.arenaReview = null;
     showToast(`📋 Pasted new thumbnail directly into Slot ${['A', 'B', 'C'][targetIdx]}!`);
     renderAll();
+    thumbAfterLanding([targetIdx], 4000);
   };
   r.readAsDataURL(file);
 });
