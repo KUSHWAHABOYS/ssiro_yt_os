@@ -175,11 +175,10 @@ function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
   const cList = Array.isArray(tl.concepts) && tl.concepts.length ? tl.concepts : [concept];
   const baseIdx = tl.selectedConceptIdx || 0;
   const byScore = [...hooksList].sort((x, y) => Number(y.score || 0) - Number(x.score || 0));
-  const fallbacks = [
-    { hindi: 'दावा क्या? | प्रमाण यह', hinglish: 'CLAIM? | YE PROOF', english: 'THE CLAIM | THE PROOF' },
-    { hindi: intentObj.id === 'debate' || fmtObj.id === 'debate' ? 'एक सवाल | जवाब गायब' : 'किताब कहती | पत्थर बोलता', hinglish: 'EK SAWAL | JAWAB GAYAB', english: 'ONE QUESTION | NO ANSWER' },
-    { hindi: 'जो नहीं बताया | वो यह है', hinglish: 'JO NAHI BATAYA', english: 'WHAT THEY SKIPPED' }
-  ];
+  // plain, topic-tied fallbacks; every AI headline must pass the same check (short, no hype, about this topic)
+  const hookMat = [cleanTitle, factsText, tl.docText, tl.topicCard?.subject, tl.topicCard?.subjectEn].filter(Boolean).join('\n');
+  const fallbacks = thumbHeadlineFallbacks(cleanTitle, tl.topicCard?.subject || '', intentObj.id === 'debate' || fmtObj.id === 'debate').slice(0, 3).map(h => ({ hindi: h, hinglish: h, english: h }));
+  const fits = (h) => typeof thumbHookFit === 'function' ? Boolean(thumbHookFit(h, hookMat)) : !banned.test(h);
   const pickHook = (k) => {
     if (customLocked) return { hindi: customLocked, hinglish: customLocked, english: customLocked };
     if (lockedObj) return { hindi: lockedObj.hindi, hinglish: lockedObj.hinglish || lockedObj.hindi, english: lockedObj.english || lockedObj.hindi };
@@ -187,7 +186,7 @@ function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
     const pool = [
       cc.hookHindi ? { hindi: cc.hookHindi, hinglish: cc.hookHinglish, english: cc.hookEnglish } : null,
       byScore[k], ...byScore, ...cList.map(c => c.hookHindi ? { hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish } : null), fallbacks[k], ...fallbacks
-    ].filter(h => h && h.hindi && !banned.test(h.hindi));
+    ].filter(h => h && h.hindi && !banned.test(h.hindi) && fits(h.hindi));
     const hit = pool.find(h => !usedHooks.has(norm(h.hindi))) || pool[0] || fallbacks[k];
     usedHooks.add(norm(hit.hindi));
     return { hindi: hit.hindi, hinglish: hit.hinglish || hit.hindi, english: hit.english || hit.hinglish || hit.hindi };
@@ -1126,6 +1125,7 @@ function renderThumbnailView() {
             <h3>${tlxIco('layers')}Concepts</h3>
           </div>
           ${tl.hookWarn ? `<div class="tlx-warn">${escapeHtml(tl.hookWarn)}</div>` : ''}
+          ${helpToggle('thumb_headline', `<ul class="fa-bullets"><li>थंबनेल पर ज़्यादा से ज़्यादा <b>5 शब्द</b> (vidIQ स्टडी में आम तौर पर 5)</li><li>पहली लाइन में इसी वीडियो का असली विषय: नाम, जगह, शिलालेख या साल</li><li>खुलासा, रहस्य, सनसनी, बवाल जैसे शब्द और बिना आधार का नंबर हटते हैं</li><li>जो हेडलाइन टाइटल या सामग्री से नहीं जुड़ती, वह नहीं चुनी जाती; उसकी जगह विषय + छोटा सवाल आता है</li></ul>`, 'Headline rule')}
           <div class="tlx-concepts">
             ${tl.concepts.slice(0, 6).map((c, i) => `
               <button type="button" data-pick-concept="${i}" class="pick-concept-pill tlx-concept ${i === (tl.selectedConceptIdx || 0) ? 'on' : ''}">

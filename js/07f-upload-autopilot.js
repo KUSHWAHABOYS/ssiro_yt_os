@@ -285,9 +285,9 @@ TAGS: first tag = the exact main keyword; then spelling variants (Hindi Devanaga
 SEARCH TEST: silently decide the 3 exact phrases a viewer would type to find this video; the title and the first 2 description lines must contain those words naturally.
 TITLE + THUMBNAIL are one unit: ${seen ? `the thumbnail is FINAL and already says "${seen.text || '(no text)'}"${seen.shows ? ` (shows: ${seen.shows})` : ''}. The title must add what it does not say, not repeat its words (the main keyword may repeat).` : 'thumb_text must say what the title does NOT say (the twist, the clash, the question), never the same words.'}
 HASHTAGS: exactly 3, relevant, most important first (YouTube shows the first 3 above the title).
-${typeof SEO_COMPLETE_RULES === 'string' ? SEO_COMPLETE_RULES : ''}
+${typeof THUMB_HEADLINE_RULE === 'string' ? THUMB_HEADLINE_RULE + '\n' : ''}${typeof SEO_COMPLETE_RULES === 'string' ? SEO_COMPLETE_RULES : ''}
 Return STRICT JSON only:
-{"kind":"debate|lecture|explainer|short|clip|other","topic":"one line","claim":"main claim and who made it","counter":"counter-claim and who made it, or empty","titles":["best title","alternative","alternative"],"description":"...","tags":["12-18 search phrases, Hindi and English, 1-4 words each, no #"],"hashtags":["3 hashtags"],"thumb_text":"2-3 punchy Hindi words for the thumbnail, different from the title's words","thumb_scene":"English: what the thumbnail image should show — concrete subjects, objects, places, the clash","pinned_comment":"one Hindi question to start discussion"}`;
+{"kind":"debate|lecture|explainer|short|clip|other","topic":"one line","claim":"main claim and who made it","counter":"counter-claim and who made it, or empty","titles":["best title","alternative","alternative"],"description":"...","tags":["12-18 search phrases, Hindi and English, 1-4 words each, no #"],"hashtags":["3 hashtags"],"thumb_text":"2-5 plain Hindi words for the thumbnail: names the real subject and adds what the title does not say","thumb_scene":"English: what the thumbnail image should show — concrete subjects, objects, places, the clash","pinned_comment":"one Hindi question to start discussion"}`;
   const usr = `Channel's best titles (their style):\n${uapStyleTitles(chId) || '-'}\n\nCurrent title: ${it.title || '-'}\nCurrent description: ${String(it.description || '').slice(0, fix ? 2500 : 600) || '-'}${fix ? `\nCurrent tags: ${(it.tags || []).join(', ') || '-'}\nThis is an already PUBLIC video: check the current title, description and tags against the TRANSCRIPT below. Keep its real topic and any sources. Keep the current tags that fit what the video says and people search; replace the rest. If the current title promises something the video does not cover or misses its main topic, it must change.` : ''}\nLength: ${secToTs(it.durationSec || 0)}\n\nTRANSCRIPT:\n${uapFitTranscript(it.transcript || '', short ? 8000 : 30000)}`;
   const sysAll = fix ? `${sys}
 THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
@@ -312,7 +312,7 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
   try {
     const rv = await runMasterAI({
       taskType: 'reasoning', json: true, maxTokens: 800, temperature: 0.2,
-      systemPrompt: 'You review YouTube titles for a Hindi history channel. Pick the one a real viewer would click most WITHOUT it being false or misleading versus the facts. If the best one overclaims, fix it lightly. Return STRICT JSON: {"best":0,"fixed":"","thumb":"","why":""}. "thumb" = when the thumbnail text repeats the words of the best title, a new 2-3 word Hindi thumbnail text that says what the title does not, using only the facts; else "". "best" = index of the best title. "fixed" = the corrected best title written out in full (same language and style, max 70 characters), or "" when no fix is needed. "why" = reason in Hindi, max 12 words.',
+      systemPrompt: 'You review YouTube titles for a Hindi history channel. Pick the one a real viewer would click most WITHOUT it being false or misleading versus the facts. If the best one overclaims, fix it lightly. Return STRICT JSON: {"best":0,"fixed":"","thumb":"","why":""}. "thumb" = when the thumbnail text repeats the words of the best title, a new 2-5 word plain Hindi thumbnail text that names the subject and says what the title does not, using only the facts, no hype words; else "". "best" = index of the best title. "fixed" = the corrected best title written out in full (same language and style, max 70 characters), or "" when no fix is needed. "why" = reason in Hindi, max 12 words.',
       userPrompt: `Facts: ${p.topic || ''} | Claim: ${p.claim || ''} | Counter: ${p.counter || ''}\nTitles:\n${titles.map((t, i) => `${i}. ${t}`).join('\n')}\nThumbnail text: ${seen ? `${seen.text || '-'} (FINAL, cannot change: prefer the title that does not repeat it, leave "thumb" empty)` : p.thumb_text || '-'}${fix && cur0 ? `\nCURRENT live title (pick "best": -1 only if it is already as good AND true to the facts above — changing a title too often hurts): ${cur0}` : ''}`
     });
     const q = aiOk(rv) && !rv.cut ? uapParseJson(rv.text) : null;
@@ -326,6 +326,12 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
     if (!seen && q?.thumb && String(q.thumb).trim().length <= 40 && !looksLikeInstr(String(q.thumb)) && titleThumbRepeats(titles[best], p.thumb_text)) p.thumb_text = uapNoAngle(String(q.thumb).trim());
     why = String(q?.why || '').slice(0, 80);
   } catch (e) {}
+  // the thumbnail text follows the same rule as the Thumbnail Lab: short, no hype, about this video
+  if (!seen && typeof thumbHeadlineCheck === 'function') {
+    const mat = [it.title, it.description, p.topic, p.claim, p.counter, String(it.transcript || '').slice(0, 6000)].filter(Boolean).join('\n');
+    const tt = uapNoAngle(String(p.thumb_text || '').replace(/\*+/g, '').trim());
+    if (!thumbHeadlineCheck(tt, mat).ok) p.thumb_text = thumbHeadlineFallbacks(it.title || p.topic || '', '', /debate/i.test(p.kind || ''))[0];
+  }
   const ordered = keepTitle ? [seoTrimTitle(cur0), ...titles] : [titles[best], ...titles.filter((_, i) => i !== best)];
   let hashtags = (p.hashtags || []).map(h => `#${String(h).replace(/^#+/, '').replace(/\s+/g, '')}`).filter(h => h.length > 2);
   if (short && !hashtags.some(h => /^#shorts$/i.test(h))) hashtags.unshift('#Shorts');

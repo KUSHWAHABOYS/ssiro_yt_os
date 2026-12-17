@@ -1003,6 +1003,48 @@ function seoTargetKeyword(title = '', tags = []) {
   if (best) return best;
   return seoKwWords(title).slice(0, 3).join(' ');
 }
+// ---------- Thumbnail headline: ONE rule for every place that writes words on a thumbnail ----------
+// vidIQ's breakout study: median 5 words on the picture; YouTube: the thumbnail must match the video (no misleading packaging)
+const THUMB_HEADLINE_MAX_WORDS = 5;
+const THUMB_DRAMA_RE = /(खुलासा|रहस्य|सनसनी|चौंका|हैरान|होश उड़|बवाल|धमाका|तहलका|शॉकिंग|shocking|exposed|बेनकाब|सबसे बड़ा|कोई नहीं जानता|किसी को नहीं पता|99%|असली सच|पूरा सच|पूरी पड़ताल|सबूत क्या|प्रमाण देखिए|स्रोत बोलते|पूरा विश्लेषण|अंतिम निष्कर्ष|बोलती बंद|मुँह तोड़|मुंहतोड़|धज्जि|हिला दिया|उड़ा दी|!!|\?\?)/i;
+const THUMB_HEADLINE_RULE = `THUMBNAIL HEADLINE (the words written on the picture): 2-5 words in total, at most 2 short lines, plain spoken Hindi, calm and factual. It names or points to THIS video's real subject (a person, place, object, text or number that appears in the title or material), so a new viewer knows the topic at a glance. It may add what the title does not say, but never claims more than the material shows. No hype or made-up drama (खुलासा, रहस्य, सनसनी, हैरान, बवाल, धमाका, बेनकाब, सबसे बड़ा, कोई नहीं जानता, 99%, बोलती बंद), no "!!", and no number that is not in the material.`;
+// generic words that do not tie a headline to a topic on their own
+const THUMB_GENERIC_WORDS = new Set('प्रमाण सबूत दावा सवाल जवाब सच झूठ इतिहास कहानी लेख वीडियो video देखो देखिए साल सदी पुराना पुरानी असली नकली गलत सही बात लोग सब कुछ बड़ा बड़ी proof truth history claim'.split(' '));
+const thumbDigits = (t) => String(t || '').replace(/[०-९]/g, d => '०१२३४५६७८९'.indexOf(d)).replace(/,/g, '');
+function thumbHeadlineWords(t) {
+  return String(t || '').replace(/[|।!?.,"“”'‘’:;()–—-]/g, ' ').split(/\s+/).filter(Boolean);
+}
+// ok=false with why: empty | long | drama | number | off_topic. material = title + description/facts + topic subject
+function thumbHeadlineCheck(text, material = '') {
+  const t = String(text || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
+  if (!t) return { ok: false, why: 'empty', words: 0 };
+  const words = thumbHeadlineWords(t);
+  if (words.length > THUMB_HEADLINE_MAX_WORDS || [...t.replace(/\s*\|\s*/g, ' ')].length > 36) return { ok: false, why: 'long', words: words.length };
+  if (THUMB_DRAMA_RE.test(t)) return { ok: false, why: 'drama', words: words.length };
+  const mat = String(material || '').toLowerCase();
+  if (mat.trim().length < 8) return { ok: true, words: words.length };
+  const matNum = thumbDigits(mat);
+  if ((thumbDigits(t).match(/\d+/g) || []).some(n => !matNum.includes(n))) return { ok: false, why: 'number', words: words.length };
+  const anchors = seoWords(t).filter(w => !THUMB_GENERIC_WORDS.has(w));
+  const tied = anchors.some(w => {
+    const ch = [...w];
+    const stem = ch.length > 4 ? ch.slice(0, ch.length - 2).join('') : w; // सभ्यता / सभ्यताओं
+    return mat.includes(stem);
+  }) || (thumbDigits(t).match(/\d{2,}/g) || []).length > 0;
+  return tied ? { ok: true, words: words.length } : { ok: false, why: 'off_topic', words: words.length };
+}
+// Plain topic-tied headlines used when every AI headline fails the check
+function thumbHeadlineFallbacks(title = '', subject = '', debate = false) {
+  const subjW = seoKwWords(subject).length ? seoKwWords(subject) : seoKwWords(seoTargetKeyword(title, []));
+  const tails = debate ? ['कौन सही?', 'दावा या प्रमाण?', 'प्रमाण क्या?', 'जवाब प्रमाण से', 'स्रोत क्या कहते?', 'कब और कहाँ?']
+    : ['प्रमाण क्या?', 'दावा या प्रमाण?', 'कब और कहाँ?', 'किसने और कब?', 'स्रोत क्या कहते?', 'पुरातत्व क्या कहता?'];
+  return tails.map(tail => {
+    const n = Math.max(1, Math.min(3, THUMB_HEADLINE_MAX_WORDS - tail.split(' ').length));
+    const head = subjW.slice(0, n).join(' ');
+    return head ? `${head} | ${tail}` : tail;
+  });
+}
+if (typeof window !== 'undefined') Object.assign(window, { thumbHeadlineCheck, thumbHeadlineFallbacks });
 function seoKeywordChecks(title = '', desc = '', tagList = [], kind = 'long') {
   const kw = seoTargetKeyword(title, tagList);
   const kwW = seoKwWords(kw);

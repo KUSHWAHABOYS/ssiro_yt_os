@@ -806,6 +806,13 @@ const YT_MOOD_DIRECTIVES = {
 
 // Filler hooks that never earn a click (also blocked in the AI prompt)
 const THUMB_BANNED_HOOK_RE = /(असली सच|पूरा सच|पूरी पड़ताल|सबूत क्या|प्रमाण देखिए|स्रोत बोलते|सबसे बड़ा रहस्य|99% लोग|पूरा विश्लेषण|अंतिम निष्कर्ष)/i;
+// A headline that is too long, dramatic or off-topic is dropped (never cut in half); '' = not usable
+function thumbHookFit(raw, material = '') {
+  const h = String(raw || '').replace(/\*{2,}/g, '').replace(/\s+/g, ' ').trim();
+  if (!h || THUMB_BANNED_HOOK_RE.test(h)) return '';
+  const two = h.split('|').map(x => x.trim()).filter(Boolean).slice(0, 2).join(' | ');
+  return thumbHeadlineCheck(two, material).ok ? two : '';
+}
 function detectThumbIntent(title = '', desc = '', formatId = 'auto') {
   const blob = `${title} ${desc}`.toLowerCase();
   if (formatId === 'funny' || THUMB_FUNNY_RE.test(title) || THUMB_ABSURD_RE.test(title)) return YT_INTENT_RULES.funny;
@@ -1175,14 +1182,13 @@ function buildFallbackSixConcepts(topicTitle, factsText, cls, fmtObj, intentObj,
   const cleanT = (topicTitle || 'विषय').trim();
   const shortEnt = cleanT.split(/[:|\-–—?]/)[0].trim().split(/\s+/).slice(0, 3).join(' ') || 'प्राचीन प्रमाण';
   const subs = fmtObj.subStyles || [];
-  const sampleHooks = [
-    { hi: `${shortEnt} | सबूत क्या?`, hg: `${shortEnt} | PROOF?`, en: `${shortEnt} | PROOF?` },
-    { hi: `${shortEnt}? | पूरी पड़ताल`, hg: `${shortEnt}? | FULL CHECK`, en: `${shortEnt}? | INVESTIGATED` },
-    { hi: `${shortEnt} | प्रमाण देखिए`, hg: `${shortEnt} | SEE PROOF`, en: `${shortEnt} | SEE PROOF` },
-    { hi: `${shortEnt} | सच या दावा?`, hg: `${shortEnt} | SACH YA DAAVA?`, en: `${shortEnt} | FACT OR CLAIM?` },
-    { hi: `${shortEnt} | स्रोत बोलते हैं`, hg: `${shortEnt} | SOURCES SAY`, en: `${shortEnt} | SOURCES SAY` },
-    { hi: `${shortEnt} | नज़र से देखें`, hg: `${shortEnt} | CLOSE LOOK`, en: `${shortEnt} | CLOSE LOOK` }
-  ];
+  // plain, topic-tied headlines (same rule as the AI ones): the subject + a short neutral question
+  const fbSubj = (typeof thumbTopicCard === 'function' && thumbTopicCard(state.thumbLab)?.subject) || '';
+  const fbDebate = fmtObj.id === 'debate' || intentObj.id === 'debate';
+  const fbHi = thumbHeadlineFallbacks(cleanT, fbSubj, fbDebate);
+  const fbEnW = seoKwWords(cleanT).filter(w => /^[a-z0-9]+$/.test(w)).slice(0, 2).join(' ').toUpperCase();
+  const enTails = ['PROOF?', 'CLAIM OR PROOF?', 'WHEN AND WHERE?', 'WHO AND WHEN?', 'WHAT SOURCES SAY', 'WHAT DIGS SHOW'];
+  const sampleHooks = fbHi.map((hi, i) => ({ hi, hg: hi, en: fbEnW ? `${fbEnW} | ${enTails[i]}` : hi }));
   const lays = Array.isArray(layoutMenu) && layoutMenu.length ? layoutMenu : (typeof pickThumbConcepts === 'function' ? pickThumbConcepts(state.thumbLab, cleanT, 6) : []);
   return Array.from({ length: 6 }, (_, i) => {
     const lay = lays[i];
@@ -1198,9 +1204,9 @@ function buildFallbackSixConcepts(topicTitle, factsText, cls, fmtObj, intentObj,
       whatIsShownHindi: `${sub.name} शैली में मुख्य व्यक्ति व "${shortEnt}" का प्रमुख प्रमाण आमने-सामने दिखेगा।`,
       whyItWorks: `Combines ${sub.name} contrast with immediate ${intentObj.label} curiosity.`,
       whyItWorksHindi: `मोबाइल फ़ीड में तुरंत ध्यान खींचने वाला हाई-कंट्रास्ट फ़ॉर्मैट और 2-4 शब्द का पैराडॉक्स हुक।`,
-      hookHindi: enforceThumbPunchlineCap(hk.hi, 4),
-      hookHinglish: enforceThumbPunchlineCap(hk.hg, 4),
-      hookEnglish: enforceThumbPunchlineCap(hk.en, 4)
+      hookHindi: hk.hi,
+      hookHinglish: hk.hg,
+      hookEnglish: hk.en
     };
   });
 }
@@ -1640,19 +1646,19 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   "curiosityQuestion": "sharp viewer hook question",
   "bestVisualAnchor": "strongest foreground visual proof + person",
   "hooks": [
-    {"hindi":"3-6 words Line 1 | Line 2","hinglish":"2-4w","english":"2-4w","score":9.3},
-    {"hindi":"3-6 words question","hinglish":"...","english":"...","score":9.0},
-    {"hindi":"3-6 words twist","hinglish":"...","english":"...","score":8.8}
+    {"hindi":"2-5 words Line 1 | Line 2","hinglish":"2-5w","english":"2-5w","score":9.3},
+    {"hindi":"2-5 words question","hinglish":"...","english":"...","score":9.0},
+    {"hindi":"2-5 words","hinglish":"...","english":"...","score":8.8}
   ],
   "concepts": [
-    {"num":1,"layoutId":"one id from LAYOUT MENU","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","hookHindi":"3-6 words","hookHinglish":"3-6 words","hookEnglish":"3-6 words"}
+    {"num":1,"layoutId":"one id from LAYOUT MENU","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","hookHindi":"2-5 words","hookHinglish":"2-5 words","hookEnglish":"2-5 words"}
   ]
 }
 STRICT RULES:
 0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number. No concept shows readable writing other than the headline: an inscription or page appears only as an attached photo, never as new letters or script.
 1. USER SELECTION LOCK: every concept must clearly look like the chosen Style (Format + Sub-Style given below); pick layouts that fit that style. Strictly respect the user's chosen Format, Sub-Style, Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected! Items listed under "to be AI-made" have no real photo: plan them as AI-created visuals, never as attached photos.
 2. "concepts" MUST have EXACTLY 6 items and each MUST use a DIFFERENT layoutId from the LAYOUT MENU (the menu is ordered fresh-first for this channel; prefer the top ones that truly fit this topic). Never describe a generic "face on one side, text on the other" scene: place THIS video's real subject, evidence and people exactly as that layout says. YouTube penalises channels whose thumbnails all look alike, so the 6 must look clearly different from each other.
-3. HOOKS (this decides the click): write like a real Hindi YouTuber speaking, NOT like an AI. Each hook = 2 short lines "Line 1 | Line 2", 3-6 words TOTAL, every line a COMPLETE phrase (never cut a sentence in the middle, never end on का/की/के/में/क्या-alone). Line 1 = the bold claim or the surprising concrete thing; Line 2 = the twist / the question / the contrast. It must make sense to a viewer who knows nothing about the video: plain words, no inside joke, nickname or metaphor unless the title itself uses it. It MUST contain at least one CONCRETE anchor taken from the Title/Context (a name, place, object, inscription, number that really appears there). All 6 concept hooks MUST use 6 DIFFERENT angles and DIFFERENT opening words: (1) bold claim, (2) sharp question, (3) number or date contrast, (4) clash / "they say vs proof", (5) challenge to the viewer or opponent, (6) reversal / hidden-fact. BANNED filler (never use): सच, असली सच, पूरा सच, पूरी पड़ताल, सबूत क्या, प्रमाण देखिए, स्रोत बोलते, नज़र, रहस्य, खुलासा, 99% लोग, पूरा विश्लेषण, अंतिम निष्कर्ष. Good style examples (pattern only, use the real facts): "इस पत्थर पर लिखा है | जो छुपाया गया", "दावा 2000 साल का | पर लेख 300 साल का", "इतिहासकार चुप क्यों? | यह शिलालेख देखो".
+3. HOOKS = the words written on the thumbnail. ${THUMB_HEADLINE_RULE} Write like a real Hindi YouTuber speaking plainly, NOT like an AI or a news channel. Each hook is 1 line or 2 short lines "Line 1 | Line 2", every line a complete phrase (never end on का/की/के/में). Line 1 names the concrete subject (a name, place, object, inscription or number that really appears in the Title/Context); Line 2, if any, is the honest question or contrast the video answers. The 6 hooks use different angles and different opening words (claim, question, date contrast, claim vs proof, what the source says, a hidden fact), all true to the material. Good pattern (use the real facts): "अशोक का शिलालेख | क्या लिखा है?", "दशरथ जातक | रामायण से पुराना?", "सिंधु लिपि | पढ़ी गई?". Bad: long sentences, "इतिहासकार चुप क्यों?", "सबसे बड़ा खुलासा", anything not about this topic.
 4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.
 5. DEEP BRIEF FIRST: read the whole material, decide deepBrief.mostEngaging, then build EVERY concept and hook around that moment and its keyEvidence (not around generic channel visuals).
 7. THREE LAYERS: every concept, whatever the subject, is main + second + background and nothing more. In a debate or funny clash both people are large with clear faces and opposite expressions; never a silhouette, a blurred figure or a stock wise old man.
@@ -1682,6 +1688,8 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
   ]);
 
   const bannedCliche = THUMB_BANNED_HOOK_RE;
+  // every headline must be short, plain and about THIS topic (same check everywhere: thumbHeadlineCheck)
+  const hookMaterial = [topicTitle, sourceFacts, tl.docText, tl.topicCard?.subject, tl.topicCard?.subjectEn].filter(Boolean).join('\n');
   try {
     const parsed = extractJsonFromAI(aiRes.text);
     if (parsed.topicBrief && tl.inputMode === 'title' && String(tl.docText || '').trim().length < 40) {
@@ -1723,19 +1731,21 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
       whatIsShownHindi: c.whatIsShownHindi || '',
       whyItWorks: c.whyItWorks || '',
       whyItWorksHindi: c.whyItWorksHindi || c.whyItWorks || '',
-      hookHindi: (() => { const h = enforceThumbPunchlineCap(c.hookHindi, 6); return h && !bannedCliche.test(h) ? h : ''; })(),
-      hookHinglish: enforceThumbPunchlineCap(c.hookHinglish, 6) || 'REAL PROOF?',
-      hookEnglish: enforceThumbPunchlineCap(c.hookEnglish, 6) || 'REAL PROOF?'
+      hookHindi: thumbHookFit(c.hookHindi, hookMaterial),
+      hookHinglish: thumbHookFit(c.hookHinglish, '') || '',
+      hookEnglish: thumbHookFit(c.hookEnglish, '') || ''
       };
     });
     logThumbConcepts(tl.concepts.map(c => c.layoutId), 'offer', tl.concepts.map(c => [c.main, c.second].filter(Boolean).join('; ')));
     const rawHooks = Array.isArray(parsed.hooks) && parsed.hooks.length ? parsed.hooks : tl.concepts.slice(0, 3).map(c => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.0 }));
-    tl.hooksPreview = rawHooks.slice(0, 3).map(h => {
-      const hi = enforceThumbPunchlineCap(h.hindi, 6);
+    const hookFb = thumbHeadlineFallbacks(topicTitle, tl.topicCard?.subject || '', fmtObj.id === 'debate' || intentObj.id === 'debate');
+    tl.concepts.forEach((c, i) => { if (!c.hookHindi) c.hookHindi = hookFb[i % hookFb.length]; });
+    tl.hooksPreview = rawHooks.slice(0, 3).map((h, i) => {
+      const hi = thumbHookFit(h.hindi, hookMaterial);
       return {
-        hindi: (hi && !bannedCliche.test(hi)) ? hi : tl.concepts[0].hookHindi,
-        hinglish: enforceThumbPunchlineCap(h.hinglish, 6) || 'REAL PROOF?',
-        english: enforceThumbPunchlineCap(h.english, 6) || 'REAL PROOF?',
+        hindi: hi || tl.concepts[i]?.hookHindi || hookFb[i],
+        hinglish: thumbHookFit(h.hinglish, '') || '',
+        english: thumbHookFit(h.english, '') || '',
         score: h.score || 9.0
       };
     });
@@ -1883,7 +1893,7 @@ ${thumbTopicCard(tl) ? `${thumbTopicCardLine(thumbTopicCard(tl)).split('\nWikipe
 First check each thumbnail against this topic: wrong person, wrong era or style, or text about something else means it fails. A failing one scores below 50, and its reviewHindi starts with what is wrong and the one-line fix.
 ` : ''}RULE CHECK for every candidate (pictures marked REFERENCE are not candidates). Each failed rule takes 20 points off, and reviewHindi starts with the failed rule and its one-line fix:
 1. The only readable words are the headline. Made-up writing on stones, coins or walls, fake old scripts, or garbled letters fail.
-2. The headline is short, spelled right, and makes sense to a new viewer.${headlineWant ? ` Planned headline: "${headlineWant}".` : ''}
+2. The headline is short (at most 5 words), spelled right, about this topic, makes sense to a new viewer, and has no hype or made-up drama.${headlineWant ? ` Planned headline: "${headlineWant}".` : ''}
 ${refs.length ? `3. Any person or logo matching a REFERENCE is the same one, not changed or redrawn.
 ` : ''}${hasTarget ? `4. The target from the REFERENCE is a large, clear key point (about a quarter of the frame or more), not small, faded or in a corner.
 ` : ''}Return STRICT JSON ONLY:
