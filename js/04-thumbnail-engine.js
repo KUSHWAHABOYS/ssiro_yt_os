@@ -942,31 +942,38 @@ function renderFontBlueprintDataUrl(hookRaw, fontFam = 'Khand', lineMode = '2lin
     ctx.fillStyle = '#11192e'; ctx.fillRect(0, 0, 960, 52);
     ctx.fillStyle = '#10B981'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center';
     ctx.fillText(`FONT SPECIMEN: ${bk.enabled ? `${bk.hindiFont.toUpperCase()} (HINDI) + ${bk.englishFont.toUpperCase()} (ENGLISH)` : fontFam.toUpperCase()} · ${l2 ? '2-LINE' : '1-LINE'}`, 480, 34);
+    // v228: a long line gets a smaller size, never squeezed: canvas maxWidth squashed the letters and the image AI copied that
+    const fit = (txt, size, maxW, fontOf) => { let z = size; ctx.font = fontOf(z); while (z > 12 && ctx.measureText(txt).width > maxW) { z -= 2; ctx.font = fontOf(z); } return z; };
     const draw = (txt, size, y, color) => {
       const fam = fFor(txt);
-      ctx.font = `${(typeof fontMeta === 'function' ? fontMeta(fam).weight : 700) || 700} ${size}px "${fam}", "Noto Sans Devanagari", sans-serif`;
+      const w = (typeof fontMeta === 'function' ? fontMeta(fam).weight : 700) || 700;
+      const z = fit(txt, size, 880, (n) => `${w} ${n}px "${fam}", "Noto Sans Devanagari", sans-serif`);
       // no outline: clean letters + a soft faded glow only
       ctx.fillStyle = color;
-      ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = Math.round(size * 0.3); ctx.shadowOffsetY = Math.round(size * 0.04);
-      ctx.fillText(txt, 480, y, 880);
-      ctx.shadowColor = 'transparent'; ctx.fillText(txt, 480, y, 880);
+      ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = Math.round(z * 0.3); ctx.shadowOffsetY = Math.round(z * 0.04);
+      ctx.fillText(txt, 480, y);
+      ctx.shadowColor = 'transparent'; ctx.fillText(txt, 480, y);
+      return z;
     };
     const c1 = bk.enabled ? bk.line1Color : '#FFD700', c2 = bk.enabled ? bk.line2Color : '#FFFFFF';
     if (!l2) draw(l1, 96, 225, c1);
-    else { draw(l1, 80, 170, c1); draw(l2, 72, 265, c2); }
+    else { const z1 = draw(l1, 84, 170, c1); draw(l2, Math.round(z1 * 0.8), 265, c2); } // line 2 is 80% of line 1, as the prompt says
     ctx.fillStyle = '#11192e'; ctx.fillRect(0, 336, 960, 84);
     ctx.fillStyle = '#ffb95f';
-    ctx.font = `700 26px "${bk.enabled ? bk.hindiFont : fontFam}", "Noto Sans Devanagari", sans-serif`;
-    ctx.fillText('अ आ इ क ख ग घ च ज ट त द न प ब म य र ल व श स ह', 300, 386, 560);
-    ctx.font = `700 28px "${bk.enabled ? bk.englishFont : fontFam}", sans-serif`;
-    ctx.fillText('ABCDEFG 0123456789', 780, 386, 300);
+    const abc = 'अ आ इ क ख ग घ च ज ट त द न प ब म य र ल व श स ह';
+    fit(abc, 26, 560, (n) => `700 ${n}px "${bk.enabled ? bk.hindiFont : fontFam}", "Noto Sans Devanagari", sans-serif`);
+    ctx.fillText(abc, 300, 386);
+    fit('ABCDEFG 0123456789', 28, 300, (n) => `700 ${n}px "${bk.enabled ? bk.englishFont : fontFam}", sans-serif`);
+    ctx.fillText('ABCDEFG 0123456789', 780, 386);
     // v225: the typography written on the card itself, so it reaches the image AI even when the text prompt is cut or dropped
     const fm = typeof fontMeta === 'function' ? fontMeta(bk.enabled ? bk.hindiFont : fontFam) : null;
     ctx.fillStyle = '#0b1424'; ctx.fillRect(0, 420, 960, 100);
     ctx.fillStyle = '#e5e7eb'; ctx.font = 'bold 19px monospace';
-    ctx.fillText(`FONT ${String(fm?.id || (bk.enabled ? bk.hindiFont : fontFam)).toUpperCase()} ${fm?.weight || 700} · LINE 1 ${c1} · LINE 2 ${c2} · SOFT DARK GLOW, NO OUTLINE`, 480, 456, 920);
+    const info = `FONT ${String(fm?.id || (bk.enabled ? bk.hindiFont : fontFam)).toUpperCase()} ${fm?.weight || 700} · LINE 1 ${c1} · LINE 2 ${c2} · SOFT DARK GLOW, NO OUTLINE`;
+    fit(info, 19, 920, (n) => `bold ${n}px monospace`); ctx.fillText(info, 480, 456);
     ctx.fillStyle = '#10B981';
-    ctx.fillText('WRITE THE HEADLINE IN EXACTLY THIS LETTERING · NEVER SHOW THIS CARD', 480, 494, 920);
+    const note = 'COPY THESE LETTER SHAPES AND PROPORTIONS · NEVER STRETCH OR SQUEEZE · NEVER SHOW THIS CARD';
+    fit(note, 19, 920, (n) => `bold ${n}px monospace`); ctx.fillText(note, 480, 494);
     return c.toDataURL('image/png');
   } catch (e) { return null; }
 }
@@ -1777,7 +1784,7 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
       systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
 {
   "topicBrief": "3 crisp Hindi/Hinglish sentences explaining what this video covers, key facts/figures, and visual mood",
-  "deepBrief": {"subject":"1 Hindi sentence: what the video is really about","mostEngaging":"1-2 Hindi sentences: the single most gripping claim, clash, evidence or reveal in the material (the thumbnail must show THIS)","keyEvidence":"English: the one concrete object, document, place or person that proves it","conflict":"English: who vs who or claim vs proof, empty if none","viewerQuestion":"1 Hindi question that is in the viewer's mind","hookType":"one of: curiosity, question, conflict, claim_vs_proof, evidence, reveal, mystery, myth_busting, before_after, comparison, timeline, number, warning, story, authority, emotion","audience":"1 Hindi line: who will watch this and what they already know (a guess from the material)","mustNotMisrepresent":"English, max 30 words: facts, people, era or claims the thumbnail must not show wrongly"},
+  "deepBrief": {"subject":"1 Hindi sentence: what the video is really about","mostEngaging":"1-2 Hindi sentences: the single most gripping claim, clash, evidence or reveal in the material (the thumbnail must show THIS)","keyEvidence":"English: the one concrete object, document, place or person that proves it","conflict":"English: who vs who or claim vs proof, empty if none","viewerQuestion":"1 Hindi question that is in the viewer's mind","hookType":"one of: curiosity, question, conflict, claim_vs_proof, evidence, reveal, mystery, myth_busting, before_after, comparison, timeline, number, warning, story, authority, emotion","audience":"1 Hindi line: who will watch this and what they already know (a guess from the material)","mustNotMisrepresent":"English, max 30 words: facts, people, era or claims the thumbnail must not show wrongly","topicType":"one of: documentary, shocking, debate, mystery, explainer, news, tribute, funny (what this topic really is)","typeWhy":"1 Hindi line: why this type fits the material","hero":"English, max 15 words: the ONE element that goes in front, largest and sharpest"},
   "titleCheck": {"score":7,"problemHindi":"1 short Hindi line on what is weak in the title, empty if strong","betterTitles":["3 Hindi titles under 70 characters, same facts, stronger curiosity"]},
   "recommendedFormat": "documentary | debate | funny | podcast | explainer | news | mystery_rev",
   "recommendedIntent": "exposing | shock | tribute | debate | funny | documentary",
@@ -1789,7 +1796,7 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
     {"hindi":"2-5 words","hinglish":"...","english":"...","score":8.8}
   ],
   "concepts": [
-    {"num":1,"layoutId":"an id from the IDEAS menu if you borrowed it, else \"new\"","layoutName":"English, 2-4 words: name of this layout","layout":"English, max 30 words: the composition YOU designed for THIS topic: what sits where, size, camera angle","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","palette":"English, max 8 words: 2 main colours + 1 accent that fit the mood","composition":"English, max 14 words: where the eye goes first, second, and where the headline sits","hookHindi":"2-5 words","hookHinglish":"2-5 words","hookEnglish":"2-5 words"}
+    {"num":1,"layoutId":"an id from the IDEAS menu if you borrowed it, else \"new\"","layoutName":"English, 2-4 words: name of this layout","layout":"English, max 30 words: the composition YOU designed for THIS topic: what sits where, size, camera angle","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","palette":"English, max 8 words: 2 main colours + 1 accent that fit the mood","composition":"English, max 14 words: where the eye goes first, second, and where the headline sits","textZone":"left | right | top | bottom: the calm side for the headline, away from faces and the hero","hookHindi":"2-5 words","hookHinglish":"2-5 words","hookEnglish":"2-5 words"}
   ]
 }
 STRICT RULES:
@@ -1877,6 +1884,7 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
       whyItWorks: c.whyItWorks || '',
       whyItWorksHindi: c.whyItWorksHindi || c.whyItWorks || '',
       palette: String(c.palette || '').slice(0, 90), composition: String(c.composition || '').slice(0, 160),
+      textZone: ['left', 'right', 'top', 'bottom'].includes(String(c.textZone || '').toLowerCase().trim()) ? String(c.textZone).toLowerCase().trim() : '',
       hookHindi: thumbHookFit(c.hookHindi, hookMaterial),
       hookHinglish: thumbHookFit(c.hookHinglish, '') || '',
       hookEnglish: thumbHookFit(c.hookEnglish, '') || ''
@@ -1902,7 +1910,9 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
       viewerQuestion: String(db.viewerQuestion || '').slice(0, 200),
       hookType: String(db.hookType || '').toLowerCase().replace(/[^a-z_]/g, '').slice(0, 30),
       audience: String(db.audience || '').slice(0, 200),
-      mustNotMisrepresent: String(db.mustNotMisrepresent || '').slice(0, 240)
+      mustNotMisrepresent: String(db.mustNotMisrepresent || '').slice(0, 240),
+      topicType: String(db.topicType || '').toLowerCase().replace(/[^a-z]/g, '').slice(0, 20),
+      typeWhy: String(db.typeWhy || '').slice(0, 200), hero: String(db.hero || '').slice(0, 160)
     } : null;
     const tc = parsed.titleCheck && typeof parsed.titleCheck === 'object' ? parsed.titleCheck : null;
     tl.titleCheck = tc ? {
