@@ -1005,6 +1005,33 @@ function seoTargetKeyword(title = '', tags = []) {
 }
 // ---------- Thumbnail headline: ONE rule for every place that writes words on a thumbnail ----------
 // vidIQ's breakout study: median 5 words on the picture; YouTube: the thumbnail must match the video (no misleading packaging)
+// ---------- Hindi text out of PDF / Word files: clean it, and tell when it is still broken ----------
+// PDFs made from Word/LibreOffice keep many Hindi conjuncts and matras only as hidden "ActualText", which the
+// browser PDF reader does not read: those letters come out as control codes or boxes. Such text is caught here.
+const DEVA_CONS = '[\\u0915-\\u0939\\u0958-\\u095F\\u0978-\\u097F]';
+const DEVA_JUNK = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFD\uE000-\uF8FF]/g;
+function ssiroDevaClean(t) {
+  let s = String(t || '').normalize('NFC').replace(DEVA_JUNK, '').replace(/[\u200B\u00AD\uFEFF]/g, '');
+  // ि written before its letter (visual order): move it after the letter or conjunct
+  s = s.replace(new RegExp(`(^|[\\s"'“‘(\\[—–-])\\u093F\\s?(${DEVA_CONS}(?:\\u094D${DEVA_CONS})*\\u093C?)`, 'gm'), '$1$2\u093F');
+  // a space never comes before a matra, halant or anusvara
+  s = s.replace(/([\u0900-\u097F]) +(?=[\u093E-\u094D\u0901-\u0903\u0962\u0963])/g, '$1');
+  return s;
+}
+// 0 = clean Hindi, 1 = unreadable. Above 0.15 the text is not used as it is.
+function ssiroDevaGarble(t) {
+  const s = String(t || '');
+  const dev = (s.match(/[\u0900-\u097F]/g) || []).length;
+  if (dev < 30) return 0;
+  const bad = (s.match(DEVA_JUNK) || []).length;
+  const orphan = (s.match(/(^|\s)[\u093E-\u094D\u0962\u0963]/gm) || []).length;
+  const words = s.split(/\s+/).filter(w => /[\u0900-\u097F]/.test(w));
+  const tiny = words.filter(w => w.replace(/[^\u0900-\u0963\u0966-\u097F]/g, '').length <= 1).length / Math.max(1, words.length);
+  return Math.min(1, ((bad + orphan) / dev) * 8 + Math.max(0, tiny - 0.3) * 2);
+}
+// Old Hindi fonts (Kruti Dev, Chanakya, DevLys…) store Hindi as English letters
+function ssiroLegacyHindiFont(xmlOrText = '') { return /Kruti\s*Dev|Chanakya|DevLys|Walkman-Chanakya|Agra|Shusha/i.test(String(xmlOrText).slice(0, 400000)); }
+window.ssiroDevaClean = ssiroDevaClean; window.ssiroDevaGarble = ssiroDevaGarble; window.ssiroLegacyHindiFont = ssiroLegacyHindiFont;
 // Headline text: drawn in a real font by default (spec 8.3: image AI makes the picture, text is set by a real text engine)
 function thumbTextMode(tl) { const t = tl || (typeof state !== 'undefined' ? state.thumbLab : null) || {}; return t.textMode === 'ai' ? 'ai' : 'overlay'; }
 window.thumbTextMode = thumbTextMode;

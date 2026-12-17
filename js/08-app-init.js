@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v222';
+const APP_VERSION = 'v223';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -1755,7 +1755,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         for (let i = 1; i <= maxPages; i++) {
           const page = await pdf.getPage(i);
           const tc = await page.getTextContent();
-          extracted += tc.items.map(it => it.str).join(' ') + '\n';
+          // pdf.js already gives the spaces as their own items: joining with ' ' split every Hindi word apart
+          extracted += tc.items.map(it => (it.str || '') + (it.hasEOL ? '\n' : '')).join('') + '\n';
           if (docPhotos.length < 6) {
             try {
               const ops = await page.getOperatorList();
@@ -1791,6 +1792,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
             } catch (e) {}
           }
         }
+        // Hindi that the PDF keeps only as hidden text comes out broken: read the pages as pictures instead
+        if (ssiroDevaGarble(extracted) > 0.15) extracted = await ssiroPdfReadByVision(pdf, extracted, file.name);
       } else if (['pptx', 'ppsx', 'potx', 'docx', 'docm', 'dotx', 'odt', 'odp'].includes(ext)) {
         // Office files are zip folders of XML: read them in the browser, no extra library
         const zip = await ssiroUnzip(await file.arrayBuffer());
@@ -1801,6 +1804,10 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         else if (/^d/.test(ext)) parts = names.filter(n => /^word\/(document|footnotes|endnotes)\.xml$/i.test(n)).sort();
         else parts = names.filter(n => n === 'content.xml');
         for (const n of parts) extracted += ssiroXmlText(await zip[n].text()) + '\n';
+        const fontXml = names.filter(n => /fontTable\.xml$|styles\.xml$|theme1\.xml$|^ppt\/slides\/slide1\.xml$|^word\/document\.xml$/i.test(n)).slice(0, 4);
+        let oldFont = false;
+        for (const n of fontXml) { if (ssiroLegacyHindiFont(await zip[n].text())) { oldFont = true; break; } }
+        if (oldFont && !/[\u0900-\u097F]{20}/.test(extracted)) showToast('यह फ़ाइल पुराने Hindi font (Kruti Dev जैसा) में है, इसलिए text अंग्रेज़ी अक्षरों जैसा आएगा। इसे Unicode (Mangal/Nirmala) में बदलकर या PDF बनाकर डालें।', 'error');
         if (!extracted.trim() && /^d/.test(ext)) { // odd Word files: fall back to the Word reader
           await ssiroLoadLib('./vendor/mammoth.browser.min.js');
           if (window.mammoth) extracted = (await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })).value || '';
@@ -1835,9 +1842,18 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
           }
         });
       }
+      // judged before cleaning: cleaning removes the broken codes but not the wrong letters around them
+      state.thumbLab.docGarbled = ssiroDevaGarble(extracted) > 0.15;
+      extracted = ssiroDevaClean(extracted);
+      // broken Hindi would only mislead the AI: stop here and say how to get readable text
+      if (state.thumbLab.docGarbled) {
+        state.thumbLab.docText = ''; saveState(); renderAll();
+        const canVision = getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id));
+        throw new Error(canVision ? 'AI भी इस PDF की Hindi ठीक नहीं पढ़ पाया — यही फ़ाइल Word (.docx) में डालें' : 'इस PDF की Hindi टूटी निकल रही है — AI Manager में Gemini key डालें (वह पन्ने पढ़ लेगा) या यही फ़ाइल Word (.docx) में डालें');
+      }
       state.thumbLab.docText = extracted.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 24000); state.thumbLab.docAutoKey = '';
       // AI reads uploaded PDF/DOCX and auto-picks the best Video Title if available
-      if (state.thumbLab.docText.length > 40 && getActiveProviders().length) {
+      if (state.thumbLab.docText.length > 40 && !state.thumbLab.docGarbled && getActiveProviders().length) {
         try {
           const tRes = await runMasterAI({
             taskType: 'reasoning',
@@ -3975,6 +3991,43 @@ function ssiroLegacyOfficeText(u8) {
   let cur = '';
   for (let i = 0; i < u8.length; i++) { const c = u8[i]; if ((c >= 0x20 && c < 0x7f) || c === 0x0d) cur += String.fromCharCode(c); else { if (cur.length >= 8) keep(cur); cur = ''; } }
   return runs.filter(t => !/^(Microsoft|Times New Roman|Arial|Calibri|Normal|Default Paragraph|Title|Heading|Office Theme|PowerPoint|Word\.Document|Root Entry|SummaryInformation|DocumentSummary)/i.test(t)).join('\n').slice(0, 8000);
+}
+// A PDF whose Hindi text layer is broken: show its pages to a vision AI and have it copy the text exactly
+async function ssiroPdfReadByVision(pdf, brokenText, fileName = '') {
+  const canVision = getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id));
+  if (!canVision) return brokenText;
+  showToast('PDF की Hindi टूटी है — AI से पन्ने पढ़वा रहा हूँ…', 'info');
+  const pages = Math.min(pdf.numPages, 6);
+  const imgs = [];
+  for (let i = 1; i <= pages; i++) {
+    try {
+      const page = await pdf.getPage(i);
+      const vp0 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(2.2, 1400 / vp0.width) });
+      const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+      await page.render({ canvasContext: cx, viewport: vp }).promise;
+      imgs.push({ label: `Page ${i}`, dataUrl: cv.toDataURL('image/jpeg', 0.82) });
+    } catch (e) {}
+  }
+  let out = '';
+  for (let k = 0; k < imgs.length; k += 2) {
+    try {
+      const r = await runMasterAI({
+        taskType: 'vision', maxTokens: 4000, timeoutMs: 90000,
+        systemPrompt: 'You are an exact OCR reader. Copy ALL the text on these document pages word for word, in reading order. Hindi must be correct Unicode Devanagari with every matra and conjunct right. Do not translate, summarise, explain or add anything. Plain text only, one blank line between pages.',
+        userPrompt: `Pages ${k + 1}-${Math.min(k + 2, imgs.length)} of "${fileName}". Copy the text exactly.`,
+        images: imgs.slice(k, k + 2),
+        demoFallbackFn: () => ''
+      });
+      if (r?.text && !/^Demo/.test(r.providerUsed || '')) out += String(r.text).replace(/^```\w*\n?|```$/g, '').trim() + '\n\n';
+    } catch (e) {}
+  }
+  if (out.replace(/\s/g, '').length > 80 && ssiroDevaGarble(out) <= 0.15) {
+    showToast(`PDF के ${imgs.length} पन्ने AI से ठीक पढ़े गए`, 'success');
+    return out;
+  }
+  return brokenText;
 }
 function ssiroLoadLib(src) { // heavy libraries (PDF/Word readers) load only when first needed
   window.__libP = window.__libP || {};

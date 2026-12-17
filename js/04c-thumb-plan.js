@@ -285,6 +285,21 @@ function thumbPhotoName(tl, u) {
 }
 
 // ---------- Step 3: the final plan (one AI call over everything that was picked) ----------
+// Which of the AI-made items (no real photo found) a concept actually shows, matched by name or kind in its layers
+const THUMB_MAKE_STOP = new Set(['ancient', 'india', 'indian', 'inscription', 'statue', 'temple', 'stupa', 'pillar', 'edict', 'manuscript', 'book', 'site', 'coin', 'seal', 'king', 'emperor', 'dynasty', 'the', 'of', 'and', 'from', 'with', 'portrait', 'photo', 'image']);
+function thumbMakeForLayers(make = [], text = '') {
+  const t = String(text || '').toLowerCase();
+  // "the line with Pushyamitra's name" shows a word, not the person
+  const tPeople = t.replace(/\b(?:the|a)\s+(?:word|name|title)\s+["“']?[a-z\u0900-\u097f]+/g, ' ').replace(/[a-z\u0900-\u097f]+'s\s+(?:name|title)\b/g, ' ');
+  const wordsOf = (x) => new Set(x.split(/[^a-z\u0900-\u097f]+/).filter(w => w.length >= 4).map(w => w.slice(0, 5)));
+  const words = wordsOf(t), peopleWords = wordsOf(tPeople);
+  const kindWord = { inscription: /inscription|edict|record|stone|letters|brahmi|script/, person: /portrait|king|general|ruler|emperor|figure|person|man|woman|sage|face/, book: /book|manuscript|page|text|palm.?leaf|story/, site: /site|stupa|temple|ruins?|monument|fort|aerial|place|railing/, artifact: /coin|seal|artifact|object|pot|sculpture/, deity: /deity|god|goddess|idol|sculpture/ };
+  return make.filter(m => {
+    const names = `${m.name || ''} ${m.label || ''}`.toLowerCase().split(/[^a-z\u0900-\u097f]+/).filter(w => w.length >= 4 && !THUMB_MAKE_STOP.has(w));
+    if (names.some(w => (m.kind === 'person' ? peopleWords : words).has(w.slice(0, 5)))) return true;
+    return !names.length && kindWord[m.kind]?.test(t); // a nameless item ("ancient stone inscription") goes by its kind
+  }).slice(0, 3);
+}
 function thumbPickedParts(vr, title, facts, tl) {
   const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
   const intent = getEffectiveThumbIntent(title, facts, tl);
@@ -425,7 +440,10 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
     ? (topicNums.length ? ` Main and second are the people; the topic photo${topicNums.length > 1 ? 's' : ''} (IMAGE ${topicNums.join(', IMAGE ')}) sit${topicNums.length > 1 ? '' : 's'} between or behind them${topicNums.length > 1 ? ', extra ones as clear inset panels at least 12% of the frame' : ''}.` : '')
     : (nPhotos > 2 ? ` The main and second points use the first photos; each further photo sits as its own clear inset panel or framed card, at least 12% of the frame, with a thin clean edge.` : '');
   const photoRule = nPhotos ? `Use ALL ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} (IMAGE ${photoNums.join(', IMAGE ')}). Every one must be clearly visible and recognisable in the final thumbnail. None may be dropped, merged away, hidden, blurred into the background or replaced by something invented.${where} Count them before you finish: ${nPhotos} photo${nPhotos > 1 ? 's' : ''} in, ${nPhotos} visible.\n` : 'Use every attached scene image.\n';
-  const makeLines = make.map(m => `- ${m.name}: no photo exists here, so create it, hyper-realistic: ${m.look ? `${m.look}; ` : ''}${missingKindLook(m)}.`);
+  // only what this concept's three layers show is created; the other missing photos belong to other concepts
+  const layerText = `${main} ${second} ${back}`;
+  const makeHere = thumbMakeForLayers(make, layerText);
+  const makeLines = makeHere.map(m => `- ${m.name}: no photo exists here, so create it, hyper-realistic: ${m.look ? `${m.look}; ` : ''}${missingKindLook(m)}.`);
   if (aiOpp) makeLines.push(`- The opponent: create a fictional person (not any real individual), face large, clear and photorealistic: ${thumbOpponentLook(tl, title)}.`);
 
   const tCheck = tl.titleCheck && String(tl.titleCheck.title || '').trim() === String(title || '').trim() ? tl.titleCheck : null;
