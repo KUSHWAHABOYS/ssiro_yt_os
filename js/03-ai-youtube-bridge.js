@@ -1217,8 +1217,8 @@ async function applyFixToYouTubeLocked(v, { opts, beforeSnap, safeTitle, safeDes
   v.tags = Array.isArray(ytSnippet?.tags) ? [...ytSnippet.tags] : [...safeTags];
   v.optimizedTags = [...v.tags];
   v.hashtags = [...(v.optimizedHashtags || [])];
-  const seoAuditAfter = auditSeoMetadata(v.title, v.description, v.tags);
-  v.healthScore = Math.max(computeVidIqSeoScore(v).total, seoAuditAfter.overall);
+  const seoAuditAfter = auditSeoMetadata(v.title, v.description, v.tags, v.type === 'Short' ? 'short' : 'long');
+  v.healthScore = seoAuditAfter.overall; // one SEO score everywhere
 
   const seoPassed = seoUpdatedNow || seoAuditAfter.overall >= 68;
   const thumbPassed = thumbUpdatedNow || v.thumbAudit?.verdict === 'strong';
@@ -1416,6 +1416,7 @@ async function openFixReviewModal(videoId) {
         <textarea id="revCommentIn" rows="2" placeholder="Optional engaging question / pinned comment draft..." class="w-full p-2 rounded-lg bg-white border border-warmborder text-xs">${escapeHtml(v.proposedComment || '')}</textarea>
       </div>
 
+      <div id="revChecksRow" class="flex flex-wrap items-center gap-1"></div>
       <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-warmborder">
         <span id="revOverallScoreBadge" class="text-xs font-extrabold text-emerald-700"></span>
         <div class="flex gap-2">
@@ -1430,7 +1431,9 @@ async function openFixReviewModal(videoId) {
     const tVal = document.getElementById('revNewTitleIn')?.value || '';
     const dVal = document.getElementById('revNewDescIn')?.value || '';
     const tagsArr = (document.getElementById('revNewTagsIn')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
-    const aud = auditSeoMetadata(tVal, dVal, tagsArr);
+    const aud = auditSeoMetadata(tVal, dVal, tagsArr, v.type === 'Short' ? 'short' : 'long');
+    const rc = document.getElementById('revChecksRow');
+    if (rc && typeof seoChecksInline === 'function') rc.innerHTML = seoChecksInline(aud);
     const tb = document.getElementById('revTitleBadge');
     const sameT = tVal.trim() === String(v.title || '').trim();
     if (tb) { tb.textContent = sameT ? `⚪ Unchanged · ${aud.titleScore}/100${aud.titleIssues[0] ? ' · ' + aud.titleIssues[0] : ''}` : `${aud.titleVerdict} ${aud.titleScore}/100`; tb.classList.toggle('text-amber-700', sameT); }

@@ -1331,9 +1331,11 @@ async function inspectVideoThumbnailWithVision(video, onStepUpdate = () => {}) {
 Analyze ONLY what is actually visible in the attached thumbnail image, together with its Video Title "${video.title || ''}", Views: ${video.views || 0}, Retention: ${video.avgRetention || 0}%, CTR: ${video.ctrEstimated ? 'Unverified' : `${video.ctr}%`}.
 Judge the pixels you see; never invent text, faces or objects that are not in the image.
 Evaluate strictly: (1) Mobile readability (2-4 words crisp contrast?), (2) Face emotion & focal clarity, (3) Color separation vs YouTube feed, (4) Title-Thumbnail Curiosity Gap.
+${THUMB_CHECKLIST_PROMPT}
 Return STRICT JSON ONLY:
 {
   "score": 0-100,
+  "checks": { "face": true|false, "textWords": number (0 if no text), "contrast": true|false, "oneFocus": true|false, "addsToTitle": true|false },
   "verdict": "strong" | "weak",
   "badgeHindi": "short status badge",
   "summaryHindi": "1-2 crisp sentences explaining exact visual reality",
@@ -1344,7 +1346,7 @@ Return STRICT JSON ONLY:
 
   const res = await runMasterAI({
     taskType: 'vision',
-    systemPrompt: 'Return STRICT JSON ONLY. Be honest and strict: mediocre/cluttered thumbnails must score < 75 ("weak") so creator gets concrete redesign help; crisp high-CTR ones score >= 78 ("strong").',
+    systemPrompt: `Return STRICT JSON ONLY. Be honest and strict: mediocre/cluttered thumbnails must score < ${THUMB_GOOD_SCORE} ("weak") so creator gets concrete redesign help; crisp high-CTR ones score >= ${THUMB_GOOD_SCORE} ("strong").`,
     userPrompt: visionPrompt,
     images: [imgObj],
     temperature: 0.2,
@@ -1376,11 +1378,14 @@ Return STRICT JSON ONLY:
     return null;
   }
   {
-    const score = Math.max(1, Math.min(100, Math.round(rawScore)));
-    const verdict = score >= 78 ? 'strong' : 'weak';
+    const jd = thumbJudge(rawScore, parsed.checks);
+    const score = Math.max(1, jd.score);
+    const checks = jd.checks;
+    const verdict = jd.good ? 'strong' : 'weak';
     video.thumbAudit = {
       score,
       verdict,
+      checks,
       badgeHindi: parsed.badgeHindi || (verdict === 'strong' ? '✅ Thumbnail Strong (परफेक्ट)' : '⚠️ Weak Thumbnail for CTR'),
       summaryHindi: String(parsed.summaryHindi || '').replace(/\*{2,}/g, ''),
       strengths: Array.isArray(parsed.strengths) ? parsed.strengths.slice(0, 3) : [],

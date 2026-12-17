@@ -459,13 +459,15 @@ async function uapCheckThumb(it) {
     systemPrompt: 'Return STRICT JSON only. Judge only what is visible.',
     userPrompt: `This is the current thumbnail of a Hindi YouTube video titled "${it.draft?.title || it.title}".
 1) "designed": true if a person made it as a thumbnail (added headline text, graphics, cut-outs, arrows, frames, composed layout). false if it is just a plain frame grabbed from the video (no added text/graphics).
-2) If designed, judge it like YouTube's mobile feed: text readable at small size (max ~4 words), one clear focal point, contrast/colour separation, face or subject clarity, clutter, matches the title.
-Return {"designed":true|false,"text":"headline words exactly as written, empty if none","score":0-100,"verdict":"good"|"weak","issues":["max 3 short Hindi points, empty if good"]}. Score >= 70 = good.`
+2) If designed, judge it like YouTube's mobile feed: text readable at small size, one clear focal point, contrast/colour separation, face or subject clarity, clutter, matches the title.
+${typeof THUMB_CHECKLIST_PROMPT === 'string' ? THUMB_CHECKLIST_PROMPT : ''}
+Return {"designed":true|false,"text":"headline words exactly as written, empty if none","score":0-100,"checks":{...},"verdict":"good"|"weak","issues":["max 3 short Hindi points, empty if good"]}. Score >= ${typeof THUMB_GOOD_SCORE === 'number' ? THUMB_GOOD_SCORE : 75} = good.`
   });
   if (!aiOk(res)) return { unchecked: true };
   const q = uapParseJson(res.text);
   if (!q || typeof q.designed !== 'boolean') return { unchecked: true };
-  return { designed: q.designed, text: String(q.text || '').trim().slice(0, 120), score: Math.max(0, Math.min(100, Number(q.score) || 0)), verdict: q.verdict === 'weak' || Number(q.score) < 70 ? 'weak' : 'good', issues: (q.issues || []).map(x => String(x).slice(0, 90)).slice(0, 3), at: Date.now(), by: res.providerUsed || '' };
+  const jd = typeof thumbJudge === 'function' ? thumbJudge(q.score, q.checks) : { score: Math.max(0, Math.min(100, Number(q.score) || 0)), checks: null, good: Number(q.score) >= 75 };
+  return { designed: q.designed, text: String(q.text || '').trim().slice(0, 120), score: jd.score, checks: jd.checks, verdict: q.verdict === 'weak' || !jd.good ? 'weak' : 'good', issues: (q.issues || []).map(x => String(x).slice(0, 90)).slice(0, 3), at: Date.now(), by: res.providerUsed || '' };
 }
 async function uapMakeThumb(chId, it, { manual = false } = {}) {
   if (it.kind === 'short') { it.st.thumb = 'na'; return; }
@@ -882,7 +884,7 @@ const uapChapCount = (d) => (String(d || '').match(/(^|\n)\s*\d{1,2}:\d{2}(:\d{2
 
 // What is really weak or missing? Each part is judged alone; good parts and well-performing videos are left alone.
 function uapFixGaps(chId, it, v = {}) {
-  const aud = typeof auditSeoMetadata === 'function' ? auditSeoMetadata(it.title, it.description, it.tags) : { titleScore: 0, descPassed: false, descScore: 0, descMissing: [], tagsScore: 0, tagCount: 0 };
+  const aud = typeof auditSeoMetadata === 'function' ? auditSeoMetadata(it.title, it.description, it.tags, it.kind) : { titleScore: 0, descPassed: false, descScore: 0, descMissing: [], tagsScore: 0, tagCount: 0 };
   const code = v.health?.code || '';
   const weakPerf = code === 'dead' || code === 'slowing';
   const plan = { title: false, tags: false, desc: 'keep', parts: [], local: [] };
@@ -895,7 +897,9 @@ function uapFixGaps(chId, it, v = {}) {
   if (d.length < 150 || aud.descScore < 35 || has(/डिस्क्रिप्शन/)) plan.desc = 'full';
   else {
     const miss = aud.descMissing || [];
-    if (miss.includes('Hook')) plan.parts.push('hook');
+    // vidIQ/TubeBuddy keyword placement: on a weak video the main keyword must be in the first 200 characters
+    const kwMissDesc = (aud.checks || []).some(c => c.id === 'kw_desc' && !c.ok) && (aud.checks || []).some(c => c.id === 'kw_title' && c.ok);
+    if (miss.includes('Hook') || (weakPerf && kwMissDesc)) plan.parts.push('hook');
     if (miss.includes('Detail')) plan.parts.push('detail');
     if (it.kind !== 'short' && (it.durationSec || 0) >= 180 && uapChapCount(d) < 3) plan.parts.push('chapters');
     if (miss.includes('#Tags') || uapHashLine(d).length < 3) plan.local.push('hashtags');
@@ -907,6 +911,8 @@ function uapFixGaps(chId, it, v = {}) {
     }
     if (plan.parts.length || plan.local.length) plan.desc = 'patch';
   }
+  // a weak video whose tags miss its own title keyword: rewrite the tags (triple keyword)
+  if (weakPerf && (aud.checks || []).some(c => c.id === 'kw_triple' && !c.ok) && (aud.checks || []).some(c => c.id === 'kw_title' && c.ok) && (aud.checks || []).some(c => c.id === 'kw_desc' && c.ok)) plan.tags = true;
   if (it.refix && weakPerf) plan.audit = true; // fixed before and still weak: audit why
   const label = { hook: 'Hook', detail: 'Detail', chapters: 'Timestamps', hashtags: 'Hashtags', disclaimer: 'Disclaimer', related: 'Related videos', links: 'Links' };
   const gaps = [...(plan.title ? ['Title'] : []), ...(plan.desc === 'full' ? ['Description'] : [...plan.parts, ...plan.local].map(x => label[x])), ...(plan.tags ? ['Tags'] : [])];
@@ -915,8 +921,9 @@ function uapFixGaps(chId, it, v = {}) {
 // Small AI call: only the missing description parts (hook / detail / chapters). Saves tokens.
 async function uapPatchParts(chId, it, parts, { diagnose = false } = {}) {
   const ch = uapChannel(chId);
+  const kw = typeof seoTargetKeyword === 'function' ? seoTargetKeyword(it.title, it.tags || []) : '';
   const want = {
-    hook: '"hook":"2 lines (~150 chars) in simple spoken Hindi with the main search keyword, true to the transcript"',
+    hook: `"hook":"2 lines (~150 chars) in simple spoken Hindi with the main search keyword${kw ? ` (${kw.replace(/"/g, '')})` : ''} inside the first 200 characters, true to the transcript"`,
     detail: '"detail":"3-5 short Hindi lines: topic, claim, counter-claim or evidence, what the viewer learns"',
     chapters: '"chapters":"4-8 lines mm:ss Title from real [timestamps] in the transcript; first 00:00, each at least 10 s apart; empty if no timestamps"'
   };

@@ -1938,11 +1938,58 @@ if (!window.__ssiroCopyCidBound) {
   });
 }
 
+// Thumbnail checklist (vidIQ breakout study + TubeBuddy analyzer factors)
+function thumbChecksHtml(c) {
+  if (!c) return '';
+  const row = (ok, label) => `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-crimson border-red-200'}">${ok ? '✓' : '✗'} ${label}</span>`;
+  return `<div class="flex flex-wrap gap-1">${row(c.face, 'Face')}${row(c.textWords <= 5, `Text ${c.textWords || 0} words`)}${row(c.contrast, 'Contrast')}${row(c.oneFocus, 'One focus')}${row(c.addsToTitle, 'Adds to title')}</div>
+  ${helpToggle('thumb_checks', `<ul class="fa-bullets"><li><b>Face</b>: vidIQ के 500 ब्रेकआउट थंबनेल में 69% में चेहरा, टॉप 50 में 80%</li><li><b>Text</b>: ज़्यादा से ज़्यादा 5 शब्द (आम तौर पर 5)</li><li><b>Contrast</b>: चेहरा या तेज़ कंट्रास्ट — 89% में दोनों में से एक</li><li><b>One focus</b>: एक साफ़ चीज़ पर नज़र, भीड़ नहीं</li><li><b>Adds to title</b>: थंबनेल वही न दोहराए जो टाइटल में है</li><li>ये मेल दिखाते हैं, गारंटी नहीं — असली फ़ैसला YouTube A/B टेस्ट करता है</li></ul>`, 'What is checked?')}`;
+}
+// Compact ✓/✗ chips of the same SEO checklist, for editors that update as you type
+function seoChecksInline(aud) {
+  const checks = aud?.checks || [];
+  if (!checks.length) return '';
+  return `${aud.keyword ? `<span class="text-[10px] text-muted max-w-full truncate">Keyword: <b class="text-ink">${escapeHtml(aud.keyword)}</b></span>` : ''}${checks.map(c => `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${c.ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-crimson border-red-200'}" title="${escapeHtml(c.hi)}">${c.ok ? '✓' : '✗'} ${escapeHtml(c.label)}</span>`).join('')}`;
+}
+// One SEO checklist and one row of video numbers, used by every view (vidIQ / TubeBuddy method)
+function renderSeoChecklist(seo, video = null) {
+  if (!seo) return '';
+  const checks = seo.checks || [];
+  const n = checks.filter(c => c.ok).length;
+  return `
+    <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-bold text-ink">SEO Score</span>
+        <span class="text-xs font-extrabold ${seo.total >= 75 ? 'text-emerald-700' : seo.total >= 56 ? 'text-amber-700' : 'text-crimson'}">${seo.total}/100 · ${n}/${checks.length}</span>
+      </div>
+      ${seo.keyword ? `<div class="text-[11px] text-muted truncate">Keyword: <b class="text-ink">${escapeHtml(seo.keyword)}</b></div>` : ''}
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-1">
+        ${checks.map(c => `<div class="flex items-center gap-1.5 text-[11px] min-w-0"><span class="${c.ok ? 'text-emerald-700' : 'text-crimson'} font-bold shrink-0">${c.ok ? '✓' : '✗'}</span><span class="truncate ${c.ok ? 'text-ink' : 'text-ink font-semibold'}">${escapeHtml(c.label)}</span></div>`).join('')}
+      </div>
+      ${video && (video.issues || []).length ? `<div class="flex flex-wrap gap-1.5 pt-1">${(video.issues || []).map(iss => `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-warmborder text-ink">${escapeHtml(iss)}</span>`).join('')}</div>` : ''}
+      ${helpToggle('seo_checks', `<ul class="fa-bullets">${checks.map(c => `<li><b>${escapeHtml(c.label)}</b>: ${escapeHtml(c.hi)}</li>`).join('')}<li>कीवर्ड ऐप टैग और टाइटल से खुद चुनता है</li><li>Score = टाइटल + डिस्क्रिप्शन + कीवर्ड जगह + टैग (टैग का असर सबसे कम)</li></ul>`, 'What is checked?')}
+    </div>`;
+}
+function renderVideoPerfChips(video) {
+  const p = typeof videoPerfStats === 'function' ? videoPerfStats(video) : null;
+  if (!p) return '';
+  const tone = (t) => t === 'emerald' ? 'text-emerald-700' : t === 'blue' ? 'text-blue-700' : t === 'amber' ? 'text-amber-700' : 'text-ink';
+  const tile = (val, lbl, cls = 'text-ink') => `<div class="p-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-center min-w-0"><div class="text-xs font-extrabold ${cls} truncate">${val}</div><div class="text-[10px] text-muted truncate">${lbl}</div></div>`;
+  return `
+    <div class="space-y-1">
+      <div class="grid grid-cols-3 gap-1.5">
+        ${tile(p.outlier != null ? `${p.outlier}x` : '—', p.band ? `Outlier · ${p.band.label}` : 'Outlier', p.band ? tone(p.band.tone) : 'text-ink')}
+        ${tile(p.vph != null ? fmtCount(p.vph) : '—', 'Views / hour')}
+        ${tile(p.eng != null ? `${p.eng}%` : '—', 'Engagement')}
+      </div>
+      ${helpToggle('perf_chips', `<ul class="fa-bullets"><li><b>Outlier</b>: इस वीडियो के व्यू ÷ चैनल के उसी तरह (Long/Short/Live) और उतने ही पुराने वीडियो के आम व्यू</li><li>2x+ अच्छा, 5x+ बहुत अच्छा, 10x+ ब्रेकआउट — ऐसे टॉपिक दोबारा बनाएँ</li><li><b>Views / hour</b>: नया वीडियो अपलोड से, पुराना पिछले 28 दिन से</li><li><b>Engagement</b>: (लाइक + कमेंट) ÷ व्यू</li></ul>`, 'What do these mean?')}
+    </div>`;
+}
+
 function openVideoStatusModal(video) {
   if (!video) return;
   const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
   const win = evaluateVideoActionWindow(video, avgV);
-  const seo = computeVidIqSeoScore(video);
   const safeThumb = sanitizeImageUrl(video.thumbUrl);
   const pubStr = video.publishedAt ? new Date(video.publishedAt).toLocaleDateString('hi-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
   const ytLink = !String(video.id).startsWith('vid_') && !String(video.id).startsWith('studio_') && !String(video.id).startsWith('custom')
@@ -1961,7 +2008,7 @@ function openVideoStatusModal(video) {
           </div>
         </div>`;
     }
-    const isStrong = audit.verdict === 'strong' || audit.score >= 78;
+    const isStrong = audit.verdict === 'strong';
     return `
       <div class="space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1972,6 +2019,7 @@ function openVideoStatusModal(video) {
           </div>
         </div>
         <p class="text-[11px] text-ink leading-snug">${escapeHtml(audit.summaryHindi || '')}</p>
+        ${thumbChecksHtml(audit.checks)}
         ${(audit.weaknesses && audit.weaknesses.length) ? `
           <div class="space-y-0.5 pt-0.5">
             ${audit.weaknesses.map(w => `<div class="text-[10px] text-crimson font-semibold">• ${escapeHtml(w)}</div>`).join('')}
@@ -1999,7 +2047,7 @@ function openVideoStatusModal(video) {
             : `<div class="p-6 text-center text-white font-bold text-sm">${escapeHtml(video.title || '')}</div>`}
           <div id="modalThumbXrayOverlay" class="${video.thumbAudit ? 'hidden' : ''}">${renderXrayScanOverlayHtml('🔬 X-RAY SCANNING TEXT, FACE & CTR...')}</div>
           <span class="absolute top-2.5 left-2.5 z-10 text-[11px] font-bold px-2.5 py-1 rounded-lg ${video.type === 'Short' ? 'bg-crimson text-white' : video.type === 'Live' ? 'bg-amberpro text-white' : 'bg-black/80 text-white'}">${escapeHtml(video.type || 'Video')}</span>
-          <span id="modalThumbScanHintPill" class="absolute bottom-2.5 left-2.5 z-10 text-[10px] font-bold px-2.5 py-1 rounded-lg bg-black/80 text-cyan-300 border border-cyan-400/40 backdrop-blur-xs">${video.thumbAudit ? `${video.thumbAudit.score >= 78 ? '✅' : '⚠️'} ${video.thumbAudit.score}/100 • Tap for X-Ray Scan` : '🔬 Tap to X-Ray Scan'}</span>
+          <span id="modalThumbScanHintPill" class="absolute bottom-2.5 left-2.5 z-10 text-[10px] font-bold px-2.5 py-1 rounded-lg bg-black/80 text-cyan-300 border border-cyan-400/40 backdrop-blur-xs">${video.thumbAudit ? `${video.thumbAudit.verdict === 'strong' ? '✅' : '⚠️'} ${video.thumbAudit.score}/100 • Tap for X-Ray Scan` : '🔬 Tap to X-Ray Scan'}</span>
           <span class="absolute bottom-2.5 right-2.5 z-10 text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-black/85 text-white">${escapeHtml(video.duration || '0:00')}</span>
         </div>
 
@@ -2030,29 +2078,13 @@ function openVideoStatusModal(video) {
 
       <div class="lg:col-span-7 space-y-3">
         <!-- AI VISION THUMBNAIL INSPECTOR CARD -->
-        <div id="modalThumbAuditBox" class="p-3 rounded-xl border ${video.thumbAudit ? (video.thumbAudit.score >= 78 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200') : 'bg-[#F7F6F2] border-warmborder'}">
+        <div id="modalThumbAuditBox" class="p-3 rounded-xl border ${video.thumbAudit ? (video.thumbAudit.verdict === 'strong' ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200') : 'bg-[#F7F6F2] border-warmborder'}">
           ${renderModalThumbAuditInner(video.thumbAudit)}
         </div>
 
         <div class="p-3 rounded-xl border ${win.tone === 'emerald' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : win.tone === 'amber' ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-red-50 border-red-200 text-crimson'} text-xs space-y-1">
           <div class="font-bold">${escapeHtml(win.badge)}</div>
           <div>${escapeHtml(win.reason)}</div>
-        </div>
-
-        <div class="p-3 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-bold text-ink">VidIQ SEO Checklist Score</span>
-            <span class="text-xs font-extrabold ${seo.total >= 75 ? 'text-emerald-700' : 'text-crimson'}">${seo.total}/100</span>
-          </div>
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-            <div class="p-2 rounded-lg bg-white border border-warmborder">Title: <strong>${seo.titlePts}/25</strong></div>
-            <div class="p-2 rounded-lg bg-white border border-warmborder">Desc/Chap: <strong>${seo.descPts}/25</strong></div>
-            <div class="p-2 rounded-lg bg-white border border-warmborder">Tags (${(video.tags || []).length}): <strong>${seo.tagsPts}/25</strong></div>
-            <div class="p-2 rounded-lg bg-white border border-warmborder">Hashtags: <strong>${seo.hashPts}/25</strong></div>
-          </div>
-          <div class="flex flex-wrap gap-1.5 pt-1">
-            ${(video.issues || []).map(iss => `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-warmborder text-ink">${escapeHtml(iss)}</span>`).join('')}
-          </div>
         </div>
 
         <div class="flex flex-wrap gap-2 pt-1">
@@ -2088,19 +2120,19 @@ function openVideoStatusModal(video) {
     if (xrayEl) xrayEl.classList.add('hidden');
     if (!audit) {
       const prev = video.thumbAudit;
-      if (hintEl) hintEl.textContent = prev ? `${prev.score >= 78 ? '✅' : '⚠️'} ${prev.score}/100 • Tap for X-Ray Scan` : '🔬 Tap to X-Ray Scan';
+      if (hintEl) hintEl.textContent = prev ? `${prev.verdict === 'strong' ? '✅' : '⚠️'} ${prev.score}/100 • Tap for X-Ray Scan` : '🔬 Tap to X-Ray Scan';
       const fb = document.getElementById('modalThumbAuditBox');
       if (fb) {
-        if (prev) { fb.className = `p-3 rounded-xl border ${prev.score >= 78 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200'}`; fb.innerHTML = renderModalThumbAuditInner(prev); bindModalAuditButtons(); }
+        if (prev) { fb.className = `p-3 rounded-xl border ${prev.verdict === 'strong' ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200'}`; fb.innerHTML = renderModalThumbAuditInner(prev); bindModalAuditButtons(); }
         else fb.innerHTML = `<div class="flex items-center justify-between gap-2"><span class="text-xs font-bold text-crimson">⚠️ Scan failed — no score</span><button type="button" id="modalRescanThumbBtn" class="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-warmborder text-ink">↻ Retry</button></div>`;
         if (!prev) document.getElementById('modalRescanThumbBtn')?.addEventListener('click', () => runModalVisionScan());
       }
       return;
     }
-    if (hintEl && audit) hintEl.textContent = `${audit.score >= 78 ? '✅' : '⚠️'} ${audit.score}/100 • Tap for X-Ray Scan`;
+    if (hintEl && audit) hintEl.textContent = `${audit.verdict === 'strong' ? '✅' : '⚠️'} ${audit.score}/100 • Tap for X-Ray Scan`;
     const curBox = document.getElementById('modalThumbAuditBox');
     if (curBox && audit) {
-      curBox.className = `p-3 rounded-xl border ${audit.score >= 78 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200'}`;
+      curBox.className = `p-3 rounded-xl border ${audit.verdict === 'strong' ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200'}`;
       curBox.innerHTML = renderModalThumbAuditInner(audit);
       bindModalAuditButtons();
     }

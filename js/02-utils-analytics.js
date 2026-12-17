@@ -601,7 +601,7 @@ const HEALTH_META = {
 function videoSeoScore(v) {
   const k = `${(v.title || '').length}|${(v.description || '').length}|${(v.tags || []).length}|${(v.title || '').slice(0, 12)}`;
   if (v._seoK !== k) {
-    try { v._seo = auditSeoMetadata(v.title, v.description, v.tags || []).overall; } catch (e) { v._seo = Number(v.healthScore || 50); }
+    try { v._seo = auditSeoMetadata(v.title, v.description, v.tags || [], v.type === 'Short' ? 'short' : 'long').overall; } catch (e) { v._seo = Number(v.healthScore || 50); }
     v._seoK = k;
   }
   return v._seo;
@@ -683,6 +683,32 @@ function applyVideoStatsAndHealth(videos = state.videos) {
   });
   return list;
 }
+// ---------------------------------------------------------------------------
+// vidIQ-style video numbers, from the app's own data (one place for every tab):
+// Outlier = this video's views ÷ the typical views of the channel's same-kind videos of a similar age
+// (vidIQ bands: under 2x normal, 2-5x good, 5-10x great, 10x+ breakout). VPH = views per hour
+// (new videos: since upload; older: last 28 days). Engagement = (likes + comments) ÷ views.
+// ---------------------------------------------------------------------------
+function videoPerfStats(v, list = state.videos) {
+  if (!v) return null;
+  const age = (x) => x.publishedAt ? Math.max(0.05, (Date.now() - new Date(x.publishedAt).getTime()) / 86400000) : null;
+  const myAge = age(v);
+  const g = healthGroup(v);
+  const same = (list || []).filter(x => x && x.id !== v.id && healthGroup(x) === g && age(x) != null && Number(x.views) >= 0);
+  let peers = myAge != null ? same.filter(x => { const a = age(x); return a >= myAge * 0.5 && a <= myAge * 2; }) : [];
+  if (peers.length < 5) peers = myAge != null && myAge < 14 ? [] : same; // a new video is never compared with old ones' lifetime views
+  const med = peers.length >= 3 ? medianOf(peers.map(x => Number(x.views || 0))) : null;
+  const views = Number(v.views || 0);
+  const outlier = med && med > 0 ? Math.round((views / med) * 10) / 10 : null;
+  const band = outlier == null ? null : outlier >= 10 ? { label: 'Breakout', tone: 'emerald' } : outlier >= 5 ? { label: 'Great', tone: 'emerald' } : outlier >= 2 ? { label: 'Good', tone: 'blue' } : outlier >= 0.5 ? { label: 'Normal', tone: 'muted' } : { label: 'Below', tone: 'amber' };
+  let vph = null, vphBasis = '';
+  if (myAge != null && myAge <= 7) { vph = views / Math.max(1, myAge * 24); vphBasis = 'since upload'; }
+  else if (v.a28?.v28 != null) { vph = v.a28.v28 / (28 * 24); vphBasis = '28d'; }
+  const likes = Number(v.likes || 0), comments = Number(v.commentCount || 0);
+  const eng = views >= 50 ? Math.round(((likes + comments) / views) * 1000) / 10 : null;
+  return { outlier, band, peers: peers.length, vph: vph == null ? null : (vph >= 10 ? Math.round(vph) : Math.round(vph * 10) / 10), vphBasis, eng };
+}
+window.videoPerfStats = videoPerfStats;
 let __healthRefreshRunning = false;
 async function refreshVideoHealthAnalytics({ force = false } = {}) {
   if (__healthRefreshRunning) return false;
@@ -931,7 +957,81 @@ function retentionLeaks(v) {
   };
 }
 
-function auditSeoMetadata(title = '', desc = '', tags = []) {
+// ---------------------------------------------------------------------------
+// ONE thumbnail judgement for every scan (Video Status scan, Upload Autopilot check).
+// Checklist = what vidIQ's study of 500 breakout thumbnails found most of them share, plus TubeBuddy's analyzer
+// factors: face, short text, contrast, one focal point, adds to the title. Pass mark is the same everywhere.
+// ---------------------------------------------------------------------------
+const THUMB_GOOD_SCORE = 75;
+const THUMB_CHECKLIST_PROMPT = `Fill a fixed checklist (what breakout thumbnails share in vidIQ's public study and TubeBuddy's analyzer): a clear human face with a real expression that fits the topic; overlay text of at most 5 words; high contrast so the subject stands out on a phone; ONE clear focal point (not clutter); the image adds something the title does not already say.
+Only say whether a face is visible and how clear it is; never name or identify any person.
+JSON field: "checks": { "face": true|false, "textWords": number (0 if no text), "contrast": true|false, "oneFocus": true|false, "addsToTitle": true|false }`;
+function thumbJudge(rawScore, rawChecks) {
+  let score = Math.max(0, Math.min(100, Math.round(Number(rawScore) || 0)));
+  const ck = rawChecks && typeof rawChecks === 'object' ? rawChecks : null;
+  const checks = ck ? { face: ck.face === true, textWords: Math.max(0, Math.round(Number(ck.textWords) || 0)), contrast: ck.contrast === true, oneFocus: ck.oneFocus === true, addsToTitle: ck.addsToTitle === true } : null;
+  if (checks) { // hard limits: nearly all breakouts have a face or high contrast (89%); text stays short; one focus
+    if (!checks.face && !checks.contrast) score = Math.min(score, 70);
+    if (checks.textWords > 7) score = Math.min(score, 72);
+    if (!checks.oneFocus) score = Math.min(score, 72);
+  }
+  return { score, checks, good: score >= THUMB_GOOD_SCORE };
+}
+window.thumbJudge = thumbJudge;
+
+// ---------------------------------------------------------------------------
+// Target keyword checks, the way vidIQ (SEO scorecard) and TubeBuddy (SEO Studio) score a video:
+// one main search phrase that sits in the first 60 characters of the title, in the first 200 characters
+// of the description and in the tags ("triple keyword"). The app picks that phrase itself from the tags.
+// ---------------------------------------------------------------------------
+const SEO_KW_STOP = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'in', 'of', 'to', 'a', 'an', 'is', 'on', 'vs', 'ka', 'ki', 'ke', 'hai', 'aur', 'mein', 'का', 'की', 'के', 'है', 'और', 'में', 'से', 'को', 'पर', 'ने', 'या', 'भी', 'तो', 'एक', 'इस', 'उस', 'क्या', 'कौन', 'क्यों', 'कैसे']);
+function seoKwWords(s) {
+  return String(s || '').toLowerCase().replace(/#[^\s#]+/g, ' ').split(/[^a-z0-9\u0900-\u097f]+/).filter(w => w.length >= 2 && !SEO_KW_STOP.has(w));
+}
+// Main search phrase: the 2-4 word tag that matches the title best (first tags win a tie); else the title's first words
+function seoTargetKeyword(title = '', tags = []) {
+  const tw = new Set(seoKwWords(title));
+  let best = '', bestSc = 0;
+  (tags || []).slice(0, 12).forEach((tag, i) => {
+    const w = seoKwWords(tag);
+    if (!w.length || w.length > 5) return;
+    const hit = w.filter(x => tw.has(x)).length;
+    if (!hit) return;
+    const sc = (hit / w.length) * 10 + Math.min(hit, 3) * 2 + (w.length >= 2 ? 2 : 0) - i * 0.15;
+    if (sc > bestSc) { bestSc = sc; best = String(tag).trim(); }
+  });
+  if (best) return best;
+  return seoKwWords(title).slice(0, 3).join(' ');
+}
+function seoKeywordChecks(title = '', desc = '', tagList = [], kind = 'long') {
+  const kw = seoTargetKeyword(title, tagList);
+  const kwW = seoKwWords(kw);
+  const has = (txt) => { const set = new Set(seoKwWords(txt)); return kwW.length ? kwW.filter(w => set.has(w)).length / kwW.length : 0; };
+  const t = String(title || '');
+  const d = String(desc || '');
+  const tagsLow = tagList.map(x => String(x).toLowerCase().trim());
+  const kwInTitle = has(t);
+  const inFront = has(t.slice(0, 60)) >= 0.8;
+  const inDesc200 = has(d.slice(0, 200)) >= 0.8;
+  const inTags = tagsLow.some(x => x === kw.toLowerCase()) || tagsLow.some(x => has(x) >= 0.8);
+  const hashN = seoHashtagsOf(d).length;
+  const tagChars = tagList.join(', ').length;
+  const short = kind === 'short' || kind === 'Short';
+  const checks = [
+    { id: 'kw_title', ok: kwInTitle >= 0.8, label: 'Keyword in title', hi: 'मुख्य कीवर्ड के 80%+ शब्द टाइटल में' },
+    { id: 'kw_front', ok: inFront, label: 'Keyword in first 60 chars', hi: 'कीवर्ड टाइटल के पहले 60 अक्षरों में (सर्च में कटे नहीं)' },
+    { id: 'kw_desc', ok: inDesc200, label: 'Keyword in first 200 chars', hi: 'कीवर्ड डिस्क्रिप्शन के पहले 200 अक्षरों में' },
+    { id: 'kw_triple', ok: kwInTitle >= 0.8 && inDesc200 && inTags, label: 'Triple keyword', hi: 'एक ही कीवर्ड टाइटल + डिस्क्रिप्शन + टैग तीनों में' },
+    { id: 'tags_n', ok: tagList.length >= (short ? 5 : 8) && tagList.length <= 20, label: `Tags ${short ? '5' : '8'}+`, hi: 'काफ़ी टैग, पर ठूँसे हुए नहीं' },
+    { id: 'tags_len', ok: tagChars >= (short ? 80 : 200) && tagChars <= 500, label: 'Tag length', hi: 'टैग कुल 200-500 अक्षर (500 YouTube की सीमा)' },
+    { id: 'hashtags', ok: hashN === 3, label: '3 hashtags', hi: 'ठीक 3 हैशटैग (ऊपर यही 3 दिखते हैं; 15+ पर YouTube सब हटा देता)' },
+    { id: 'desc_len', ok: d.length >= (short ? 100 : 300), label: short ? 'Description 100+' : 'Description 300+', hi: 'डिस्क्रिप्शन काफ़ी लंबा' }
+  ];
+  const passed = checks.filter(c => c.ok).length;
+  return { keyword: kw, kwPct: Math.round(kwInTitle * 100), checks, passed, total: checks.length, score: Math.round(passed / checks.length * 100) };
+}
+
+function auditSeoMetadata(title = '', desc = '', tags = [], kind = 'long') {
   const t = String(title || '').trim();
   const d = String(desc || '').trim();
   const tagList = (Array.isArray(tags) ? tags : String(tags || '').split(',')).map(x => String(x).trim()).filter(Boolean);
@@ -963,6 +1063,8 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
   if (!hasHook) titleIssues.push('Add a number, name or question');
   if (repeats) titleIssues.push('Words repeat');
   if (frontKwHits < 1 && d.length > 30) titleIssues.push('Put keyword first');
+  const kwc = seoKeywordChecks(t, d, tagList, kind);
+  if (!kwc.checks[1].ok && t.length > 60 && !titleIssues.includes('Put keyword first')) titleIssues.push('Keyword in first 60 chars');
   if (titleIssues.length && titleScore >= 80) titleScore = 79; // a title with a known problem is never 'Strong'
   const titleVerdict = titleScore >= 80 ? '🟢 Strong' : titleScore >= 56 ? '🟡 Average' : '🔴 Weak';
 
@@ -1002,7 +1104,9 @@ function auditSeoMetadata(title = '', desc = '', tags = []) {
     titleScore, titleVerdict, titleIssues,
     descScore, descVerdict, descMissing, descPassed,
     tagsScore, tagCount: tagList.length, tagChars, rankedTags,
-    overall: Math.round(titleScore * 0.45 + descScore * 0.40 + tagsScore * 0.15) // YouTube treats tags as a weak signal
+    keyword: kwc.keyword, kwPct: kwc.kwPct, checks: kwc.checks, checksPassed: kwc.passed, checksTotal: kwc.total, kwScore: kwc.score,
+    // vidIQ/TubeBuddy style: keyword placement checklist counts with title and description; tags stay a weak signal (YouTube)
+    overall: Math.round(titleScore * 0.38 + descScore * 0.32 + tagsScore * 0.10 + kwc.score * 0.20)
   };
 }
 
@@ -1017,7 +1121,11 @@ const SEO_COMPLETE_RULES = `COMPLETENESS (hard rule, checked by code before anyt
 - Title: one finished phrase of 40-90 characters (Shorts 25-70), never ends with a connector word (और, का, की, के, में, से, vs, and, of…) or with | : - , and every bracket or quote it opens is closed.
 - Description: every sentence is finished and ends with । ? ! or . — keep the main text to about 600-1500 characters so it is never cut off.
 - Tags: 10-15 (Shorts 6-12) real search phrases. Hashtags: exactly 3.
-Write shorter rather than leave anything half-written.`;
+Write shorter rather than leave anything half-written.
+KEYWORD PLACEMENT (how vidIQ and TubeBuddy score SEO): pick ONE main search phrase (2-4 words people really type for this topic).
+- Put it inside the first 60 characters of the title (search results cut the rest).
+- Put it naturally in the first 200 characters (first 2 lines) of the description.
+- Make it the FIRST tag, so title + description + tags all carry it ("triple keyword"). Other tags are close variations, no unrelated or misleading tags (YouTube spam policy).`;
 function seoTrimTitle(t, max = 100) {
   let s = String(t || '').replace(/\s+/g, ' ').trim();
   if (s.length > max) {
@@ -1877,16 +1985,11 @@ function estimateRealisticVideoRevenue(video, nicheKey = 'indology_edu', currenc
   return { minRev, maxRev, midRev: (minRev + maxRev) / 2, rpmLow, rpmHigh, isShort, bucketLabel, perfMult };
 }
 
+// Kept for old callers: the same single score as auditSeoMetadata (one SEO score everywhere)
 function computeVidIqSeoScore(v) {
-  if (!v) return { total: 0, titlePts: 0, descPts: 0, tagsPts: 0, hashPts: 0 };
-  const t = v.optimizedTitle || v.title || '';
-  const d = v.optimizedDescription || v.description || '';
-  const tags = v.optimizedTags?.length ? v.optimizedTags : (v.tags || []);
-  const titlePts = (t.length >= 35 && t.length <= 95) ? 25 : (t.length >= 18 ? 15 : 6);
-  const descPts = (d.length >= 200 ? 15 : 6) + (chaptersValid(d) ? 10 : 0);
-  const tagsPts = tags.length >= 8 ? 25 : tags.length >= 4 ? 16 : tags.length >= 1 ? 8 : 0;
-  const hashPts = (d.match(/#[\w\u0900-\u097F]+/g) || []).length >= 3 ? 25 : (d.includes('#') ? 12 : 0);
-  return { total: titlePts + descPts + tagsPts + hashPts, titlePts, descPts, tagsPts, hashPts };
+  if (!v) return { total: 0, checks: [], keyword: '' };
+  const a = auditSeoMetadata(v.optimizedTitle || v.title || '', v.optimizedDescription || v.description || '', v.optimizedTags?.length ? v.optimizedTags : (v.tags || []), v.type === 'Short' ? 'short' : 'long');
+  return { total: a.overall, titleScore: a.titleScore, descScore: a.descScore, tagsScore: a.tagsScore, checks: a.checks, keyword: a.keyword, passed: a.checksPassed, of: a.checksTotal };
 }
 
 function getSelectedVideo() {

@@ -995,6 +995,7 @@ function doctorMetricsLine(v) {
     parts.push(`lifetime views ${v.views}`);
     if (v.retentionReal) parts.push(`avg viewed ${v.avgRetention}%`);
   }
+  try { const ps = videoPerfStats(v); if (ps?.outlier != null) parts.push(`outlier ${ps.outlier}x vs similar videos`); if (ps?.eng != null) parts.push(`engagement ${ps.eng}%`); } catch (e) {}
   parts.push(`SEO ${v.health?.seo ?? computeVidIqSeoScore(v).total}/100`);
   if (v.thumbAudit?.score) parts.push(`thumbnail ${v.thumbAudit.score}/100`);
   return parts.join(', ');
@@ -1133,11 +1134,13 @@ function openDoctorVideoModal(v) {
         <div class="doc-acts">
           <button type="button" id="runDoctorAiBtn" class="doc-act is-primary"><i data-lucide="sparkles"></i><span>AI X-Ray</span></button>
           ${realId ? `<a href="${escapeHtml(ytOpenUrl(v.id, vType))}" target="_blank" rel="noopener noreferrer" class="doc-act"><i data-lucide="external-link"></i><span>${ytOpenLabel(v.id)}</span></a>` : ''}
-          <button type="button" id="docFullStatusBtn" class="doc-act" title="Thumbnail scan + SEO checklist"><i data-lucide="file-search"></i><span>Report</span></button>
+          <button type="button" id="docFullStatusBtn" class="doc-act" title="Thumbnail scan"><i data-lucide="image"></i><span>Thumbnail</span></button>
         </div>
       </div>
       <div class="doc-detail-main">
         <div id="doctorAiOutput" class="space-y-3">${renderDoctorDiagnosisHtml(v, ctx)}</div>
+        ${renderVideoPerfChips(v)}
+        ${(() => { try { return renderSeoChecklist(computeVidIqSeoScore(v)); } catch (e) { return ''; } })()}
         <div id="doctorAiText" class="doc-sec hidden"></div>
         <div class="doc-sec">
           <div class="doc-sec-h">Retention</div>
@@ -1334,8 +1337,9 @@ function renderSeoView() {
       </div>
     `;
   }
-  const beforeAudit = auditSeoMetadata(v.title, v.description, v.tags);
-  const afterAudit = auditSeoMetadata(v.optimizedTitle || v.title, v.optimizedDescription || v.description, v.optimizedTags || v.tags);
+  const seoKind = v.type === 'Short' ? 'short' : 'long';
+  const beforeAudit = auditSeoMetadata(v.title, v.description, v.tags, seoKind);
+  const afterAudit = auditSeoMetadata(v.optimizedTitle || v.title, v.optimizedDescription || v.description, v.optimizedTags || v.tags, seoKind);
   const rpmPreset = REVENUE_RPM_PRESETS[state.revenueNiche] || REVENUE_RPM_PRESETS.indology_edu;
   const isInr = (state.revenueCurrency || 'INR') === 'INR';
   const sym = isInr ? '₹' : '$';
@@ -1403,6 +1407,8 @@ function renderSeoView() {
           <div id="seoRatioChars" class="text-xs font-extrabold ${afterAudit.tagChars > 500 ? 'text-crimson' : 'text-emerald-700'} mt-0.5">${afterAudit.tagChars}/500</div>
         </div>
       </div>
+      <div id="seoChecksRow" class="flex flex-wrap items-center gap-1">${seoChecksInline(afterAudit)}</div>
+      ${helpToggle('seo_surgeon_checks', `<ul class="fa-bullets"><li>vidIQ / TubeBuddy की तरह: एक मुख्य कीवर्ड टाइटल के पहले 60 अक्षर, डिस्क्रिप्शन के पहले 200 अक्षर और टैग — तीनों में</li><li>8+ टैग, कुल 200-500 अक्षर; ठीक 3 हैशटैग</li><li>टैग का असर YouTube पर कम है, इसलिए स्कोर में उनका हिस्सा छोटा</li></ul>`, 'What is checked?')}
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">

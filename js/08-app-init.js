@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v218';
+const APP_VERSION = 'v219';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -618,8 +618,10 @@ function bindViewEvents() {
     const dVal = document.getElementById('seoDescInput')?.value || '';
     const rawTagsArr = (document.getElementById('seoTagsInput')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
     const tagsArr = rawTagsArr.length ? rawTagsArr : (v.tags || []);
-    const aud = auditSeoMetadata(tVal, dVal, tagsArr);
+    const aud = auditSeoMetadata(tVal, dVal, tagsArr, v.type === 'Short' ? 'short' : 'long');
 
+    const chk = document.getElementById('seoChecksRow');
+    if (chk) chk.innerHTML = seoChecksInline(aud);
     const badge = document.getElementById('seoScoreBadge');
     if (badge) badge.textContent = `After: ${aud.overall}/100`;
     const rt = document.getElementById('seoRatioTitle');
@@ -3593,6 +3595,8 @@ document.getElementById('channelSelector').addEventListener('change', e => {
   renderAll();
 });
 
+// One audit only: the header button opens Channel Full Audit and runs it there.
+// (It used to write its own SEO drafts — that is Upload Autopilot's job, with the completeness check.)
 document.getElementById('runAuditBtn').addEventListener('click', () => {
   if (!state.videos.length) {
     state.activeTab = 'autopilot';
@@ -3600,37 +3604,10 @@ document.getElementById('runAuditBtn').addEventListener('click', () => {
     showToast('First sync your YouTube channel or add API keys!', 'info');
     return;
   }
-  const btn = document.getElementById('runAuditBtn');
-  withButtonLoading(btn, 'Auditing...', async () => {
-    let fixed = 0, aiDown = false;
-    const avgV = Math.round(state.videos.reduce((acc, x) => acc + (x.views || 0), 0) / Math.max(1, state.videos.length));
-    for (const vid of state.videos.slice(0, 10)) {
-      const scoreObj = computeVidIqSeoScore(vid);
-      vid.healthScore = scoreObj.total;
-      const win = evaluateVideoActionWindow(vid, avgV);
-      if (win.shouldEdit && fixed < 3 && !aiDown) {
-        if (typeof ensureSeoTranscript === 'function' && !(await ensureSeoTranscript(vid, { noGemini: true }))) continue; // never write SEO without the transcript
-        const sp = buildProSeoPrompts(vid, vid.title, vid.description || '', vid.tags || [], true);
-        if (sp.allGood) continue;
-        const { systemPrompt, userPrompt } = sp;
-        const res = await runMasterAI({ taskType: 'seo', json: true, maxTokens: 4500, systemPrompt, userPrompt, demoFallbackFn: () => '' });
-        if (!aiOk(res)) { aiDown = true; continue; }
-        if (res.cut) continue; // never keep a cut-off draft
-        try {
-          const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle: sp.needTitle, needDesc: sp.needDesc, needTags: sp.needTags, origDesc: vid.description || '', chaptersOk: sp.chaptersOk, durSec: sp.durSec });
-          if (r.title) vid.optimizedTitle = r.title;
-          if (r.description) vid.optimizedDescription = r.description;
-          if (r.tags?.length) vid.optimizedTags = r.tags;
-          if (r.hashtags?.length) vid.optimizedHashtags = r.hashtags;
-          fixed++;
-        } catch (e) { /* keep existing */ }
-      }
-    }
-    saveState();
-    addLog('Master Manager', `Audited ${state.videos.length} videos — generated ${fixed} AI SEO upgrades.`, 'emerald');
-    showToast(aiDown && !fixed ? 'Audit done — AI unavailable, no SEO drafts' : `Audit done: ${fixed} SEO drafts ready`, aiDown && !fixed ? 'info' : 'success');
-    renderAll();
-  });
+  state.activeTab = 'full_audit';
+  renderAll();
+  window.scrollTo(0, 0);
+  setTimeout(() => document.getElementById('runDeepFullAuditBtn')?.click(), 80);
 });
 
 document.getElementById('openAiPoolBtn').addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
