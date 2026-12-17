@@ -1005,6 +1005,9 @@ function seoTargetKeyword(title = '', tags = []) {
 }
 // ---------- Thumbnail headline: ONE rule for every place that writes words on a thumbnail ----------
 // vidIQ's breakout study: median 5 words on the picture; YouTube: the thumbnail must match the video (no misleading packaging)
+// Headline text: drawn in a real font by default (spec 8.3: image AI makes the picture, text is set by a real text engine)
+function thumbTextMode(tl) { const t = tl || (typeof state !== 'undefined' ? state.thumbLab : null) || {}; return t.textMode === 'ai' ? 'ai' : 'overlay'; }
+window.thumbTextMode = thumbTextMode;
 const THUMB_HEADLINE_MAX_WORDS = 5;
 const THUMB_DRAMA_RE = /(खुलासा|रहस्य|सनसनी|चौंका|हैरान|होश उड़|बवाल|धमाका|तहलका|शॉकिंग|shocking|exposed|बेनकाब|सबसे बड़ा|कोई नहीं जानता|किसी को नहीं पता|99%|असली सच|पूरा सच|पूरी पड़ताल|सबूत क्या|प्रमाण देखिए|स्रोत बोलते|पूरा विश्लेषण|अंतिम निष्कर्ष|बोलती बंद|मुँह तोड़|मुंहतोड़|धज्जि|हिला दिया|उड़ा दी|!!|\?\?)/i;
 const THUMB_HEADLINE_RULE = `THUMBNAIL HEADLINE (the words written on the picture): 2-5 words in total, at most 2 short lines, plain spoken Hindi, calm and factual. It names or points to THIS video's real subject (a person, place, object, text or number that appears in the title or material), so a new viewer knows the topic at a glance. It may add what the title does not say, but never claims more than the material shows. No hype or made-up drama (खुलासा, रहस्य, सनसनी, हैरान, बवाल, धमाका, बेनकाब, सबसे बड़ा, कोई नहीं जानता, 99%, बोलती बंद), no "!!", and no number that is not in the material.`;

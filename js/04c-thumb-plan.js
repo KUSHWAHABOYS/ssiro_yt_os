@@ -270,7 +270,7 @@ function thumbSendImages(tl, vr, intentId = null) {
   if (tl.opponentPhoto) list.push({ kind: 'opponent', d: tl.opponentPhoto, name: 'ssiro_4_opponent' });
   // every photo he gave is listed, downloaded or not, so the prompt counts all of them
   thumbPhotoUrls(tl).forEach((u, i) => list.push({ kind: 'photo', role: thumbPhotoRole(tl, u), url: u, d: tl.wikiDataUrlCache?.[u] || (String(u).startsWith('data:image/') ? u : ''), name: `ssiro_${5 + i}_photo` }));
-  if ((tl.textMode || 'ai') === 'ai') list.push({ kind: 'font', name: 'ssiro_20_typography', hook: `${vr?.hook1 || ''} | ${vr?.hook2 || ''}` });
+  if (thumbTextMode(tl) === 'ai') list.push({ kind: 'font', name: 'ssiro_20_typography', hook: `${vr?.hook1 || ''} | ${vr?.hook2 || ''}` });
   return list;
 }
 function thumbSendDataUrls(tl, vr) {
@@ -321,7 +321,7 @@ async function buildThumbFinal(vr, title, facts, tl) {
 Return STRICT JSON only, plain English, each value at most 35 words:
 {"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood"}
 Rules: the plan must clearly look like the chosen Style (format and sub-style); follow the chosen concept and layout inside that style.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Every attached photo MUST be clearly visible in the picture; name each one as IMAGE n. If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none is dropped, hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Never plan readable writing other than the headline: no invented inscription, letters, script or numbers on stones, coins, pages or signs; an inscription appears only as an attached photo.${tgtN.length ? ` ${tgtN.join(' and ')} ${tgtN.length > 1 ? 'are' : 'is'} the TARGET (who the video talks about): ${p.twoKey ? 'main and second are the creator and the target on opposite sides, both large and clear' : 'the target is the main point, large and clear'}; topic photos sit between, behind or as panels.` : ''} Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
-    userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
+    userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}${tl.deepBrief?.mustNotMisrepresent ? `\nDo not show wrongly: ${tl.deepBrief.mustNotMisrepresent}` : ''}${p.concept?.composition ? `\nComposition idea: ${p.concept.composition}` : ''}${p.concept?.palette ? `\nColours idea: ${p.concept.palette}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
     demoFallbackFn: () => '{}'
   });
   if (aiOk(res)) {
@@ -385,7 +385,7 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const sz = YT_THUMB_SIZES_DB[tl.sizeRatio] || YT_THUMB_SIZES_DB['16:9'];
   const [w, h] = String(sz.res || '1920x1080').split('x');
   const tall = Number(h) > Number(w);
-  const overlay = (tl.textMode || 'ai') === 'overlay';
+  const overlay = thumbTextMode(tl) === 'overlay';
   const bk = getBrandKit();
   const typo = bk.enabled ? brandTypographyLine() : `${getThumbFontName(tl, cls).replace(' Bold', '')} Bold`;
   const line = (t) => String(t || '').replace(/\s*\|\s*/g, ' ').trim();
@@ -401,9 +401,9 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const personLike = /\b(opponent|rival|debater|caller|guest|second person|another (man|person|speaker)|man|woman|speaker|critic|challenger)\b/i;
   const second = (tgtN && p.twoKey) ? tgtTxt : tgtN ? (art?.second || c.second || '') : (p.noSecondPerson && personLike.test(String(art?.second || c.second || '')) ? '' : (art?.second || c.second)) || (hasOpp || aiOpp ? 'the second person, reacting' : host ? 'the creator, reacting to the main point' : '');
   const back = art?.background || c.background || 'one simple real setting of the topic, softly out of focus';
-  const palette = lay?.palette || (THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary)[0];
+  const palette = c.palette || lay?.palette || (THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary)[0];
   const light = art?.light || lay?.light || 'one clear key light on the main point';
-  const placement = (tgtN && p.twoKey ? 'The creator and the target face each other from opposite sides; the topic or proof sits between or behind them. ' : '') + (art?.placement || lay?.layout || getThumbPosePatternSpec(vr.shortCode || 'A', fmtObj.id, cls, intent.id, tl.patternOverride));
+  const placement = (tgtN && p.twoKey ? 'The creator and the target face each other from opposite sides; the topic or proof sits between or behind them. ' : '') + (art?.placement || c.composition || lay?.layout || getThumbPosePatternSpec(vr.shortCode || 'A', fmtObj.id, cls, intent.id, tl.patternOverride));
 
   const imgLines = imgs.map((x, i) => {
     const n = `IMAGE ${i + 1}`;
@@ -434,7 +434,7 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
 
 STORY
 Title: "${String(title || '').slice(0, 120)}"
-${thumbPromptTopicLines(tl)}${sense?.claim ? `Claim: ${sense.claim}\n` : ''}Feeling in one second: ${sense?.mood || intent.label}. ${intent.rule}
+${thumbPromptTopicLines(tl)}${sense?.claim ? `Claim: ${sense.claim}\n` : ''}${tl.deepBrief?.mustNotMisrepresent ? `Do not show wrongly: ${tl.deepBrief.mustNotMisrepresent}\n` : ''}${thumbFeedbackPromptLine()}Feeling in one second: ${sense?.mood || intent.label}. ${intent.rule}
 
 ${thumbStyleLines(tl, p)}
 

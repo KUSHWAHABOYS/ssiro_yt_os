@@ -846,6 +846,7 @@ function applySavedStateObj(saved) {
   if (Array.isArray(saved.posterHistory)) state.posterHistory = saved.posterHistory.slice(-60);
   if (saved.posterIdeas && typeof saved.posterIdeas === 'object' && !Array.isArray(saved.posterIdeas)) state.posterIdeas = Object.fromEntries(Object.entries(saved.posterIdeas).slice(-12));
   if (Array.isArray(saved.thumbConceptLog)) state.thumbConceptLog = saved.thumbConceptLog.slice(-150);
+  if (Array.isArray(saved.thumbFeedback)) state.thumbFeedback = saved.thumbFeedback.slice(-80);
   if (Array.isArray(saved.evidence)) state.evidence = saved.evidence.slice(0, 3000);
   if (Array.isArray(saved.evidenceScanned)) state.evidenceScanned = saved.evidenceScanned.slice(-3000);
   if (Array.isArray(saved.planner)) state.planner = saved.planner.slice(0, 300);
@@ -904,6 +905,7 @@ function applySavedStateObj(saved) {
       debatePhotoMode: saved.thumbLabMeta.debatePhotoMode || state.thumbLab.debatePhotoMode, // '' = keep the app default
       wikiDataUrlCache: state.thumbLab.wikiDataUrlCache || {}
     };
+    if (!saved.thumbLabMeta.textModeSet) state.thumbLab.textMode = 'overlay'; // v221: real-font headline is the default until he picks one himself
   }
   if (saved.ssiroSmartMeta && typeof saved.ssiroSmartMeta === 'object') {
     state.ssiroSmart = { ...state.ssiroSmart, ...saved.ssiroSmartMeta, running: false, botToken: '', botTokenExp: 0, botRefreshToken: vdec(saved.ssiroSmartMeta.botRefreshToken || '', 'bot_rt') };
@@ -1051,7 +1053,7 @@ function buildCompactVideoForStorage(vid, descLimit = 5000) {
 }
 
 // ===== CLOUD SYNC (Google Drive appDataFolder): same Google account → same data on phone & PC. Keys/tokens never synced. =====
-const SYNC_KEYS = ['evidence', 'evidenceScanned', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'channelKits', 'posterHistory', 'posterIdeas', 'thumbConceptLog', 'uiLayout', 'manager'];
+const SYNC_KEYS = ['evidence', 'evidenceScanned', 'planner', 'ideaBank', 'competitors', 'compVideos', 'compScannedAt', 'videoXray', 'radarQuery', 'radarResults', 'refNiches', 'refDismissed', 'refNicheQuery', 'brandKit', 'fixHistory', 'scriptTopic', 'scriptResult', 'scriptBp', 'repurposeResult', 'repurposePosted', 'revenueNiche', 'revenueCurrency', 'repliedComments', 'channelDescKit', 'channelKits', 'posterHistory', 'posterIdeas', 'thumbConceptLog', 'thumbFeedback', 'uiLayout', 'manager'];
 const SYNC_FILE = 'ssiro_sync.json', SYNC_META_KEY = 'ssiro_sync_meta';
 // One short, human message per problem; the same message is logged at most once per 30 min (no red spam on the dashboard)
 function syncLog(prefix, e) {
@@ -1073,6 +1075,7 @@ function syncPayload() {
   if (o.repliedComments) o.repliedComments = Object.fromEntries(Object.entries(o.repliedComments).slice(-250));
   if (o.videoXray) o.videoXray = Object.fromEntries(Object.entries(o.videoXray).slice(-15));
   if (Array.isArray(o.thumbConceptLog)) o.thumbConceptLog = o.thumbConceptLog.slice(-150);
+  if (Array.isArray(o.thumbFeedback)) o.thumbFeedback = o.thumbFeedback.slice(-80);
   if (Array.isArray(o.posterHistory)) o.posterHistory = o.posterHistory.slice(-60);
   if (o.posterIdeas && typeof o.posterIdeas === 'object') o.posterIdeas = Object.fromEntries(Object.entries(o.posterIdeas).slice(-12));
   if (Array.isArray(o.compVideos)) o.compVideos = o.compVideos.slice(0, 60);
@@ -1529,6 +1532,7 @@ function saveState() {
       inputMode: state.thumbLab.inputMode,
       manualTitle: (state.thumbLab.manualTitle || '').slice(0, 220),
       sizeRatio: state.thumbLab.sizeRatio,
+      exportFmt: state.thumbLab.exportFmt || 'jpg',
       selectedFont: state.thumbLab.selectedFont,
       refId: state.thumbLab.refId || '',
       formatId: state.thumbLab.formatId,
@@ -1551,7 +1555,8 @@ function saveState() {
       titleCheck: state.thumbLab.titleCheck || null,
       formatLock: Boolean(state.thumbLab.formatLock),
       intentLock: Boolean(state.thumbLab.intentLock),
-      textMode: state.thumbLab.textMode || 'ai',
+      textMode: thumbTextMode(state.thumbLab),
+      textModeSet: Boolean(state.thumbLab.textModeSet),
       debatePhotoMode: state.thumbLab.debatePhotoMode || '',
       sentFor: String(state.thumbLab.sentFor || ''),
       sentAt: Number(state.thumbLab.sentAt) || 0,
@@ -1626,6 +1631,7 @@ function saveState() {
     uiLayout: state.uiLayout || {},
     manager: state.manager || null,
     thumbConceptLog: (state.thumbConceptLog || []).slice(-150),
+    thumbFeedback: (state.thumbFeedback || []).slice(-80),
     ideaBank: state.ideaBank || [],
     compVideos: (state.compVideos || []).slice(0, 60),
     compScannedAt: state.compScannedAt || 0,

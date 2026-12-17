@@ -63,7 +63,16 @@ const THUMB_CONCEPT_COMMON = [
   { id: 'cm_split_question', fam: 'question', people: 'any', name: 'Question vs Answer', hi: 'एक आधा अँधेरे में सवाल, दूसरा आधा रोशनी में उत्तर', layout: 'Left half in moody shadow holds the question visual; right half is lit with the decisive evidence. Creator crossing the light line. Headline above the dark half.', camera: '50mm', light: 'hard light edge across the frame', palette: 'black + warm gold', mock: 'split_diagonal', text: 'left', tags: 'क्यों|कैसे|क्या|why|how' },
   { id: 'cm_object_hero', fam: 'object', people: 'none', name: 'One Object Hero', hi: 'सिर्फ़ एक वस्तु पूरे फ्रेम में, कोई व्यक्ति नहीं', layout: 'One extraordinary object fills 60% of the frame on clean dark negative space; nothing else. Headline in the negative space.', camera: '85mm macro', light: 'single museum spotlight', palette: 'deep black + object colour + white', mock: 'spotlight_hero', text: 'left', tags: '' },
   { id: 'cm_host_point', fam: 'point', people: 'host', name: 'Host Points at Detail', hi: 'होस्ट उंगली से एक बारीक चीज़ की ओर इशारा करता', layout: 'Creator on one third points directly at one small but crucial detail on the evidence, which is circled once. Headline on the opposite third.', camera: '35mm', light: 'key on face + spot on detail', palette: 'navy + yellow + white', mock: 'spotlight_hero', text: 'right', tags: '' },
-  { id: 'cm_reveal_curtain', fam: 'reveal', people: 'any', name: 'Curtain Reveal', hi: 'परदा/पत्थर की परत हटती, पीछे छिपा सच दिखता', layout: 'A curtain, cloth or stone layer is being pulled aside to reveal the hidden evidence glowing behind. Headline over the curtain side.', camera: '35mm', light: 'glow from behind the curtain', palette: 'crimson velvet + gold glow', mock: 'imax_depth', text: 'left', tags: 'छिपा|hidden|रहस्य|सच्चाई' }
+  { id: 'cm_reveal_curtain', fam: 'reveal', people: 'any', name: 'Curtain Reveal', hi: 'परदा/पत्थर की परत हटती, पीछे छिपा सच दिखता', layout: 'A curtain, cloth or stone layer is being pulled aside to reveal the hidden evidence glowing behind. Headline over the curtain side.', camera: '35mm', light: 'glow from behind the curtain', palette: 'crimson velvet + gold glow', mock: 'imax_depth', text: 'left', tags: 'छिपा|hidden|रहस्य|सच्चाई' },
+  // universal families (spec: before/after, data, minimal type, sequence, cinematic place, extreme close-up, problem/solution, large event)
+  { id: 'cm_before_after', fam: 'before_after', people: 'any', name: 'Before / After', hi: 'बायाँ: पहले, दायाँ: बाद में, बीच में साफ़ रेखा', layout: 'Frame split in two by one clean vertical line: left shows the earlier state, right the later state of the same subject, same angle and scale so the change is obvious. Headline over the calmer half.', camera: '35mm, both halves same viewpoint', light: 'left cooler and duller, right warmer and brighter', palette: 'cool grey + warm gold + white', mock: 'split_diagonal', text: 'top', tags: 'पहले|बाद|बदला|before|after|then|now|तब|अब' },
+  { id: 'cm_number_hero', fam: 'data', people: 'any', name: 'One Number Hero', hi: 'सामग्री का एक असली नंबर/साल बड़ा, साथ में उसका प्रमाण', layout: 'One real number or year from the material (never a made-up one) is the headline itself, very large; beside it the object or place it belongs to. If the material has no number, use the subject name instead. Nothing else.', camera: '50mm', light: 'clean spotlight on the object', palette: 'charcoal + one bold accent + white', mock: 'spotlight_hero', text: 'left', tags: '\\d|साल|वर्ष|year|प्रतिशत|%|लाख|करोड़' },
+  { id: 'cm_minimal_type', fam: 'minimal', people: 'none', name: 'Minimal Typography', hi: 'खाली साफ़ पृष्ठभूमि, बीच में सिर्फ़ हेडलाइन और एक छोटा प्रतीक', layout: 'Plain dark or paper-textured background with lots of empty space; the short headline is the hero; one small real symbol or object of the topic sits beside it. No people, no clutter.', camera: 'flat front view', light: 'soft even light with a gentle vignette', palette: 'off-black + cream + one accent', mock: 'spotlight_hero', text: 'left', tags: '' },
+  { id: 'cm_sequence', fam: 'sequence', people: 'any', name: 'Story in 3 Panels', hi: 'तीन खाने: शुरू → बीच → अंत, कहानी एक नज़र में', layout: 'Three equal panels left to right show the story in order (start, turn, result) with the same subject in each; thin clean gaps between panels. Headline across the top strip.', camera: 'same lens and scale in every panel', light: 'consistent light across panels, last panel brightest', palette: 'muted earth tones + gold accent', mock: 'explainer_diagram', text: 'top', tags: 'कहानी|यात्रा|कैसे बना|story|journey|timeline|क्रम' },
+  { id: 'cm_cinematic_place', fam: 'place', people: 'any', name: 'Cinematic Place', hi: 'विषय की असली जगह फ़िल्म जैसे दृश्य में, गहराई के साथ', layout: 'The real place of the topic as a wide cinematic shot with strong depth (foreground detail, middle subject, far background); creator optional and small. Headline in the open sky or wall area.', camera: '24mm wide, low angle', light: 'golden or blue hour, atmospheric haze', palette: 'teal shadows + warm highlights', mock: 'imax_depth', text: 'top', tags: 'जगह|स्थान|नगर|शहर|place|site|city|गाँव' },
+  { id: 'cm_extreme_close', fam: 'macro', people: 'any', name: 'Extreme Close-Up', hi: 'किसी एक बारीक हिस्से का बहुत क़रीब का दृश्य', layout: 'Extreme close-up of one telling detail of the evidence (a carved mark, a seal edge, an eye) filling most of the frame, razor sharp, background dark. Headline on the dark side.', camera: '100mm macro', light: 'raking side light that shows texture', palette: 'black + material colour + white', mock: 'spotlight_hero', text: 'right', tags: 'निशान|बारीक|detail|mark|सबूत' },
+  { id: 'cm_problem_solution', fam: 'problem', people: 'any', name: 'Problem → Answer', hi: 'एक तरफ़ समस्या/दावा, दूसरी तरफ़ उसका उत्तर', layout: 'Left side shows the problem or the claim plainly (small red cross); right side shows the answer or the proof (small green tick); the creator, if present, stands at the line between. Headline above the answer side.', camera: '35mm', light: 'left flat and cool, right clear and warm', palette: 'muted red + green + white', mock: 'split_diagonal', text: 'top', tags: 'गलत|सही|दावा|claim|myth|मिथक|सच|उत्तर' },
+  { id: 'cm_big_event', fam: 'event', people: 'any', name: 'Large Event', hi: 'बड़ी घटना/भीड़/युद्ध का दृश्य, एक मुख्य बिंदु पर फोकस', layout: 'A large event (gathering, battle, procession) spreads across the background softly; one clear focal subject in the foreground is sharp. Headline in the sky or smoke area.', camera: '28mm, foreground subject sharp', light: 'dramatic backlight through dust or smoke', palette: 'smoky grey + fire orange + white', mock: 'imax_depth', text: 'top', tags: 'युद्ध|सभा|आंदोलन|war|battle|crowd|event|उत्सव' }
 ];
 
 const THUMB_CONCEPT_LOG_MAX = 150;
@@ -84,6 +93,40 @@ function logThumbConcepts(ids = [], kind = 'offer', ideas = []) {
   ids.forEach((id, i) => { if (id || ideas[i]) log.push({ id: id || '', kind, at, ...(ideas[i] ? { idea: String(ideas[i]).slice(0, 150) } : {}) }); });
   if (log.length > THUMB_CONCEPT_LOG_MAX) state.thumbConceptLog = log.slice(-THUMB_CONCEPT_LOG_MAX);
 }
+// Creator feedback on finished thumbnails (spec 21). Kept as his taste, apart from brand rules; used to steer the next ideas.
+const THUMB_FB_TAGS = [['excellent', 'Excellent'], ['good', 'Good'], ['wrong_concept', 'Wrong concept'], ['wrong_images', 'Wrong images'], ['wrong_font', 'Wrong font'], ['wrong_place', 'Wrong placement'], ['wrong_colors', 'Wrong colors'], ['poor_comp', 'Poor composition'], ['too_much_text', 'Too much text'], ['too_artificial', 'Too artificial']];
+const THUMB_FB_AVOID = { wrong_concept: 'ideas that miss the point of the video', wrong_images: 'pictures that do not belong to the topic', wrong_font: 'the lettering he disliked', wrong_place: 'headline or subject in an awkward place', wrong_colors: 'colours he disliked', poor_comp: 'crowded or unclear composition', too_much_text: 'too much text', too_artificial: 'an over-processed, fake AI look' };
+const thumbSlotSig = (src) => `${String(src || '').length}:${String(src || '').slice(-32)}`;
+function thumbSlotFeedback(src) { const sig = thumbSlotSig(src); return (state.thumbFeedback || []).find(f => f.sig === sig) || null; }
+function toggleThumbFeedback(idx, tag) {
+  const tl = state.thumbLab, src = sanitizeImageUrl((tl.slots || [])[idx]);
+  if (!src || !THUMB_FB_TAGS.some(t => t[0] === tag)) return;
+  state.thumbFeedback = Array.isArray(state.thumbFeedback) ? state.thumbFeedback : [];
+  let f = thumbSlotFeedback(src);
+  if (!f) {
+    const vr = (tl.variants || []).find(x => x.id === (tl.slotCodes?.[idx] || ['A', 'B', 'C'][idx])) || {};
+    f = { sig: thumbSlotSig(src), at: Date.now(), tags: [], layoutId: vr.layoutId || '', hook: String(vr.hook1 || '').slice(0, 60), topic: String(tl.manualTitle || '').slice(0, 70) };
+    state.thumbFeedback.push(f);
+  }
+  const has = f.tags.includes(tag);
+  f.tags = f.tags.filter(t => t !== tag && !((tag === 'excellent' && t === 'good') || (tag === 'good' && t === 'excellent')));
+  if (!has) f.tags.push(tag);
+  f.at = Date.now();
+  state.thumbFeedback = state.thumbFeedback.filter(x => x.tags.length).slice(-80);
+}
+// One line for the AI prompts: what he liked and what to avoid, from his last 30 marks
+function thumbFeedbackPromptLine() {
+  const fb = (state.thumbFeedback || []).slice(-30);
+  if (!fb.length) return '';
+  const cnt = {};
+  fb.forEach(f => (f.tags || []).forEach(t => { cnt[t] = (cnt[t] || 0) + 1; }));
+  const avoid = Object.keys(THUMB_FB_AVOID).filter(k => cnt[k]).sort((a, b) => cnt[b] - cnt[a]).map(k => `${THUMB_FB_AVOID[k]} (${cnt[k]}x)`);
+  const liked = [...new Set(fb.filter(f => (f.tags || []).some(t => t === 'excellent' || t === 'good')).map(f => (typeof findThumbConcept === 'function' && f.layoutId ? findThumbConcept(f.layoutId)?.name : '') || '').filter(Boolean))].slice(0, 4);
+  if (!avoid.length && !liked.length) return '';
+  return `CREATOR FEEDBACK on the creator's past thumbnails (taste only; facts and brand rules still come first):${avoid.length ? ` avoid ${avoid.join(', ')}.` : ''}${liked.length ? ` Liked: ${liked.join(', ')}.` : ''}\n`;
+}
+window.thumbFeedbackPromptLine = thumbFeedbackPromptLine;
+
 function markThumbConceptUsed(tl = state.thumbLab, vr = null) {
   const c = (vr?.layoutId && tl?.concepts?.find(x => x.layoutId === vr.layoutId)) || tl?.concepts?.[tl.selectedConceptIdx || 0];
   if (!c?.layoutId || tl._lastUsedLayoutId === c.layoutId) return;

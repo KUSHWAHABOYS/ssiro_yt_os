@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v220';
+const APP_VERSION = 'v221';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) { try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {} }
@@ -2517,6 +2517,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
         state.thumbLab.arenaReview = null;
         showToast(`Variant ${vid} loaded into Test Arena Slot ${vid}!`);
         renderAll();
+        autoRealFontSlots([idx]);
       }
     });
   });
@@ -2630,7 +2631,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const fullP = buildStrictPrompt(vr);
       const tl = state.thumbLab;
       const imgs = thumbSendDataUrls(tl, vr).map(x => x.d);
-      const fontFilesNow = target === 'chatgpt' && (tl.textMode || 'ai') !== 'overlay' ? brandFontDataUrlsSync() : [];
+      const fontFilesNow = target === 'chatgpt' && thumbTextMode(tl) !== 'overlay' ? brandFontDataUrlsSync() : [];
 
       // Check the extension really answers; a disconnected one used to swallow the prompt silently
       const alive = await bridgeAlive();
@@ -2718,28 +2719,36 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     });
   });
   document.getElementById('thumbTextModeSel')?.addEventListener('change', (e) => {
-    state.thumbLab.textMode = e.target.value;
+    state.thumbLab.textMode = e.target.value; state.thumbLab.textModeSet = true;
     saveState();
     showToast(e.target.value === 'overlay' ? 'AI makes image without text — add real font after' : 'AI writes the headline');
   });
   document.querySelectorAll('.realfont-slot-btn').forEach(btn => {
     btn.addEventListener('click', () => withButtonLoading(btn, '...', async () => {
-      const tl = state.thumbLab;
       const idx = Number(btn.getAttribute('data-realfont-slot'));
-      tl.slotsRaw = tl.slotsRaw || [];
-      tl.slotsComposed = tl.slotsComposed || [];
-      const raw = sanitizeImageUrl((tl.slotsComposed[idx] && tl.slotsComposed[idx] === tl.slots[idx] && tl.slotsRaw[idx]) || tl.slots[idx]);
-      if (!raw) return;
-      const vr = (tl.variants || []).find(x => x.id === (tl.slotCodes?.[idx] || ['A', 'B', 'C'][idx])) || (tl.variants || [])[0] || {};
-      const hk = splitHookIntoTwoLines(String(tl.customLockedHook || '').trim() || `${vr.hook1 || ''} | ${vr.hook2 || ''}`);
-      if (!hk.line1) { showToast('Pick a headline first', 'error'); return; }
-      const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '').split('/')[0].trim();
       try {
-        tl.slotsRaw[idx] = raw; // keep the clean original so text can be re-applied without stacking
-        tl.slots[idx] = tl.slotsComposed[idx] = await composeRealFontThumbnail(raw, hk.line1, tl.lineMode === '1line' ? '' : hk.line2, { font: fontFam });
-        saveState(); renderAll();
-        showToast(`Slot ${['A', 'B', 'C'][idx]}: headline applied`);
+        if (await applyRealFontToSlot(idx)) { saveState(); renderAll(); showToast(`Slot ${['A', 'B', 'C'][idx]}: headline applied`); }
       } catch (e) { showToast('Could not apply text — re-add image', 'error'); }
+    }));
+  });
+  document.querySelectorAll('.thumb-fb-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      toggleThumbFeedback(Number(btn.getAttribute('data-fb-slot')), btn.getAttribute('data-fb-tag'));
+      saveState(); const y = window.scrollY; renderAll(); window.scrollTo(0, y);
+    });
+  });
+  document.querySelectorAll('.revert-slot-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-revert-slot'));
+      if (revertSlotText(idx)) { state.thumbLab.arenaReview = null; saveState(); renderAll(); showToast(`Slot ${['A', 'B', 'C'][idx]}: original picture`); }
+    });
+  });
+  document.querySelectorAll('.side-slot-btn').forEach(btn => {
+    btn.addEventListener('click', () => withButtonLoading(btn, '...', async () => {
+      const tl = state.thumbLab, idx = Number(btn.getAttribute('data-side-slot'));
+      const cur = (tl.textSide || {})[idx] || 'auto';
+      tl.textSide = { ...(tl.textSide || {}), [idx]: cur === 'left' ? 'right' : 'left' };
+      try { if (await applyRealFontToSlot(idx)) { tl.arenaReview = null; saveState(); renderAll(); } } catch (e) { showToast('Could not move text', 'error'); }
     }));
   });
   document.querySelectorAll('.paste-slot-btn').forEach(btn => {
@@ -2781,6 +2790,11 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       renderAll();
     }
   }));
+  document.getElementById('thumbExportFmt')?.addEventListener('change', (e) => { state.thumbLab.exportFmt = e.target.value; saveState(); });
+  document.getElementById('thumbExportBtn')?.addEventListener('click', async () => {
+    const tl = state.thumbLab, w = Number.isInteger(tl.winnerSlot) ? tl.winnerSlot : 0;
+    try { await exportThumbSlot(w, tl.exportFmt || 'jpg'); } catch (e) { showToast('Export failed: ' + e.message, 'error'); }
+  });
   const pushWinBtn = document.getElementById('pushWinnerThumbBtn');
   if (pushWinBtn) pushWinBtn.addEventListener('click', () => withButtonLoading(pushWinBtn, 'Uploading to YouTube...', async () => {
     const idx = state.thumbLab.winnerSlot;

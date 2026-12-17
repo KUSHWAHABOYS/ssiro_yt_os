@@ -976,6 +976,7 @@ function renderThumbnailView() {
     const src = sanitizeImageUrl((tl.slots || [])[idx]);
     const isWin = winner === idx && !!src;
     const role = idx === 0 && (tl.handoffVideoId || src) ? 'Current' : 'New';
+    const composed = Boolean(src && (tl.slotsComposed || [])[idx] === (tl.slots || [])[idx] && sanitizeImageUrl((tl.slotsRaw || [])[idx]));
     return `
       <div class="tlx-slot ${isWin ? 'win' : ''}">
         <div class="tlx-slot-top"><b>${ltr}</b><span>${role}</span>${isWin ? tlxPill('Winner', true) : ''}</div>
@@ -984,11 +985,14 @@ function renderThumbnailView() {
                 : `<span class="tlx-slot-empty">${tlxIco('image-plus')}<span>Add ${ltr}</span></span>`}
           <input data-slot-upload="${idx}" type="file" accept="image/*" class="slot-upload-input hidden" />
         </label>
-        <div class="tlx-acts tlx-ico-acts" style="--n:3">
+        <div class="tlx-acts tlx-ico-acts" style="--n:${composed ? 5 : 3}">
           <button type="button" data-pick-winner="${idx}" class="pick-winner-btn tlx-btn ${isWin ? 'ok' : ''}" title="Pick as winner" aria-label="Pick slot ${ltr} as winner">${tlxIco('trophy')}</button>
           <button type="button" data-realfont-slot="${idx}" class="realfont-slot-btn tlx-btn" title="Headline in real font" aria-label="Headline in real font" ${src ? '' : 'disabled'}>${tlxIco('type')}</button>
+          ${composed ? `<button type="button" data-side-slot="${idx}" class="side-slot-btn tlx-btn" title="Move headline to other side" aria-label="Move headline to other side">${tlxIco('arrow-left-right')}</button>
+          <button type="button" data-revert-slot="${idx}" class="revert-slot-btn tlx-btn" title="Original picture (no text)" aria-label="Original picture">${tlxIco('undo-2')}</button>` : ''}
           <button type="button" data-paste-slot="${idx}" class="paste-slot-btn tlx-btn" title="Paste image" aria-label="Paste image">${tlxIco('clipboard-paste')}</button>
         </div>
+        ${src ? (() => { const fbt = thumbSlotFeedback(src)?.tags || []; return `<details class="tlx-mini"${fbt.length ? ' open' : ''}><summary>Feedback${fbt.length ? ` · ${fbt.length}` : ''}</summary><div class="tlx-fb">${THUMB_FB_TAGS.map(([k, l]) => `<button type="button" data-fb-slot="${idx}" data-fb-tag="${k}" class="thumb-fb-btn ${fbt.includes(k) ? 'on' : ''}">${l}</button>`).join('')}</div></details>`; })() : ''}
       </div>`;
   }).join('');
   const winSrc = winner >= 0 ? sanitizeImageUrl((tl.slots || [])[winner]) : '';
@@ -1003,6 +1007,8 @@ function renderThumbnailView() {
           <option value="9:16" ${tl.sizeRatio === '9:16' ? 'selected' : ''}>9:16 Shorts</option>
           <option value="4:5" ${tl.sizeRatio === '4:5' ? 'selected' : ''}>4:5 Feed</option>
           <option value="1:1" ${tl.sizeRatio === '1:1' ? 'selected' : ''}>1:1 Square</option>
+          <option value="3:2" ${tl.sizeRatio === '3:2' ? 'selected' : ''}>3:2 Landscape</option>
+          <option value="4:3" ${tl.sizeRatio === '4:3' ? 'selected' : ''}>4:3 Classic</option>
         </select>
         <select id="thumbLineModeSel" class="tlx-in" aria-label="Lines">
           <option value="2line" ${tl.lineMode === '2line' ? 'selected' : ''}>2 lines</option>
@@ -1164,13 +1170,14 @@ function renderThumbnailView() {
     <!-- 5. TEST & UPLOAD -->
     <section id="thumbArenaSection" class="tlx-card">
       <div class="tlx-head"><h3>${tlxIco('scale')}Test &amp; Upload</h3></div>
+      ${helpToggle('thumb_test', '<ul class="fa-bullets"><li>AI से बनी इमेज आते ही हेडलाइन असली फ़ॉन्ट में अपने-आप लगती है</li><li>⇆ से हेडलाइन दूसरी तरफ़, ↶ से बिना टेक्स्ट वाली असली इमेज</li><li>Compare हर इमेज को 100 अंक में जाँचता है; बड़ी गलती (विषय गलत, चेहरे पर टेक्स्ट, बिगड़ी लिखावट) हो तो 49 से ऊपर नहीं</li><li>Feedback दबाएँ: अगली बार के idea आपकी पसंद-नापसंद से बनेंगे</li><li>4 खानों वाला बटन: सारी इमेज छोटे आकार में, सफ़ेद और काली स्क्रीन पर</li></ul>', 'How testing works')}
       <div class="tlx-slots">${slotsHtml}</div>
       <div class="tlx-arena-bot">
         <div class="tlx-ab-ctl">
       <div class="tlx-row">
         <select id="thumbTextModeSel" class="tlx-in grow" aria-label="Headline">
-          <option value="ai" ${(tl.textMode || 'ai') === 'ai' ? 'selected' : ''}>Headline by AI</option>
-          <option value="overlay" ${(tl.textMode || 'ai') === 'overlay' ? 'selected' : ''}>Headline in real font</option>
+          <option value="ai" ${thumbTextMode(tl) === 'ai' ? 'selected' : ''}>Headline by AI</option>
+          <option value="overlay" ${thumbTextMode(tl) === 'overlay' ? 'selected' : ''}>Headline in real font</option>
         </select>
         <button type="button" id="compareArenaVisionBtn" class="tlx-btn dark sq" title="AI compare A/B/C" aria-label="AI compare A/B/C">${tlxIco('scale')}</button>
       </div>
@@ -1178,15 +1185,24 @@ function renderThumbnailView() {
         <div id="thumbArenaReviewBox" class="tlx-brief">
           <div class="tlx-row"><b class="grow">${tlxIco('trophy')} Slot ${L[tl.arenaReview.winnerSlot || 0]}</b><span class="tlx-meta">${escapeHtml(tl.arenaReview.providerUsed || 'Vision')}</span></div>
           ${tl.arenaReview.headlineHindi ? `<div>${escapeHtml(tl.arenaReview.headlineHindi)}</div>` : ''}
-          ${(tl.arenaReview.slots || []).length ? `<div class="tlx-scores">${tl.arenaReview.slots.map(s => `
-            <div class="tlx-score"><div class="tlx-row"><b class="grow">${escapeHtml(s.label)}</b><b class="${Number(s.score) >= 78 ? 'tlx-okc' : 'tlx-accent'}">${s.score}</b></div>
-              ${s.verdict ? `<div class="tlx-strong">${escapeHtml(s.verdict)}</div>` : ''}<div class="tlx-meta">${escapeHtml(s.reviewHindi || '')}</div></div>`).join('')}</div>` : ''}
+          ${(tl.arenaReview.slots || []).length ? `<div class="tlx-scores">${tl.arenaReview.slots.map(s => { const ltr = String(s.label || '').toUpperCase()[0]; const loc = (tl.arenaReview.local || {})[ltr] || []; const fails = (s.fails || []).filter(f => typeof THUMB_QC_FAILS !== 'undefined' && THUMB_QC_FAILS[f]); return `
+            <div class="tlx-score"><div class="tlx-row"><b class="grow">${escapeHtml(s.label)}</b><b class="${Number(s.score) >= 78 && !fails.length ? 'tlx-okc' : 'tlx-accent'}">${s.score}/100</b></div>
+              ${fails.length ? `<div class="tlx-accent tlx-strong">${fails.map(f => '✕ ' + escapeHtml(THUMB_QC_FAILS[f])).join(' · ')}</div>` : ''}
+              ${s.verdict ? `<div class="tlx-strong">${escapeHtml(s.verdict)}</div>` : ''}<div class="tlx-meta">${escapeHtml(s.reviewHindi || '')}</div>
+              ${s.parts ? `<details class="tlx-mini"><summary>Score parts</summary><div class="tlx-qc">${THUMB_QC_PARTS.map(([k, max, lab]) => `<span class="${s.parts[k] < max * 0.6 ? 'tlx-accent' : ''}">${lab} ${s.parts[k]}/${max}</span>`).join('')}</div></details>` : ''}
+              ${loc.length ? `<div class="tlx-meta tlx-accent">${loc.map(escapeHtml).join('<br>')}</div>` : ''}</div>`; }).join('')}</div>` : ''}
         </div>` : `<div id="thumbArenaReviewStatus" class="hidden tlx-meta tlx-accent"></div>`}
         </div>
       <div class="tlx-feedwrap tlx-ab-feed">
         <div class="tlx-seg">
-          ${[['mobile', 'smartphone', 'Mobile'], ['dark', 'moon', 'Dark'], ['sidebar', 'panel-right', 'Sidebar']].map(([k, ic, l]) => `<button type="button" data-sim-view="${k}" class="sim-view-btn ${seg(sim === k)}" title="${l}" aria-label="${l}">${tlxIco(ic)}</button>`).join('')}
+          ${[['mobile', 'smartphone', 'Mobile'], ['dark', 'moon', 'Dark'], ['sidebar', 'panel-right', 'Sidebar'], ['tiny', 'grid-2x2', 'All slots small']].map(([k, ic, l]) => `<button type="button" data-sim-view="${k}" class="sim-view-btn ${seg(sim === k)}" title="${l}" aria-label="${l}">${tlxIco(ic)}</button>`).join('')}
         </div>
+        ${sim === 'tiny' ? (() => {
+          const filled = L.map((l, k) => [l, sanitizeImageUrl((tl.slots || [])[k])]).filter(x => x[1]);
+          if (!filled.length) return `<div class="tlx-meta">Add a picture to a slot first</div>`;
+          const row = (dark, w) => `<div class="tlx-tiny ${dark ? 'dark' : ''}">${filled.map(([l, u]) => `<figure style="width:${w}px"><img src="${escapeHtml(u)}" alt="" /><figcaption>${l}</figcaption></figure>`).join('')}</div>`;
+          return `${row(false, 168)}${row(true, 168)}${row(false, 120)}${row(true, 120)}`;
+        })() : `
         <div class="tlx-feed ${sim === 'dark' ? 'dark' : ''} ${sim === 'sidebar' ? 'side' : ''}">
           <div class="tlx-feed-img">
             ${winSrc ? `<img src="${escapeHtml(winSrc)}" alt="" />` : `<span class="tlx-meta">Slot ${L[winner]} empty</span>`}
@@ -1196,9 +1212,13 @@ function renderThumbnailView() {
             ${sim !== 'sidebar' ? `<span class="tlx-ava">${escapeHtml((state.oauth.channelTitle || 'S')[0] || 'S')}</span>` : ''}
             <div class="tlx-feed-txt"><div class="tlx-feed-t">${escapeHtml(activeTitle)}</div><div class="tlx-feed-s">${escapeHtml(state.oauth.channelTitle || 'Channel')} · ${(v.views || 0).toLocaleString()} views</div></div>
           </div>
-        </div>
+        </div>`}
       </div>
         <div class="tlx-ab-push">
+      ${winSrc ? `<div class="tlx-row" style="margin-bottom:8px">
+        <select id="thumbExportFmt" class="tlx-in grow" aria-label="Export format">${[['jpg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP']].map(([k, l]) => `<option value="${k}" ${(tl.exportFmt || 'jpg') === k ? 'selected' : ''}>${l} · ${escapeHtml(tl.sizeRatio || '16:9')}</option>`).join('')}</select>
+        <button type="button" id="thumbExportBtn" class="tlx-btn dark sq" title="Download ${L[winner]}" aria-label="Download ${L[winner]}">${tlxIco('download')}</button>
+      </div>` : ''}
       <button type="button" id="pushWinnerThumbBtn" class="tlx-btn pri tlx-cta tlx-full">${tlxIco('upload-cloud')}<span>${pushTv ? `Upload ${L[winner]} → ${escapeHtml(String(pushTv.title || '').slice(0, 34))}` : `Upload ${L[winner]} (पहले वीडियो चुनें)`}</span></button>
         </div>
       </div>

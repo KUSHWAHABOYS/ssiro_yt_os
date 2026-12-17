@@ -786,7 +786,9 @@ const YT_THUMB_SIZES_DB = {
   '16:9': { ratio: '16:9', res: '1920x1080', platform: 'YouTube Video', orientation: 'Horizontal Widescreen', layoutRule: 'Rule-of-thirds horizontal split: Hero Subject on one third, Primary Proof in center bridge, Bold Headline in opposite dark negative space.', safeZone: 'Keep headline and faces clear of bottom-right corner (YouTube duration badge) and outer 5% margins.' },
   '9:16': { ratio: '9:16', res: '1080x1920', platform: 'YouTube Shorts / Reels', orientation: 'Vertical Portrait', layoutRule: 'Shorts Feed-Safe vertical frame: expressive Hero Face + Primary Proof in upper-center (18%-52% height) and bold headline in lower-center safe band (54%-72% height) inside a dark gradient scrim.', safeZone: 'STRICT SHORTS FEED-SAFE LOCK: Keep ALL text strictly inside 54%-72% from top and 15% clear of right edge so Feed & Player never crop text.' },
   '4:5': { ratio: '4:5', res: '1080x1350', platform: 'IG / FB Feed', orientation: 'Tall Feed Portrait', layoutRule: 'Tall 4:5 grid-safe framing: hero portrait + artifact in upper-center (16%-54%) and bold headline in 56%-78% safe zone so 1:1 grid never clips letters.', safeZone: 'Keep all text and faces inside central 14%-86% vertical zone and 8% side margins.' },
-  '1:1': { ratio: '1:1', res: '1080x1080', platform: 'Community / Square', orientation: 'Balanced Square', layoutRule: 'Compact 1:1 square poster: tightly cropped hero close-up and primary proof balanced side-by-side with punchy headline on top or bottom dark band.', safeZone: 'Maintain 8% outer padding on all 4 sides.' }
+  '1:1': { ratio: '1:1', res: '1080x1080', platform: 'Community / Square', orientation: 'Balanced Square', layoutRule: 'Compact 1:1 square poster: tightly cropped hero close-up and primary proof balanced side-by-side with punchy headline on top or bottom dark band.', safeZone: 'Maintain 8% outer padding on all 4 sides.' },
+  '3:2': { ratio: '3:2', res: '1920x1280', platform: 'Blog / Website', orientation: 'Classic Landscape', layoutRule: 'Landscape rule of thirds: main subject on one third, second point opposite, headline in the calm area.', safeZone: 'Keep text and faces inside 6% outer margins.' },
+  '4:3': { ratio: '4:3', res: '1600x1200', platform: 'Slides / Classic', orientation: 'Classic Landscape', layoutRule: 'Balanced 4:3 frame: main subject centre-left, headline on the calm side or top band.', safeZone: 'Keep text and faces inside 6% outer margins.' }
 };
 
 const YT_INTENT_RULES = {
@@ -1109,7 +1111,7 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
   const img = new Image();
   await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = srcUrl; });
   // Exact output frame for the chosen size (AI images often come 3:2 or square): cover-crop, so text is never cut later
-  const FRAMES = { '16:9': [1280, 720], '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080] };
+  const FRAMES = { '16:9': [1280, 720], '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '3:2': [1280, 853], '4:3': [1280, 960] };
   const ratio = opts.ratio || state.thumbLab?.sizeRatio || '16:9';
   const [W, H] = FRAMES[ratio] || FRAMES['16:9'];
   const vertical = H > W;
@@ -1127,7 +1129,22 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
       for (let i = 4; i < d.length; i += 16) { sum += Math.abs(d[i] - d[i - 4]) + Math.abs(d[i + 1] - d[i - 3]); n++; }
       return sum / Math.max(1, n);
     };
-    side = detail(0) <= detail(Math.round(W * 0.58)) ? 'left' : 'right';
+    // faces: text never goes over a face (spec 6) — browser face detector where it exists, skin-tone share as a fallback
+    const skin = (x0) => {
+      const d = ctx.getImageData(x0, Math.round(H * 0.08), Math.round(W * 0.42), Math.round(H * 0.7)).data;
+      let k = 0, n = 0;
+      for (let i = 0; i < d.length; i += 32) { const r = d[i], gg = d[i + 1], b = d[i + 2]; const cb = 128 - 0.1687 * r - 0.3313 * gg + 0.5 * b, cr = 128 + 0.5 * r - 0.4187 * gg - 0.0813 * b; if (cb > 77 && cb < 127 && cr > 135 && cr < 172 && r > 60) k++; n++; }
+      return k / Math.max(1, n);
+    };
+    let faceL = 0, faceR = 0;
+    try {
+      if (typeof window.FaceDetector === 'function') {
+        const faces = await new window.FaceDetector({ fastMode: true, maxDetectedFaces: 6 }).detect(c);
+        faces.forEach(f => { const bb = f.boundingBox, cx = bb.x + bb.width / 2, a = bb.width * bb.height / (W * H); if (cx < W * 0.5) faceL += a; else faceR += a; });
+      }
+    } catch (e) {}
+    const costL = detail(0) * (1 + 3 * skin(0)) + faceL * 4000, costR = detail(Math.round(W * 0.58)) * (1 + 3 * skin(Math.round(W * 0.58))) + faceR * 4000;
+    side = costL <= costR ? 'left' : 'right';
   }
   const lines = [String(line1 || '').trim(), String(line2 || '').trim()].filter(Boolean);
   const boxW = vertical ? W * 0.92 : W * 0.54;
@@ -1168,6 +1185,57 @@ async function composeRealFontThumbnail(srcUrl, line1, line2 = '', opts = {}) {
     y += size * 0.12;
   });
   return bestJpegDataUrl(c);
+}
+
+// Put the chosen headline on a slot in a real font. The clean picture stays in slotsRaw, so text is never stacked twice.
+async function applyRealFontToSlot(idx, opts = {}) {
+  const tl = state.thumbLab;
+  tl.slotsRaw = tl.slotsRaw || [];
+  tl.slotsComposed = tl.slotsComposed || [];
+  const raw = sanitizeImageUrl((tl.slotsComposed[idx] && tl.slotsComposed[idx] === tl.slots[idx] && tl.slotsRaw[idx]) || tl.slots[idx]);
+  if (!raw) return false;
+  const vr = (tl.variants || []).find(x => x.id === (tl.slotCodes?.[idx] || ['A', 'B', 'C'][idx])) || (tl.variants || [])[0] || {};
+  const hk = splitHookIntoTwoLines(String(tl.customLockedHook || '').trim() || `${vr.hook1 || ''} | ${vr.hook2 || ''}`);
+  if (!hk.line1) { if (!opts.silent) showToast('Pick a headline first', 'error'); return false; }
+  const fontFam = getThumbFontName(tl).replace(' Bold', '').split('/')[0].trim();
+  tl.slotsRaw[idx] = raw;
+  tl.slots[idx] = tl.slotsComposed[idx] = await composeRealFontThumbnail(raw, hk.line1, tl.lineMode === '1line' ? '' : hk.line2, { font: fontFam, side: (tl.textSide || {})[idx] || 'auto' });
+  return true;
+}
+// Export a slot at the exact size, in JPG, PNG or WebP (spec 5)
+async function exportThumbSlot(idx, fmt = 'jpg') {
+  const tl = state.thumbLab, src = sanitizeImageUrl((tl.slots || [])[idx]);
+  if (!src) return false;
+  const FR = { '16:9': [1280, 720], '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '3:2': [1280, 853], '4:3': [1280, 960] };
+  const [W, H] = FR[tl.sizeRatio] || FR['16:9'];
+  const img = new Image();
+  await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = src; });
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high';
+  const iw = img.naturalWidth, ih = img.naturalHeight, sc = Math.max(W / iw, H / ih), sw = W / sc, sh = H / sc;
+  ctx.drawImage(img, (iw - sw) / 2, Math.max(0, (ih - sh) * 0.4), sw, sh, 0, 0, W, H);
+  const type = fmt === 'png' ? 'image/png' : fmt === 'webp' ? 'image/webp' : 'image/jpeg';
+  let url = fmt === 'jpg' && typeof bestJpegDataUrl === 'function' ? bestJpegDataUrl(c) : c.toDataURL(type, 0.92);
+  if (fmt === 'webp' && !String(url).startsWith('data:image/webp')) { url = c.toDataURL('image/jpeg', 0.92); fmt = 'jpg'; showToast('WebP not supported here — saved as JPG', 'info'); }
+  const a = document.createElement('a'); a.href = dataUrlToBlobUrl(url); a.download = `ssiro_thumb_${['A', 'B', 'C'][idx]}_${W}x${H}.${fmt}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  return true;
+}
+// Back to the clean picture (no headline)
+function revertSlotText(idx) {
+  const tl = state.thumbLab;
+  const raw = sanitizeImageUrl((tl.slotsRaw || [])[idx]);
+  if (!raw || !tl.slotsComposed || tl.slotsComposed[idx] !== tl.slots[idx]) return false;
+  tl.slots[idx] = raw; tl.slotsComposed[idx] = null;
+  return true;
+}
+// Pictures that the image AI made come back without text: in real-font mode the headline goes on by itself
+async function autoRealFontSlots(idxs = []) {
+  if (thumbTextMode(state.thumbLab) !== 'overlay') return 0;
+  let n = 0;
+  for (const i of idxs) { try { if (await applyRealFontToSlot(i, { silent: true })) n++; } catch (e) {} }
+  if (n) { try { saveState(); } catch (e) {} if (state.activeTab === 'thumbnail') renderAll(); }
+  return n;
 }
 
 function stripPromptGatesForDirectApi(fullPrompt = '') {
@@ -1639,7 +1707,7 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
       systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
 {
   "topicBrief": "3 crisp Hindi/Hinglish sentences explaining what this video covers, key facts/figures, and visual mood",
-  "deepBrief": {"subject":"1 Hindi sentence: what the video is really about","mostEngaging":"1-2 Hindi sentences: the single most gripping claim, clash, evidence or reveal in the material (the thumbnail must show THIS)","keyEvidence":"English: the one concrete object, document, place or person that proves it","conflict":"English: who vs who or claim vs proof, empty if none","viewerQuestion":"1 Hindi question that is in the viewer's mind"},
+  "deepBrief": {"subject":"1 Hindi sentence: what the video is really about","mostEngaging":"1-2 Hindi sentences: the single most gripping claim, clash, evidence or reveal in the material (the thumbnail must show THIS)","keyEvidence":"English: the one concrete object, document, place or person that proves it","conflict":"English: who vs who or claim vs proof, empty if none","viewerQuestion":"1 Hindi question that is in the viewer's mind","hookType":"one of: curiosity, question, conflict, claim_vs_proof, evidence, reveal, mystery, myth_busting, before_after, comparison, timeline, number, warning, story, authority, emotion","audience":"1 Hindi line: who will watch this and what they already know (a guess from the material)","mustNotMisrepresent":"English, max 30 words: facts, people, era or claims the thumbnail must not show wrongly"},
   "titleCheck": {"score":7,"problemHindi":"1 short Hindi line on what is weak in the title, empty if strong","betterTitles":["3 Hindi titles under 70 characters, same facts, stronger curiosity"]},
   "recommendedFormat": "documentary | debate | funny | podcast | explainer | news | mystery_rev",
   "recommendedIntent": "exposing | shock | tribute | debate | funny | documentary",
@@ -1651,7 +1719,7 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
     {"hindi":"2-5 words","hinglish":"...","english":"...","score":8.8}
   ],
   "concepts": [
-    {"num":1,"layoutId":"one id from LAYOUT MENU","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","hookHindi":"2-5 words","hookHinglish":"2-5 words","hookEnglish":"2-5 words"}
+    {"num":1,"layoutId":"one id from LAYOUT MENU","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","palette":"English, max 8 words: 2 main colours + 1 accent that fit the mood","composition":"English, max 14 words: where the eye goes first, second, and where the headline sits","hookHindi":"2-5 words","hookHinglish":"2-5 words","hookEnglish":"2-5 words"}
   ]
 }
 STRICT RULES:
@@ -1676,7 +1744,7 @@ ${sense ? `UNDERSTOOD BY AI: ${sense.understood}${sense.claim ? `\nCore claim: $
 ${pastThumbIdeas().map(x => `- ${x}`).join('\n') || '- none yet'}
 LAYOUT MENU (id — name — layout):
 ${layoutMenu.map(c => `${c.id} — ${c.name} — ${c.layout}`).join('\n')}
-${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sampleThumbSource(sourceFacts, 6000)}`,
+${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${thumbFeedbackPromptLine()}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sampleThumbSource(sourceFacts, 6000)}`,
       demoFallbackFn: () => JSON.stringify({
         curiosityQuestion: `${topicTitle} का असली प्रमाण क्या है?`,
         bestVisualAnchor: activeSub.blueprint,
@@ -1731,6 +1799,7 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
       whatIsShownHindi: c.whatIsShownHindi || '',
       whyItWorks: c.whyItWorks || '',
       whyItWorksHindi: c.whyItWorksHindi || c.whyItWorks || '',
+      palette: String(c.palette || '').slice(0, 90), composition: String(c.composition || '').slice(0, 160),
       hookHindi: thumbHookFit(c.hookHindi, hookMaterial),
       hookHinglish: thumbHookFit(c.hookHinglish, '') || '',
       hookEnglish: thumbHookFit(c.hookEnglish, '') || ''
@@ -1753,7 +1822,10 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
     tl.deepBrief = db ? {
       title: topicTitle, subject: String(db.subject || '').slice(0, 300), mostEngaging: String(db.mostEngaging || '').slice(0, 400),
       keyEvidence: String(db.keyEvidence || '').slice(0, 200), conflict: String(db.conflict || '').slice(0, 200),
-      viewerQuestion: String(db.viewerQuestion || '').slice(0, 200)
+      viewerQuestion: String(db.viewerQuestion || '').slice(0, 200),
+      hookType: String(db.hookType || '').toLowerCase().replace(/[^a-z_]/g, '').slice(0, 30),
+      audience: String(db.audience || '').slice(0, 200),
+      mustNotMisrepresent: String(db.mustNotMisrepresent || '').slice(0, 240)
     } : null;
     const tc = parsed.titleCheck && typeof parsed.titleCheck === 'object' ? parsed.titleCheck : null;
     tl.titleCheck = tc ? {
@@ -1860,6 +1932,34 @@ async function handoffVideoToThumbnailLab(video) {
   renderAll();
 }
 
+// 100-point QC (spec 12): the judge gives parts; the score is their sum, and a hard fail caps it at 49
+const THUMB_QC_PARTS = [['topic', 10, 'Topic'], ['concept', 15, 'Concept'], ['relevance', 10, 'Relevance'], ['composition', 15, 'Composition'], ['typography', 10, 'Text'], ['color', 10, 'Color'], ['mobile', 10, 'Mobile'], ['clarity', 10, 'Clarity'], ['accuracy', 10, 'Accuracy']];
+const THUMB_QC_FAILS = { wrong_topic: 'विषय गलत', misleading: 'भ्रामक', fake_text: 'नकली/बिगड़ी लिखावट', garbled_headline: 'हेडलाइन बिगड़ी', text_over_face: 'टेक्स्ट चेहरे पर', unreadable_small: 'फ़ोन पर पढ़ा नहीं जाता', too_much_text: 'ज़्यादा टेक्स्ट', reference_changed: 'आपकी फ़ोटो बदली', cluttered: 'भीड़-भाड़' };
+function thumbQcNormalize(x = {}) {
+  const out = { ...x };
+  const p = x.parts && typeof x.parts === 'object' ? x.parts : null;
+  if (p) {
+    out.parts = Object.fromEntries(THUMB_QC_PARTS.map(([k, max]) => [k, Math.max(0, Math.min(max, Math.round(Number(p[k]) || 0)))]));
+    out.score = THUMB_QC_PARTS.reduce((a, [k]) => a + out.parts[k], 0);
+  } else out.score = Math.max(0, Math.min(100, Math.round(Number(x.score) || 0)));
+  out.fails = (Array.isArray(x.fails) ? x.fails : []).map(f => String(f).trim().toLowerCase()).filter(f => THUMB_QC_FAILS[f]);
+  if (out.fails.length) out.score = Math.min(out.score, 49);
+  return out;
+}
+// Checks done on the device, no AI: shape and size of the picture
+async function thumbLocalChecks(src) {
+  const out = [];
+  try {
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = src; });
+    const w = img.naturalWidth, h = img.naturalHeight, want = { '16:9': 16 / 9, '9:16': 9 / 16, '4:5': 0.8, '1:1': 1, '3:2': 1.5, '4:3': 4 / 3 }[state.thumbLab?.sizeRatio || '16:9'] || 16 / 9;
+    if (Math.abs(w / h - want) > 0.03) out.push(`${w}×${h}: आकार ${state.thumbLab?.sizeRatio || '16:9'} नहीं, YouTube किनारे काटेगा`);
+    if (Math.max(w, h) < 1280) out.push(`${w}×${h}: छोटी इमेज, 1280 चौड़ाई बेहतर`);
+    if (String(src).startsWith('data:')) { const kb = Math.round(String(src).length * 0.75 / 1024); if (kb > 2000) out.push(`${kb} KB: 2 MB से बड़ी, upload रुक सकता है`); }
+  } catch (e) { out.push('इमेज पढ़ी नहीं जा सकी'); }
+  return out;
+}
+
 async function compareArenaThumbnailsWithVision(onProgress = () => {}) {
   const tl = state.thumbLab;
   const v = getSelectedVideo();
@@ -1884,6 +1984,7 @@ async function compareArenaThumbnailsWithVision(onProgress = () => {}) {
   } catch (e) {}
   const hasTarget = refs.some(r => r.label.includes('target'));
   const headlineWant = String((tl.variants || [])[tl.selectedVariantIdx || 0]?.hook1 || '').trim();
+  const mustNot = String(tl.deepBrief?.mustNotMisrepresent || '').slice(0, 300);
   onProgress(`Comparing ${loaded.length} thumbnails…`);
 
   const res = await runMasterAI({
@@ -1896,12 +1997,15 @@ First check each thumbnail against this topic: wrong person, wrong era or style,
 2. The headline is short (at most 5 words), spelled right, about this topic, makes sense to a new viewer, and has no hype or made-up drama.${headlineWant ? ` Planned headline: "${headlineWant}".` : ''}
 ${refs.length ? `3. Any person or logo matching a REFERENCE is the same one, not changed or redrawn.
 ` : ''}${hasTarget ? `4. The target from the REFERENCE is a large, clear key point (about a quarter of the frame or more), not small, faded or in a corner.
-` : ''}Return STRICT JSON ONLY:
+` : ''}${mustNot ? `Must not be shown wrongly: ${mustNot}
+` : ''}SCORE each candidate in these parts (the parts add up to the score): topic 0-10 (right subject, era, place), concept 0-15 (one clear idea), relevance 0-10 (every picture belongs to this video), composition 0-15 (one clear focus, nothing important cut or crowded), typography 0-10 (headline readable, spelled right, not over a face or the key subject), color 0-10 (contrast and light), mobile 0-10 (still clear at phone size), clarity 0-10 (understood in 2 seconds), accuracy 0-10 (nothing false or misleading).
+HARD FAILS (list every one that applies; any hard fail caps the score at 49): wrong_topic, misleading, fake_text, garbled_headline, text_over_face, unreadable_small, too_much_text, reference_changed, cluttered.
+Return STRICT JSON ONLY:
 {
   "winnerSlotLabel": "A" | "B" | "C",
   "headlineHindi": "1 crisp sentence naming the winner and why it beats the old/other designs",
   "slots": [
-    {"label":"A","score":0-100,"verdict":"Old / Current | Runner-Up | Best CTR Winner","reviewHindi":"2 short sentences: what works + any flaw/fix"}
+    {"label":"A","score":0-100,"parts":{"topic":0,"concept":0,"relevance":0,"composition":0,"typography":0,"color":0,"mobile":0,"clarity":0,"accuracy":0},"fails":[],"verdict":"Old / Current | Runner-Up | Best CTR Winner","reviewHindi":"2 short sentences: what works + any flaw/fix"}
   ]
 }`,
     userPrompt: `Compare these ${loaded.length} thumbnails for "${title}": ${loaded.map(s => s.role).join(' vs ')}.`,
@@ -1932,9 +2036,13 @@ ${refs.length ? `3. Any person or logo matching a REFERENCE is the same one, not
     tl.arenaReview = {
       winnerSlot: winIdx,
       headlineHindi: String(parsed.headlineHindi || '').replace(/\*{2,}/g, ''),
-      slots: Array.isArray(parsed.slots) ? parsed.slots : [],
+      slots: Array.isArray(parsed.slots) ? parsed.slots.map(thumbQcNormalize) : [],
       providerUsed: res.providerUsed
     };
+    // a hard fail never wins when a clean one exists
+    const clean = tl.arenaReview.slots.filter(x => !(x.fails || []).length).sort((a, b) => b.score - a.score)[0];
+    const winRow = tl.arenaReview.slots.find(x => String(x.label).toUpperCase()[0] === ['A', 'B', 'C'][winIdx]);
+    if (clean && winRow && (winRow.fails || []).length) { const ci = ['A', 'B', 'C'].indexOf(String(clean.label).toUpperCase()[0]); if (loaded.some(l => l.idx === ci)) { winIdx = ci; tl.arenaReview.winnerSlot = ci; } }
     tl.winnerSlot = winIdx;
   } catch (e) {
     tl.arenaReview = {
@@ -1944,6 +2052,7 @@ ${refs.length ? `3. Any person or logo matching a REFERENCE is the same one, not
       providerUsed: res.providerUsed
     };
   }
+  try { tl.arenaReview.local = Object.fromEntries(await Promise.all(loaded.map(async s => [s.ltr, await thumbLocalChecks(s.src)]))); } catch (e) {}
   saveState();
   return tl.arenaReview;
 }
