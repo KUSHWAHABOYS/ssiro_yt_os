@@ -892,12 +892,12 @@ function computeThumbCtrScore(hookRaw = '', shortCode = 'A') {
 
 function getThumbCategoryColorSpec(nicheName = '') {
   const n = nicheName.toLowerCase();
-  let catTone = 'Deep Royal Cobalt-Obsidian backdrop (#071020 to #0C1A33) contrasted with True-Gold Amber Rim Light (#FFD700) and museum-lit artifact detail.';
-  if (/religion|philosophy|संस्कृत|धर्म/.test(n)) catTone = 'Deep Midnight Indigo-Obsidian (#090E1C) with Sacred Gold Rim Glow (#FFD700) & true-color ivory highlights.';
-  else if (/tech|ai/.test(n)) catTone = 'Matte Obsidian-Slate (#0A0F18) with True Electric Cyan (#00D4FF) rim + Warm Amber accent.';
-  else if (/finance|business/.test(n)) catTone = 'Obsidian Charcoal (#090E16) with Emerald-Mint (#10B981) + Pure Gold (#FFD700) rim separation.';
-  else if (/science|space/.test(n)) catTone = 'Deep Space Obsidian (#070C18) with Cobalt-Cyan (#38BDF8) + Warm Tungsten (#FF9F33) dual rim.';
-  return `GLOSSY PURE-HD COMMERCIAL STUDIO GRADE (ADOBE CAMERA RAW S-CURVE): (1) Crisp specular catchlights in pupils, rich blacks #05070B, ZERO flat muddy haze; (2) 5400K neutral-natural skin tones with real micro-pores (NEVER plastic CGI); (3) -2.5 EV dark contrasting backdrop with 2px Electric Gold/Cyan rim separation. PALETTE: ${catTone}`;
+  let catTone = 'Rich Deep Obsidian-Navy backdrop (#060D1B to #0E1F3D) contrasted with Vivid True-Gold Rim Light (#FFD700) and luminous crystal-clear hero highlights.';
+  if (/religion|philosophy|संस्कृत|धर्म/.test(n)) catTone = 'Deep Rich Crimson-Indigo or Midnight Obsidian (#090D1C) with Luminous Sacred Gold Rim Glow (#FFD700) & vibrant jewel-tone highlights.';
+  else if (/tech|ai/.test(n)) catTone = 'Deep Obsidian-Violet (#08091A) with Electric Cyan (#00D4FF) or Neon Magenta rim + crisp Signal Yellow/Red accent pop.';
+  else if (/finance|business/.test(n)) catTone = 'Pure Obsidian (#070B12) with Vivid Emerald-Green (#10B981) + Luminous Gold (#FFD700) rim separation.';
+  else if (/science|space/.test(n)) catTone = 'Deep Space Obsidian (#060B17) with Vivid Cobalt-Cyan (#38BDF8) + Warm Fire-Amber (#FF9F33) dual rim.';
+  return `COMMERCIAL YOUTUBE STUDIO GRADE (ADOBE CAMERA RAW POP): (1) Deep clean blacks (#05070B) and rich saturated jewel tones — ZERO muddy greys, ZERO flat/washed-out haze; (2) Bright, luminous, crystal-clear hero exposure with crisp eye catchlights and true-to-life skin/surface micro-texture (NEVER plastic CGI); (3) Vivid glowing rim-light separation so the hero pops forward in 3D from the backdrop. PALETTE: ${catTone}`;
 }
 
 function getThumbForensicCueSpec(intentId, hasExtraImgs) {
@@ -1070,7 +1070,16 @@ function getThumbHostPick(tl, intentId = null, vr = null) {
   if (pinned) best = pinned;
   else if ((tl.repick || 0) > 0 && rank.length) best = rank[tl.repick % rank.length];
   else if (topicPick) best = topicPick.b;
-  else for (const t of order) { best = singles.find(b => b.tag === t); if (best) break; }
+  else {
+    // Rotate across all matching photos in the bank so 15-16 uploaded poses are actually used instead of always index 0
+    const vIdx = Math.max(0, ['A', 'B', 'C'].indexOf(String(vr?.shortCode || 'A').toUpperCase()));
+    const seed = (tl.regenCount || 0) + vIdx + String(tl.manualTitle || '').length;
+    for (const t of order) {
+      const pool = singles.filter(b => b.tag === t);
+      if (pool.length) { best = pool[seed % pool.length]; break; }
+    }
+    if (!best && singles.length) best = singles[seed % singles.length];
+  }
   const chart = bank.find(b => b.tag === 'chart')?.dataUrl || null;
   const photo = best?.dataUrl || tl.hostPhoto || null;
   return { photo, chart, matched: Boolean(best && best.tag === want), tag: best?.tag || null, want, pinned: Boolean(pinned), byTopic: Boolean(topicPick), why: topicPick?.why || '', total: singles.length };
@@ -1783,34 +1792,37 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
       json: true,
       maxTokens: 4000,
       fresh: Boolean(tl.__freshRun),
-      systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Copywriter. Return STRICT JSON ONLY:
+      systemPrompt: `You are India's #1 YouTube Thumbnail Art Director & Senior Strategist.
+FIRST, read and deeply understand the ENTIRE Title + Description & Video Context from start to finish before writing a single word. Identify the exact core subject, the central claim/discovery, and the single sharpest viewer takeaway. NEVER invent tangential angles or off-topic ("random") titles/hooks.
+
+Return STRICT JSON ONLY:
 {
-  "topicBrief": "3 crisp Hindi/Hinglish sentences explaining what this video covers, key facts/figures, and visual mood",
-  "deepBrief": {"subject":"1 Hindi sentence: what the video is really about","mostEngaging":"1-2 Hindi sentences: the single most gripping claim, clash, evidence or reveal in the material (the thumbnail must show THIS)","keyEvidence":"English: the one concrete object, document, place or person that proves it","conflict":"English: who vs who or claim vs proof, empty if none","viewerQuestion":"1 Hindi question that is in the viewer's mind","hookType":"one of: curiosity, question, conflict, claim_vs_proof, evidence, reveal, mystery, myth_busting, before_after, comparison, timeline, number, warning, story, authority, emotion","audience":"1 Hindi line: who will watch this and what they already know (a guess from the material)","mustNotMisrepresent":"English, max 30 words: facts, people, era or claims the thumbnail must not show wrongly","topicType":"one of: documentary, shocking, debate, mystery, explainer, news, tribute, funny (what this topic really is)","typeWhy":"1 Hindi line: why this type fits the material","hero":"English, max 15 words: the ONE element that goes in front, largest and sharpest"},
-  "titleCheck": {"score":7,"problemHindi":"1 short Hindi line on what is weak in the title, empty if strong","betterTitles":["3 Hindi titles under 70 characters, same facts, stronger curiosity"]},
+  "topicBrief": "3 crisp Hindi/Hinglish sentences accurately summarizing what this entire video covers, key facts/figures, and visual mood",
+  "deepBrief": {"subject":"1 Hindi sentence: what the video is truly and specifically about","mostEngaging":"1-2 Hindi sentences: the single most gripping claim, clash, evidence or reveal in the material (the thumbnail must show THIS)","keyEvidence":"English: the one concrete object, document, place or person that proves it","conflict":"English: who vs who or claim vs proof, empty if none","viewerQuestion":"1 Hindi question that is in the viewer's mind","hookType":"one of: curiosity, question, conflict, claim_vs_proof, evidence, reveal, mystery, myth_busting, before_after, comparison, timeline, number, warning, story, authority, emotion","audience":"1 Hindi line: who will watch this and what they already know (a guess from the material)","mustNotMisrepresent":"English, max 30 words: facts, people, era or claims the thumbnail must not show wrongly","topicType":"one of: documentary, shocking, debate, mystery, explainer, news, tribute, funny (what this topic really is)","typeWhy":"1 Hindi line: why this type fits the material","hero":"English, max 15 words: the ONE element that goes in front, largest and sharpest"},
+  "titleCheck": {"score":7,"problemHindi":"1 short Hindi line on what is weak or off-topic in the title, empty if strong","betterTitles":["3 concise Hindi/Hinglish YouTube titles (45-60 chars ideal, max 65 chars) — main topic keyword first, 100% faithful to the full material, high-CTR curiosity without random clickbait"]},
   "recommendedFormat": "documentary | debate | funny | podcast | explainer | news | mystery_rev",
   "recommendedIntent": "exposing | shock | tribute | debate | funny | documentary",
   "curiosityQuestion": "sharp viewer hook question",
   "bestVisualAnchor": "strongest foreground visual proof + person",
   "hooks": [
-    {"hindi":"2-5 words Line 1 | Line 2","hinglish":"2-5w","english":"2-5w","score":9.3},
-    {"hindi":"2-5 words question","hinglish":"...","english":"...","score":9.0},
-    {"hindi":"2-5 words","hinglish":"...","english":"...","score":8.8}
+    {"hindi":"2-4 words Line 1 | Line 2","hinglish":"2-4w","english":"2-4w","score":9.3},
+    {"hindi":"2-4 words question","hinglish":"...","english":"...","score":9.0},
+    {"hindi":"2-4 words","hinglish":"...","english":"...","score":8.8}
   ],
   "concepts": [
-    {"num":1,"layoutId":"an id from the IDEAS menu if you borrowed it, else \"new\"","layoutName":"English, 2-4 words: name of this layout","layout":"English, max 30 words: the composition YOU designed for THIS topic: what sits where, size, camera angle","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","palette":"English, max 8 words: 2 main colours + 1 accent that fit the mood","composition":"English, max 14 words: where the eye goes first, second, and where the headline sits","textZone":"left | right | top | bottom: the calm side for the headline, away from faces and the hero","hookHindi":"2-5 words","hookHinglish":"2-5 words","hookEnglish":"2-5 words"}
+    {"num":1,"layoutId":"an id from the IDEAS menu if you borrowed it, else \"new\"","layoutName":"English, 2-4 words: name of this layout","layout":"English, max 30 words: the composition YOU designed for THIS topic: what sits where, size, camera angle","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","palette":"English, max 8 words: 2 vivid main colours + 1 bright accent that pop","composition":"English, max 14 words: where the eye goes first, second, and where the headline sits","textZone":"left | right | top | bottom: the calm side for the headline, away from faces and the hero","hookHindi":"2-4 words","hookHinglish":"2-4 words","hookEnglish":"2-4 words"}
   ]
 }
 STRICT RULES:
-0. FACT LOCK: hooks and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number. No concept shows readable writing other than the headline: an inscription or page appears only as an attached photo, never as new letters or script. A manuscript, page, inscription or coin may be KEY POINT 1 only when its real photo is attached; otherwise make KEY POINT 1 something else and keep such objects small, closed or out of focus. Every headline word is spelled exactly as in the Title or material (check each matra, e.g. बौद्ध, not बोध). Plan at most 3 things per concept (hero, one proof, headline) and no decorative props.
+0. FACT LOCK & TOPIC LOCK: hooks, titles, and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER drift off-topic or invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number. No concept shows readable writing other than the headline: an inscription or page appears only as an attached photo, never as new letters or script. A manuscript, page, inscription or coin may be KEY POINT 1 only when its real photo is attached; otherwise make KEY POINT 1 something else and keep such objects small, closed or out of focus. Every headline word is spelled exactly as in the Title or material (check each matra, e.g. बौद्ध, not बोध). Plan at most 3 things per concept (hero, one proof, headline) and no decorative props.
 1. STYLE = MOOD ONLY: the chosen Format (and Sub-Style, if the user picked one) sets the feel, light and finish of every concept, never one fixed composition. Decide each layout yourself from THIS topic's own story and key evidence, so two videos in the same style never look the same. Strictly respect the user's chosen Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected! Items listed under "to be AI-made" have no real photo: plan them as AI-created visuals, never as attached photos.
 2. "concepts" MUST have EXACTLY 6 items, each with its own clearly different layout. The LAYOUT IDEAS menu is only inspiration (ordered fresh-first for this channel): borrow one only when it truly fits this topic, and at least 3 of the 6 must be new layouts you design from this topic's evidence (layoutId "new"). Always fill "layout" with the composition for THIS video. Never describe a generic "face on one side, text on the other" scene. YouTube penalises channels whose thumbnails all look alike, so the 6 must look clearly different from each other.
-3. HOOKS = the words written on the thumbnail. ${THUMB_HEADLINE_RULE} Write like a real Hindi YouTuber speaking plainly, NOT like an AI or a news channel. Each hook is 1 line or 2 short lines "Line 1 | Line 2", every line a complete phrase (never end on का/की/के/में). Line 1 names the concrete subject (a name, place, object, inscription or number that really appears in the Title/Context); Line 2, if any, is the honest question or contrast the video answers. The 6 hooks use different angles and different opening words (claim, question, date contrast, claim vs proof, what the source says, a hidden fact), all true to the material. Good pattern (use the real facts): "अशोक का शिलालेख | क्या लिखा है?", "दशरथ जातक | रामायण से पुराना?", "सिंधु लिपि | पढ़ी गई?". Bad: long sentences, "इतिहासकार चुप क्यों?", "सबसे बड़ा खुलासा", anything not about this topic.
+3. HOOKS = the words written ON the thumbnail (YouTube Mobile Standard). ${THUMB_HEADLINE_RULE} Target 2-4 words total (ideal 2-3 words, <=15 characters per line) so it is massive and instantly readable on a phone. Write like a real Hindi YouTuber speaking plainly, NOT like an AI or a news channel. Each hook is 1 line or 2 ultra-short lines "Line 1 | Line 2", every line a complete phrase (never end on का/की/के/में). Line 1 names the concrete core subject of THIS video (exact person, place, object, or number from the Title/Context); Line 2, if any, is the sharp question or contrast the video actually answers. Never produce generic or tangential filler. Good pattern (use the real facts): "अशोक का शिलालेख | क्या लिखा है?", "दशरथ जातक | रामायण से पुराना?", "सिंधु लिपि | पढ़ी गई?". Bad: long sentences, off-topic hooks, "इतिहासकार चुप क्यों?", "सबसे बड़ा खुलासा", anything not directly about THIS video's core subject.
 4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.
-5. DEEP BRIEF FIRST: read the whole material, decide deepBrief.mostEngaging, then build EVERY concept and hook around that moment and its keyEvidence (not around generic channel visuals).
+5. DEEP BRIEF FIRST: read the whole material, decide deepBrief.mostEngaging, then build EVERY concept, hook, and title around that exact core moment and its keyEvidence (not around generic channel visuals).
+6. TITLE CHECK (YouTube Standard): score the given title 1-10 for topic accuracy, search clarity, and curiosity. "betterTitles" MUST be 3 concise YouTube-standard titles (45-60 characters ideal, never over 65 chars so mobile never cuts them off), putting the exact main subject/search phrase in the first 35 characters, 100% faithful to the full material — never random, never tangential, never overpromising.
 7. THREE LAYERS: every concept, whatever the subject, is main + second + background and nothing more. In a debate or funny clash both people are large with clear faces and opposite expressions; never a silhouette, a blurred figure or a stock wise old man.
-8. NEVER REPEAT: the ideas under ALREADY USED were given before. Do not offer them again, not even reworded; find a new object, moment, place or angle.${intentObj.id === 'funny' ? '\n9. FUNNY: the claim is absurd. Show it literally as if it really happened; objects of the claim may be living characters. Joke about the claim, never about a person, faith, deity, caste or community; nothing sexual. Hooks must be witty spoken Hindi; the concrete anchor is the claim itself.' : ''}
-6. TITLE CHECK: score the given title 1-10 for search clarity + curiosity. betterTitles must keep the real names/facts from the material, put the main search phrase early, never lie or overpromise.`,
+8. NEVER REPEAT: the ideas under ALREADY USED were given before. Do not offer them again, not even reworded; find a new object, moment, place or angle.${intentObj.id === 'funny' ? '\n9. FUNNY: the claim is absurd. Show it literally as if it really happened; objects of the claim may be living characters. Joke about the claim, never about a person, faith, deity, caste or community; nothing sexual. Hooks must be witty spoken Hindi; the concrete anchor is the claim itself.' : ''}`,
       userPrompt: `Title: ${topicTitle}
 Size Ratio: ${tl.sizeRatio || '16:9'} | Line Mode: ${tl.lineMode || '2line'}
 Format: ${fmtObj.name}

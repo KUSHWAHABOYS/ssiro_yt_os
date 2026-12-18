@@ -134,13 +134,13 @@ Output: one image, 4:5, high resolution.`;
 // ---------- Style: the format sets only the mood and finish; the layout is decided fresh for every topic ----------
 // v227: no layout words here (no split, scale, narrator-on-third...), so videos of one style never all look alike
 const THUMB_FORMAT_LOOK = {
-  documentary: 'Premium history-documentary feel: real light, real stone, cloth and metal textures, period-correct details, serious and cinematic. Never a cartoon or cheap poster look.',
-  debate: 'Debate energy: the clash or the answer to the claim is obvious in one second, strong contrast of light and mood between the two sides of the argument.',
-  podcast: 'Conversation feel: warm, intimate studio-like light, talk-show energy, the guest or the topic feels close and personal.',
-  explainer: 'Clear teaching feel: one idea readable at once, clean and calm, generous empty space, clear before beautiful.',
-  news: 'Photojournalistic and urgent: crisp real-photo feel, high clarity, one strong highlight on the proof. No fake channel logo, ticker or breaking-news banner.',
-  mystery_rev: 'Low-key and mysterious: dark tones, one strong light source, haze or dust, the clue is the brightest thing.',
-  funny: 'Comedy with a film look: bright clean colours, big clear expressions, the absurd claim shown literally. The joke is the claim, never a person, faith or community.'
+  documentary: 'Premium high-contrast documentary feel: rich deep shadows, luminous crisp subject, real stone, cloth and metal textures, vibrant period-correct colours, sharp commercial studio finish. Never muddy, flat, cartoon or cheap poster look.',
+  debate: 'High-impact debate energy: razor-sharp clarity, strong warm-vs-cool rim-light contrast between the two sides, vivid punchy colours so the clash reads in one second.',
+  podcast: 'Vibrant studio conversation feel: warm luminous key light on faces, crisp cyan/purple/amber rim separation, deep clean backdrop with soft bokeh, talk-show polish.',
+  explainer: 'Crisp high-clarity explainer feel: ultra-clean dark or rich backdrop, glowing focal visual, vibrant accent colour, generous negative space, instant 1-second mobile readability.',
+  news: 'Photojournalistic high-clarity urgency: tack-sharp real-photo crispness, punchy local contrast, one bright highlight on the proof, rich dark surroundings. No fake channel logo, ticker or breaking-news banner.',
+  mystery_rev: 'Dramatic high-contrast mystery: deep obsidian blacks, one vivid glowing light beam on the crisp clue, rich atmospheric depth so the focal object pops forward.',
+  funny: 'Vibrant commercial comedy look: bright luminous skin and clean saturated colours, razor-sharp edges, big clear expressions, the absurd claim shown literally. The joke is the claim, never a person, faith or community.'
 };
 function thumbStyleOf(tl) {
   const fmt = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
@@ -482,27 +482,26 @@ function thumbPhotoLayerPlan(tl, imgs, secondIsPerson) {
 // ---------- The prompt. Short on purpose: image models drop rules from a long one ----------
 // v228: the finish of a top channel's thumbnail (his reference: deep blacks, one lit hero, crisp texture, glow from the edges), for every topic
 const THUMB_FINISH_ACCENT = {
-  documentary: 'warm torch or ember glow rising from the lower corners; the hero lit like a museum piece, stone, metal and cloth texture crisp',
-  debate: 'warm rim light on one side and cool rim light on the other, the two sides clearly apart; a faint glow behind each side',
-  podcast: 'warm key light with a teal rim, soft glow behind the speaker, the rest of the set falling into black',
-  explainer: 'the hero on a softly lit surface or pedestal in clean studio light, a gentle glow under it, calm black around',
-  news: 'crisp daylight-like key light, one strong highlight on the proof, cool dark surroundings',
-  mystery_rev: 'one hard beam on the clue, haze or dust in the beam, everything else falling into deep shadow',
-  funny: 'bright clean key light and lively colours, but still crisp edges and clean contrast; no grey haze',
-  shocking: 'one hard spotlight on the hero and a red-orange glow behind it, everything else falling into black',
-  mystery: 'one hard beam on the clue, haze or dust in the beam, everything else falling into deep shadow',
-  tribute: 'soft warm golden light, a gentle glow behind the hero, dignified and calm'
+  documentary: 'rich warm golden/amber ambient glow behind the hero; museum-grade spotlight on the hero with razor-sharp stone, metal, skin and fabric micro-texture',
+  debate: 'electric warm-amber rim light on one side and vibrant cool-cyan/crimson rim light on the other, strong glowing edge separation against a deep clean backdrop',
+  podcast: 'luminous studio key light on faces with a vivid cyan or purple-magenta rim glow, warm bokeh depth in the dark studio behind',
+  explainer: 'brightly lit hero or 3D object on a clean dark/gradient stage with a vivid neon or golden under-glow and crisp studio highlights',
+  news: 'crisp high-clarity key light, punchy local contrast, vivid highlight on the proof against a deep clean dark backdrop',
+  mystery_rev: 'one intense spotlight beam on the razor-sharp clue with subtle glowing embers or atmospheric mist against pure deep black',
+  funny: 'bright luminous key light, vivid punchy saturated colours, crisp cutout edges and high contrast; zero grey haze',
+  shocking: 'dramatic spotlight on the razor-sharp hero with a fiery crimson-orange or electric glow behind it against pure jet-black',
+  mystery: 'one intense spotlight beam on the razor-sharp clue with subtle glowing mist against pure deep black',
+  tribute: 'rich warm golden-crimson studio lighting, luminous skin/surface clarity, soft warm bokeh lights and a regal golden rim glow'
 };
 function thumbFinishBlock(fmtId, funny = false, topicType = '') {
   const acc = THUMB_FINISH_ACCENT[topicType] || THUMB_FINISH_ACCENT[fmtId] || THUMB_FINISH_ACCENT.documentary;
-  return `- Grade like a top channel's thumbnail: deep, clean blacks; a bright, crisp hero; strong local contrast; no muddy greys, no flat or washed-out midtones.
-- ${funny ? 'A light vignette' : 'A heavy dark vignette: the outer quarter of the frame falls to near-black'} so the edges fall away and the hero pops in the middle of the attention. Shadows reach true black; only the hero, the headline and the glow are bright.
-- Every layer and every attached photo shares this one grade: no layer may look brighter, bluer or flatter than the rest (except an attached logo, whose colours stay exactly as given).
-- Texture detail on the hero: every crack, grain, pore, carving, thread or brush mark visible and sharp, like a 100 mm macro product shot. Edges crisp, never soft or smeared.
-- Light: one clear key light, a thin rim light that separates the hero from the background, and a soft glow or light source behind or below it. For this topic: ${acc}.
-- Palette discipline: two main colours and one accent, used on purpose (headline, glow, one detail); nothing else colourful.
-- The headline is the cleanest element: perfectly even letter shapes, solid colour, sharp edges.
-- Overall: rich, high-end, cinematic and very clear at phone size; it should look graded in Photoshop and Lightroom by a professional.`;
+  return `- Commercial YouTube Studio Colour Grading (Adobe Camera Raw / Lightroom Pop): rich, deep, clean blacks (#05070B) or deep saturated jewel-tone backdrops paired with VIVID, LUMINOUS, punchy focal colours that jump off the screen. ZERO muddy greys, ZERO dull/flat/washed-out midtones, ZERO dusty sepia haze.
+- Hero Clarity & Brightness ("Pop"): the hero (face or main object) MUST be brightly, cleanly exposed with razor-sharp micro-contrast, crisp edges, luminous true-to-life skin tones (with sharp catchlights in eyes) or tactile 3D/macro surface detail so it literally pops forward in 3D from the background.
+- Rim-Light & Edge Separation: a distinct, glowing rim light / coloured edge backlight carves the hero cleanly out of the background; smooth f/1.8 optical bokeh or clean dark gradient behind so nothing competes. For this topic: ${acc}.
+- Crisp Contrast Discipline: use deep, rich contrast so only the hero, the headline, and intentional accent glows shine brightly — never dim or muddy the hero.
+- Every layer and every attached photo shares this same punchy, high-clarity commercial grade (except an attached logo, whose original colours stay exact).
+- Typography Pop: the headline is ultra-crisp, solid, razor-sharp, and instantly readable at 160px phone size with clean high-contrast separation from the background.
+- Overall: studio-retouched, glossy, ultra-sharp, vibrant and high-impact — matching top viral YouTube thumbnails.`;
 }
 // v227: the image AI also reads the brief and gives its own ideas, so one send brings 2-3 different concepts
 function thumbAfterImageAsk(fmtObj, tl) {
@@ -549,14 +548,15 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const useImg = (n) => n ? ` (use IMAGE ${n}, the real photo, unchanged)` : '';
   const imgLines = imgs.map((x, i) => {
     const n = `IMAGE ${i + 1}`;
-    if (x.kind === 'host') return `- ${n} = the creator. Use this photo as it is: same face, expression, hair and pose. Only cut out, light and colour-match.`;
-    if (x.kind === 'chart') return `- ${n} = many photos of the creator. Use his exact face, in the one expression that fits; never show the grid.`;
-    if (x.kind === 'opponent') return `- ${n} = the second person. Same face and expression as in the photo.`;
+    const expHint = sense?.mood ? ` (${sense.mood} / ${intent.label})` : ` (${intent.label})`;
+    if (x.kind === 'host') return `- ${n} = the creator. Keep his exact facial identity, bone structure, hair and glasses 100% faithful to this photo, BUT adapt his facial expression, eye intensity, head angle and upper-body language/gesture to genuinely fit this topic's emotion${expHint} (e.g., wide-eyed curiosity for mystery, sharp intensity for debate/exposing, warm authority for documentary). Cut out cleanly, light and colour-match.`;
+    if (x.kind === 'chart') return `- ${n} = many photos of the creator. Use his exact face and adapt his expression and body language to fit this topic${expHint}; never show the grid.`;
+    if (x.kind === 'opponent') return `- ${n} = the second person. Same facial identity as in the photo, expression fitting the clash.`;
     if (x.kind === 'font') return `- ${n} = lettering sample. Copy only the letter style; never show this card.`;
-    if (x.role === 'me') return `- ${n} = the creator (his own photo). Keep his face exactly: same person, features, hair and glasses. Only cut out, light and colour-match.`;
+    if (x.role === 'me') return `- ${n} = the creator (his own photo). Keep his exact face, features, hair and glasses, while adapting his expression and body language to fit this topic${expHint}. Cut out cleanly, light and colour-match.`;
     if (x.role === 'target') { const o = tl.oppInfo?.[x.url] || {}; return `- ${n} = ${thumbTargetLabel(tl, x.url)}. A KEY POINT: large (at least 25% of the frame), sharp, fully visible, never faded, darkened, blurred, cropped or hidden. Keep it exactly as given: ${o.kind === 'logo' ? 'same logo shape, colours and letters; never redraw or restyle it' : 'same face and expression'}.`; }
     if (tl.photoKinds?.[x.url] === 'logo') return `- ${n} = ${thumbPhotoName(tl, x.url)}, a logo the creator chose on purpose. Keep it exactly as given: same shape, colours and letters, no colour grading, clear and readable, at least 12% of the frame, as a clean card or badge; never in the bottom-right time-stamp corner.`;
-    return `- ${n} = ${thumbPhotoName(tl, x.url)}. Show the real thing unchanged: same shape, script and damage. Only its colour grade is matched to the scene (same warmth, contrast and black level; a bright daylight or blue sky becomes the scene's darker, warmer tones).`;
+    return `- ${n} = ${thumbPhotoName(tl, x.url)}. Show the real thing unchanged: same shape, script and damage. Merge it naturally into the scene and match its colour grade (same warmth, contrast and black level).`;
   });
   // the creator's rule: every photo he gives is used, all of them
   const photoNums = imgs.map((x, i) => x.kind === 'photo' ? i + 1 : 0).filter(Boolean);
@@ -570,8 +570,8 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   // only what this concept's three layers show is created; the other missing photos belong to other concepts
   const layerText = `${main} ${second} ${back}`;
   const makeHere = thumbMakeForLayers(make, layerText);
-  const makeLines = makeHere.map(m => `- ${m.name}: no photo exists here, so create it, hyper-realistic: ${m.look ? `${m.look}; ` : ''}${missingKindLook(m)}.`);
-  if (aiOpp) makeLines.push(`- The opponent: create a fictional person (not any real individual), face large, clear and photorealistic: ${thumbOpponentLook(tl, title)}.`);
+  const makeLines = makeHere.map(m => `- ${m.name}: no photo is attached yet. Search/ground ONLY from an authentic real-world source if available; STRICTLY DO NOT invent, fabricate, or AI-generate a fake ${m.kind || 'topic'} image.`);
+  if (aiOpp) makeLines.push(`- Debate Opponent (ONLY allowed AI-generated person): create a fictional debater/opponent (not any real individual), face large, clear, expressive and photorealistic: ${thumbOpponentLook(tl, title)}.`);
 
   const tCheck = tl.titleCheck && String(tl.titleCheck.title || '').trim() === String(title || '').trim() ? tl.titleCheck : null;
   const weakTitle = Boolean(tCheck?.score && tCheck.score < 7);
@@ -592,8 +592,8 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const depth = art?.depth ? `Depth plan: ${art.depth}\n` : '';
   const timeCorner = tall ? 'top 12% and bottom 20% of the canvas' : 'bottom-right corner (x 80-100%, y 82-100%), where YouTube shows the time stamp';
 
-  return `Create ONE finished YouTube thumbnail now. ${sz.ratio}, ${w}x${h} px. No questions or options before the image; after it, write only the short notes asked at the end.
-Work like a senior Photoshop thumbnail designer: build it as a clean composite of real photographic layers, then set the headline. The result must look like a professionally retouched photo composite, not like an AI picture.
+  return `Create ONE finished, ULTRA-HIGH-CTR clickable YouTube thumbnail now. ${sz.ratio}, ${w}x${h} px. No questions or options before the image; after it, write only the short notes asked at the end.
+Work like a senior YouTube thumbnail designer & Photoshop compositor: deeply understand the topic below, choose the most clickable visual hierarchy for THIS exact subject, and build a clean composite of real photographic layers + crisp headline. The result must look like a professionally retouched viral YouTube thumbnail, not an AI illustration.
 
 1. CANVAS GRID (percent of the canvas; x from the left, y from the top)
 - Safe margin: 5% on every side; nothing important outside it.
@@ -611,13 +611,14 @@ ${thumbPromptTopicLines(tl)}${typeLine}${heroLine}${qLine}${sense?.claim ? `Clai
 ${thumbStyleLines(tl, p)}
 
 4. LAYERS, from back to front (like Photoshop layers; nothing else in the picture${nPhotos > 2 ? ' except the photo panels listed under ATTACHED IMAGES' : ''})
-L1 BACKGROUND, full canvas: ${lp.back ? 'the real place in the attached photo' : back}${useImg(lp.back)}. Depth-of-field blur like a f/1.8 lens, ${funny ? 'a little darker' : 'about 50% darker'} than the hero and slightly desaturated, graded to the colours below. No detail that competes.
-L2 SECOND POINT, ${twoBig ? 'about 35% of the canvas, sharp, opposite side' : 'about 20-25% of the canvas, sharp but a little less bright than the hero'}: ${second || (lp.second ? 'the second real proof' : 'none; leave the space calm')}${useImg(lp.second)}.${!twoBig && (lp.second || /photo|inscription|coin|seal|manuscript|page|map/i.test(String(second || ''))) ? ' Shown as a clean framed card: thin light border, soft drop shadow, at most a 3 degree tilt.' : ''}
-L3 HERO, ${p.twoFaces ? 'about 40%' : 'about 40-50%'} of the canvas, the sharpest and brightest thing: ${main}${useImg(lp.main)}. Cut out cleanly, a thin rim light on the edge that faces the light, a soft contact shadow so it sits in the scene. A face here: eyes tack-sharp, real skin texture, a genuine expression that fits the topic.
+L1 BACKGROUND, full canvas: ${lp.back ? 'the real place in the attached photo' : back}${useImg(lp.back)}. Smooth f/1.8 depth-of-field bokeh or clean deep studio gradient with rich colour depth (deep obsidian, midnight navy, or rich jewel-tone — NEVER muddy grey or washed out), kept darker and cleaner than the hero so the hero and headline pop dramatically. No competing clutter.
+L2 SECOND POINT, ${twoBig ? 'about 35% of the canvas, sharp, opposite side' : 'about 20-25% of the canvas, sharp and well-lit'}: ${second || (lp.second ? 'the second real proof' : 'none; leave the space calm')}${useImg(lp.second)}.${!twoBig && (lp.second || /photo|inscription|coin|seal|manuscript|page|map/i.test(String(second || ''))) ? ' Shown as a clean framed card: crisp light border, soft drop shadow, at most a 3 degree tilt.' : ''}
+L3 HERO, ${p.twoFaces ? 'about 40%' : 'about 40-50%'} of the canvas, the sharpest, brightest and most vivid element: ${main}${useImg(lp.main)}. Cut out cleanly with razor-sharp edges, bright clean studio key light, high micro-contrast, a vivid glowing rim light on the edge to separate it in 3D from the background, and a soft contact shadow. A face here: tack-sharp eyes with crisp catchlights, luminous natural skin texture, genuine high-energy expression fitting the topic.
 L4 HEADLINE on top, as section 2 says.
 Placement: ${placement}
 ${depth}
-5. ${imgLines.length ? `ATTACHED IMAGES, in order\n${imgLines.join('\n')}\n${photoRule}` : 'ATTACHED IMAGES\nNo image is attached.\n'}${makeLines.length ? `\nCREATE YOURSELF\n${makeLines.join('\n')}\n` : ''}${skip.length ? `\nLeave out: ${skip.join(', ')}.\n` : ''}${!host ? '\nDo not invent a presenter.\n' : ''}
+5. ${imgLines.length ? `ATTACHED IMAGES, in order\n${imgLines.join('\n')}\n${photoRule}` : 'ATTACHED IMAGES\nNo image is attached.\n'}${makeLines.length ? `\nREAL-SOURCE GROUNDING & OPPONENT\n${makeLines.join('\n')}\n` : ''}${skip.length ? `\nLeave out: ${skip.join(', ')}.\n` : ''}${!host ? '\nDo not invent a presenter.\n' : ''}
+STRICT IMAGE SOURCE RULE: Use ALL attached images cleanly merged and presented for maximum CTR. If a crucial real-world topic image (artifact, place, historical figure, document) is missing and would boost thumbnail quality, find/ground it from its authentic real-world source — STRICTLY DO NOT invent or AI-generate fake topic objects, scenes, or artifacts on your own. The ONLY person you may generate on your own is a fictional debater/opponent in a Debate/Face-off topic.
 6. FINISH AND COLOUR GRADING (the same high level for every topic)
 ${funny ? 'Comedy with a premium film look: real textures, big clear expressions, playful. Objects of the claim may have expressive faces. The joke is the absurd claim itself, never a person, faith, deity or community; nothing sexual.' : 'Photorealistic, like one real photograph: one light direction on every layer, matched colour and grain, clean edges.'}
 Light for this picture: ${light}. Colours for this picture: ${palette}.
@@ -634,7 +635,7 @@ Make it look different from a standard "face left, gold text right, blue backgro
 - Keep faces and the headline away from the edges, which phones may crop.
 
 8. AVOID THE "AI LOOK"
-No plastic or waxy skin, airbrushed faces, fake glow or halos, over-done HDR, oversaturated fantasy colours, fake bokeh blobs, random lens flares, extra or bent fingers, duplicated or melted objects, painted or illustrated textures, too-perfect symmetry. No stretched, squeezed or warped letters. Never redraw or "improve" an attached real photo.
+No plastic or waxy skin, airbrushed faces, muddy/washed-out/flat grey tones, dull low-contrast lighting, fake bokeh blobs, random lens flares, extra or bent fingers, duplicated or melted objects, painted or illustrated textures, too-perfect symmetry. No stretched, squeezed or warped letters. Never redraw or "improve" an attached real photo.
 
 9. RULES
 No watermark, border, emoji, extra people, extra props or small text. Add no logo of your own; an attached logo stays exactly as given.

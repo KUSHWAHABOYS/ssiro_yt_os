@@ -697,10 +697,11 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
         const ready = [];
         (r.items || []).forEach(v => {
           const lbc = v.snippet?.liveBroadcastContent || 'none';
-          if (v.status?.privacyStatus !== 'public' || lbc !== 'none') return; // scheduled / private / live now: checked again later
+          const priv = v.status?.privacyStatus || '';
+          if ((priv !== 'public' && priv !== 'unlisted') || lbc !== 'none') return; // private / live now: checked again later
           const dur = typeof parseIsoDurSec === 'function' ? parseIsoDurSec(v.contentDetails?.duration) : 0;
           const live = Boolean(v.liveStreamingDetails?.actualStartTime);
-          m.data.videos[v.id] = { t: v.snippet?.title || '', d: String(v.snippet?.description || '').slice(0, 400), tags: (v.snippet?.tags || []).slice(0, 10), dur, live, lbc, pub: v.snippet?.publishedAt || '', views: 0, priv: 'public', kind: live ? 'stream' : (dur > 0 && dur <= 60) ? 'short' : 'video' };
+          m.data.videos[v.id] = { t: v.snippet?.title || '', d: String(v.snippet?.description || '').slice(0, 400), tags: (v.snippet?.tags || []).slice(0, 10), dur, live, lbc, pub: v.snippet?.publishedAt || '', views: 0, priv, kind: live ? 'stream' : (dur > 0 && dur <= 60) ? 'short' : 'video' };
           if (!m.data.order.includes(v.id)) m.data.order.unshift(v.id);
           ready.push(v.id);
         });
@@ -720,7 +721,11 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
             let how = pid ? 'plan' : '';
             if (!pid) { const r = await pickPlaylistFor(m, v); if (r === null) continue; pid = r.pid; how = r.how; } // null: AI busy, try next time
             const pl = m.data.playlists.find(p => p.id === pid);
-            if (!pid) { mt.seen[id] = 1; mt.log.unshift({ at: Date.now(), vid: id, t: v.t, pid: '', pt: '', note: 'कोई मिलती प्लेलिस्ट नहीं — Plan में नई बनेगी' }); continue; }
+            if (!pid) {
+              // If still Unlisted (e.g. raw filename before SEO title is set), keep unseen so it is re-checked once title is ready
+              if (v.priv !== 'unlisted') { mt.seen[id] = 1; mt.log.unshift({ at: Date.now(), vid: id, t: v.t, pid: '', pt: '', note: 'कोई मिलती प्लेलिस्ट नहीं — Plan में नई बनेगी' }); }
+              continue;
+            }
             if (pl && pl.items.some(x => x.vid === id)) { mt.seen[id] = 1; continue; } // already there (added by hand)
             if (budgetLeft() < UNIT_WRITE + 1) continue; // try again tomorrow
             try { // another device (phone / PC) may have added it a moment ago: ask YouTube first (1 unit)
@@ -902,7 +907,7 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
       </div>
       ${hiList(['Shorts की अलग प्लेलिस्ट बनती हैं (विषय के हिसाब से)।', 'गलत प्लेलिस्ट में पड़े अपने वीडियो सही प्लेलिस्ट में जाते हैं; दूसरे चैनल के वीडियो नहीं छेड़े जाते।', 'Re-sort हर वीडियो पर कोटा लेता है, इसलिए बंद रखा है।',
         'Daily budget: यह टैब रोज़ इतने ही YouTube units खर्च करेगा (एक बदलाव = 50 units)। बाकी कोटा लाइव, कमेंट और बाकी टूल्स के लिए बचा रहता है।',
-        'Auto-add: हर नया वीडियो (Short, लंबा या Live) 20 मिनट के अंदर अपने-आप उसी तरह की सही प्लेलिस्ट में जुड़ता है — Plan की ज़रूरत नहीं। गलत लगे तो Undo।', 'यह तब चलता है जब ऐप PC या फ़ोन पर कहीं खुला हो — PC पर एक टैब खुला रखें।', 'Settings बदलने के बाद Remake दबाएँ।'])}
+        'Auto-add: हर नया वीडियो (Public और Unlisted — Short, लंबा या Live) 20 मिनट के अंदर अपने-आप उसी तरह की सही प्लेलिस्ट में जुड़ता है — Plan की ज़रूरत नहीं। गलत लगे तो Undo।', 'यह तब चलता है जब ऐप PC या फ़ोन पर कहीं खुला हो — PC पर एक टैब खुला रखें।', 'Settings बदलने के बाद Remake दबाएँ।'])}
     </details>`;
     const help = `<details class="plm-det"><summary>How it works</summary>${hiList([
       'Scan: चैनल के सारे वीडियो, Live और Shorts और सारी पुरानी प्लेलिस्ट पढ़ता है।',
