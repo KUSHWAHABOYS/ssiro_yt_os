@@ -1358,7 +1358,7 @@ async function scanCompetitors() {
   state.compScannedAt = Date.now();
 }
 const RADAR_REF_CACHE = new Map(); // search terms → { at, refs } — repeated scans in 6 h spend no YouTube quota
-const rdT = (hi, en) => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? en : hi;
+const rdT = (hi, en) => (window.ssiroPick ? window.ssiroPick(hi, en) : hi);
 // What already works on my own channel (synced state.videos — no API call)
 function radarOwnSignals() {
   const vids = (state.videos || []).filter(v => v && v.title && v.publishedAt && /^[\w-]{11}$/.test(v.id || ''));
@@ -1616,7 +1616,7 @@ const SCRIPT_FORMATS = {
   live: { label: 'Live / क्लास (रूपरेखा)', min: 45 }
 };
 const BP_UI = { tab: 'outline' };
-const bpT = (hi, en) => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? en : hi;
+const bpT = (hi, en) => (window.ssiroPick ? window.ssiroPick(hi, en) : hi);
 const bpTok = (t) => (String(t || '').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || []).filter(w => w.length >= 3);
 // Vault evidence (Research → Evidence Vault) that fits this topic; used by the AI and shown to the user
 function bpVaultEvidence(bp, limit = 8) {
@@ -2347,21 +2347,21 @@ function renderSsiroSmartView() {
       <li><b>Bot Login</b> दबाकर अपनी <b>दूसरी (मॉडरेटर) Google ID</b> से लॉगिन करें। मुख्य चैनल की ID से न करें, ताकि बैन/वार्निंग बॉट के नाम से जाएँ।</li>
       <li>बॉट न जोड़ा हो तो जवाब और बैन मुख्य चैनल से जाते हैं। बॉट जोड़ने के बाद उसका login ख़त्म हो जाए तो कुछ भी मुख्य चैनल से नहीं जाता, जवाब queue में रुकते हैं।</li>
       <li>YouTube पर उस ID को अपने चैनल का <b>मॉडरेटर</b> बनाएँ (Studio → Settings → Community → Moderators)।</li>
-      <li>लाइव शुरू होने के बाद <b>लाइव ढूँढें</b> दबाएँ, या लाइव का लिंक पेस्ट करें।</li>
-      <li><b>✋ पूछकर</b> मोड में हर जवाब पहले आपके पास आता है, आप ✓ भेजें दबाएँ। <b>⚡ अपने-आप</b> मोड में बॉट ख़ुद जवाब भेजता है।</li>
-      <li><b>▶ लाइव बॉट चालू करें</b> दबाएँ। लाइव ख़त्म होने पर ⏹ बंद करें।</li>
+      <li>लाइव शुरू होने के बाद <b>Find live</b> दबाएँ, या लाइव का लिंक पेस्ट करें।</li>
+      <li><b>✋ Ask first</b> मोड में हर जवाब पहले आपके पास आता है, आप ✓ Send दबाएँ। <b>⚡ Auto</b> मोड में बॉट ख़ुद जवाब भेजता है।</li>
+      <li><b>▶ Start live bot</b> दबाएँ। लाइव ख़त्म होने पर ⏹ Stop live bot दबाएँ।</li>
     </ol>
     <div class="mt-2 space-y-1">
-      <div>• <b>तथ्य कहाँ से:</b> Research Vault में जितने प्रमाण होंगे, बॉट उतने सही स्रोत बताएगा (अभी ${facts})।</div>
-      <div>• <b>पहले जाँचें:</b> नीचे "दर्शक का मैसेज आज़माएँ" में कोई सवाल लिखकर देखें कि बॉट क्या जवाब देगा। यह लाइव चैट में नहीं जाता।</div>
-      <div>• <b>फ़ोन पर:</b> ऐप खुला रखें और स्क्रीन बंद न होने दें। फ़ोन ब्राउज़र पीछे गए टैब को रोक देता है, तब बॉट रुक जाता है। लंबे लाइव के लिए PC पर चलाना बेहतर है।</div>
-      <div>• <b>आवाज़ सुनना:</b> चालू हो तो आप लाइव में किसी वीडियो का नाम बोलें, बॉट उसका लिंक चैट में डाल देगा (Chrome में माइक की अनुमति चाहिए)।</div>
-      <div>• <b>YouTube कोटा:</b> रोज़ 10,000 यूनिट मिलती हैं। "Live quota budget" बताता है कि लाइव के लिए कितनी रखनी हैं।</div>
+      <div>• <b>Fact sources:</b> Research Vault में जितने प्रमाण होंगे, बॉट उतने सही स्रोत बताएगा (अभी ${facts})।</div>
+      <div>• <b>Check first:</b> नीचे "दर्शक का मैसेज आज़माएँ" में कोई सवाल लिखकर देखें कि बॉट क्या जवाब देगा। यह लाइव चैट में नहीं जाता।</div>
+      <div>• <b>On phone:</b> ऐप खुला रखें और स्क्रीन बंद न होने दें। फ़ोन ब्राउज़र पीछे गए टैब को रोक देता है, तब बॉट रुक जाता है। लंबे लाइव के लिए PC पर चलाना बेहतर है।</div>
+      <div>• <b>Voice listen:</b> चालू हो तो आप लाइव में किसी वीडियो का नाम बोलें, बॉट उसका लिंक चैट में डाल देगा (Chrome में माइक की अनुमति चाहिए)।</div>
+      <div>• <b>YouTube quota:</b> रोज़ 10,000 यूनिट मिलती हैं। "Live quota budget" बताता है कि लाइव के लिए कितनी रखनी हैं।</div>
     </div>`;
   return `
     ${moduleHeader('ssiro_smart', `
       <div class="flex items-center gap-2">
-        <span class="text-[11px] font-bold px-2.5 py-1 rounded-full ${sm.running ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-stone-100 text-muted'}">${sm.running ? '● लाइव चालू' : 'बंद'}</span>
+        <span class="text-[11px] font-bold px-2.5 py-1 rounded-full ${sm.running ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-stone-100 text-muted'}">${sm.running ? '● Live on' : 'Off'}</span>
         <span class="text-[11px] font-bold ${(sm.quotaUsed || 0) > (sm.quotaBudget || 5000) * 0.8 ? 'text-crimson' : 'text-muted'}" title="आज का YouTube कोटा">${sm.quotaUsed || 0}/${sm.quotaBudget || 5000}</span>
       </div>
     `)}
@@ -2371,8 +2371,8 @@ function renderSsiroSmartView() {
         ${chip(botOk, 'बॉट जुड़ा', 'बॉट नहीं जुड़ा')}
         ${chip(liveOk, 'लाइव मिला', 'लाइव नहीं मिला')}
         ${chip(aiOk, 'AI तैयार', 'AI key नहीं')}
-        <span class="sm-chip ${facts ? 'is-ok' : 'is-wait'}">📚 ${facts} तथ्य</span>
-        ${pend ? `<span class="sm-chip is-warn">✋ ${pend} मंज़ूरी बाकी</span>` : ''}
+        <span class="sm-chip ${facts ? 'is-ok' : 'is-wait'}">📚 ${facts} facts</span>
+        ${pend ? `<span class="sm-chip is-warn">✋ ${pend} to approve</span>` : ''}
       </div>
       ${helpToggle('ssiro_smart', help)}
     </div>
@@ -2383,44 +2383,44 @@ function renderSsiroSmartView() {
           ${step(1, botOk, 'मॉडरेटर बॉट जोड़ें', 'दूसरी Google ID से, ताकि मुख्य चैनल सुरक्षित रहे')}
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <input id="smBotNameIn" type="text" value="${escapeHtml(sm.botName)}" aria-label="बॉट का नाम" placeholder="बॉट का नाम" class="w-full px-3 py-2.5 rounded-xl border border-warmborder text-xs font-bold" />
-            <button id="smConnectBotBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold ${botOk ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-crimson text-white hover:bg-red-600'}">${botOk ? '✓ बॉट जुड़ा है (बदलें)' : '🔑 Bot Login'}</button>
+            <button id="smConnectBotBtn" class="py-2.5 px-3 rounded-xl text-xs font-bold ${botOk ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-crimson text-white hover:bg-red-600'}">${botOk ? '✓ Bot connected' : '🔑 Bot Login'}</button>
           </div>
 
           ${step(2, liveOk, 'लाइव जोड़ें', 'लाइव शुरू होने के बाद ढूँढें, या लिंक पेस्ट करें')}
           <div class="flex flex-col sm:flex-row gap-2">
             <input id="smLiveVideoIn" type="text" value="${escapeHtml(sm.liveVideoInput)}" placeholder="लाइव का लिंक या ID" class="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-warmborder text-xs" />
-            <button id="smDetectLiveBtn" class="shrink-0 py-2.5 px-3 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink">🔍 लाइव ढूँढें</button>
+            <button id="smDetectLiveBtn" class="shrink-0 py-2.5 px-3 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-ink">🔍 Find live</button>
           </div>
 
           ${step(3, sm.running, 'जवाब का तरीका चुनें और चालू करें', sm.mode === 'auto' ? 'बॉट ख़ुद जवाब भेजेगा' : 'हर जवाब पहले आपकी मंज़ूरी के लिए आएगा')}
           <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-100 border border-warmborder text-[12px] font-bold" role="group" aria-label="जवाब का तरीका">
-            <button type="button" data-sm-mode="suggest" class="sm-mode-btn py-2 rounded-lg ${sm.mode !== 'auto' ? 'bg-crimson text-white' : 'text-muted'}" aria-pressed="${sm.mode !== 'auto'}">✋ पूछकर</button>
-            <button type="button" data-sm-mode="auto" class="sm-mode-btn py-2 rounded-lg ${sm.mode === 'auto' ? 'bg-crimson text-white' : 'text-muted'}" aria-pressed="${sm.mode === 'auto'}">⚡ अपने-आप</button>
+            <button type="button" data-sm-mode="suggest" class="sm-mode-btn py-2 rounded-lg ${sm.mode !== 'auto' ? 'bg-crimson text-white' : 'text-muted'}" aria-pressed="${sm.mode !== 'auto'}">✋ Ask first</button>
+            <button type="button" data-sm-mode="auto" class="sm-mode-btn py-2 rounded-lg ${sm.mode === 'auto' ? 'bg-crimson text-white' : 'text-muted'}" aria-pressed="${sm.mode === 'auto'}">⚡ Auto</button>
           </div>
           <button id="smToggleRunBtn" class="w-full py-3 px-4 rounded-xl text-sm font-bold ${sm.running ? 'bg-zinc-800 text-white' : 'bg-crimson hover:bg-red-600 text-white'} transition">
-            ${sm.running ? '⏹ लाइव बॉट बंद करें' : '▶ लाइव बॉट चालू करें'}
+            ${sm.running ? '⏹ Stop live bot' : '▶ Start live bot'}
           </button>
-          ${sm.running ? `<button id="smEndNowBtn" class="w-full py-2.5 rounded-xl text-xs font-bold ${sm.endAt ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-white border border-warmborder text-ink'}">${sm.endAt ? '🏁 लाइव ख़त्म होने वाला मोड चालू' : '🏁 लाइव अब ख़त्म हो रहा है'}</button>` : ''}
+          ${sm.running ? `<button id="smEndNowBtn" class="w-full py-2.5 rounded-xl text-xs font-bold ${sm.endAt ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-white border border-warmborder text-ink'}">${sm.endAt ? '🏁 Ending mode on' : '🏁 Live ending now'}</button>` : ''}
           ${(!botOk || !liveOk) && !sm.running ? `<div class="text-[11px] text-muted">चालू करने से पहले ऊपर के ${!botOk && !liveOk ? 'दोनों कदम' : 'बाकी कदम'} पूरे करें।</div>` : ''}
         </div>
 
         <details class="bento-card sm-settings" ${keepOpen('sm_settings')}>
           <summary class="px-4 sm:px-5 py-3 cursor-pointer select-none flex items-center justify-between gap-2">
-            <span class="text-[13px] font-bold text-ink">⚙️ बॉट की सेटिंग</span>
-            <span class="text-[11px] text-muted">कोटा, समय, प्रचार, तय जवाब</span>
+            <span class="text-[13px] font-bold text-ink">⚙️ Bot settings</span>
+            <span class="text-[11px] text-muted">Quota, timing, promo, fixed answers</span>
           </summary>
           <div class="px-4 sm:px-5 pb-4 space-y-3">
             <div>
-              <label for="smBudgetSel" class="text-[11px] font-bold text-muted block mb-1">लाइव के लिए YouTube कोटा</label>
+              <label for="smBudgetSel" class="text-[11px] font-bold text-muted block mb-1">YouTube quota for the live</label>
               <select id="smBudgetSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[3000, 5000, 7000].map(m => `<option value="${m}" ${Number(sm.quotaBudget) === m ? 'selected' : ''}>Live quota budget ${m}</option>`).join('')}</select>
               ${window.SSIRO_Quota ? SSIRO_Quota.meterHtml() : ''}
             </div>
             <div>
-              <label for="smAutoEndSel" class="text-[11px] font-bold text-muted block mb-1">लाइव कितनी देर का है</label>
+              <label for="smAutoEndSel" class="text-[11px] font-bold text-muted block mb-1">Live length</label>
               <select id="smAutoEndSel" class="w-full px-2 py-2 rounded-xl border border-warmborder text-xs bg-white">${[[0, 'अपने-आप बंद: नहीं'], [90, '1.5 घंटे'], [120, '2 घंटे'], [150, '2.5 घंटे'], [180, '3 घंटे']].map(([m, l]) => `<option value="${m}" ${Number(sm.autoEndMins || 0) === m ? 'selected' : ''}>${l}</option>`).join('')}</select>
             </div>
             <div>
-              <label for="smPromoIn" class="text-[11px] font-bold text-muted block mb-1">प्रचार की लाइनें (हर ~25 मिनट में एक)</label>
+              <label for="smPromoIn" class="text-[11px] font-bold text-muted block mb-1">Promo lines (one every ~25 min)</label>
               <textarea id="smPromoIn" rows="2" placeholder="WhatsApp channel: https://...&#10;Our 2nd channel: https://..." class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.promoText || '')}</textarea>
             </div>
             <div>
@@ -2428,10 +2428,10 @@ function renderSsiroSmartView() {
               <textarea id="smQuickIn" rows="3" placeholder="upi, payment, donate => UPI: name@bank&#10;telegram => t.me/yourchannel" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs">${escapeHtml(sm.quickText || '')}</textarea>
             </div>
             <label class="flex items-start gap-2 text-[12px] font-bold text-ink cursor-pointer">
-              <input id="smAutoBanCb" type="checkbox" ${sm.autoBanOnRepeat ? 'checked' : ''} class="rounded mt-0.5" /> <span>बार-बार स्पैम पर 5 मिनट का टाइमआउट <span class="font-normal text-muted">(सिर्फ़ ⚡ अपने-आप मोड में)</span></span>
+              <input id="smAutoBanCb" type="checkbox" ${sm.autoBanOnRepeat ? 'checked' : ''} class="rounded mt-0.5" /> <span>Auto 5-min timeout on repeat spam <span class="font-normal text-muted">(only in ⚡ Auto)</span></span>
             </label>
             <label class="flex items-start gap-2 text-[12px] font-bold text-ink cursor-pointer">
-              <input id="smVoiceListenCb" type="checkbox" ${sm.voiceListen ? 'checked' : ''} class="rounded mt-0.5" /> <span>मेरी लाइव आवाज़ सुनें <span class="font-normal text-muted">(बोले गए वीडियो का लिंक चैट में)</span></span>
+              <input id="smVoiceListenCb" type="checkbox" ${sm.voiceListen ? 'checked' : ''} class="rounded mt-0.5" /> <span>Listen to my live voice <span class="font-normal text-muted">(बोले गए वीडियो का लिंक चैट में)</span></span>
             </label>
           </div>
         </details>
@@ -2439,23 +2439,23 @@ function renderSsiroSmartView() {
 
       <div class="lg:col-span-7 bento-card p-4 sm:p-5 flex flex-col gap-3">
         <div class="flex items-center justify-between gap-2">
-          <h2 class="text-sm font-bold text-ink">💬 लाइव चैट</h2>
-          <button id="smPollNowBtn" ${sm.running ? 'disabled' : ''} class="shrink-0 disabled:opacity-40 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink" title="एक बार चैट पढ़ें">↻ अभी पढ़ें</button>
+          <h2 class="text-sm font-bold text-ink">💬 Live chat</h2>
+          <button id="smPollNowBtn" ${sm.running ? 'disabled' : ''} class="shrink-0 disabled:opacity-40 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink" title="एक बार चैट पढ़ें">↻ Read now</button>
         </div>
         <div class="flex flex-col sm:flex-row gap-2">
           <input id="smTestCommentIn" type="text" placeholder="दर्शक का मैसेज आज़माएँ (चैट में नहीं जाएगा)" class="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-warmborder text-xs" />
-          <button id="smTestReplyBtn" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600 shrink-0">बॉट को आज़माएँ</button>
+          <button id="smTestReplyBtn" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emeraldpro text-white hover:bg-emerald-600 shrink-0">Test bot</button>
         </div>
         ${pend ? `
         <div class="space-y-2">
-          <div class="flex items-center justify-between"><span class="text-[12px] font-bold text-ink">✋ मंज़ूरी बाकी (${pend})</span><button type="button" id="smClearPendingBtn" class="text-[11px] font-bold text-muted">सब हटाएँ</button></div>
+          <div class="flex items-center justify-between"><span class="text-[12px] font-bold text-ink">✋ To approve (${pend})</span><button type="button" id="smClearPendingBtn" class="text-[11px] font-bold text-muted">Clear all</button></div>
           ${sm.pending.slice(0, 15).map(pd => `
             <div class="p-2.5 rounded-xl border ${pd.kind === 'ban' || pd.kind === 'warn' ? 'border-red-200 bg-red-50/50' : 'border-warmborder bg-white'} text-xs space-y-1.5">
               <div class="text-muted">${pd.test ? '<span class="px-1.5 py-0.5 mr-1 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Test</span>' : ''}<b class="text-ink">${escapeHtml(pd.viewer)}</b>: ${escapeHtml(pd.comment)}</div>
               ${pd.kind === 'ban' ? '' : `<textarea data-sm-edit="${pd.id}" rows="2" class="w-full p-2 rounded-lg border border-warmborder text-xs">${escapeHtml(pd.reply)}</textarea>`}
               <div class="flex gap-1.5 justify-end">
-                <button type="button" data-sm-skip="${pd.id}" class="sm-skip-btn px-3 py-1.5 rounded-lg bg-stone-100 text-[11px] font-bold text-ink" aria-label="छोड़ें">✕ छोड़ें</button>
-                <button type="button" data-sm-ok="${pd.id}" class="sm-ok-btn px-3 py-1.5 rounded-lg ${pd.kind === 'ban' ? 'bg-crimson' : 'bg-emeraldpro'} text-white text-[11px] font-bold">${pd.kind === 'ban' ? escapeHtml(pd.reply) : '✓ भेजें'}</button>
+                <button type="button" data-sm-skip="${pd.id}" class="sm-skip-btn px-3 py-1.5 rounded-lg bg-stone-100 text-[11px] font-bold text-ink" aria-label="छोड़ें">✕ Skip</button>
+                <button type="button" data-sm-ok="${pd.id}" class="sm-ok-btn px-3 py-1.5 rounded-lg ${pd.kind === 'ban' ? 'bg-crimson' : 'bg-emeraldpro'} text-white text-[11px] font-bold">${pd.kind === 'ban' ? escapeHtml(pd.reply) : '✓ Send'}</button>
               </div>
             </div>`).join('')}
         </div>` : ''}
@@ -2732,7 +2732,7 @@ function renderChatView() {
           <option value="auto">${en ? 'Auto (best free AI)' : 'अपने-आप (सबसे अच्छा फ़्री AI)'}</option>
           ${active.map(p => `<option value="${p.id}" ${state.chatPref === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
         </select>
-        <button id="clearAllChatBtn" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white text-crimson border border-warmborder hover:border-crimson transition shrink-0">${en ? 'New chat' : 'नई चैट'}</button>
+        <button id="clearAllChatBtn" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white text-crimson border border-warmborder hover:border-crimson transition shrink-0">${'New chat'}</button>
       </div>
     `)}
 
@@ -2742,15 +2742,15 @@ function renderChatView() {
       <div class="pt-3 mt-2 border-t border-warmborder space-y-2">
         <div class="flex gap-1.5 overflow-x-auto scrollbar-thin pb-0.5">
           ${CHAT_SUGGEST.slice(0, 2).map(q => `<button data-chat-act="ask" data-q="${escapeHtml(en ? q.en : q.hi)}" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-stone-100 hover:bg-stone-200 text-ink">${escapeHtml(en ? q.en : q.hi)}</button>`).join('')}
-          <button id="chatBridgeGeminiBtn" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100">↗ ${en ? 'My Gemini' : 'मेरे Gemini में'}</button>
-          <button id="chatBridgeChatGPTBtn" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 font-semibold hover:bg-amber-100">↗ ${en ? 'My ChatGPT' : 'मेरे ChatGPT में'}</button>
+          <button id="chatBridgeGeminiBtn" title="My Gemini" aria-label="My Gemini" class="shrink-0 w-9 h-8 flex items-center justify-center rounded-full bg-emerald-50 hover:bg-emerald-100">${AI_ICONS.gemini}</button>
+          <button id="chatBridgeChatGPTBtn" title="My ChatGPT" aria-label="My ChatGPT" class="shrink-0 w-9 h-8 flex items-center justify-center rounded-full bg-amber-50 text-amber-800 hover:bg-amber-100">${AI_ICONS.chatgpt}</button>
         </div>
         <div class="flex items-end gap-2 p-1.5 rounded-2xl border border-warmborder bg-white focus-within:border-ink transition">
           <button id="mainMicBtn" class="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-ink shrink-0" title="${en ? 'Speak (Hindi)' : 'बोलकर पूछें'}">
             <i data-lucide="mic" class="w-4 h-4"></i>
           </button>
           <textarea id="chatInput" rows="1" enterkeyhint="send" placeholder="${en ? 'Ask anything… (Shift+Enter = new line)' : 'कुछ भी पूछें… (नई लाइन: Shift+Enter)'}" class="flex-1 min-w-0 resize-none bg-transparent px-1.5 py-2 text-[13px] leading-snug focus:outline-none max-h-[120px]"></textarea>
-          <button id="sendChatBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition shrink-0 ${CHAT.busy ? 'opacity-60' : ''}" ${CHAT.busy ? 'disabled' : ''}>${CHAT.busy ? '…' : (en ? 'Send' : 'भेजें')}</button>
+          <button id="sendChatBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition shrink-0 ${CHAT.busy ? 'opacity-60' : ''}" ${CHAT.busy ? 'disabled' : ''}>${CHAT.busy ? '…' : ('Send')}</button>
         </div>
       </div>
     </div>
@@ -2762,7 +2762,7 @@ function renderChatView() {
 // ============================================================================
 // ---------- shared helpers for the AI Pool & 24/7 Kit screen (clean, low-text layout) ----------
 const akEn = () => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
-const akT = (hi, en) => (akEn() ? en : hi);
+const akT = (hi, en) => (window.ssiroPick ? window.ssiroPick(hi, en) : (akEn() ? en : hi));
 const AK_TABS = [['ai', 'sparkles', 'AI', 'AI'], ['google', 'shield-check', 'Google', 'Google'], ['247', 'timer', '24x7', '24x7'], ['more', 'sliders-horizontal', 'और', 'More']];
 function akTab() { let t = ''; try { t = localStorage.getItem('ssiro_ak_tab') || ''; } catch (e) {} return AK_TABS.some(x => x[0] === t) ? t : 'ai'; }
 function akSetTab(t) {
@@ -2825,13 +2825,13 @@ function renderAiKeyRow(p) {
         <input data-key-prov="${p.id}" type="password" autocomplete="off" spellcheck="false" value="${escapeHtml(p.apiKey)}" placeholder="${en ? 'Paste API key' : 'API key पेस्ट करें'}" class="prov-key-input ak-input pr-8" />
         <button data-aik-eye="${p.id}" type="button" title="${en ? 'Show / hide' : 'दिखाएँ / छुपाएँ'}" class="ak-eye shrink-0">👁</button>
       </div>
-      <button data-test-prov="${p.id}" class="test-prov-btn ak-btn ak-btn-dark shrink-0">${p.apiKey ? (en ? 'Test' : 'जाँचें') : (en ? 'Save' : 'सेव')}</button>
+      <button data-test-prov="${p.id}" class="test-prov-btn ak-btn ak-btn-dark shrink-0">${p.apiKey ? ('Test') : ('Save')}</button>
     </div>
     ${p.apiKey ? `<div class="ak-key-foot">
       <span class="truncate">${meta}</span>
       <span class="ak-key-acts">
         <label><input data-aik-on="${p.id}" type="checkbox" ${p.enabled !== false ? 'checked' : ''} class="accent-emerald-600" />${en ? 'Use' : 'चालू'}</label>
-        <button data-aik-del="${p.id}" class="ak-link-red shrink-0">${en ? 'Remove' : 'हटाएँ'}</button>
+        <button data-aik-del="${p.id}" class="ak-link-red shrink-0">${'Remove'}</button>
       </span>
     </div>` : (link ? `<div class="ak-key-foot"><a href="${link}" target="_blank" rel="noopener" class="ak-link-red">${en ? 'Get free key →' : 'फ़्री key लें →'}</a></div>` : '')}
   </div>`;
@@ -2848,7 +2848,7 @@ function renderAiKeysCard() {
   return `<div class="bento-card p-4 sm:p-5 space-y-3">
     <div class="ak-head">
       <div class="ak-title">${en ? 'AI keys' : 'AI keys'} <span class="ak-count ${working ? 'is-ok' : 'is-bad'}">${working} ${en ? 'on' : 'चालू'}</span></div>
-      <button id="testAllProvBtn" class="ak-btn ak-btn-dark shrink-0">${en ? 'Test all' : 'सब जाँचें'}</button>
+      <button id="testAllProvBtn" class="ak-btn ak-btn-dark shrink-0">${'Test all'}</button>
     </div>
     <div class="ak-chain"><i data-lucide="route" class="w-3.5 h-3.5 shrink-0"></i><span class="truncate">${chain.length ? escapeHtml(chain.join(' → ')) : (en ? 'No working key yet' : 'अभी कोई key चालू नहीं')}</span></div>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -2857,7 +2857,7 @@ function renderAiKeysCard() {
     ${oll ? `<div class="ak-line desk-only">
       <div class="min-w-0"><div class="ak-key-name">⚡ ${escapeHtml(oll.name)}</div><div class="ak-key-sub">${en ? 'On your PC, no key' : 'PC पर, बिना key'}${olLive ? ` · ${escapeHtml(oll.model)}` : ''}</div></div>
       <span class="ak-pill is-${olLive ? 'ok' : 'warn'} shrink-0"><span></span>${olLive ? (en ? 'Running' : 'चालू') : (en ? 'Not found' : 'नहीं मिला')}</span>
-      <button id="installOllamaBtn" class="ak-btn shrink-0">${olLive ? (en ? 'Refresh' : 'फिर देखें') : (en ? 'Install' : 'इंस्टॉल')}</button>
+      <button id="installOllamaBtn" class="ak-btn shrink-0">${olLive ? ('Refresh') : ('Install')}</button>
       <span id="ollamaInstallStatus" class="w-full text-[11px] text-muted"></span>
     </div>` : ''}
     ${extra.length ? `<details class="ak-fold" ${extra.some(p => p.apiKey) ? 'open' : ''}><summary>${en ? 'More AIs' : 'और AI'} <span>${extra.map(p => escapeHtml(aiShortName ? aiShortName(p.name) : p.name)).join(' · ')}</span></summary>

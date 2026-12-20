@@ -199,7 +199,7 @@
           <div class="ak-key-name truncate">${esc(tr(j.label))}</div>
           <div class="ak-key-sub truncate" title="${esc(st.msg || '')}">${en ? 'Next' : 'अगला'} ${esc(nextTxt)} · ${en ? 'every' : 'हर'} ${every} · ${en ? 'today' : 'आज'} ${todayN}${st.ok === false && st.msg ? ` · <span class="text-crimson">${esc(st.msg)}</span>` : ''}</div>
         </div>
-        ${j.external ? '' : `<button data-r247-run="${esc(id)}" class="ak-btn ak-btn-sm shrink-0" ${isRun || running ? 'disabled' : ''}>${en ? 'Run' : 'चलाएँ'}</button>`}
+        ${j.external ? '' : `<button data-r247-run="${esc(id)}" class="ak-btn ak-btn-sm shrink-0" ${isRun || running ? 'disabled' : ''}>${'Run'}</button>`}
       </div>`;
     }).join('');
     const log = S.log.slice(-8).reverse().map(x => `<li class="flex gap-2"><span class="text-muted shrink-0 w-14">${fmtTime(x.at)}</span><span class="${x.ok ? 'text-ink' : 'text-crimson'} truncate">${esc(tr((jobs.get(x.id) || {}).label || ''))}${x.msg ? ' — ' + esc(x.msg) : ''}</span></li>`).join('');
@@ -211,7 +211,7 @@
     return `<div id="ssiro247Card" class="bento-card p-4 sm:p-5 space-y-3">
       <div class="ak-head">
         <div class="ak-title">${en ? '24x7 work' : '24x7 काम'} <span class="ak-pill is-${who[0]}"><span></span>${who[1]}</span></div>
-        <button id="r247PauseBtn" class="ak-btn shrink-0 ${S.paused ? 'ak-btn-green' : ''}">${S.paused ? (en ? 'Resume' : 'चालू करें') : (en ? 'Pause' : 'रोकें')}</button>
+        <button id="r247PauseBtn" class="ak-btn shrink-0 ${S.paused ? 'ak-btn-green' : ''}">${S.paused ? ('Resume') : ('Pause')}</button>
       </div>
       <div class="ak-meter">
         <span class="ak-key-sub shrink-0">${en ? 'AI today' : 'आज AI'}</span>

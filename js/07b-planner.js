@@ -12,7 +12,7 @@ const PL_KINDS = { video: { hi: 'वीडियो', en: 'Video', icon: '🎬' 
 const plStage = (it) => { const s = Number(it && it.stage); return Number.isFinite(s) ? Math.max(0, Math.min(5, s)) : 0; };
 const plGroupOf = (s) => (s <= 0 ? 0 : s <= 3 ? 1 : s === 4 ? 2 : 3);
 const plHi = () => !(window.SSIRO_Progress && typeof SSIRO_Progress.lang === 'function' && SSIRO_Progress.lang() === 'en');
-const plT = (hi, en) => (plHi() ? hi : en);
+const plT = (hi, en) => (window.ssiroPick ? window.ssiroPick(hi, en) : (plHi() ? hi : en));
 const PL_HELP_KEY = 'ssiro_planner_help_hidden';
 const plHelpHidden = () => { try { return localStorage.getItem(PL_HELP_KEY) === '1'; } catch (e) { return false; } };
 const plYmd = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; // local date (IST), not UTC

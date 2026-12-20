@@ -13,7 +13,7 @@
 (function () {
   const LS = 'ssiro_device_v1', LS_SEEN = 'ssiro_setup_seen_v1';
   const L = () => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? 'en' : 'hi';
-  const T = (hi, en) => (L() === 'en' && en ? en : hi);
+  const T = (hi, en) => (en && window.ssiroPick ? window.ssiroPick(hi, en) : (L() === 'en' && en ? en : hi));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const hasState = () => typeof state !== 'undefined' && state;
 

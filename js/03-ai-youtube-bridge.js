@@ -1037,9 +1037,11 @@ const AI_ICONS = {
   gemini: '<svg class="w-4 h-4" viewBox="0 0 24 24"><defs><linearGradient id="aiGemG" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop stop-color="#4285F4"/><stop offset=".5" stop-color="#9B72CB"/><stop offset="1" stop-color="#D96570"/></linearGradient></defs><path d="M12 2c0 5.5 4.5 10 10 10-5.5 0-10 4.5-10 10 0-5.5-4.5-10-10-10 5.5 0 10-4.5 10-10z" fill="url(#aiGemG)"/></svg>',
   copy: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>'
 };
+// v232: Gemini / ChatGPT buttons are icon-only everywhere (the static sidebar ones get their icon here)
+try { const fill = () => document.querySelectorAll('[data-ai-ico]').forEach(b => { if (!b.firstElementChild) b.innerHTML = AI_ICONS[b.getAttribute('data-ai-ico')] || ''; }); if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fill); else fill(); } catch (e) {}
 function aiSendButtons(cls, attr, disabled = false) {
   const b = [['claude', 'Claude', 'bg-[#D97757] text-white border-[#D97757]'], ['chatgpt', 'ChatGPT', 'bg-white text-ink border-warmborder'], ['gemini', 'Gemini', 'bg-white text-ink border-warmborder'], ['copy', 'Copy', 'bg-ink text-white border-ink']];
-  return `<div class="grid grid-cols-4 gap-1.5">${b.map(([id, l, c]) => `<button type="button" ${attr}="${id}" class="${cls} flex flex-col sm:flex-row items-center justify-center gap-1 py-2 rounded-xl border text-[11px] font-bold ${c} ${disabled ? 'opacity-40 pointer-events-none' : ''}">${AI_ICONS[id]}<span>${l}</span></button>`).join('')}</div>`;
+  return `<div class="grid grid-cols-4 gap-1.5">${b.map(([id, l, c]) => `<button type="button" ${attr}="${id}" title="${l}" aria-label="${l}" class="${cls} flex items-center justify-center py-2.5 rounded-xl border ${c} ${disabled ? 'opacity-40 pointer-events-none' : ''}">${AI_ICONS[id]}</button>`).join('')}</div>`;
 }
 function infoToggle(html, label = 'कैसे इस्तेमाल करें') {
   const key = 'info_' + String(html).replace(/<[^>]+>/g, '').slice(0, 24).replace(/[^\w\u0900-\u097F]+/g, '_');
@@ -2147,7 +2149,7 @@ async function testAllProviders(opts = {}) {
     const en = (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
     if (!list.length) { showToast(en ? 'No AI key added yet' : 'अभी कोई AI key नहीं जोड़ी', 'info'); return; }
     if (!bad.length) { showToast(en ? `✓ All ${list.length} keys working` : `✓ सभी ${list.length} keys चालू हैं`); return; }
-    openModal(en ? `${bad.length} key(s) need attention` : `${bad.length} key में दिक्कत`, bad.map(([p, e]) => { const [t, st] = providerFix(p, e); const s0 = PROV_STATE_TEXT[e.code] || PROV_STATE_TEXT.other; return `<div class="mb-3 text-xs"><div class="font-bold ${s0.tone === 'warn' ? 'text-amber-700' : 'text-crimson'}">${escapeHtml(p.name)}: ${escapeHtml(en ? s0.en : s0.hi)}</div><div class="text-muted">${escapeHtml(t)}</div><ol class="list-decimal pl-4">${st.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol></div>`; }).join('') + `<button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">${en ? 'Close' : 'बंद करें'}</button>`);
+    openModal(en ? `${bad.length} key(s) need attention` : `${bad.length} key में दिक्कत`, bad.map(([p, e]) => { const [t, st] = providerFix(p, e); const s0 = PROV_STATE_TEXT[e.code] || PROV_STATE_TEXT.other; return `<div class="mb-3 text-xs"><div class="font-bold ${s0.tone === 'warn' ? 'text-amber-700' : 'text-crimson'}">${escapeHtml(p.name)}: ${escapeHtml(en ? s0.en : s0.hi)}</div><div class="text-muted">${escapeHtml(t)}</div><ol class="list-decimal pl-4">${st.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol></div>`; }).join('') + `<button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">${'Close'}</button>`);
   })();
   try { return await testAllProviders._busy; } finally { testAllProviders._busy = null; }
 }

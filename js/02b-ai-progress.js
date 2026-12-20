@@ -206,4 +206,14 @@ body.dark-mode .ssp-note{color:#FCD34D}
     list() { return [...jobs.values()].map(j => ({ id: j.id, label: tr(j.label), step: tr(j.stepText), pct: j.pct, ai: j.ai, state: j.state, note: tr(j.note) })); }
   };
   window.SSIRO_Progress = api;
+  // v232: his rule for the whole app: feature names, buttons and labels in English; explanations in Hindi.
+  // In Hindi mode a short English label (up to 5 words, not a sentence) is shown as is; longer text stays Hindi.
+  // English mode shows everything in English.
+  const isLabel = (en) => {
+    const t = String(en ?? '').replace(/<[^>]*>/g, '').trim();
+    if (!t || t.length > 30 || t.split(/\s+/).length > 5) return false;
+    if (/[.!?।]\s|[.!?।]$/.test(t) || /[\u0900-\u097F]/.test(t)) return false;
+    return true;
+  };
+  window.ssiroPick = (hi, en) => (lang === 'en' ? en : (en != null && isLabel(en) ? en : hi));
 })();

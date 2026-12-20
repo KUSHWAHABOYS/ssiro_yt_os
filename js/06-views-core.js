@@ -663,7 +663,7 @@ function impactStatusStrip(totalTracked) {
   const ytOk = Boolean(state.oauth?.accessToken || state.oauth?.ytApiKey);
   let tone = 'bg-stone-400', main = '', sub = '', action = '';
   if (!totalTracked) { tone = 'bg-stone-400'; main = 'अभी कोई live बदलाव ट्रैक नहीं हो रहा'; sub = 'SEO Surgeon या Thumbnail Lab से YouTube पर बदलाव करते ही वीडियो यहाँ आ जाएगा'; }
-  else if (!ytOk) { tone = 'bg-crimson'; main = 'YouTube जुड़ा नहीं — असर नहीं मापा जा सकता'; action = `<button type="button" id="impactConnectBtn" class="px-3 py-1.5 rounded-xl bg-crimson text-white text-[11px] font-bold shrink-0">जोड़ें</button>`; }
+  else if (!ytOk) { tone = 'bg-crimson'; main = 'YouTube जुड़ा नहीं — असर नहीं मापा जा सकता'; action = `<button type="button" id="impactConnectBtn" class="px-3 py-1.5 rounded-xl bg-crimson text-white text-[11px] font-bold shrink-0">Add</button>`; }
   else if (log && log.errors && !log.tracked && !log.snapOk) { tone = 'bg-crimson'; main = `आख़िरी जाँच नहीं हो पाई · ${fmtImpactWhen(log.at)}`; sub = log.lastError ? String(log.lastError).slice(0, 90) : 'दोबारा Refresh दबाएँ'; }
   else if (!state.lastImpactTrackAt) { tone = 'bg-amberpro'; main = 'अभी तक जाँच नहीं हुई'; sub = 'Refresh दबाएँ — या ऐप खुलने के कुछ देर बाद अपने-आप होगी'; }
   else {
@@ -1514,8 +1514,8 @@ function renderSeoView() {
 
         <div class="flex flex-wrap items-center gap-1.5 pt-1">
           <button id="seoPushBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-crimson hover:bg-red-600 text-white transition shadow-xs">Push to YT</button>
-          <button id="seoBridgeGemini" class="px-3 py-2 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink">↗ Gemini</button>
-          <button id="seoBridgeChatGPT" class="px-3 py-2 rounded-xl text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-ink">↗ ChatGPT</button>
+          <button id="seoBridgeGemini" title="Send to my Gemini" aria-label="Send to my Gemini" class="w-10 h-9 flex items-center justify-center rounded-xl bg-stone-100 hover:bg-stone-200 text-ink">${AI_ICONS.gemini}</button>
+          <button id="seoBridgeChatGPT" title="Send to my ChatGPT" aria-label="Send to my ChatGPT" class="w-10 h-9 flex items-center justify-center rounded-xl bg-stone-100 hover:bg-stone-200 text-ink">${AI_ICONS.chatgpt}</button>
         </div>
 
         <details class="pt-1">

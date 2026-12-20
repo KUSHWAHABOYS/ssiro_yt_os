@@ -224,7 +224,7 @@ function renderCommentBrainCard() {
           <div class="text-sm font-bold text-ink whitespace-nowrap">🤖 ऑटो जवाब</div>
           <div class="text-[11px] text-muted">${b.mySamples.length} आपके असली जवाब सीखे · अंदाज़ ${ago(b.learnedAt)} अपडेट · ${people.length} दर्शक याद${closed ? ` · ${closed} बंद` : ''}</div>
         </div>
-        <button type="button" id="cbLearnBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink" title="आपके पुराने जवाबों से आपका लिखने का अंदाज़ फिर से सीखे">🧠 मेरा अंदाज़ सीखो</button>
+        <button type="button" id="cbLearnBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink" title="आपके पुराने जवाबों से आपका लिखने का अंदाज़ फिर से सीखे">🧠 Learn my style</button>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] font-bold">
@@ -2327,7 +2327,8 @@ function renderHeaderAndPoolStatus() {
   document.querySelectorAll('.theme-toggle-btn').forEach(btn => {
     btn.innerHTML = `<i data-lucide="${state.theme === 'dark' ? 'sun' : 'moon'}" class="w-4 h-4"></i>`;
   });
-  document.getElementById('poolStatusText').textContent = active.length > 0 ? `AI Pool: Live` : `AI Pool: Demo`;
+  document.getElementById('poolStatusText').textContent = active.length > 0 ? 'AI Pool' : 'AI Pool: No keys';
+  { const d = document.getElementById('poolStatusDot'); if (d) d.className = `w-2 h-2 rounded-full ${active.length > 0 ? 'bg-emeraldpro pulse-dot' : 'bg-stone-300'}`; }
 
   const summary = document.getElementById('sidebarOrchestratorSummary');
   const pills = document.getElementById('sidebarActivePills');

@@ -14,7 +14,7 @@ const REV_DEMO_ID = '__demo__';
 
 // ---------- small helpers ----------
 const revLang = () => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? 'en' : 'hi';
-const RT = (hi, en) => (revLang() === 'en' ? en : hi);
+const RT = (hi, en) => (window.ssiroPick ? window.ssiroPick(hi, en) : (revLang() === 'en' ? en : hi));
 const revEsc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(s) : String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
 const revN = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
 const revCur = () => (state.revenueCurrency === 'USD' ? 'USD' : 'INR');

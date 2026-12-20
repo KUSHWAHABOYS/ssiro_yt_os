@@ -11,7 +11,7 @@
   const M = { mode: 'idle', rec: null, wakeRec: null, wakeTimer: null, wakeFails: 0, utterQ: 0, session: false, buf: '', cur: '', gapT: null, restarts: 0, lock: null, ttsAbort: null, srcs: [], warned: '', setOpen: false };
   const $ = (id) => document.getElementById(id);
   const en = () => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
-  const T = (hi, e) => en() ? e : hi;
+  const T = (hi, e) => (window.ssiroPick ? window.ssiroPick(hi, e) : (en() ? e : hi));
   const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(s) : String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
   const toast = (m, t = 'info') => { try { showToast(m, t); } catch (e) {} };
   const today = () => new Date().toLocaleDateString('en-CA');

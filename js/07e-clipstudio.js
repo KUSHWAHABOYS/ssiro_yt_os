@@ -585,11 +585,11 @@ Return STRICT JSON only:
         </div></div>
       <div class="cs-seg5">${FILTERS.map(([k, n]) => `<button data-cs="filter" data-v="${k}" class="cs-tab ${CS.filter === k ? 'is-on' : ''}">${n}</button>`).join('')}</div>
       <div class="cs-grid3">
-        <button data-cs="selall" data-v="all" class="cs-btn">सब चुनें</button>
-        <button data-cs="selall" data-v="good" class="cs-btn">★ 7+ चुनें</button>
-        <button data-cs="selall" data-v="none" class="cs-btn">चयन हटाएँ</button>
+        <button data-cs="selall" data-v="all" class="cs-btn">Select all</button>
+        <button data-cs="selall" data-v="good" class="cs-btn">★ Pick 7+</button>
+        <button data-cs="selall" data-v="none" class="cs-btn">Clear selection</button>
       </div>
-      ${del ? `<button data-cs="showdel" class="cs-link">${CS.showDel ? 'हटाई क्लिप छिपाएँ' : `🗑 हटाई गई ${del} क्लिप देखें / वापस लाएँ`}</button>` : ''}
+      ${del ? `<button data-cs="showdel" class="cs-link">${CS.showDel ? 'Hide removed' : `🗑 Removed clips (${del})`}</button>` : ''}
     </div>`;
   }
   function headHtml(g) {
@@ -625,7 +625,7 @@ Return STRICT JSON only:
       ${pv.stale ? `<div class="cs-note is-warn">समय बदला है — यह पुरानी क्लिप है (${tc(pv.s)} → ${tc(pv.e)})। नई के लिए ⬇ फ़ुल क्लिप फिर दबाएँ।</div>` : ''}
       <div class="cs-grid2">
         <a href="${base}/pv/${pv.token}.mp4?dl=1&name=${name}" class="cs-btn is-dark">⬇ डाउनलोड</a>
-        <button data-cs="fullclose" data-id="${g.id}" class="cs-btn">बंद करें</button>
+        <button data-cs="fullclose" data-id="${g.id}" class="cs-btn">Close</button>
       </div></div>`;
   }
   function lineRow(g, L, j, side, st) {
@@ -639,10 +639,10 @@ Return STRICT JSON only:
     const isS = side === 's', t = isS ? g.start : g.end;
     const head = `<div class="cs-edge-head"><span class="cs-edge-k">${isS ? 'शुरू' : 'अंत'}</span><span class="cs-edge-time">${tc(t)}</span></div>`;
     const step = `<div class="cs-grid4">
-      <button data-cs="line" data-id="${g.id}" data-side="${side}" data-d="-1" class="cs-btn" ${L.length ? '' : 'disabled'}>− लाइन</button>
+      <button data-cs="line" data-id="${g.id}" data-side="${side}" data-d="-1" class="cs-btn" ${L.length ? '' : 'disabled'}>− Line</button>
       <button data-cs="nudge" data-id="${g.id}" data-f="${isS ? 'start' : 'end'}" data-d="-5" class="cs-btn">−5s</button>
       <button data-cs="nudge" data-id="${g.id}" data-f="${isS ? 'start' : 'end'}" data-d="5" class="cs-btn">+5s</button>
-      <button data-cs="line" data-id="${g.id}" data-side="${side}" data-d="1" class="cs-btn" ${L.length ? '' : 'disabled'}>+ लाइन</button></div>`;
+      <button data-cs="line" data-id="${g.id}" data-side="${side}" data-d="1" class="cs-btn" ${L.length ? '' : 'disabled'}>+ Line</button></div>`;
     let body = '';
     if (L.length) {
       const k = isS ? startIdx(L, g.start) : endIdx(L, g.end);
@@ -651,9 +651,9 @@ Return STRICT JSON only:
       const rows = [];
       for (let j = a; j <= b; j++) rows.push(lineRow(g, L, j, side, j === k ? 'edge' : (isS ? (j < k ? 'out' : 'in') : (j < k ? 'in' : 'out'))));
       const canUp = a > 0 || (!T.full && T.from > 0), canDown = b < L.length - 1 || !T.full;
-      body = `${canUp ? `<button data-cs="more" data-id="${g.id}" data-k="${isS ? 'sb' : 'eb'}" class="cs-more">↑ और पहले</button>` : ''}
+      body = `${canUp ? `<button data-cs="more" data-id="${g.id}" data-k="${isS ? 'sb' : 'eb'}" class="cs-more">↑ Earlier</button>` : ''}
         <div class="cs-lines">${rows.join('')}</div>
-        ${canDown ? `<button data-cs="more" data-id="${g.id}" data-k="${isS ? 'sa' : 'ea'}" class="cs-more">↓ और आगे</button>` : ''}`;
+        ${canDown ? `<button data-cs="more" data-id="${g.id}" data-k="${isS ? 'sa' : 'ea'}" class="cs-more">↓ Later</button>` : ''}`;
     } else {
       const ai = isS ? g.opening : g.closing;
       body = ai ? `<div class="cs-quote">AI के अनुसार ${isS ? 'पहले' : 'आख़िरी'} शब्द: “${esc(ai)}”</div>` : '';
@@ -666,7 +666,7 @@ Return STRICT JSON only:
     if (T.busy) status = `<div class="cs-note"><span class="cs-spin"></span>ट्रांसक्रिप्ट ला रहा है…</div>`;
     else if (!L.length) status = `<div class="cs-note ${T.err ? 'is-err' : ''}">${T.err ? 'ट्रांसक्रिप्ट नहीं मिला: ' + esc(T.err) : 'ट्रांसक्रिप्ट अभी नहीं है।'}
         <div class="text-[11px] mt-1">${window.SSIRO_Device && SSIRO_Device.noPc() ? 'अपने चैनल के वीडियो के लिए YouTube से साइन-इन रखें।' : 'PC Engine चालू करें, या अपने चैनल के वीडियो के लिए YouTube से साइन-इन रखें।'}</div>
-        <button data-cs="trload" data-id="${g.id}" class="cs-btn mt-2">↻ दोबारा लाएँ</button></div>`;
+        <button data-cs="trload" data-id="${g.id}" class="cs-btn mt-2">↻ Reload</button></div>`;
     const sw = L.length ? L[startIdx(L, g.start)] : null, ew = L.length ? L[endIdx(L, g.end)] : null;
     const words = (txt, first) => { const w = String(txt || '').split(' '); return w.length > 9 ? (first ? w.slice(0, 9).join(' ') + ' …' : '… ' + w.slice(-9).join(' ')) : txt; };
     return `
@@ -678,9 +678,9 @@ Return STRICT JSON only:
       ${status}
       <div class="cs-edges">${edgeBox(g, 's', L, T)}${edgeBox(g, 'e', L, T)}</div>
       <div class="cs-grid3 cs-pc3">
-        <button data-cs="reset" data-id="${g.id}" class="cs-btn" ${g.orig ? '' : 'disabled'}>↺ AI समय</button>
-        <button data-cs="prev" data-id="${g.id}" data-mode="full" class="cs-btn pc-only" ${(CS.prev[g.id] || {}).busy ? 'disabled' : ''}>${(CS.prev[g.id] || {}).busy ? 'बन रही है…' : '⬇ फ़ुल क्लिप'}</button>
-        <button data-cs="edit" data-id="${g.id}" class="cs-btn is-dark">✓ ठीक है</button>
+        <button data-cs="reset" data-id="${g.id}" class="cs-btn" ${g.orig ? '' : 'disabled'}>↺ AI timing</button>
+        <button data-cs="prev" data-id="${g.id}" data-mode="full" class="cs-btn pc-only" ${(CS.prev[g.id] || {}).busy ? 'disabled' : ''}>${(CS.prev[g.id] || {}).busy ? 'Making…' : '⬇ Full clip'}</button>
+        <button data-cs="edit" data-id="${g.id}" class="cs-btn is-dark">✓ OK</button>
       </div>
       ${L.length ? `<div class="text-[10px] text-muted text-right">ट्रांसक्रिप्ट: ${esc(T.source || '')}</div>` : ''}
       ${typeof helpToggle === 'function' ? helpToggle('cs_trim', `<dl class="ssiro-help-rows">
@@ -713,16 +713,16 @@ Return STRICT JSON only:
   function segHtml(g) {
     if (g.deleted) return `<div class="bento-card p-3 flex items-center gap-2 opacity-70">
       <div class="flex-1 min-w-0"><div class="text-[12px] font-bold text-ink truncate">${esc(g.title)}</div><div class="text-[10px] font-mono text-muted">${tc(g.start)} → ${tc(g.end)}</div></div>
-      <button data-cs="undel" data-id="${g.id}" class="cs-btn shrink-0">↺ वापस लाएँ</button></div>`;
+      <button data-cs="undel" data-id="${g.id}" class="cs-btn shrink-0">↺ Restore</button></div>`;
     const on = !!CS.sel[g.id], open = !!CS.open[g.id], ed = !!CS.edit[g.id], pv = CS.prev[g.id] || {}, isLong = g.kind === 'long', L = segLen(g);
     const parts = isLong ? partsOf(g) : [];
     const cap = parseInt(cl().compressTargetMb) || 0;
     return `<div class="bento-card p-3.5 space-y-2.5 ${on ? 'ring-1 ring-emerald-300' : ''}" data-card="${g.id}">
       <div data-part="head-${g.id}">${headHtml(g)}</div>
       <div class="cs-grid3 cs-pc3">
-        <button data-cs="edit" data-id="${g.id}" class="cs-btn ${ed ? 'is-on' : 'is-dark'}">${ed ? 'बंद करें' : '✂ शुरू-अंत'}</button>
-        <button data-cs="prev" data-id="${g.id}" data-mode="full" class="cs-btn pc-only" ${pv.busy ? 'disabled' : ''}>${pv.busy ? 'बन रही है…' : '⬇ फ़ुल क्लिप'}</button>
-        <button data-cs="open" data-id="${g.id}" class="cs-btn ${open ? 'is-on' : ''}">📦 पैकेज</button>
+        <button data-cs="edit" data-id="${g.id}" class="cs-btn ${ed ? 'is-on' : 'is-dark'}">${ed ? 'Close' : '✂ Trim'}</button>
+        <button data-cs="prev" data-id="${g.id}" data-mode="full" class="cs-btn pc-only" ${pv.busy ? 'disabled' : ''}>${pv.busy ? 'Making…' : '⬇ Full clip'}</button>
+        <button data-cs="open" data-id="${g.id}" class="cs-btn ${open ? 'is-on' : ''}">📦 Package</button>
       </div>
       ${isLong && L > 1500 ? `<div class="flex items-center gap-2"><select data-cs="part" data-id="${g.id}" class="px-2 py-1 rounded-lg text-[11px] border border-warmborder bg-white">
           ${[[0, 'पूरी एक फ़ाइल'], [20, '20 मिनट के भाग'], [30, '30 मिनट के भाग'], [45, '45 मिनट के भाग']].map(([v, n]) => `<option value="${v}" ${(CS.partMin[g.id] || 0) === v ? 'selected' : ''}>${n}</option>`).join('')}</select>

@@ -14,7 +14,7 @@
   <meta id="metaThemeColor" name="theme-color" content="#F7F6F2" />
   <link rel="stylesheet" href="./vendor/tailwind.min.css" />
   <script defer src="./vendor/lucide.min.js"></script>
-  <link rel="stylesheet" href="./styles/main.css?v=233" />
+  <link rel="stylesheet" href="./styles/main.css?v=234" />
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -93,7 +93,7 @@
 
         <button id="openAiPoolBtn" class="hidden lg:inline-flex items-center gap-1.5 text-xs font-medium bg-white border border-warmborder px-2.5 py-1.5 rounded-xl hover:bg-stone-50 transition whitespace-nowrap shrink-0">
           <span id="poolStatusDot" class="w-2 h-2 rounded-full bg-emeraldpro pulse-dot"></span>
-          <span id="poolStatusText">AI Pool: Demo</span>
+          <span id="poolStatusText">AI Pool</span>
           <span id="poolCountBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-stone-100 text-ink">0 Keys</span>
         </button>
 
@@ -164,8 +164,8 @@
         </div>
 
         <div class="grid grid-cols-2 gap-1.5 pt-1">
-          <button id="quickBridgeGemini" class="text-[11px] font-semibold py-1.5 px-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink transition truncate">My Gemini</button>
-          <button id="quickBridgeChatGPT" class="text-[11px] font-semibold py-1.5 px-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink transition truncate">My ChatGPT</button>
+          <button id="quickBridgeGemini" title="My Gemini" aria-label="My Gemini" class="flex items-center justify-center py-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink transition" data-ai-ico="gemini"></button>
+          <button id="quickBridgeChatGPT" title="My ChatGPT" aria-label="My ChatGPT" class="flex items-center justify-center py-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-ink transition" data-ai-ico="chatgpt"></button>
         </div>
       </div>
     </aside>
@@ -265,34 +265,34 @@
     </div>
   </footer>
 
-  <script defer src="./js/00-lock.js?v=233"></script>
-  <script defer src="./js/00b-auth-gate.js?v=233"></script>
-  <script defer src="./js/01-state-sync.js?v=233"></script>
-  <script defer src="./js/02-utils-analytics.js?v=233"></script>
-  <script defer src="./js/02b-ai-progress.js?v=233"></script>
-  <script defer src="./js/02c-yt-quota.js?v=233"></script>
-  <script defer src="./js/02d-layout-order.js?v=233"></script>
-  <script defer src="./js/02e-runner.js?v=233"></script>
-  <script defer src="./js/02f-device.js?v=233"></script>
-  <script defer src="./js/02g-mobile-ui.js?v=233"></script>
-  <script defer src="./js/02h-presence.js?v=233"></script>
-  <script defer src="./js/03-ai-youtube-bridge.js?v=233"></script>
-  <script defer src="./js/04-thumbnail-engine.js?v=233"></script>
-  <script defer src="./js/04b-thumb-concepts.js?v=233"></script>
-  <script defer src="./js/04c-thumb-plan.js?v=233"></script>
-  <script defer src="./js/05-comment-repurpose-nav.js?v=233"></script>
-  <script defer src="./js/06-views-core.js?v=233"></script>
-  <script defer src="./js/07-views-studio.js?v=233"></script>
-  <script defer src="./js/07b-planner.js?v=233"></script>
-  <script defer src="./js/07c-poster.js?v=233"></script>
-  <script defer src="./js/07d-research.js?v=233"></script>
-  <script defer src="./js/07e-clipstudio.js?v=233"></script>
-  <script defer src="./js/07f-upload-autopilot.js?v=233"></script>
-  <script defer src="./js/07g-comment-monitor.js?v=233"></script>
-  <script defer src="./js/07h-revenue.js?v=233"></script>
-  <script defer src="./js/07i-chat.js?v=233"></script>
-  <script defer src="./js/07j-manager.js?v=233"></script>
-  <script defer src="./js/07k-playlists.js?v=233"></script>
-  <script defer src="./js/08-app-init.js?v=233"></script>
+  <script defer src="./js/00-lock.js?v=234"></script>
+  <script defer src="./js/00b-auth-gate.js?v=234"></script>
+  <script defer src="./js/01-state-sync.js?v=234"></script>
+  <script defer src="./js/02-utils-analytics.js?v=234"></script>
+  <script defer src="./js/02b-ai-progress.js?v=234"></script>
+  <script defer src="./js/02c-yt-quota.js?v=234"></script>
+  <script defer src="./js/02d-layout-order.js?v=234"></script>
+  <script defer src="./js/02e-runner.js?v=234"></script>
+  <script defer src="./js/02f-device.js?v=234"></script>
+  <script defer src="./js/02g-mobile-ui.js?v=234"></script>
+  <script defer src="./js/02h-presence.js?v=234"></script>
+  <script defer src="./js/03-ai-youtube-bridge.js?v=234"></script>
+  <script defer src="./js/04-thumbnail-engine.js?v=234"></script>
+  <script defer src="./js/04b-thumb-concepts.js?v=234"></script>
+  <script defer src="./js/04c-thumb-plan.js?v=234"></script>
+  <script defer src="./js/05-comment-repurpose-nav.js?v=234"></script>
+  <script defer src="./js/06-views-core.js?v=234"></script>
+  <script defer src="./js/07-views-studio.js?v=234"></script>
+  <script defer src="./js/07b-planner.js?v=234"></script>
+  <script defer src="./js/07c-poster.js?v=234"></script>
+  <script defer src="./js/07d-research.js?v=234"></script>
+  <script defer src="./js/07e-clipstudio.js?v=234"></script>
+  <script defer src="./js/07f-upload-autopilot.js?v=234"></script>
+  <script defer src="./js/07g-comment-monitor.js?v=234"></script>
+  <script defer src="./js/07h-revenue.js?v=234"></script>
+  <script defer src="./js/07i-chat.js?v=234"></script>
+  <script defer src="./js/07j-manager.js?v=234"></script>
+  <script defer src="./js/07k-playlists.js?v=234"></script>
+  <script defer src="./js/08-app-init.js?v=234"></script>
 </body>
 </html>

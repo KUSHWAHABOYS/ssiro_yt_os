@@ -451,7 +451,7 @@ function renderCommentsView() {
       ${moduleHeader('comments', `
         <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <span class="cmx-live"><span class="cmx-dot ${chId && cmxHasLogin(chId) && !CMX.err[chId] ? '' : 'off'}"></span><span id="cmxLiveTxt">${escapeHtml(cmxLiveLabel(chId))}</span></span>
-          <button type="button" data-cmx-act="poll" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600">↻ अभी जाँचें</button>
+          <button type="button" data-cmx-act="poll" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-crimson text-white hover:bg-red-600">↻ Check now</button>
         </div>`)}
       ${chans.length > 1 ? `<div class="flex flex-wrap items-center gap-1.5">${chans.map(id => {
         const n = cmxList(id).filter(CMX_TABS[0].test).length;
@@ -483,7 +483,7 @@ function cmxBodyHtml() {
       <p class="text-xs text-muted">${cmxHasLogin(chId) ? 'नए कमेंट अपने-आप यहाँ आते रहेंगे।' : 'इस चैनल पर लॉगिन करें: Connect → Add another channel'}</p></div>`;
   }
   return `
-    ${ui.newWaiting ? `<button type="button" data-cmx-act="shownew" class="cmx-newbar">⬆ ${ui.newWaiting} नए कमेंट आए: दिखाएँ</button>` : ''}
+    ${ui.newWaiting ? `<button type="button" data-cmx-act="shownew" class="cmx-newbar">⬆ ${ui.newWaiting} new · Show</button>` : ''}
     <div class="bento-card px-3 py-2.5 space-y-2">
       <div class="flex flex-wrap items-center gap-1">
         ${CMX_TABS.map(x => `<button type="button" data-cmx-tab="${x.id}" class="cmx-tab ${x.id === tab.id ? 'on' : ''}">${x.label} (${counts[x.id]})</button>`).join('')}
@@ -494,14 +494,14 @@ function cmxBodyHtml() {
           ${vidOpts.map(([id, n]) => `<option value="${escapeHtml(id)}" ${ui.video === id ? 'selected' : ''}>${escapeHtml((cmxVidTitle(s, id) || id).slice(0, 70))} (${n})</option>`).join('')}
         </select>
         <input id="cmxSearchIn" value="${escapeHtml(ui.q || '')}" placeholder="नाम या शब्द खोजें" class="px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white" style="width:170px" />
-        ${tab.id === 'pending' && list.some(t => !t.draftReply) ? `<button type="button" data-cmx-act="draftall" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emeraldpro text-white">✨ सबके ड्राफ़्ट (${Math.min(16, list.filter(t => !t.draftReply).length)})</button>` : ''}
-        ${ui.video ? `<button type="button" data-cmx-act="clearvideo" class="text-[11px] font-bold text-crimson">✕ वीडियो फ़िल्टर हटाएँ</button>` : ''}
+        ${tab.id === 'pending' && list.some(t => !t.draftReply) ? `<button type="button" data-cmx-act="draftall" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emeraldpro text-white">✨ Draft all (${Math.min(16, list.filter(t => !t.draftReply).length)})</button>` : ''}
+        ${ui.video ? `<button type="button" data-cmx-act="clearvideo" class="text-[11px] font-bold text-crimson">✕ Clear video filter</button>` : ''}
       </div>
       <div class="text-[11px] text-muted">${{ pending: 'जिन कमेंट का जवाब बाक़ी है, सबसे नए ऊपर।', held: 'इनका ड्राफ़्ट तैयार है, पर AI ने ख़ुद पोस्ट नहीं किया: वजह कार्ड पर लिखी है। आप पढ़कर पोस्ट करें या बदलें।', auto: 'AI ने जो जवाब ख़ुद पोस्ट किए। गलत लगे तो "वापस लें" दबाएँ: जवाब YouTube से हट जाएगा।', answered: 'जिनका आख़िरी जवाब आपकी तरफ़ से है (हरा टिक)।', low: 'छोटी तारीफ़, स्पैम या बंद बातचीत: दिल देना काफ़ी है।', all: 'चैनल के सारे कमेंट।' }[tab.id]}</div>
     </div>
     ${!shown.length ? `<div class="bento-card p-6 text-center text-xs text-muted">${tab.id === 'pending' ? '🎉 सबका जवाब हो गया' : 'इस सूची में अभी कुछ नहीं'}</div>` : `
       <div id="cmxList" class="space-y-3">${shown.map(t => cmxCardHtml(t, s)).join('')}</div>
-      ${list.length > shown.length ? `<button type="button" data-cmx-act="more" class="w-full py-2 rounded-xl text-[11px] font-bold bg-white border border-warmborder text-ink">और दिखाएँ (${list.length - shown.length})</button>` : ''}`}`;
+      ${list.length > shown.length ? `<button type="button" data-cmx-act="more" class="w-full py-2 rounded-xl text-[11px] font-bold bg-white border border-warmborder text-ink">Show more (${list.length - shown.length})</button>` : ''}`}`;
 }
 
 function cmxBubbles(th) {
@@ -524,7 +524,7 @@ function cmxCardHtml(t, s) {
   const convo = th.length <= 3 ? cmxBubbles(th)
     : `${cmxBubbles(th.slice(0, 1))}<details class="cmx-more"><summary>पूरी बातचीत खोलें (${th.length} मैसेज)</summary>${cmxBubbles(th.slice(1, -2))}</details>${cmxBubbles(th.slice(-2))}`;
   let action = '';
-  const autoLine = cmxIsAuto(t) ? `<div class="flex flex-wrap items-center gap-2"><span class="text-[11px] text-muted">⚡ AI ने ${escapeHtml(cmxAgo(t.autoReplied.at))} पोस्ट किया</span><button type="button" data-cmx-undo="${id}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-crimson">↩ वापस लें (YouTube से हटाएँ)</button></div>` : '';
+  const autoLine = cmxIsAuto(t) ? `<div class="flex flex-wrap items-center gap-2"><span class="text-[11px] text-muted">⚡ AI ने ${escapeHtml(cmxAgo(t.autoReplied.at))} पोस्ट किया</span><button type="button" data-cmx-undo="${id}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-crimson">↩ Undo reply</button></div>` : '';
   if (t.replied) {
     action = autoLine;
   } else if (t.canReply === false) {
@@ -534,13 +534,13 @@ function cmxCardHtml(t, s) {
   } else {
     action = `
       ${t.hold ? `<div class="cmx-hold">⏸ AI ने ख़ुद पोस्ट नहीं किया: ${escapeHtml(t.hold)}</div>` : ''}
-      ${t.needsReply === false && !t.draftReply ? `<div class="flex flex-wrap items-center justify-between gap-2"><span class="text-[11px] text-muted">${escapeHtml(t.triageReason || 'दिल देना काफ़ी है')}</span><button type="button" data-cmx-draft="${id}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-ink">फिर भी जवाब लिखें</button></div>` : `
+      ${t.needsReply === false && !t.draftReply ? `<div class="flex flex-wrap items-center justify-between gap-2"><span class="text-[11px] text-muted">${escapeHtml(t.triageReason || 'दिल देना काफ़ी है')}</span><button type="button" data-cmx-draft="${id}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder text-ink">Reply anyway</button></div>` : `
       <textarea data-cmx-input="${id}" rows="2" placeholder="आपका जवाब…" class="w-full px-3 py-2 rounded-xl bg-white border border-warmborder text-xs">${escapeHtml(t.draftReply || '')}</textarea>
       <div class="flex flex-wrap items-center gap-1.5">
-        <button type="button" data-cmx-post="${id}" class="px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-crimson text-white">जवाब पोस्ट करें</button>
-        <button type="button" data-cmx-draft="${id}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 text-ink">✨ ${t.draftReply ? 'दोबारा लिखें' : 'AI ड्राफ़्ट'}</button>
+        <button type="button" data-cmx-post="${id}" class="px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-crimson text-white">Post reply</button>
+        <button type="button" data-cmx-draft="${id}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 text-ink">✨ ${t.draftReply ? 'Rewrite' : 'AI draft'}</button>
         ${t.draftReply && t.confidence === 'low' ? `<span class="cmx-badge amber">तथ्य जाँचें</span>` : ''}
-        ${(t.category === 'question' || t.category === 'criticism') ? `<button type="button" data-cmx-idea="${id}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-emerald-50 text-emerald-700">+ वीडियो आइडिया</button>` : ''}
+        ${(t.category === 'question' || t.category === 'criticism') ? `<button type="button" data-cmx-idea="${id}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-emerald-50 text-emerald-700">+ Video idea</button>` : ''}
       </div>`}`;
   }
   if (!t.replied && autoLine) action = autoLine + action;
@@ -571,8 +571,8 @@ function cmxRefresh(force = false) {
   const a = document.activeElement;
   if (!force && a && body.contains(a) && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && a.id !== 'cmxSearchIn'))) {
     const bar = body.querySelector('.cmx-newbar');
-    if (CMX.ui.newWaiting && !bar) body.insertAdjacentHTML('afterbegin', `<button type="button" data-cmx-act="shownew" class="cmx-newbar">⬆ ${CMX.ui.newWaiting} नए कमेंट आए: दिखाएँ</button>`);
-    else if (bar) bar.textContent = `⬆ ${CMX.ui.newWaiting} नए कमेंट आए: दिखाएँ`;
+    if (CMX.ui.newWaiting && !bar) body.insertAdjacentHTML('afterbegin', `<button type="button" data-cmx-act="shownew" class="cmx-newbar">⬆ ${CMX.ui.newWaiting} new · Show</button>`);
+    else if (bar) bar.textContent = `⬆ ${CMX.ui.newWaiting} new · Show`;
     return;
   }
   // remember drafts typed but not posted

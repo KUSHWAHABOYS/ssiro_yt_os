@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v233';
+const APP_VERSION = 'v234';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -1194,7 +1194,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       <input id="vaultExportPassIn" type="password" autocomplete="new-password" placeholder="बैकअप पासवर्ड (कम से कम 6 अक्षर)" class="ak-input" />
       <input id="vaultExportPass2In" type="password" autocomplete="new-password" placeholder="पासवर्ड दोबारा" class="ak-input mt-2" />
       <div class="ak-sub mt-2">यह पासवर्ड याद रखें। इसके बिना फ़ाइल नहीं खुलेगी।</div>
-      <button id="confirmExportVaultBtn" class="ak-btn ak-btn-dark w-full mt-3">⬇ बैकअप डाउनलोड करें</button>
+      <button id="confirmExportVaultBtn" class="ak-btn ak-btn-dark w-full mt-3">⬇ Download backup</button>
     `);
     document.getElementById('confirmExportVaultBtn').addEventListener('click', async () => {
       const pass = (document.getElementById('vaultExportPassIn')?.value || '').trim();
@@ -1289,7 +1289,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (parsed.encrypted && String(parsed.encrypted).startsWith('AESv2:')) {
         openModal('🔓 बैकअप खोलें', `
           <input id="vaultImportPassIn" type="password" autocomplete="current-password" placeholder="बैकअप पासवर्ड" class="ak-input" />
-          <button id="confirmImportVaultBtn" class="ak-btn ak-btn-dark w-full mt-3">खोलकर वापस लाएँ</button>
+          <button id="confirmImportVaultBtn" class="ak-btn ak-btn-dark w-full mt-3">Restore from file</button>
         `);
         document.getElementById('confirmImportVaultBtn').addEventListener('click', async () => {
           const pass = (document.getElementById('vaultImportPassIn')?.value || '').trim();
@@ -3893,8 +3893,12 @@ function renderDesktopStatusBar() {
   }
   const sbDr = document.getElementById('sbDriveSync');
   if (sbDr) {
+    // v232: shows the real state of the last sync, not just that an account exists
     const ok = Boolean(state.googleServices?.driveStatus === 'active' || (typeof hasSyncAccount === 'function' && hasSyncAccount()));
-    sbDr.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-stone-300'}"></span>Drive Sync: ${ok ? 'Live' : 'Idle'}`;
+    const err = ok && typeof SYNC !== 'undefined' && SYNC.err;
+    const lbl = !ok ? 'Idle' : err ? 'Error' : (typeof SYNC !== 'undefined' && SYNC.okAt ? 'Live' : 'Waiting');
+    sbDr.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${!ok ? 'bg-stone-300' : err ? 'bg-red-500' : 'bg-emerald-500'}"></span>Drive Sync: ${lbl}`;
+    sbDr.title = err ? String(SYNC.err).slice(0, 160) : '';
   }
 }
 

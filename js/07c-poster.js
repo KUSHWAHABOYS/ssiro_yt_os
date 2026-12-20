@@ -16,7 +16,7 @@ const psHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) {
 const psRng = (seed) => () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const psHist = () => (state.posterHistory = Array.isArray(state.posterHistory) ? state.posterHistory : []);
 const psLang = () => { try { return (window.SSIRO_Progress && SSIRO_Progress.lang()) === 'en' ? 'en' : 'hi'; } catch (e) { return 'hi'; } };
-const psL = (hi, en) => (psLang() === 'en' ? en : hi);
+const psL = (hi, en) => (window.ssiroPick ? window.ssiroPick(hi, en) : (psLang() === 'en' ? en : hi));
 const psToday = () => psYmd(new Date());
 
 // ---------- canvas sizes, safe zones, type scale ----------

@@ -6,7 +6,7 @@
    - Multi-line box: Enter sends, Shift+Enter new line; grows up to 5 lines; works on phones */
 const CHAT = { busy: false, startedAt: 0, agent: null, timer: null };
 const chatEn = () => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
-const chatT = (hi, en) => chatEn() ? en : hi;
+const chatT = (hi, en) => (window.ssiroPick ? window.ssiroPick(hi, en) : (chatEn() ? en : hi));
 const CHAT_AGENTS = [
   { re: /(thumb|थंबनेल|ctr|photo|फोटो)/i, id: 'thumb', hi: 'थंबनेल एजेंट', en: 'Thumbnail agent', task: 'general', role: 'Thumbnail Lab Agent' },
   { re: /(seo|title|desc|tag|टाइटल|टैग|डिस्क्रिप्शन)/i, id: 'seo', hi: 'SEO एजेंट', en: 'SEO agent', task: 'seo', role: 'SEO Surgeon Agent' },

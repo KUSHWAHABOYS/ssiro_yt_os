@@ -1,6 +1,6 @@
 // ===== Research: Evidence Vault (own-channel evidence) + Debate Prep + Fact-check =====
 const RS = { tab: 'vault', q: '', topic: '', script: '', busy: false, debate: null, facts: null, err: '', auto: null, autoTried: false };
-const rsT = (hi, en) => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? en : hi;
+const rsT = (hi, en) => (window.ssiroPick ? window.ssiroPick(hi, en) : hi);
 const rsScanned = () => (state.evidenceScanned = Array.isArray(state.evidenceScanned) ? state.evidenceScanned : []);
 const RS_MAX = 3000; // whole Vault, ~0.6 KB per entry → about 2 MB at most
 const rsKb = () => Math.round(new Blob([JSON.stringify(rsList())]).size / 1024);

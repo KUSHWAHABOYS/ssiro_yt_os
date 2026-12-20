@@ -1616,8 +1616,8 @@ function channelKitEditorHtml(chId = state.selectedChannel) {
       <label class="flex items-center gap-1.5 text-[10px] mt-1"><input type="checkbox" data-kit-field="promoOn" ${kit.promoOn ? 'checked' : ''}> हर वीडियो में जोड़ें <span class="text-muted">(बंद हो तो सिर्फ़ उन वीडियो में जहाँ आप टिक करें)</span></label></div>
     <div><label class="text-[10px] font-bold uppercase text-muted block mb-1">Disclaimer</label>
       <textarea data-kit-field="disclaimer" rows="2" class="w-full p-2 rounded-lg border border-warmborder bg-white text-[11px]">${e(kit.disclaimer)}</textarea></div>
-    <div class="flex gap-1.5"><button type="button" data-kit-save="${e(chId)}" class="px-3.5 py-1.5 rounded-full bg-crimson text-white text-[11px] font-bold">सेव</button>
-    ${kit.confirmed ? `<button type="button" data-kit-rescan="${e(chId)}" class="px-3 py-1.5 rounded-full bg-white border border-warmborder text-[11px] font-bold">चैनल से फिर ढूँढो</button>` : ''}</div>
+    <div class="flex gap-1.5"><button type="button" data-kit-save="${e(chId)}" class="px-3.5 py-1.5 rounded-full bg-crimson text-white text-[11px] font-bold">Save</button>
+    ${kit.confirmed ? `<button type="button" data-kit-rescan="${e(chId)}" class="px-3 py-1.5 rounded-full bg-white border border-warmborder text-[11px] font-bold">Search channel again</button>` : ''}</div>
   </div>`;
 }
 if (typeof document !== 'undefined' && !window.__kitBound) {
