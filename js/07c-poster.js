@@ -1051,7 +1051,7 @@ function psRefresh() {
 }
 if (!window.__psBound) {
   window.__psBound = true;
-  psFonts(); psUserFonts();
+  // v232: the 9 poster fonts (~2.9 MB) load only when a poster is first drawn, not at every app start
   document.addEventListener('input', (e) => {
     const f = e.target.getAttribute?.('data-ps-f'); if (!f) return;
     PS[f] = e.target.value; if (f === 'text') PS.srcVid = '';

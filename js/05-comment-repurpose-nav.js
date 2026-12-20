@@ -1003,7 +1003,7 @@ function mapYtApiItemToVideo(item, chId, shortsSet, liveSet, retentionMap = {}, 
   const dur = parseIsoDuration(item.contentDetails?.duration || '');
   const vidType = classifyYouTubeVideoType(item, shortsSet, liveSet, videosSet);
   let score = 50;
-  try { score = auditSeoMetadata(item.snippet?.title || '', desc, tags).overall; } catch (e) {}
+  try { score = auditSeoMetadata(item.snippet?.title || '', desc, tags, vidType === 'Short' ? 'short' : 'long').overall; } catch (e) {}
   return {
     id: item.id,
     channelId: chId,

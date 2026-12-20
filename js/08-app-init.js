@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v235';
+const APP_VERSION = 'v236';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -156,14 +156,6 @@ function bindViewEvents() {
     btn.addEventListener('click', () => { state.activeTab = btn.getAttribute('data-quick-go'); renderAll(); });
   });
 
-  // Hindi Info Popups
-  document.querySelectorAll('.hindi-info-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      openModal(`${btn.getAttribute('data-info-title')}`, `
-        <p class="text-sm leading-relaxed text-ink">${escapeHtml(btn.getAttribute('data-info-hindi'))}</p>
-      `);
-    });
-  });
 
   // Dashboard events
   const dashPicker = document.getElementById('dashVideoPicker');
@@ -873,13 +865,6 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     if (pv && /^[\w-]{11}$/.test(pv.id) && typeof window.csSetUrl === 'function') window.csSetUrl('https://www.youtube.com/watch?v=' + pv.id, String(pv.duration || '').split(':').reduce((a, n) => a * 60 + (parseInt(n, 10) || 0), 0));
     renderAll();
   });
-  const dlClip = document.getElementById('downloadAutoClipperBtn');
-  if (dlClip) dlClip.addEventListener('click', () => downloadFile('ssiro_auto_clipper.py', generateAutoClipperPython(v), 'text/x-python'));
-  const copyFf = document.getElementById('copyFfmpegCmdBtn');
-  if (copyFf) copyFf.addEventListener('click', () => {
-    const pre = document.getElementById('ffmpegCmdPre');
-    if (pre) copyText(pre.textContent, 'FFmpeg commands copied!');
-  });
 
   // PC Engine (:5050) Live Bridge Events
   const pcUrlIn = document.getElementById('pcEngineUrlIn');
@@ -1029,70 +1014,11 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       } catch (err) { showToast(err.message, 'error'); }
     });
   });
-  document.querySelectorAll('.clip-plat-pill').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.clipperLab.platform = btn.getAttribute('data-clip-plat');
-      renderAll();
-    });
-  });
-  document.querySelectorAll('.clip-fmt-pill').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.clipperLab.clipFormat = btn.getAttribute('data-clip-fmt');
-      renderAll();
-    });
-  });
-  document.querySelectorAll('.clip-mb-pill').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.clipperLab.compressTargetMb = Number(btn.getAttribute('data-clip-mb')) || 42;
-      renderAll();
-    });
-  });
-  const autoRecCb = document.getElementById('clipAutoRecCb');
-  if (autoRecCb) autoRecCb.addEventListener('change', e => { state.clipperLab.autoRecommendStyle = e.target.checked; });
-  const bleepCb = document.getElementById('clipSmartBleepCb');
-  if (bleepCb) bleepCb.addEventListener('change', e => { state.clipperLab.smartBleep = e.target.checked; });
 
-  document.querySelectorAll('.toggle-skill-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const sid = btn.getAttribute('data-toggle-skill');
-      const arr = state.clipperLab.selectedSkills;
-      const idx = arr.indexOf(sid);
-      if (idx >= 0) arr.splice(idx, 1);
-      else arr.push(sid);
-      renderAll();
-    });
-  });
 
-  document.querySelectorAll('.sb-clip-btn').forEach(btn => {
-    btn.addEventListener('click', () => withButtonLoading(btn, 'Building...', async () => {
-      const cid = btn.getAttribute('data-sb-clip');
-      const clip = (v.clips || []).find(x => x.id === cid);
-      if (!clip) return;
-      const cs = tsToSec(clip.start), ce = tsToSec(clip.end);
-      const part = String(v.transcript || '').split('\n').filter(l => { const m = l.match(/(\d{1,2}:\d{2}(?::\d{2})?)/); if (!m) return false; const t = tsToSec(m[1]); return t >= cs - 5 && t <= ce + 5; }).join('\n');
-      const res = await runMasterAI({
-        taskType: 'reasoning',
-        systemPrompt: 'Create a clean second-by-second video editing storyboard in Hindi/Hinglish specifying timestamps, font (Khand/Poppins), graphics/B-roll, SFX, and bleep spots if needed. Keep lines short and clean, ZERO markdown asterisks (*** or ###).',
-        userPrompt: `Clip: ${clip.label} (${clip.start}-${clip.end})\nTranscript of this clip:\n${(part || String(v.transcript || '')).slice(0, 6000)}`,
-        demoFallbackFn: () => ''
-      });
-      if (!aiOk(res)) { showToast('AI unavailable', 'error'); return; }
-      state.clipperLab.storyboards[cid] = `[AI Storyboard via ${res.providerUsed}]\n${res.text}`;
-      showToast('Second-by-second storyboard ready!');
-      renderAll();
-    }));
-  });
-  const clipNote = document.getElementById('clipCustomNoteIn');
-  if (clipNote) clipNote.addEventListener('input', e => { state.clipperLab.customEditNote = e.target.value; });
   document.getElementById('clipMoreTools')?.addEventListener('toggle', e => { state.clipperLab.moreOpen = e.target.open; });
   const tsIn = document.getElementById('clipStudioTsIn');
   if (tsIn) tsIn.addEventListener('input', e => { state.clipperLab.studioTimestamps = e.target.value; });
-  const vpCb = document.getElementById('clipVoicePolishCb');
-  if (vpCb) vpCb.addEventListener('change', e => { state.clipperLab.voicePolish = e.target.checked; saveState(); });
-  document.getElementById('clipWatermarkIn')?.addEventListener('input', e => { state.clipperLab.watermarkText = e.target.value; });
-  document.getElementById('clipWatermarkIn')?.addEventListener('change', () => saveState());
-  document.getElementById('clipBurnCaptionsCb')?.addEventListener('change', e => { state.clipperLab.burnCaptions = e.target.checked; saveState(); });
-  document.getElementById('clipFadeEdgesCb')?.addEventListener('change', e => { state.clipperLab.fadeEdges = e.target.checked; saveState(); });
   const parseTsBtn = document.getElementById('parseStudioTsBtn');
   if (parseTsBtn) parseTsBtn.addEventListener('click', () => {
     const raw = (document.getElementById('clipStudioTsIn')?.value || '').trim();
@@ -1364,19 +1290,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     renderAll();
   });
 
-  const clipOutDir = document.getElementById('clipOutputDirIn');
-  if (clipOutDir) clipOutDir.addEventListener('input', e => { state.clipperLab.outputDir = e.target.value; });
 
-  const clipVidIn = document.getElementById('clipLocalVideoIn');
-  if (clipVidIn) clipVidIn.addEventListener('change', e => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    if (state.clipperLab.localVideoUrl) URL.revokeObjectURL(state.clipperLab.localVideoUrl);
-    state.clipperLab.localVideoUrl = URL.createObjectURL(f);
-    state.clipperLab.localVideoName = f.name;
-    showToast(`Loaded ${f.name} for instant in-app preview!`);
-    renderAll();
-  });
 
   const parseSec = (ts) => {
     const parts = String(ts || '0:0').split(':').map(Number);
@@ -1385,171 +1299,11 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     return Number(parts[0]) || 0;
   };
 
-  document.querySelectorAll('.preview-clip-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const cid = btn.getAttribute('data-preview-clip');
-      const clip = v.clips.find(x => x.id === cid);
-      const player = document.getElementById('clipPreviewPlayer');
-      if (!clip) return;
-      if (!player) { showToast('First click "Load Video for Preview" above!', 'info'); return; }
-      const sSec = parseSec(clip.start), eSec = parseSec(clip.end);
-      state.clipperLab.previewRange = { start: clip.start, end: clip.end };
-      const lbl = document.getElementById('clipPreviewRangeLabel');
-      if (lbl) lbl.textContent = `${clip.start} → ${clip.end}`;
-      player.currentTime = sSec;
-      player.play();
-      player.ontimeupdate = () => {
-        if (eSec > sSec && player.currentTime >= eSec) {
-          player.pause();
-          player.ontimeupdate = null;
-          showToast(`Finished previewing ${clip.start} → ${clip.end}`);
-        }
-      };
-    });
-  });
 
-  const dlClean = document.getElementById('downloadCleanupBatBtn');
-  if (dlClean) dlClean.addEventListener('click', () => downloadFile('ssiro_cleanup.bat', generateCleanupBat(state.clipperLab.outputDir), 'text/plain'));
 
-  document.querySelectorAll('.browser-cut-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const cid = btn.getAttribute('data-browser-cut');
-      const clip = v.clips.find(x => x.id === cid);
-      const player = document.getElementById('clipPreviewPlayer');
-      if (!clip) return;
-      if (!player) { showToast('Load a video file first', 'info'); return; }
-      const streamFn = player.captureStream || player.mozCaptureStream;
-      if (!streamFn || typeof MediaRecorder === 'undefined') {
-        showToast('Use PC Clipper to cut', 'error');
-        return;
-      }
-      const sSec = parseSec(clip.start), eSec = parseSec(clip.end);
-      if (eSec <= sSec) { showToast('Invalid clip timestamps', 'error'); return; }
-      if (eSec - sSec > 180) {
-        showToast('For 3+ min clips use PC Engine', 'info');
-      }
-      btn.textContent = 'Recording Clip...';
-      btn.disabled = true;
-      player.currentTime = sSec;
-      const stream = streamFn.call(player);
-      const chunks = [];
-      let rec;
-      try {
-        rec = new MediaRecorder(stream);
-      } catch (recErr) {
-        btn.textContent = '✂ Cut & Download (No CMD)';
-        btn.disabled = false;
-        showToast(`Browser recorder error: ${recErr.message}`, 'error');
-        return;
-      }
-      rec.ondataavailable = ev => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
-      rec.onerror = () => {
-        player.pause();
-        player.ontimeupdate = null;
-        btn.textContent = '✂ Cut & Download (No CMD)';
-        btn.disabled = false;
-        showToast('Browser recording failed — use PC Engine (:5050)', 'error');
-      };
-      rec.onstop = () => {
-        const blob = new Blob(chunks, { type: rec.mimeType || 'video/webm' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `ssiro_${clip.kind}_${clip.start.replace(/:/g, '-')}.webm`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 1500);
-        btn.textContent = '✂ Cut & Download (No CMD)';
-        btn.disabled = false;
-        showToast(`Clip saved (${clip.start}–${clip.end})`);
-      };
-      rec.start();
-      player.play();
-      player.ontimeupdate = () => {
-        if (!document.body.contains(player)) {
-          if (rec.state === 'recording') rec.stop();
-          return;
-        }
-        if (player.currentTime >= eSec) {
-          player.pause();
-          player.ontimeupdate = null;
-          if (rec.state === 'recording') rec.stop();
-        }
-      };
-    });
-  });
 
-  const clrMem = document.getElementById('clearPreviewMemBtn');
-  if (clrMem) clrMem.addEventListener('click', () => {
-    if (state.clipperLab.localVideoUrl) URL.revokeObjectURL(state.clipperLab.localVideoUrl);
-    state.clipperLab.localVideoUrl = null;
-    state.clipperLab.localVideoName = '';
-    state.clipperLab.previewRange = null;
-    showToast('App preview memory wiped & refreshed!');
-    renderAll();
-  });
 
-  document.querySelectorAll('.handoff-clip-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const cid = btn.getAttribute('data-handoff-clip');
-      const clip = v.clips.find(x => x.id === cid);
-      if (clip) {
-        const skillLabel = state.clipperLab.autoRecommendStyle ? 'Auto-Recommend' : (state.clipperLab.selectedSkills.join(', ') || 'Default');
-        copyText(buildClipEditingPrompt(clip, v, state.clipperLab), 'Editing Task copied! Paste into Gemini Task Box with your cut clip.');
-        addLog('Live Clipper', `Prepared Gemini editing task [${skillLabel}] for ${clip.start}-${clip.end}`, 'ink');
-      }
-    });
-  });
 
-  const scanTr = document.getElementById('analyzeTranscriptBtn');
-  if (scanTr) scanTr.addEventListener('click', () => withButtonLoading(scanTr, 'Scanning...', async () => {
-    v.transcript = document.getElementById('clipperTranscriptInput').value;
-    state.clipperLab.customTranscript = v.transcript;
-    const tr = String(v.transcript || '').trim();
-    if (!/\d{1,2}:\d{2}/.test(tr.slice(0, 800))) { showToast('Needs a timed transcript ([12:30] …)', 'error'); return; }
-    const durSec = parseIsoDurSec(v.duration) || tsToSec(v.duration) || 0;
-    const big = getActiveProviders().some(p => /gemini/i.test(p.id || p.name || ''));
-    const size = big ? 60000 : 12000;
-    const chunks = [];
-    for (let i = 0; i < tr.length; ) { // cut at line breaks
-      let end = Math.min(tr.length, i + size);
-      if (end < tr.length) { const nl = tr.lastIndexOf('\n', end); if (nl > i + size * 0.6) end = nl; }
-      chunks.push(tr.slice(i, end)); i = end;
-    }
-    if (chunks.length > 8) { showToast('Long transcript — scanning first 8 parts', 'info'); chunks.length = 8; }
-    const sys = `You find clips in a Hindi debate/documentary transcript. Times in the transcript are the only source of truth.
-Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hindi title","start":"MM:SS or H:MM:SS","end":"MM:SS or H:MM:SS","score":0-100,"reason":"one line"}]
-- short: 30-180 s, one complete idea (hook → evidence → punchline), start and end at sentence boundaries. Up to 5 best per part.
-- debate_part: a continuous discussion block 10-30 min (only if this part contains one).
-- cut: dead air, technical issues, repeated greetings (only clear cases).
-- Use ONLY times that appear in the transcript. Do not invent content. If nothing fits, return [].`;
-    const found = [];
-    for (let i = 0; i < chunks.length; i++) {
-      if (chunks.length > 1) scanTr.textContent = `Scanning ${i + 1}/${chunks.length}`;
-      const res = await runMasterAI({ taskType: 'transcript', json: true, maxTokens: 1500, systemPrompt: sys, userPrompt: chunks[i], demoFallbackFn: () => '' });
-      if (!aiOk(res)) { if (!found.length) { showToast('AI unavailable', 'error'); return; } break; }
-      try { const arr = extractJsonFromAI(res.text); if (Array.isArray(arr)) found.push(...arr); } catch (e) {}
-    }
-    // validate + dedupe
-    const clips = [];
-    for (const c of found) {
-      const st = tsToSec(c.start), en = tsToSec(c.end);
-      if (isNaN(st) || isNaN(en) || en <= st || (durSec && en > durSec + 5)) continue;
-      const len = en - st; const kind = ['short', 'debate_part', 'cut'].includes(c.kind) ? c.kind : 'short';
-      if (kind === 'short' && (len < 20 || len > 180)) continue;
-      if (kind === 'debate_part' && len < 300) continue;
-      if (clips.some(x => x.kind === kind && Math.min(en, x._en) - Math.max(st, x._st) > 0.5 * Math.min(len, x._en - x._st))) continue;
-      clips.push({ _st: st, _en: en, kind, label: String(c.label || 'Clip').slice(0, 80), start: secToTs(st), end: secToTs(en), score: Math.max(0, Math.min(100, Number(c.score) || 60)), reason: String(c.reason || '').slice(0, 200) });
-    }
-    if (!clips.length) { showToast('No valid clips found', 'info'); return; }
-    clips.sort((a, b) => a._st - b._st);
-    v.clips = clips.map(({ _st, _en, ...c }, idx) => ({ id: `dyn_${idx}`, ...c, bleeps: [] }));
-    saveState();
-    showToast(`${v.clips.length} clips found`);
-    addLog('Live Clipper', `Transcript scan: ${v.clips.length} clips`, 'crimson');
-    renderAll();
-  }));
 
   // Agentic 6-System / 6-Concept Thumbnail Lab events
   const getActiveThumbContext = () => {
@@ -2900,7 +2654,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     try {
       await ytSetThumbnail(v, dataUrl);
       const existingRec = state.fixHistory?.[v.id];
-      const seoAlreadyOk = existingRec?.seoFixed || auditSeoMetadata(v.title, v.description, v.tags).overall >= 68;
+      const seoAlreadyOk = existingRec?.seoFixed || auditSeoMetadata(v.title, v.description, v.tags, v.type === 'Short' ? 'short' : 'long').overall >= 68;
       recordVideoFixInHistory(v, 'Thumbnail', null, { liveVerified: true, thumbFixed: true, seoFixed: seoAlreadyOk, allFixed: seoAlreadyOk });
       v.applied = true;
       v.status = 'healthy';

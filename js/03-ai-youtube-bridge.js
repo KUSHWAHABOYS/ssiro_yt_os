@@ -72,7 +72,7 @@ async function autoDiscoverBestFreeModel(prov) {
   if (!key) return prov.model;
   try {
     if (prov.id === 'gemini') {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`, { signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(12000) : undefined }); // v232: a stuck list never holds the provider
       if (res.ok) {
         const data = await res.json();
         const names = (data.models || [])
@@ -84,7 +84,7 @@ async function autoDiscoverBestFreeModel(prov) {
         if (hit) prov.model = hit;
       }
     } else if (prov.id === 'groq') {
-      const res = await fetch('https://api.groq.com/openai/v1/models', { headers: { 'Authorization': `Bearer ${key}` } });
+      const res = await fetch('https://api.groq.com/openai/v1/models', { headers: { 'Authorization': `Bearer ${key}` }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(12000) : undefined });
       if (res.ok) {
         const data = await res.json();
         const ids = (data.data || []).map(m => m.id).filter(id => !/(whisper|guard|tts|playai)/i.test(id));
@@ -93,7 +93,7 @@ async function autoDiscoverBestFreeModel(prov) {
         if (hit) prov.model = hit;
       }
     } else if (prov.id === 'openrouter') {
-      const res = await fetch('https://openrouter.ai/api/v1/models', { headers: { 'Authorization': `Bearer ${key}` } });
+      const res = await fetch('https://openrouter.ai/api/v1/models', { headers: { 'Authorization': `Bearer ${key}` }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(12000) : undefined });
       if (res.ok) {
         const data = await res.json();
         const freeIds = (data.data || []).filter(m => m.id.endsWith(':free') || (m.pricing && Number(m.pricing.prompt) === 0)).map(m => m.id);
@@ -1170,8 +1170,7 @@ async function applyFixToYouTube(videoId, opts = {}) {
   const hasSeoChange = safeTitle !== String(v.title || '').trim() || safeDesc !== String(v.description || '').trim() || nextTagsNorm !== prevTagsNorm;
   const hasNewThumb = Boolean(opts.newThumbnailDataUrl && sanitizeImageUrl(opts.newThumbnailDataUrl));
   if (!hasSeoChange && !hasNewThumb && !opts.pinnedComment) {
-    showToast('⚠️ No changes to push', 'info');
-    openFixReviewModal(v.id);
+    showToast('YouTube पर यही title, description और tags पहले से हैं — push की ज़रूरत नहीं', 'info'); // v232: no modal reopen, no new AI run
     return false;
   }
 

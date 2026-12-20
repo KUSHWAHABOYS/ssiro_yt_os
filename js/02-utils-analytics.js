@@ -1726,6 +1726,10 @@ function mergeChannelKitIntoDescription(aiDesc, origDesc = '', chId = state.sele
   let tagLine = '';
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
   if (lines.length && /^(#[^\s#]+\s*){1,}$/.test(lines[lines.length - 1].trim())) tagLine = lines.pop().trim().split(/\s+/).slice(0, 3).join(' '); // 3 shown above the title; >15 = all ignored
+  // v232: a hashtag-only line the AI put higher up (above the disclaimer) moves to the bottom, so hashtags never appear twice
+  const hashOnly = (l) => /^(#[^\s#]+\s*){1,}$/.test(l.trim());
+  const stray = lines.filter(hashOnly);
+  if (stray.length) { if (!tagLine) tagLine = stray[stray.length - 1].trim().split(/\s+/).slice(0, 3).join(' '); for (let i = lines.length - 1; i >= 0; i--) if (hashOnly(lines[i])) lines.splice(i, 1); }
   let body = lines.join('\n').trim();
   let disc = '';
   const dIdx = body.search(/(^|\n)(⚖️\s*)?(Disclaimer|Copyright Disclaimer|अस्वीकरण)/i);
@@ -1804,7 +1808,7 @@ function topChannelTitles(excludeId, n = 6) {
     .sort((a, b) => (Number(b.views) || 0) - (Number(a.views) || 0)).slice(0, n).map(x => `- ${x.title}`).join('\n');
 }
 function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false, thumb = null, trMax = 0) {
-  const curAud = auditSeoMetadata(curTitle, curDesc, curTags);
+  const curAud = auditSeoMetadata(curTitle, curDesc, curTags, v?.type === 'Short' ? 'short' : 'long');
   // With the video's transcript in hand every part is checked against what the video really says:
   // title and tags are always reviewed (kept if they already fit), the description is rewritten if weak or off-topic.
   const trAll = realTranscript(v);
@@ -2046,20 +2050,21 @@ function seoLocalDescription(v, t = '', d = '', missing = [], origTitle = '') {
   return out.trim();
 }
 function localSeoFallback(v, curT = '', curD = '', curTags = [], { needTitle = true, needDesc = true, needTags = true } = {}) {
-  const before = auditSeoMetadata(curT, curD, curTags);
+  const kd = v?.type === 'Short' ? 'short' : 'long';
+  const before = auditSeoMetadata(curT, curD, curTags, kd);
   const out = {};
   if (needTitle || before.titleIssues.length) {
     const nt = seoLocalTitle(curT, curD);
-    if (nt && nt !== curT.trim() && auditSeoMetadata(nt, curD, curTags).titleScore > before.titleScore) out.title = nt;
+    if (nt && nt !== curT.trim() && auditSeoMetadata(nt, curD, curTags, kd).titleScore > before.titleScore) out.title = nt;
   }
   if (needDesc) {
     const nd = seoLocalDescription(v, out.title || curT, curD, before.descMissing, curT);
-    if (nd && nd !== curD.trim() && auditSeoMetadata(out.title || curT, nd, curTags).descScore > before.descScore) out.description = nd;
+    if (nd && nd !== curD.trim() && auditSeoMetadata(out.title || curT, nd, curTags, kd).descScore > before.descScore) out.description = nd;
   }
   if (needTags) {
     const trW = seoTranscriptKeywords(realTranscript(v), 8);
     const ng = seoLocalTags(out.title || curT, out.description || curD, curTags, trW);
-    if (ng.length && auditSeoMetadata(curT, curD, ng).tagsScore > before.tagsScore) out.tags = ng;
+    if (ng.length && auditSeoMetadata(curT, curD, ng, kd).tagsScore > before.tagsScore) out.tags = ng;
   }
   return out;
 }
@@ -2143,7 +2148,8 @@ function estimateRealisticVideoRevenue(video, nicheKey = 'indology_edu', currenc
 // Kept for old callers: the same single score as auditSeoMetadata (one SEO score everywhere)
 function computeVidIqSeoScore(v) {
   if (!v) return { total: 0, checks: [], keyword: '' };
-  const a = auditSeoMetadata(v.optimizedTitle || v.title || '', v.optimizedDescription || v.description || '', v.optimizedTags?.length ? v.optimizedTags : (v.tags || []), v.type === 'Short' ? 'short' : 'long');
+  // v232: what is live on YouTube now (a draft not pushed yet is scored only in the SEO tab's After column)
+  const a = auditSeoMetadata(v.title || '', v.description || '', v.tags || [], v.type === 'Short' ? 'short' : 'long');
   return { total: a.overall, titleScore: a.titleScore, descScore: a.descScore, tagsScore: a.tagsScore, checks: a.checks, keyword: a.keyword, passed: a.checksPassed, of: a.checksTotal };
 }
 

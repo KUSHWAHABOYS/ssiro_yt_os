@@ -1572,7 +1572,7 @@ function renderSeoView() {
         ${(state.abTitles && state.abTitles.length) ? `
           <div class="space-y-2">
             ${state.abTitles.map((t, i) => {
-              const tAud = auditSeoMetadata(t.title, v.optimizedDescription || v.description, v.optimizedTags || v.tags);
+              const tAud = auditSeoMetadata(t.title, v.optimizedDescription || v.description, v.optimizedTags || v.tags, v.type === 'Short' ? 'short' : 'long');
               return `
               <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex items-center justify-between gap-2">
                 <div class="min-w-0">
