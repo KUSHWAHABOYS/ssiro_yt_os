@@ -45,7 +45,9 @@ function uapQuota() {
 }
 function uapSpend(n) { if (!window.SSIRO_Quota) uapQuota().used += n; } // the shared quota manager counts every real call itself
 let UAP_LANE = ''; // 'upload' while new uploads are processed, else daily fix / scans run as 'background'
-const uapCanSpend = (n, auto) => window.SSIRO_Quota ? SSIRO_Quota.canSpend(n, auto ? (UAP_LANE || 'background') : 'manual') : uapQuota().used + n <= (auto ? 7000 : 9600); // auto leaves room for live and your own clicks
+let UAP_BG = 0; // v231: >0 while a 24x7 (not owner-started) run is working: its YouTube calls count as background quota, also in "Ask me first" mode
+const uapLaneOf = (auto, lane) => lane || ((auto || (UAP_BG > 0 && !(window.__ssiroUserWork > 0))) ? (UAP_LANE || 'background') : 'manual');
+const uapCanSpend = (n, auto, lane) => window.SSIRO_Quota ? SSIRO_Quota.canSpend(n, uapLaneOf(auto, lane)) : uapQuota().used + n <= (auto ? 7000 : 9600); // auto leaves room for live and your own clicks
 
 // ---------- Google token per channel (never mixes two channels) ----------
 async function uapToken(chId) {
@@ -77,16 +79,16 @@ async function uapToken(chId) {
 }
 const uapHasLogin = (chId) => { const ch = uapChannel(chId); return Boolean(ch && (ch.refreshToken || (ch.accessToken && Date.now() < (ch.tokenExpiresAt || 0)) || (chId === state.selectedChannel && state.oauth.accessToken))); };
 
-async function uapApi(chId, method, path, { params = null, body = null, raw = null, contentType = '', cost = 1, upload = false, auto = false, text = false } = {}) {
+async function uapApi(chId, method, path, { params = null, body = null, raw = null, contentType = '', cost = 1, upload = false, auto = false, text = false, lane = '' } = {}) {
   const tok = await uapToken(chId);
   if (!tok) throw Object.assign(new Error('इस चैनल पर लॉगिन नहीं है — Connect → Add another channel'), { code: 'nologin' });
-  if (!uapCanSpend(cost, auto)) throw Object.assign(new Error(window.SSIRO_Quota ? `आज का बैकग्राउंड YouTube कोटा पूरा — लाइव और आपके काम के लिए बचा रखा है (${SSIRO_Quota.resetText()} पर रीसेट)` : 'आज का YouTube API कोटा लगभग खत्म — दोपहर 1:30 IST के बाद'), { code: 'quota' });
+  if (!uapCanSpend(cost, auto, lane)) throw Object.assign(new Error(window.SSIRO_Quota ? `आज का बैकग्राउंड YouTube कोटा पूरा — लाइव और आपके काम के लिए बचा रखा है (${SSIRO_Quota.resetText()} पर रीसेट)` : 'आज का YouTube API कोटा लगभग खत्म — दोपहर 1:30 IST के बाद'), { code: 'quota' });
   const url = `https://www.googleapis.com/${upload ? 'upload/' : ''}youtube/v3/${path}${params ? '?' + new URLSearchParams(params) : ''}`;
   const headers = { Authorization: `Bearer ${tok}` };
   let payload;
   if (raw) { payload = raw; headers['Content-Type'] = contentType || raw.type || 'application/octet-stream'; }
   else if (body) { payload = JSON.stringify(body); headers['Content-Type'] = 'application/json'; }
-  const r = await fetchWithTimeout(url, { method, headers, body: payload, ssiroLane: auto ? (UAP_LANE || 'background') : 'manual' }, upload ? 90000 : 30000);
+  const r = await fetchWithTimeout(url, { method, headers, body: payload, ssiroLane: uapLaneOf(auto, lane) }, upload ? 90000 : 30000);
   uapSpend(cost);
   if (!r.ok) {
     const t = await r.text().catch(() => '');
@@ -585,19 +587,32 @@ function uapPlan(chId) {
     days.push({ y: p.y, m: p.m, d: p.d, wd: p.wd, live: uapIstDate(p.y, p.m, p.d, c.liveTime).getTime(), slots: slots.filter(s => s.at > minAt) });
   }
   const items = Object.values(c.items).filter(it => !it.done && !it.ignored).sort((a, b) => String(a.uploadedAt).localeCompare(String(b.uploadedAt)));
-  const taken = new Set();
+  // v231: first the videos already scheduled keep (and book) their time, then the rest take free slots.
+  // A free slot is never within 3 hours of another scheduled video of the same kind, or right on top of the live.
+  const all = days.flatMap(d => d.slots);
+  const lives = days.map(d => d.live);
+  const busy = { long: [], short: [] };
+  const GAP = 3 * 3600000;
   items.forEach(it => {
-    if (it.publishAt && new Date(it.publishAt).getTime() > now) { // already scheduled: keep his time
-      it.slot = it.publishAt;
-      const hit = days.flatMap(d => d.slots).find(s => !s.item && Math.abs(s.at - new Date(it.publishAt).getTime()) < 3 * 3600000 && s.kind === it.kind);
-      if (hit) { hit.item = it.id; taken.add(hit); }
-      return;
-    }
-    const s = days.flatMap(d => d.slots).find(x => x.kind === it.kind && !x.item);
-    if (s) { s.item = it.id; it.slot = new Date(s.at).toISOString(); }
+    const at = it.publishAt ? new Date(it.publishAt).getTime() : 0;
+    if (!(at > now)) return;
+    it.slot = it.publishAt;
+    (busy[it.kind] || (busy[it.kind] = [])).push(at);
+    const hit = all.find(s => !s.item && Math.abs(s.at - at) < GAP && s.kind === it.kind);
+    if (hit) hit.item = it.id;
+  });
+  const free = (s, kind) => !s.item && s.kind === kind && !(busy[kind] || []).some(t => Math.abs(t - s.at) < GAP)
+    && !lives.some(l => s.at > l - 3600000 && s.at < l + 2 * 3600000);
+  items.forEach(it => {
+    const at = it.publishAt ? new Date(it.publishAt).getTime() : 0;
+    if (at > now) return;
+    const s = all.find(x => free(x, it.kind));
+    if (s) { s.item = it.id; it.slot = new Date(s.at).toISOString(); (busy[it.kind] || (busy[it.kind] = [])).push(s.at); }
     else {
-      const later = new Date(days[6] ? uapIstDate(days[6].y, days[6].m, days[6].d, tm[it.kind].time).getTime() + 86400000 : now + 7 * 86400000);
-      it.slot = later.toISOString();
+      let t = days[6] ? uapIstDate(days[6].y, days[6].m, days[6].d, tm[it.kind].time).getTime() + 86400000 : now + 7 * 86400000;
+      while ((busy[it.kind] || []).some(b => Math.abs(b - t) < GAP)) t += 86400000; // past the week: one per day, never the same minute
+      (busy[it.kind] || (busy[it.kind] = [])).push(t);
+      it.slot = new Date(t).toISOString();
     }
     it.slotReason = tm[it.kind].reason;
   });
@@ -625,7 +640,7 @@ async function uapApplyMetaInner(chId, it, { auto = false, allowPublic = false }
   const v = await uapLiveVideo(chId, it.id, auto);
   if (v.status?.privacyStatus === 'public' && auto && !(allowPublic && it.isFix)) throw new Error('पब्लिक वीडियो — अपने-आप नहीं बदलेंगे');
   const before = { title: v.snippet.title, description: v.snippet.description || '', tags: v.snippet.tags || [], categoryId: v.snippet.categoryId, defaultLanguage: v.snippet.defaultLanguage || '', defaultAudioLanguage: v.snippet.defaultAudioLanguage || '' };
-  const snip = { title: seoTrimTitle(uapNoAngle(d.title)), description: uapFullDescription(chId, it), tags: typeof deStuffTags === 'function' ? deStuffTags(d.tags || []) : (d.tags || []), categoryId: v.snippet.categoryId || '27' };
+  const snip = { title: seoTrimTitle(uapNoAngle(d.title)), description: uapFullDescription(chId, it), tags: typeof trimTagsForYouTube === 'function' ? trimTagsForYouTube(d.tags || [], 450, 18) : (d.tags || []), categoryId: v.snippet.categoryId || '27' };
   // one completeness rule for every push: a half title, a cut description, too few tags or no 3 hashtags never go live
   const prevOwn = uapTouchedByUs(chId, it.id) ? '' : before.description;
   it._prevOwn = prevOwn;
@@ -1213,6 +1228,7 @@ async function uapRun(chId, { manual = false } = {}) {
   if (UAP_UI.busy[chId]) return;
   if (!uapHasLogin(chId)) { uapMsg(chId, 'इस चैनल पर लॉगिन नहीं है'); return; }
   UAP_UI.busy[chId] = true; uapMsg(chId, 'वीडियो ढूँढ रहा है…');
+  if (!manual) UAP_BG++;
   const c = uapCh(chId);
   try { if (typeof refreshChannelKitLinks === 'function') { const added = refreshChannelKitLinks(chId); if (added.length) showToast(`🆕 चैनल पर नया लिंक मिला, फ़ुटर में जुड़ा: ${added[0].slice(0, 60)}`, 'info'); } } catch (e) {}
   try {
@@ -1240,6 +1256,7 @@ async function uapRun(chId, { manual = false } = {}) {
   } catch (e) {
     UAP_UI.msg[chId] = `⚠ ${e.message}`;
   } finally {
+    if (!manual) UAP_BG = Math.max(0, UAP_BG - 1);
     UAP_UI.busy[chId] = false;
     saveState();
     uapRerender();

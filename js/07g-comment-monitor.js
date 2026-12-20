@@ -67,7 +67,7 @@ const cmxChTitle = (chId) => ((state.savedChannels || []).find(c => c.id === chI
 
 async function cmxApi(chId, method, path, params = null, body = null, cost = 1, opts = {}) {
   // the owner's own taps (reply, undo, check now) go on the manual quota lane, not the background one
-  if (typeof uapApi === 'function') return uapApi(chId, method, path, { params, body, cost, auto: !opts.manual });
+  if (typeof uapApi === 'function') return uapApi(chId, method, path, { params, body, cost, auto: !opts.manual, lane: opts.manual ? 'manual' : 'background' });
   if (chId !== cmxActiveCh() || !state.oauth.accessToken) throw new Error('इस चैनल पर लॉगिन नहीं है');
   const r = await fetchWithTimeout(`https://www.googleapis.com/youtube/v3/${path}${params ? '?' + new URLSearchParams(params) : ''}`,
     { method, headers: { Authorization: `Bearer ${state.oauth.accessToken}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }, 25000);
@@ -303,7 +303,8 @@ async function cmxQueueTick() {
       b.recentReplies = [...(b.recentReplies || []).filter(r => Date.now() - r.at < 3 * 86400000), { t: String(job.text || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim(), at: Date.now() }].slice(-200);
       saveState(); cmxSave(job.chId);
       if (job.chId === cmxActiveCh() && state.activeTab === 'comments') cmxRefresh();
-    } else { t.hold = 'पोस्ट नहीं हो पाया: आप देखें'; cmxSave(job.chId); }
+    } else if (t.replied) { cmxSave(job.chId); } // already answered on YouTube (other device / Studio)
+    else { t.hold = 'पोस्ट नहीं हो पाया: आप देखें'; cmxSave(job.chId); }
   } finally {
     CMX.posting = false;
     if (tried) CMX.nextPostAt = Date.now() + cmxRand(45, 150) * 1000;
@@ -402,7 +403,8 @@ setInterval(() => {
     }
     const b = cb();
     if (b.auto !== 'off' && now - (b.lastRunAt || 0) >= Math.max(10, b.everyMin) * 60000 && (!window.SSIRO_24x7 || SSIRO_24x7.bgAllowed())) { if (window.SSIRO_24x7) SSIRO_24x7.wrapBg(cmxAutoCycle).catch(() => {}); else cmxAutoCycle(); }
-    cmxQueueTick();
+    // queued auto replies are posted by the one window (and device) that runs the 24x7 jobs only
+    if (!window.SSIRO_24x7 || SSIRO_24x7.bgAllowed()) cmxQueueTick();
     cmxTickLabel();
   } catch (e) {}
 }, 15000);

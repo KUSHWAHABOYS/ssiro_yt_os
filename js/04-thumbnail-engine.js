@@ -2202,7 +2202,10 @@ async function compareArenaThumbnailsWithVision(onProgress = () => {}, o = {}) {
     refList.forEach(x => refs.push({ label: x.role === 'target' ? `REFERENCE (not a candidate): the target ${thumbTargetLabel(tl, x.url) || 'logo/creator'}` : "REFERENCE (not a candidate): the creator's real face", dataUrl: x.d, url: '' }));
   } catch (e) {}
   const hasTarget = refs.some(r => r.label.includes('target'));
-  const headlineWant = String((tl.variants || [])[tl.selectedVariantIdx || 0]?.hook1 || '').trim();
+  // v231: each slot is checked against the headline planned for ITS own variant (A, B or C), not variant A's
+  const plannedFor = (idx) => { const vr = (tl.variants || []).find(x => x.id === thumbSlotVariantId(tl, idx)); return String([vr?.hook1, vr?.hook2].filter(Boolean).join(' ') || '').trim(); };
+  const wantList = loaded.filter(s => !(s.idx === 0 && tl.handoffVideoId)).map(s => [s.ltr, plannedFor(s.idx)]).filter(([, h]) => h);
+  const headlineWant = wantList.length ? wantList.map(([l, h]) => `${l}: "${h}"`).join('; ') : '';
   const mustNot = String(tl.deepBrief?.mustNotMisrepresent || '').slice(0, 300);
   onProgress(`Comparing ${loaded.length} thumbnails…`);
 
@@ -2213,7 +2216,7 @@ ${thumbTopicCard(tl) ? `${thumbTopicCardLine(thumbTopicCard(tl)).split('\nWikipe
 First check each thumbnail against this topic: wrong person, wrong era or style, or text about something else means it fails. A failing one scores below 50, and its reviewHindi starts with what is wrong and the one-line fix.
 ` : ''}RULE CHECK for every candidate (pictures marked REFERENCE are not candidates). Each failed rule takes 20 points off, and reviewHindi starts with the failed rule and its one-line fix:
 1. The only readable words are the headline. Made-up writing on stones, coins or walls, fake old scripts, or garbled letters fail.
-2. The headline is short (at most 5 words), spelled right, about this topic, makes sense to a new viewer, and has no hype or made-up drama.${headlineWant ? ` Planned headline: "${headlineWant}".` : ''}
+2. The headline is short (at most 5 words), spelled right, about this topic, makes sense to a new viewer, and has no hype or made-up drama.${headlineWant ? ` Planned headline for each candidate (judge each one only against its own): ${headlineWant}.` : ''}
 ${refs.length ? `3. Any person or logo matching a REFERENCE is the same one, not changed or redrawn.
 ` : ''}${hasTarget ? `4. The target from the REFERENCE is a large, clear key point (about a quarter of the frame or more), not small, faded or in a corner.
 ` : ''}${mustNot ? `Must not be shown wrongly: ${mustNot}

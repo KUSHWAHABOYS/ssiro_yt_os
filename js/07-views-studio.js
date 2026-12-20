@@ -1990,9 +1990,20 @@ function bindScriptViewEvents() {
 // ============================================================================
 // ============ SSIRO SMART — LIVE CHAT ASSISTANT (safe by default) ============
 const LIVE_STOP = new Set(['है','हैं','का','की','के','को','में','से','पर','और','यह','वह','भी','तो','ही','था','थे','क्या','कौन','कब','कहाँ','क्यों','कैसे','आप','हम','मैं','इस','उस','एक','लिए','नहीं','बात','वीडियो','video','link','लिंक','the','and','for','you','what','why','how','sir','bhai','please','plz','दो','दीजिए','दे','बताओ','बताइए','चाहिए']);
-const LIVE_ABUSE = /(चूतिया|चुतिया|मादरचोद|बहनचोद|भोसड|गांडू|गाँडू|हरामी|रंडी|कमीने|madarchod|behenchod|bhenchod|chutiya|bhosd|gandu|harami|randi|\bmc\b|\bbc\b|fuck|bitch)/i;
-const LIVE_PROMO = /(https?:\/\/(?!(www\.)?(youtube\.com|youtu\.be))|bit\.ly|t\.me\/|wa\.me|whatsapp\s*(me|करो|number)|telegram\s*(join|link)|earn\s*\$|free\s*money|paisa\s*kamao|crypto|investment\s*plan|सब्सक्राइब\s*करो\s*मेरा|sub\s*4\s*sub)/i;
-const LIVE_QUESTION = /(\?|क्या|कौन|कब|कहाँ|कहां|क्यों|कैसे|किस|कितने|कितना|बताइए|बताओ|बताएं|प्रमाण|proof|source|स्रोत|लिंक|link|वीडियो दो|video do|kya|kaun|kab|kyon|kyu|kaise|why|what|when|where|which|how)/i;
+// v231: "bc"/"mc" count as abuse only as a lone lower-case word, never after a year ("268 BC", "2600 bc") or in "MC Escher"
+const LIVE_ABUSE = {
+  re: /(चूतिया|चुतिया|मादरचोद|बहनचोद|भोसड|गांडू|गाँडू|हरामी|रंडी|कमीने|madarchod|behenchod|bhenchod|chutiya|bhosd|gandu|harami|randi|fuck|bitch)/i,
+  short: /(?<![\d०-९][\s.,]{0,3})(?<![\p{L}\p{N}])(?:bc|mc|b\.c\.?|m\.c\.?)(?![\p{L}\p{N}])(?!\s*(?:escher|bce|ce\b|ad\b|era|ईसा|ई\.?\s?पू))/u,
+  test(t) { const s = String(t || ''); return this.re.test(s) || this.short.test(s); }
+};
+// any link outside YouTube is held for you to see — except well-known reference sites (Wikipedia, Archive, ASI, government, universities…)
+const LIVE_LINK_OK = /^https?:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|wikipedia\.org|wikimedia\.org|wikisource\.org|archive\.org|asi\.nic\.in|[\w-]+\.gov\.in|[\w-]+\.nic\.in|[\w-]+\.ac\.in|[\w-]+\.edu|jstor\.org|britannica\.com|books\.google\.[a-z.]+|sanskritdocuments\.org|gretil\.sub\.uni-goettingen\.de|indianculture\.gov\.in)(?:[\/?#:]|$)/i;
+const LIVE_PROMO = {
+  re: /(bit\.ly|tinyurl|t\.me\/|wa\.me|whatsapp\s*(me|करो|number)|telegram\s*(join|link)|earn\s*\$|free\s*money|paisa\s*kamao|crypto\s*(invest|trading|earn|profit|signal)|investment\s*plan|सब्सक्राइब\s*करो\s*मेरा|sub\s*4\s*sub)/i,
+  test(t) { const s = String(t || ''); return this.re.test(s) || (s.match(/https?:\/\/\S+/gi) || []).some(u => !LIVE_LINK_OK.test(u)); }
+};
+// question words count only as whole words ("kab" not in "Kabir", "how" not in "show")
+const LIVE_QUESTION = /(\?|？|(?<![\p{L}\p{M}])(?:क्या|कौन|कब|कहाँ|कहां|क्यों|क्यूँ|कैसे|किस|किसने|कितने|कितना|बताइए|बताओ|बताएं|प्रमाण|स्रोत|लिंक|वीडियो दो)(?![\p{L}\p{M}])|\b(?:proof|source|link|video do|kya|kaun|kab|kyon|kyu|kyun|kaise|why|what|when|where|which|how)\b)/iu;
 function findBestChannelVideoForTopic(queryText, loose = false) {
   const qWords = [...new Set(String(queryText || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2 && !LIVE_STOP.has(w)))];
   if (!state.videos.length || !qWords.length) return null;

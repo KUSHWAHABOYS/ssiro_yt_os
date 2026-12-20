@@ -22,6 +22,7 @@
   const LANE_COL = { live: '#E63946', manual: '#52525B', upload: '#0EA5E9', background: '#F59E0B' };
   const tr = (x) => (window.SSIRO_Progress && SSIRO_Progress.t) ? SSIRO_Progress.t(x) : (x && typeof x === 'object' ? x.hi : String(x ?? ''));
   const L = () => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? 'en' : 'hi';
+  const en0 = () => L() === 'en';
   const nf = (n) => Math.round(n).toLocaleString('en-IN');
 
   // ---------- units per call (YouTube Data API v3 quota table) ----------
@@ -62,6 +63,13 @@
 
   // ---------- store ----------
   let S = null, saveT = null;
+  // v231: other devices (phone / PC) spend from the same Google quota. 02h-presence.js reports their
+  // count for today here, so every device stops at the same real total.
+  let REMOTE = { day: '', used: 0, lanes: {}, exhaustedUntil: 0, devices: 0 };
+  const remote = () => (REMOTE.day === ptDay() ? REMOTE : { used: 0, lanes: {}, exhaustedUntil: 0, devices: 0 });
+  const totalUsed = (p, pid) => p.used + (pid === 'oauth' ? remote().used : 0);
+  const totalLane = (p, pid, l) => (p.lanes[l] || 0) + (pid === 'oauth' ? (remote().lanes[l] || 0) : 0);
+  const exhausted = (p, pid) => { const u = Math.max(p.exhaustedUntil || 0, pid === 'oauth' ? (remote().exhaustedUntil || 0) : 0); return u && Date.now() < u; };
   function load() {
     if (S && S.day === ptDay()) return S;
     let old = null;
@@ -87,7 +95,7 @@
   // the most a lane may bring today's total up to
   function capFor(lane, pid = 'oauth') {
     const p = proj(pid), lim = limit();
-    const liveLeft = Math.max(0, liveReserve() - (p.lanes.live || 0));
+    const liveLeft = Math.max(0, liveReserve() - totalLane(p, pid, 'live'));
     if (lane === 'live') return lim - 50;
     if (lane === 'manual') return lim - liveLeft * 0.5 - 50;
     if (lane === 'upload') return lim - liveLeft - MANUAL_RESERVE;
@@ -95,8 +103,8 @@
   }
   function canSpend(units = 1, lane = 'manual', pid = 'oauth') {
     const p = proj(pid);
-    if (p.exhaustedUntil && Date.now() < p.exhaustedUntil) return false;
-    return p.used + (Number(units) || 0) <= capFor(LANES.includes(lane) ? lane : 'manual', pid);
+    if (exhausted(p, pid)) return false;
+    return totalUsed(p, pid) + (Number(units) || 0) <= capFor(LANES.includes(lane) ? lane : 'manual', pid);
   }
 
   // ---------- who / which project ----------
@@ -153,7 +161,7 @@
   }
   function blockMsg(lane, pid) {
     const p = proj(pid);
-    if (p.exhaustedUntil && Date.now() < p.exhaustedUntil)
+    if (exhausted(p, pid))
       return L() === 'en' ? `YouTube daily quota is used up — calls resume ${resetText()}` : `YouTube का आज का कोटा खत्म — ${resetText()} के बाद फिर चलेगा`;
     if (lane === 'background' || lane === 'upload')
       return L() === 'en' ? `Background YouTube work paused for today to keep quota for live and your actions (resets ${resetText()})` : `लाइव और आपके काम के लिए कोटा बचाने को बैकग्राउंड YouTube काम आज के लिए रुका (${resetText()} पर रीसेट)`;
@@ -216,13 +224,23 @@
   };
 
   // ---------- meter ----------
-  function usage(pid = 'oauth') { const p = proj(pid); return { used: p.used, limit: limit(), lanes: { ...p.lanes }, chans: { ...p.chans }, calls: p.calls, blocked: p.blocked, exhausted: Boolean(p.exhaustedUntil && Date.now() < p.exhaustedUntil) }; }
+  function usage(pid = 'oauth') { const p = proj(pid); const lanes = {}; LANES.forEach(l => { const n = totalLane(p, pid, l); if (n) lanes[l] = n; }); return { used: totalUsed(p, pid), here: p.used, others: pid === 'oauth' ? remote().used : 0, limit: limit(), lanes, chans: { ...p.chans }, calls: p.calls, blocked: p.blocked, exhausted: Boolean(exhausted(p, pid)) }; }
+  // what this device spent today on the shared OAuth project (sent to the other devices)
+  function localReport() { const p = proj('oauth'); return { day: ptDay(), used: p.used, lanes: { ...p.lanes }, exhaustedUntil: p.exhaustedUntil || 0, limit: limit() }; }
+  function setRemote(r) {
+    const day = ptDay();
+    REMOTE = { day, used: Math.max(0, Number(r && r.used) || 0), lanes: (r && r.lanes) || {}, exhaustedUntil: Number(r && r.exhaustedUntil) || 0, devices: Number(r && r.devices) || 0 };
+    if (r && Number(r.limit) >= 1000 && Number(r.limit) !== load().limit && r.limitAt > (load().limitAt || 0)) { load().limit = Number(r.limit); load().limitAt = r.limitAt; save(); }
+    notify();
+  }
   function meterHtml() {
-    const s = load(), lim = limit(), p = proj('oauth');
+    const s = load(), lim = limit(), p0 = proj('oauth'), u = usage('oauth');
+    const p = { used: u.used, lanes: u.lanes, chans: p0.chans, exhaustedUntil: exhausted(p0, 'oauth') ? Math.max(p0.exhaustedUntil || 0, remote().exhaustedUntil || 0) : 0 };
     const pct = (n) => Math.max(0, Math.min(100, n / lim * 100)).toFixed(1);
     const bars = LANES.map(l => p.lanes[l] ? `<div class="h-full" style="background:${LANE_COL[l]};width:${pct(p.lanes[l])}%" title="${tr(LANE_TXT[l])}: ${nf(p.lanes[l])}"></div>` : '').join('');
     const bgCap = capFor('background'), liveLeft = Math.max(0, liveReserve() - (p.lanes.live || 0));
     const legend = LANES.map(l => `<span class="inline-flex items-center gap-1"><i class="inline-block w-2 h-2 rounded-full" style="background:${LANE_COL[l]}"></i>${tr(LANE_TXT[l])} ${nf(p.lanes[l] || 0)}</span>`).join('');
+    const devLine = u.others ? `<div class="text-[10px] text-muted">${en0() ? `This device ${nf(u.here)} · other devices ${nf(u.others)} (one shared quota)` : `यह डिवाइस ${nf(u.here)} · दूसरे डिवाइस ${nf(u.others)} (कोटा एक ही है)`}</div>` : '';
     const chans = Object.entries(p.chans).sort((a, b) => b[1] - a[1]).map(([id, n]) => `${chName(id).replace(/[<>&"]/g, '')} ${nf(n)}`).join(' · ');
     const en = L() === 'en';
     let status;
@@ -237,6 +255,7 @@
       <div class="relative h-2 rounded-full bg-stone-200 overflow-hidden flex">${bars}<div class="absolute top-0 bottom-0" style="width:2px;background:rgba(24,24,27,.45);left:${pct(bgCap)}%" title="${en ? 'background stops here' : 'यहाँ बैकग्राउंड रुकता है'}"></div></div>
       <div class="flex flex-wrap text-[10px] text-muted" style="gap:2px 10px">${legend}</div>
       <div class="text-[10px] text-muted">${status} · ${en ? 'resets' : 'रीसेट'} ${resetText()}</div>
+      ${devLine}
       ${chans ? `<div class="text-[10px] text-muted">${en ? 'By channel (same Cloud project shares this quota)' : 'चैनल के हिसाब से (एक Cloud प्रोजेक्ट के चैनल यही कोटा बाँटते हैं)'}: ${chans}</div>` : ''}
       ${others ? `<div class="text-[10px] text-muted">${others}</div>` : ''}
       ${avg ? `<div class="text-[10px] text-muted">${en ? 'Average day (last ' + hist.length + ')' : 'औसत दिन (पिछले ' + hist.length + ')'}: ${nf(avg)}</div>` : ''}
@@ -248,15 +267,15 @@
   try {
     document.addEventListener('change', (e) => {
       const t = e.target; if (!t || !t.matches || !t.matches('[data-ytq-limit]')) return;
-      const v = Math.round(Number(t.value)); if (v >= 1000) { load().limit = v; save(); notify(); }
+      const v = Math.round(Number(t.value)); if (v >= 1000) { load().limit = v; load().limitAt = Date.now(); save(); notify(); }
     });
   } catch (e) {}
   setInterval(() => { if (S && S.day !== ptDay()) { load(); save(); notify(); } }, 60000);
 
   window.SSIRO_Quota = {
-    cost: costOf, canSpend, capFor, usage, meterHtml, refresh: refreshMeters, resetText, msToReset,
+    cost: costOf, canSpend, capFor, usage, localReport, setRemote, meterHtml, refresh: refreshMeters, resetText, msToReset,
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
-    setLimit(n) { if (Number(n) >= 1000) { load().limit = Math.round(Number(n)); save(); notify(); } },
+    setLimit(n) { if (Number(n) >= 1000) { load().limit = Math.round(Number(n)); load().limitAt = Date.now(); save(); notify(); } },
     lanes: LANES
   };
 })();

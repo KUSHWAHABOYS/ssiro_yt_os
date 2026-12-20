@@ -1326,8 +1326,29 @@ function renderDoctorView() {
 // ============================================================================
 // VIEW 3: SEO SURGEON
 // ============================================================================
+// v231: A/B titles, chapters and the pin comment belong to the video they were made for; on another video they are dropped
+function seoExtrasSync(v) {
+  const id = (v && v.id) || '';
+  if (state.seoExtrasFor === id) return;
+  if (state.seoExtrasFor || state.abTitles?.length || state.chapterPinResult) { state.abTitles = []; state.chapterPinResult = null; }
+  state.seoExtrasFor = id;
+}
+// Chapters go after the main text, above the disclaimer / links / hashtags; an older chapters block is replaced, never doubled
+function descWithChapters(desc, chapters) {
+  const lines = String(desc || '').replace(/\n*⏱️ Chapters:\n(?:\d{1,2}:\d{2}(?::\d{2})?[^\n]*\n?)+/g, '\n').trim().split('\n');
+  let cut = lines.length;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i].trim();
+    if (!l || /^#\S/.test(l) || /disclaimer|डिस्क्लेमर|अस्वीकरण|https?:\/\/|^(?:follow|subscribe|join|📌|🔔|👉|▶)/i.test(l)) { if (l) cut = i; continue; }
+    break;
+  }
+  const head = lines.slice(0, cut).join('\n').trim(), tail = lines.slice(cut).join('\n').trim();
+  const out = [head, `⏱️ Chapters:\n${String(chapters || '').trim()}`, tail].filter(Boolean).join('\n\n');
+  return typeof seoTrimDesc === 'function' ? seoTrimDesc(out, 4900) : out.slice(0, 4900);
+}
 function renderSeoView() {
   const v = getSelectedVideo();
+  seoExtrasSync(v);
   if (!v) {
     return `
       ${moduleHeader('seo')}
@@ -1361,6 +1382,7 @@ function renderSeoView() {
   return `
     ${moduleHeader('seo', `
       <select id="seoVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 w-full sm:w-auto sm:max-w-[260px] truncate">
+        ${v === state.clipperLab.urlVideo ? `<option value="" selected>🔗 ${escapeHtml(v.title)}</option>` : ''}
         ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
       </select>
     `)}
@@ -1649,13 +1671,30 @@ Transcript Excerpt:
 ${video.transcript.slice(0, 1200)}`;
 }
 
+// v231: a video loaded by link for cutting lives only in the clipper (never in your channel's video list)
+function clipperActiveVideo() {
+  const cl = state.clipperLab || {};
+  if (cl.useUrlVideo && cl.urlVideo && cl.urlVideo.id) return cl.urlVideo;
+  return getSelectedVideo() || { id: 'custom_clip', title: cl.localVideoName || 'Custom Transcript / Video', transcript: cl.customTranscript || '', clips: [] };
+}
+// older versions put a link-loaded video (or a "Studio Batch" stand-in) into the channel's own list: take them out once
+function purgeClipperStubs() {
+  const stub = (x) => x && (x.type === 'YouTube Link' && x.duration === 'URL' || x.id === 'studio_batch' || /^url_\d+$/.test(String(x.id || '')));
+  let n = 0;
+  const clean = (list) => { if (!Array.isArray(list)) return; for (let i = list.length - 1; i >= 0; i--) if (stub(list[i])) { list.splice(i, 1); n++; } }; // in place: lists may be shared
+  clean(state.videos);
+  (state.savedChannels || []).forEach(ch => clean(ch.videos));
+  if (n && !state.videos.some(x => x.id === state.selectedVideoId)) state.selectedVideoId = state.videos[0]?.id || null;
+  return n;
+}
 function renderClipperView() {
-  const v = getSelectedVideo() || { id: 'custom_clip', title: state.clipperLab.localVideoName || 'Custom Transcript / Video', transcript: state.clipperLab.customTranscript || '', clips: [] };
+  const v = clipperActiveVideo();
   if (!Array.isArray(v.clips)) v.clips = [];
   const cl = state.clipperLab;
   return `
     ${moduleHeader('clipper', `
       <select id="clipperVideoPicker" class="w-full sm:w-auto sm:max-w-[320px] text-[13px] font-medium bg-white border border-warmborder rounded-xl px-3 py-2 truncate">
+        ${v === state.clipperLab.urlVideo ? `<option value="" selected>🔗 ${escapeHtml(v.title)}</option>` : ''}
         ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
       </select>
     `)}

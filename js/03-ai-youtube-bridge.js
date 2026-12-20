@@ -158,8 +158,8 @@ async function paceProvider(p) {
   __provNextAt[p.id] = at + gap;
   if (at > now) await new Promise(r => setTimeout(r, at - now));
 }
-// True only when a real AI model answered (not demo text or an error report)
-function aiOk(res) { return Boolean(res && String(res.text || '').trim() && !/^(Demo|API Error|Local)/.test(res.providerUsed || '')); }
+// True only when a real AI model answered (not demo text or an error report). v231: the PC's own Ollama model counts as real AI.
+function aiOk(res) { return Boolean(res && String(res.text || '').trim() && !/^(Demo|API Error|Rule-based|Daily Smart Template)/.test(res.providerUsed || '')); }
 const VISION_CAPABLE_PROVIDERS = new Set(['gemini', 'openrouter', 'openai', 'github']);
 function providerIsCooling(p) { return (PROVIDER_HEALTH[p.id]?.coolUntil || 0) > Date.now(); }
 function providerFailedRecently(p) { return Date.now() - (PROVIDER_HEALTH[p.id]?.failAt || 0) < 180000; }
@@ -353,7 +353,7 @@ async function runMasterAI(o = {}) {
   }
   // Background jobs (24x7 runner) have a daily AI budget so free tokens last; your own clicks are never limited
   const R247 = window.SSIRO_24x7;
-  if (R247 && R247.inBackground() && !o.manual && !(navigator.userActivation && navigator.userActivation.isActive)) { // a click of his own is never a background job
+  if (R247 && R247.inBackground() && !o.manual && !(window.__ssiroUserWork > 0) && !(navigator.userActivation && navigator.userActivation.isActive)) { // a click of his own is never a background job
     if (!R247.aiAllowed()) return { text: '', providerUsed: 'Demo Mode (daily background AI limit reached)' };
     R247.countAi();
   }
@@ -907,7 +907,7 @@ function dropThumbResults(tl = state.thumbLab) {
     arenaReview: null, handoffBanner: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', intentAuto: '', personSceneContext: null,
     wikiQuery: '', photoSearchStatus: '', wikiImages: keepOwn, selectedWikiUrls: (tl.selectedWikiUrls || []).filter(u => keepUrls.has(u)), wikiDataUrlCache: cache,
     photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '',
-    facePick: null, sentFor: '', sentAt: 0, resultsFor: '', resultsAt: 0, doneAt: 0, topicCard: null
+    facePick: null, resultsFor: '', resultsAt: 0, doneAt: 0, topicCard: null
   });
 }
 // Called before the Thumbs tab is drawn: finished work (pushed live) or a changed topic starts clean
@@ -1101,17 +1101,20 @@ function openPasteApplyModal(video = getSelectedVideo()) {
 // ============================================================================
 // REAL YOUTUBE OAUTH UPDATE (WITH SAFE DEMO FALLBACK)
 // ============================================================================
+// YouTube counts all tags together (max 500 characters; a tag with a space counts 2 more for its quotes, plus a comma).
+// v231: a tag is never cut in the middle — a whole tag that does not fit is left out instead.
 function trimTagsForYouTube(tags = [], maxTotalChars = 450, maxCount = 15) {
-  const out = [];
+  const cleaned = (typeof deStuffTags === 'function' ? deStuffTags(tags) : tags).map(raw => String(raw || '').replace(/[<>,]/g, ' ').replace(/\s+/g, ' ').trim());
+  const out = [], seen = new Set();
   let total = 0;
-  for (const raw of tags) {
-    const t = String(raw || '').trim().slice(0, 30);
-    if (!t || out.includes(t)) continue;
-    if (total + t.length + 2 > maxTotalChars || out.length >= maxCount) break;
-    out.push(t);
-    total += t.length + 2;
+  for (const t of cleaned) {
+    if (!t || t.length > 100 || seen.has(t.toLowerCase())) continue;
+    const cost = t.length + (/\s/.test(t) ? 2 : 0) + 1;
+    if (total + cost > maxTotalChars) continue; // a shorter tag later may still fit
+    out.push(t); seen.add(t.toLowerCase()); total += cost;
+    if (out.length >= maxCount) break;
   }
-  return typeof deStuffTags === 'function' ? deStuffTags(out) : out;
+  return out;
 }
 
 async function applyFixToYouTube(videoId, opts = {}) {

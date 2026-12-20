@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v229';
+const APP_VERSION = 'v231';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -716,7 +716,7 @@ function bindViewEvents() {
         updated.push('Description');
       }
       if (r.hashtags?.length) v.optimizedHashtags = r.hashtags;
-      if (r.comment && !state.chapterPinResult?.pinnedComment) state.chapterPinResult = { ...(state.chapterPinResult || {}), pinnedComment: r.comment };
+      if (r.comment && !state.chapterPinResult?.pinnedComment) { state.chapterPinResult = { ...(state.chapterPinResult || {}), pinnedComment: r.comment }; state.seoExtrasFor = v.id; }
       if (r.tags?.length) {
         v.optimizedTags = r.tags;
         document.getElementById('seoTagsInput').value = v.optimizedTags.join(', ');
@@ -762,7 +762,7 @@ Return STRICT JSON array: [{"angle":"Curiosity","title":"..."},{"angle":"Evidenc
       const m = res.text.match(/\[[\s\S]*\]/);
       const arr = JSON.parse(m ? m[0] : res.text);
       if (res.cut) throw new Error('cut');
-      if (Array.isArray(arr) && arr.length) state.abTitles = arr.slice(0, 3).map(x => ({ ...x, title: seoTrimTitle(x?.title || '', 98) })).filter(x => seoTitleComplete(x.title));
+      if (Array.isArray(arr) && arr.length) { if (state.seoExtrasFor !== v.id) state.chapterPinResult = null; state.abTitles = arr.slice(0, 3).map(x => ({ ...x, title: seoTrimTitle(x?.title || '', 98) })).filter(x => seoTitleComplete(x.title)); state.seoExtrasFor = v.id; }
     } catch (e) { showToast('Incomplete AI reply — retry', 'error'); return; }
     showToast(`3 A/B Title hooks ready via ${res.providerUsed}`);
     renderAll();
@@ -808,15 +808,17 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (isNaN(sec) || sec - last < 10 || (durSec && sec >= durSec)) continue;
       ok.push(`${secToTs(sec)} ${m[2].replace(/\*+/g, '').trim()}`); last = sec;
     }
+    if (state.seoExtrasFor !== v.id) state.abTitles = [];
     state.chapterPinResult = { chapters: ok.length >= 3 ? ok.join('\n') : '', pinnedComment: String(parsed.pinnedComment || '').trim() };
+    state.seoExtrasFor = v.id;
     showToast(ok.length >= 3 ? `Chapters (${ok.length}) + pin comment ready` : 'Pin comment ready (no timestamps for chapters)');
     renderAll();
   }));
   document.getElementById('insertChaptersBtn')?.addEventListener('click', () => {
-    if (!state.chapterPinResult?.chapters) return;
+    if (!state.chapterPinResult?.chapters || state.seoExtrasFor !== v.id) return;
     const dIn = document.getElementById('seoDescInput');
     const curDesc = (dIn?.value || v.optimizedDescription || '').trim();
-    const updated = `${curDesc}\n\n⏱️ Chapters:\n${state.chapterPinResult.chapters}`.slice(0, 4800);
+    const updated = descWithChapters(curDesc, state.chapterPinResult.chapters);
     if (dIn) dIn.value = updated;
     v.optimizedDescription = updated;
     refreshLiveSeoScore();
@@ -856,6 +858,8 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   // Clipper events
   const clipPick = document.getElementById('clipperVideoPicker');
   if (clipPick) clipPick.addEventListener('change', e => {
+    if (!e.target.value) return;
+    state.clipperLab.useUrlVideo = false;
     state.selectedVideoId = e.target.value;
     const pv = (state.videos || []).find(x => x.id === e.target.value);
     if (pv && /^[\w-]{11}$/.test(pv.id) && typeof window.csSetUrl === 'function') window.csSetUrl('https://www.youtube.com/watch?v=' + pv.id, String(pv.duration || '').split(':').reduce((a, n) => a * 60 + (parseInt(n, 10) || 0), 0));
@@ -952,7 +956,9 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       await pollPcJob(job_id, async (j) => {
         if (j.status === 'error') { showToast(j.error || 'Analyze failed', 'error'); return; }
         if (j.transcript) {
-          v.transcript = j.transcript;
+          // the transcript belongs to the video at this link only: never written into another (selected) channel video
+          const cv = clipperActiveVideo(), urlId = (srcUrl.match(/(?:v=|youtu\.be\/|live\/|shorts\/)([A-Za-z0-9_-]{11})/) || [])[1] || '';
+          if (urlId && cv.id === urlId) cv.transcript = j.transcript;
           state.clipperLab.customTranscript = j.transcript;
         }
         if (j.plan) {
@@ -961,7 +967,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
             ...(j.plan.viral_shorts || []).map((s, idx) => ({ id: `pc_s_${idx}`, kind: 'short', label: s.title || `Short ${idx+1}`, start: s.start, end: s.end, score: 95, reason: s.summary || '', bleeps: s.bleeps || [] }))
           ];
           if (allClips.length) {
-            v.clips = allClips;
+            clipperActiveVideo().clips = allClips;
             state.clipperLab.studioTimestamps = allClips.map(c => `${c.start}-${c.end} | ${c.label}${c.bleeps?.length ? ` | BLEEP:${c.bleeps.join(',')}` : ''}`).join('\n');
           }
         }
@@ -974,7 +980,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     if (window.SSIRO_Device?.blockIfNoPc('वीडियो काटना', 'clip', 'Cutting video')) return;
     const srcUrl = (document.getElementById('clipYoutubeUrlIn')?.value || state.clipperLab.sourceUrl || '').trim();
     const tsRaw = (document.getElementById('clipStudioTsIn')?.value || state.clipperLab.studioTimestamps || '').trim()
-      || v.clips.filter(c => c.kind !== 'cut').map(c => `${c.start}-${c.end} | ${c.label}`).join('\n');
+      || (clipperActiveVideo().clips || []).filter(c => c.kind !== 'cut').map(c => `${c.start}-${c.end} | ${c.label}`).join('\n');
     if (!srcUrl || !tsRaw) { showToast('Enter YouTube URL & Timestamps first!', 'error'); return; }
     try {
       const { job_id } = await pcFetch('/api/extract', {
@@ -1099,12 +1105,9 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       };
     }).filter(Boolean);
     if (!parsed.length) { showToast('Format: 04:15-27:30 | Title | bleep:12:10-12:14', 'error'); return; }
-    if (!state.videos.length) {
-      state.videos.push({ id: 'studio_batch', channelId: state.selectedChannel, title: state.clipperLab.localVideoName || 'SSIRO Studio Batch', optimizedTitle: '', description: '', optimizedDescription: '', tags: [], optimizedTags: [], hashtags: [], optimizedHashtags: [], views: 0, ctr: 0, predictedCtr: 0, avgRetention: 0, duration: 'Batch', type: 'Studio', healthScore: 80, status: 'healthy', issues: [], retentionCurve: [100,80,70,60], retentionLabels: ['0%','33%','66%','100%'], thumbBg: 'from-zinc-900 to-stone-800', thumbTextOld: 'BATCH', thumbTextNew: 'NEW', applied: false, transcript: state.clipperLab.customTranscript || '', clips: parsed });
-      state.selectedVideoId = 'studio_batch';
-    } else {
-      v.clips = parsed;
-    }
+    const cv = clipperActiveVideo();
+    if (cv.id === 'custom_clip') { state.clipperLab.urlVideo = { ...cv, id: 'studio_batch', title: state.clipperLab.localVideoName || 'SSIRO Studio Batch', clips: parsed }; state.clipperLab.useUrlVideo = true; }
+    else cv.clips = parsed;
     saveState();
     showToast(`${parsed.length} clips loaded`);
     renderAll();
@@ -1340,10 +1343,10 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       transcript: state.clipperLab.customTranscript || 'Paste this video\'s transcript here & click AI Re-Scan Transcript, OR run ssiro_auto_clipper.py --url on your PC!',
       clips: []
     };
-    const ex = state.videos.findIndex(x => x.id === vidId);
-    if (ex >= 0) state.videos[ex] = newVid;
-    else state.videos.unshift(newVid);
-    state.selectedVideoId = vidId;
+    // your own video: just pick it (its real stats stay). Anyone else's: kept in the clipper only, never in your channel list
+    const own = (state.videos || []).find(x => x.id === vidId);
+    if (own) { state.selectedVideoId = vidId; state.clipperLab.useUrlVideo = false; }
+    else { newVid.channelId = ''; state.clipperLab.urlVideo = newVid; state.clipperLab.useUrlVideo = true; }
     addLog('Live Clipper', `Loaded YouTube URL: ${vidTitle.slice(0, 40)}`, 'emerald');
     showToast('Video loaded — add transcript');
     renderAll();
@@ -3888,7 +3891,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-initVaultKey().then(() => { loadState(); ssiroRestoreTab(); saveState(); if (new URLSearchParams(location.search).get('preview') === '1' && typeof DEFAULT_VIDEOS !== 'undefined' && !state.videos.length) { state.videos = DEFAULT_VIDEOS.map(x => ({ ...x })); if (typeof applyVideoStatsAndHealth === 'function') applyVideoStatsAndHealth(state.videos); state.selectedVideoId = state.videos[0].id; state.theme = 'dark'; } try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup().then(() => renderDesktopStatusBar()); } catch (e) {} try { renderAll(); renderDesktopStatusBar(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { await detectOllamaOnStartup(); renderAll(); renderDesktopStatusBar(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
+initVaultKey().then(() => { loadState(); try { purgeClipperStubs(); } catch (e) {} try { state.googleServices.lastSyncAt = Math.max(Number(state.googleServices.lastSyncAt) || 0, Number(localStorage.getItem('ssiro_full_sync_at')) || 0); } catch (e) {} ssiroRestoreTab(); saveState(); if (new URLSearchParams(location.search).get('preview') === '1' && typeof DEFAULT_VIDEOS !== 'undefined' && !state.videos.length) { state.videos = DEFAULT_VIDEOS.map(x => ({ ...x })); if (typeof applyVideoStatsAndHealth === 'function') applyVideoStatsAndHealth(state.videos); state.selectedVideoId = state.videos[0].id; state.theme = 'dark'; } try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup().then(() => renderDesktopStatusBar()); } catch (e) {} try { renderAll(); renderDesktopStatusBar(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { await detectOllamaOnStartup(); renderAll(); renderDesktopStatusBar(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => (typeof thumbPhotoRestore === 'function' ? thumbPhotoRestore() : false).then(ok => { if (ok && state.activeTab === 'thumbnail') { try { renderAll(); } catch (e) {} } }).catch(() => {}))
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
@@ -4183,13 +4186,28 @@ function ssiroLoadLib(src) { // heavy libraries (PDF/Word readers) load only whe
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const hadCtrl = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
-    .then(reg => { reg.update().catch(() => {}); })
+    .then(reg => {
+      reg.update().catch(() => {});
+      // v231: an app left open (phone PWA) also looks for a new version, every 30 min and when it comes back on screen
+      setInterval(() => reg.update().catch(() => {}), 30 * 60000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    })
     .catch(() => {});
+  const ssiroReloadForUpdate = () => { sessionStorage.setItem('ssiro_sw_reloaded_at', String(Date.now())); try { saveState(); } catch (e) {} location.reload(); };
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     const last = Number(sessionStorage.getItem('ssiro_sw_reloaded_at') || 0);
-    if (hadCtrl && Date.now() - last > 8000) {
-      sessionStorage.setItem('ssiro_sw_reloaded_at', String(Date.now()));
-      location.reload();
-    }
+    if (!hadCtrl || Date.now() - last < 8000) return;
+    // never reload under the owner's fingers: while typing or with a popup open, a small "Update" button waits instead
+    const busy = Date.now() - (window.__ssiroLastInputAt || 0) < 60000 || !document.getElementById('modalBackdrop')?.classList.contains('hidden');
+    if (!busy && document.visibilityState === 'visible') { ssiroReloadForUpdate(); return; }
+    if (document.getElementById('ssiroUpdateBar')) return;
+    const b = document.createElement('button');
+    b.id = 'ssiroUpdateBar'; b.type = 'button';
+    b.className = 'fixed z-[2147483000] left-1/2 -translate-x-1/2 bottom-20 sm:bottom-6 px-4 py-2 rounded-full bg-ink text-white text-xs font-bold shadow-lg flex items-center gap-1.5';
+    b.innerHTML = '<i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>New version · Update</span>';
+    b.addEventListener('click', ssiroReloadForUpdate);
+    document.body.appendChild(b);
+    try { lucide.createIcons(); } catch (e) {}
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && document.getElementById('ssiroUpdateBar')) { try { saveState(); } catch (e) {} } }, { once: true });
   });
 }

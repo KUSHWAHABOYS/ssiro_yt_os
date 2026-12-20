@@ -610,9 +610,11 @@ async function withButtonLoading(btn, loadingLabel, fn) {
   const prevDis = btn.disabled;
   btn.disabled = true;
   btn.textContent = loadingLabel;
+  window.__ssiroUserWork = (window.__ssiroUserWork || 0) + 1; // v231: AI and YouTube calls made for this tap are his own work, not background
   try {
     return await fn();
   } finally {
+    window.__ssiroUserWork = Math.max(0, (window.__ssiroUserWork || 1) - 1);
     if (document.body.contains(btn)) {
       btn.disabled = prevDis;
       btn.innerHTML = prevHtml;

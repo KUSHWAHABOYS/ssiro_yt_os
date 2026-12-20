@@ -82,8 +82,12 @@
   function aiNone() { try { return typeof getActiveProviders === 'function' && getActiveProviders().length === 0; } catch (e) { return false; } }
 
   // ---------- scheduler ----------
-  function ready() { return Boolean(window.__tabReady) && (typeof VAULT_READY === 'undefined' || VAULT_READY); }
-  function bgAllowed() { return leader && !S.paused && navigator.onLine !== false; }
+  // logged out / locked app: nothing runs in the background
+  function ready() { return Boolean(window.__tabReady) && (typeof VAULT_READY === 'undefined' || VAULT_READY) && !document.documentElement.classList.contains('ssiro-auth-locked'); }
+  // v231: across devices (phone + PC) only one runs the jobs. 02h-presence.js sets the gate from a lease in Drive.
+  let gate = null;
+  function gateState() { try { return gate ? (gate() || { ok: true }) : { ok: true }; } catch (e) { return { ok: true }; } }
+  function bgAllowed() { return leader && !S.paused && navigator.onLine !== false && gateState().ok; }
   function nextMidnight() { const d = new Date(); d.setHours(24, 5, 0, 0); return d.getTime(); }
 
   async function runJob(id, j, manual) {
@@ -91,15 +95,19 @@
     running = id; changed();
     if (!manual) bgDepth++; // a job the owner started himself (Run now) is not background work: no background AI limit
     let msg = '', ok = true;
+    const work = Promise.resolve().then(() => j.run({ manual }));
+    let slow = false;
     try {
       const r = await Promise.race([
-        Promise.resolve().then(() => j.run({ manual })),
-        new Promise((_, rej) => setTimeout(() => rej(new Error(L() === 'en' ? 'took too long (25 min), stopped' : 'बहुत देर लगी (25 मिनट), रोका')), 25 * 60000))
+        work,
+        new Promise((_, rej) => setTimeout(() => { slow = true; rej(new Error(L() === 'en' ? 'took over 25 min' : '25 मिनट से ज़्यादा लगे')); }, 25 * 60000))
       ]);
       msg = typeof r === 'string' ? r : (r && r.msg) || '';
       if (r && r.ok === false) ok = false;
     } catch (e) { ok = false; msg = String(e && e.message || e).slice(0, 140); }
-    finally { if (!manual) bgDepth = Math.max(0, bgDepth - 1); }
+    // a slow job is not stopped by the timer, so the slot stays taken until it really ends (max 2 h more): no job starts on top of it
+    if (slow) { try { await Promise.race([work.catch(() => {}), new Promise(r => setTimeout(r, 120 * 60000))]); } catch (e) {} }
+    if (!manual) bgDepth = Math.max(0, bgDepth - 1);
     st.last = Date.now(); st.runs = (st.runs || 0) + 1; st.ok = ok; st.msg = msg || (ok ? (L() === 'en' ? 'Done' : 'पूरा') : '');
     if (ok) { st.fails = 0; st.next = st.last + j.everyMin * 60000 + Math.round(Math.random() * 45000); }
     else { st.fails = Math.min(6, (st.fails || 0) + 1); st.next = st.last + Math.min(180, j.everyMin * Math.pow(2, st.fails)) * 60000; }
@@ -172,8 +180,10 @@
   const inMin = (t) => { const m = Math.round((t - Date.now()) / 60000); if (m <= 0) return L() === 'en' ? 'now' : 'अभी'; if (m < 60) return L() === 'en' ? `in ${m} min` : `${m} मिनट में`; const h = Math.floor(m / 60), r = m % 60; return L() === 'en' ? `in ${h}h ${r}m` : `${h} घं ${r} मि में`; };
   function cardHtml() {
     const en = L() === 'en';
+    const g = gateState();
     const who = S.paused ? ['warn', en ? 'Paused' : 'रुका हुआ']
       : !leader ? ['none', en ? 'Other window' : 'दूसरी विंडो में']
+      : !g.ok ? ['none', tr(g.label) || (en ? 'Other device' : 'दूसरे डिवाइस पर')]
       : navigator.onLine === false ? ['bad', en ? 'No internet' : 'इंटरनेट नहीं']
       : ['ok', running ? (en ? 'Working' : 'काम चल रहा') : (en ? 'On' : 'चालू')];
     const u = api.aiUsage();
@@ -181,7 +191,7 @@
       const st = js(id), isRun = running === id;
       const todayN = S.log.filter(x => x.id === id && !x.skipped).length;
       const dot = isRun ? 'bg-amber-400 animate-pulse' : st.skip ? 'bg-stone-300' : st.ok === false ? 'bg-red-500' : st.last ? 'bg-emerald-500' : 'bg-stone-300';
-      const nextTxt = isRun ? (en ? 'running…' : 'चल रहा है…') : (S.paused || !leader) ? '—' : inMin(st.next);
+      const nextTxt = isRun ? (en ? 'running…' : 'चल रहा है…') : (S.paused || !leader || !g.ok) ? '—' : inMin(st.next);
       const every = j.everyMin >= 60 ? (j.everyMin / 60) + (en ? 'h' : ' घंटे') : j.everyMin + (en ? 'm' : ' मि');
       return `<div class="ak-job">
         <span class="w-2 h-2 rounded-full shrink-0 ${dot}"></span>
@@ -195,9 +205,9 @@
     const log = S.log.slice(-8).reverse().map(x => `<li class="flex gap-2"><span class="text-muted shrink-0 w-14">${fmtTime(x.at)}</span><span class="${x.ok ? 'text-ink' : 'text-crimson'} truncate">${esc(tr((jobs.get(x.id) || {}).label || ''))}${x.msg ? ' — ' + esc(x.msg) : ''}</span></li>`).join('');
     const pct = Math.min(100, Math.round(u.calls / u.budget * 100));
     const help = en
-      ? 'Runs on its own while the app is open — minimized is fine. On PC the desktop app keeps running from the tray. The AI limit counts only background work; your own clicks are never limited.'
-      : 'ऐप खुला रहे तो अपने-आप चलता है, minimize करके भी। PC पर डेस्कटॉप ऐप बंद करने पर भी ट्रे में चलता रहता है। AI सीमा सिर्फ़ बैकग्राउंड काम की है, आपके अपने काम पर कोई सीमा नहीं।';
-    const helpHtml = (typeof helpToggle === 'function') ? helpToggle('ak_247', help, en ? 'How it works' : 'कैसे काम करता है?') : '';
+      ? '• Runs only while the app is running on some device.\n• PC desktop app: keeps running from the tray after you close it.\n• Phone: runs only while the app is on screen; it stops when you switch apps or lock the phone.\n• Phone and PC both open: only one runs the jobs (PC first), so nothing is done twice. Needs Drive Sync.\n• The AI limit counts only background work; your own clicks are never limited.'
+      : '• काम तभी चलता है जब किसी डिवाइस पर ऐप चल रहा हो।\n• PC डेस्कटॉप ऐप: बंद करने पर भी ट्रे में चलता रहता है।\n• फ़ोन: सिर्फ़ तब चलता है जब ऐप स्क्रीन पर खुला हो; दूसरा ऐप खोलते या फ़ोन लॉक करते ही रुकता है।\n• फ़ोन और PC दोनों खुले हों तो काम सिर्फ़ एक पर चलता है (पहले PC), ताकि कुछ दो बार न हो। इसके लिए Drive Sync चालू हो।\n• AI सीमा सिर्फ़ बैकग्राउंड काम की है, आपके अपने काम पर कोई सीमा नहीं।';
+    const helpHtml = (typeof helpToggle === 'function') ? helpToggle('ak_247', help.replace(/\n/g, '<br>'), en ? 'How it works' : 'कैसे काम करता है?') : '';
     return `<div id="ssiro247Card" class="bento-card p-4 sm:p-5 space-y-3">
       <div class="ak-head">
         <div class="ak-title">${en ? '24x7 work' : '24x7 काम'} <span class="ak-pill is-${who[0]}"><span></span>${who[1]}</span></div>
@@ -229,6 +239,16 @@
   document.addEventListener('change', (e) => { if (e.target && e.target.id === 'r247Budget') api.setAiBudget(e.target.value); });
   setInterval(paintCard, 30000);
 
-  window.SSIRO_24x7 = Object.assign(api, { register, note, runNow, setPaused, start, bgAllowed, isLeader: () => leader, paused: () => Boolean(S.paused), running: () => running, cardHtml, paintCard, status: () => ({ leader, paused: Boolean(S.paused), running, jobs: JSON.parse(JSON.stringify(S.jobs)), log: S.log.slice() }) });
+  // another device ran these jobs (time per job): don't run them again here before their normal gap
+  function adoptRuns(map) {
+    let n = 0;
+    Object.entries(map || {}).forEach(([id, t]) => {
+      const j = jobs.get(id); if (!j || j.external) return; const st = js(id);
+      if ((Number(t) || 0) > (st.last || 0)) { st.last = Number(t); st.next = Math.max(st.next || 0, st.last + j.everyMin * 60000); n++; }
+    });
+    if (n) changed();
+  }
+  function setGate(fn) { gate = typeof fn === 'function' ? fn : null; paintCard(); }
+  window.SSIRO_24x7 = Object.assign(api, { setGate, gateState, adoptRuns, register, note, runNow, setPaused, start, bgAllowed, isLeader: () => leader, paused: () => Boolean(S.paused), running: () => running, cardHtml, paintCard, status: () => ({ leader, paused: Boolean(S.paused), running, jobs: JSON.parse(JSON.stringify(S.jobs)), log: S.log.slice() }) });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

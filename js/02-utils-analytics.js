@@ -1225,7 +1225,7 @@ function auditSeoMetadata(title = '', desc = '', tags = [], kind = 'long') {
 // ONE completeness rule for every place that writes or pushes title / description / tags / hashtags.
 // A cut-off AI reply looks finished after JSON repair; this check catches it before YouTube or Impact Fix sees it.
 // ---------------------------------------------------------------------------
-const SEO_DANGLING_RE = /(?:^|\s)(और|का|की|के|में|से|को|पर|ने|या|व|तथा|एवं|लेकिन|कि|जो|बनाम|तो|भी|एक|इस|उस|ये|वो|सबसे|and|or|vs\.?|of|the|to|in|on|with|for|a|an|by|from|is|are|but)$/i;
+const SEO_DANGLING_RE = /(?:^|\s)(और|का|की|के|में|से|को|पर|ने|या|व|तथा|एवं|लेकिन|कि|जो|बनाम|तो|भी|इस|उस|ये|वो|सबसे|and|or|vs\.?|of|the|to|in|on|with|for|a|an|by|from|is|are|but)$/i;
 const SEO_BAD_END_RE = /[|:\-–—,&(\/+=#@'"“‘«]$/;
 // Written into every SEO prompt so all tools follow the same formula
 const SEO_COMPLETE_RULES = `COMPLETENESS (hard rule, checked by code before anything goes live):
@@ -1237,14 +1237,15 @@ KEYWORD PLACEMENT (how vidIQ and TubeBuddy score SEO): pick ONE main search phra
 - Put it inside the first 60 characters of the title (search results cut the rest).
 - Put it naturally in the first 200 characters (first 2 lines) of the description.
 - Make it the FIRST tag, so title + description + tags all carry it ("triple keyword"). Other tags are close variations, no unrelated or misleading tags (YouTube spam policy).`;
+// v231: a title that fits is left exactly as written ("भाग एक" stays). Only a title that had to be cut
+// loses the separator or connector word the cut left hanging at its end.
 function seoTrimTitle(t, max = 100) {
   let s = String(t || '').replace(/\s+/g, ' ').trim();
-  if (s.length > max) {
-    s = s.slice(0, max + 1);
-    const cut = s.lastIndexOf(' ');
-    s = (cut > max * 0.6 ? s.slice(0, cut) : s.slice(0, max)).trim();
-  }
-  for (let i = 0; i < 4; i++) { // drop a dangling separator or connector left at the end
+  if (s.length <= max) return s.replace(/[\s|:\-–—,&\/+]+$/, '').trim();
+  s = s.slice(0, max + 1);
+  const cut = s.lastIndexOf(' ');
+  s = (cut > max * 0.6 ? s.slice(0, cut) : s.slice(0, max)).trim();
+  for (let i = 0; i < 4; i++) { // drop a dangling separator or connector left at the end by the cut
     const before = s;
     s = s.replace(/[\s|:\-–—,&\/+]+$/, '').trim();
     if (SEO_DANGLING_RE.test(s) && s.split(' ').length > 3) s = s.replace(SEO_DANGLING_RE, '').trim();

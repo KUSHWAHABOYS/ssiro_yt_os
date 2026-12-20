@@ -131,6 +131,19 @@ async function cbPostReply(cm, text, { auto = false } = {}) {
   const t = String(text || '').trim();
   if (!t || !cm.topLevelId) return false;
   let replyId = '';
+  // v231: an automatic reply first asks YouTube (1 unit) whether this channel already answered after the viewer's
+  // last message (from another device or from YouTube Studio), so a comment never gets two replies
+  if (auto && cm.chId && typeof cmxApi === 'function') {
+    try {
+      const lastViewer = (cm.thread || []).filter(m => m && m.who !== 'me').map(m => String(m.at || '')).sort().pop() || String(cm.at || cm.publishedAt || '');
+      const j = await cmxApi(cm.chId, 'GET', 'comments', { part: 'snippet', parentId: cm.topLevelId, maxResults: 100, textFormat: 'plainText' }, null, 1, { manual: false });
+      const mine = (j.items || []).find(r => String(r.snippet?.authorChannelId?.value || '') === cm.chId && String(r.snippet?.publishedAt || '') > lastViewer);
+      if (mine) {
+        Object.assign(cm, { draftReply: '', replied: true, status: 'answered', threadStatus: 'answered', lastCreatorReply: String(mine.snippet?.textOriginal || ''), needsReply: false, hold: '' });
+        return false;
+      }
+    } catch (e) { /* could not check: post as before */ }
+  }
   try {
     if (cm.chId && typeof cmxApi === 'function') {
       const j = await cmxApi(cm.chId, 'POST', 'comments', { part: 'snippet' }, { snippet: { parentId: cm.topLevelId, textOriginal: t } }, 50, { manual: !auto });
@@ -1439,6 +1452,7 @@ async function runUnifiedPostLoginSync(token, { keepCurrentTab = false, silent =
     state.googleServices.youtubeStatus = ytOk ? 'active' : 'limited';
     state.googleServices.analyticsStatus = ytOk ? 'active' : 'limited';
     state.googleServices.lastSyncAt = ytOk ? Date.now() : Date.now() - 2.5 * 3600000; // a failed YouTube sync is tried again in ~30 min
+    try { localStorage.setItem('ssiro_full_sync_at', String(state.googleServices.lastSyncAt)); } catch (e) {} // v231: kept, so opening the app does not start a full channel sync every time
     saveState();
     try { window.SSIRO_AUTH?.onAuthenticated?.('google'); } catch (e) {}
     try { closeModal(); renderAll(); } catch (e) {}
@@ -2355,7 +2369,7 @@ function moduleHeader(modId, extraRightHtml = '') {
 
 
 // =====================================================================
-// LIVE CHANNEL SYNC: channel changes (thumbnail, title, new upload, views) appear within ~45s
+// LIVE CHANNEL SYNC: channel changes (thumbnail, title, new upload, views) appear within about a minute
 // + proactive silent token renewal so the user is not asked to sign in again and again
 // =====================================================================
 let __livePollBusy = false, __liveLastPoll = 0, __liveThumbTs = 0, __thumbBust = Date.now();
@@ -2414,11 +2428,11 @@ async function liveChannelPoll(force = false) {
       if (cm && cm !== v.commentCount) { v.commentCount = cm; changed = true; }
     });
     // thumbnails keep the same URL when changed, so re-fetch them with a fresh cache key every ~2 minutes
-    if (force || Date.now() - __liveThumbTs > 120000) {
+    // v231: every 10 min, and only the <img> tags are refreshed in place (no full redraw, no save): open lists, popups and scroll stay as they are
+    if (force || Date.now() - __liveThumbTs > 600000) {
       __liveThumbTs = Date.now(); __thumbBust = Date.now();
       first.forEach((v) => { if (/i\.ytimg\.com\/vi\//.test(v.thumbUrl || '')) v.thumbUrl = v.thumbUrl.split('?')[0] + '?cb=' + __thumbBust; });
       bustYtThumbs(first.map(v => v.id));
-      changed = true;
     }
     // Full background sync on open (at most every 3 hours): only with a valid token and while no popup or typing is in progress.
     const modalOpen = !document.getElementById('modalBackdrop')?.classList.contains('hidden');
@@ -2438,7 +2452,7 @@ async function liveChannelPoll(force = false) {
   } catch (e) { /* offline / quota: try again next tick */ }
   finally { __livePollBusy = false; }
 }
-setInterval(() => liveChannelPoll(false), 45000);
+setInterval(() => liveChannelPoll(false), 65000); // v231: just over the 60 s read cache, so every poll asks YouTube for fresh data
 document.addEventListener('visibilitychange', () => { if (!document.hidden) liveChannelPoll(false); });
 window.addEventListener('focus', () => liveChannelPoll(false));
 setTimeout(() => liveChannelPoll(true), 6000);
