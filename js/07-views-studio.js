@@ -958,9 +958,8 @@ function renderThumbnailView() {
           ${(tl.photoMissing || []).some(m => m.ai === true) ? `<span title="AI reconstruction">${tlxIco('sparkles')}<b>${Math.min(2, (tl.photoMissing || []).filter(m => m.ai === true).length)}</b></span>` : ''}
         </div>
         <button type="button" data-final-var="${vr.id}" class="final-prompt-btn tlx-btn ${ready ? '' : 'pri tlx-cta'} tlx-full">${tlxIco(ready ? 'check' : 'wand-sparkles')}<span>${ready ? 'Final ready · Rebuild' : tl.finals?.[vr.id] ? 'Update Final Prompt' : 'Final Prompt'}</span></button>
-        ${ready ? `<div class="tlx-acts tlx-ico-acts" style="--n:4">
+        ${ready ? `<div class="tlx-acts tlx-ico-acts" style="--n:3">
           <button type="button" data-copy-var="${vr.id}" class="copy-var-btn tlx-btn" title="Copy prompt" aria-label="Copy prompt">${tlxIco('copy')}</button>
-          <button type="button" data-gen-img="${vr.id}" class="gen-img-var-btn tlx-btn pri" title="Generate image" aria-label="Generate image">${tlxIco('image-plus')}</button>
           <button type="button" data-bridge-var="gemini:${vr.id}" class="bridge-var-btn tlx-btn tlx-brand" title="Send to Gemini" aria-label="Send to Gemini">${TLX_GEMINI_SVG(vr.id)}</button>
           <button type="button" data-bridge-var="chatgpt:${vr.id}" class="bridge-var-btn tlx-btn tlx-brand tlx-gpt" title="Send to ChatGPT" aria-label="Send to ChatGPT">${TLX_GPT_SVG}</button>
         </div>
@@ -2536,8 +2535,6 @@ function renderRepurposeView() {
         <button id="repNativeShareBtn" title="Share via Phone" class="w-8 h-8 rounded-xl bg-white border border-warmborder hover:border-ink flex items-center justify-center transition shrink-0 shadow-2xs">${BRAND_SVG.share}</button>
       </div>
     `)}
-
-    ${renderPosterStudioCard()}
 
     <!-- SLIM DAILY MODE, TONE & CHECKLIST BAR -->
     <div class="bento-card px-3.5 py-2.5 space-y-2">

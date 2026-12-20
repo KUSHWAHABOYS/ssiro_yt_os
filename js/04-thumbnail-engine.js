@@ -1743,31 +1743,6 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   return tl.wikiImages;
 }
 
-async function generateWithLocalGpu(prompt, sizeRatio = '16:9') {
-  const dims = sizeRatio === '9:16' ? [768, 1344] : sizeRatio === '1:1' ? [1024, 1024] : sizeRatio === '4:5' ? [896, 1120] : [1344, 768];
-  if (sizeRatio === 'custom') { const [cw, ch] = thumbFrame(state.thumbLab); dims.splice(0, 2, ...(ch > cw * 1.05 ? [768, 1344] : cw > ch * 1.05 ? [1344, 768] : [1024, 1024])); }
-  try {
-    const res = await fetchWithTimeout('http://127.0.0.1:7860/sdapi/v1/txt2img', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        prompt: String(prompt || '').slice(0, 1400),
-        negative_prompt: 'blurry, low quality, watermark, deformed, extra fingers, bad anatomy',
-        width: dims[0],
-        height: dims[1],
-        steps: 20,
-        cfg_scale: 6.5
-      })
-    }, 90000);
-    if (!res.ok) return '';
-    const data = await res.json().catch(() => ({}));
-    const b64 = data?.images?.[0];
-    return b64 ? `data:image/png;base64,${b64}` : '';
-  } catch (e) {
-    return '';
-  }
-}
-
 async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl, counterHint = '' }) {
   const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
   const activeSub = fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0];

@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v236';
+const APP_VERSION = 'v237';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -2231,110 +2231,6 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     await Promise.all([ensureThumbPhotoData(state.thumbLab).catch(() => {}), Promise.race([Promise.all(fam.map(f => document.fonts?.load?.(`700 80px "${f}"`, 'अआक AB') || null)), new Promise(r => setTimeout(r, 2500))]).catch(() => {})]);
     return thumbSendOk(vr, true);
   };
-
-  // Direct In-App AI Image Generation (Nano Banana 2.1 / 3.1 / 2.5 + OpenRouter fallback)
-  document.querySelectorAll('.gen-img-var-btn').forEach(btn => {
-    btn.addEventListener('click', () => withButtonLoading(btn, 'Generating 8K...', async () => {
-      const vid = btn.getAttribute('data-gen-img');
-      const vr = state.thumbLab.variants.find(x => x.id === vid);
-      if (!vr || !(await thumbSendReady(vr))) return;
-      const gemKey = state.providers.find(p => p.id === 'gemini' && p.apiKey)?.apiKey || '';
-      const orKey = state.providers.find(p => p.id === 'openrouter' && p.apiKey)?.apiKey || '';
-      const allImgs = await collectAttachedThumbImages(vr);
-      const cleanPrompt = stripPromptGatesForDirectApi(buildStrictPrompt(vr));
-      let outSrc = '';
-      let lastErr = '';
-      let noFreeQuota = false; // free API keys can't make images (quota "limit: 0", 402 credits) -> say so clearly
-      const noQuotaRe = /limit:\s*0\b|billing|insufficient|credits|not available in your|requires a paid/i;
-      const tryLocalGpu = async () => (typeof generateWithLocalGpu === 'function' ? await generateWithLocalGpu(cleanPrompt, state.thumbLab.sizeRatio) : '');
-      const pointToChatGpt = () => {
-        const b = document.querySelector(`[data-bridge-var="chatgpt:${vid}"]`);
-        if (b) { b.scrollIntoView({ behavior: 'smooth', block: 'center' }); b.classList.add('ring-4', 'ring-emerald-400'); setTimeout(() => b.classList.remove('ring-4', 'ring-emerald-400'), 6000); }
-      };
-      if (window.__ssiroImgApiNoQuota && !outSrc) {
-        // Already known this session: the free keys can't make images. Don't wait again.
-        outSrc = await tryLocalGpu();
-        if (!outSrc) { showToast('फ़्री API key से इमेज नहीं बनती — हरे ChatGPT बटन से भेजें (फ़्री), बनी थंबनेल अपने-आप स्लॉट में आएगी', 'info'); pointToChatGpt(); return; }
-      }
-      if (!gemKey && !orKey && !outSrc) {
-        if (typeof generateWithLocalGpu === 'function') {
-          outSrc = await generateWithLocalGpu(cleanPrompt, state.thumbLab.sizeRatio);
-        }
-        if (!outSrc) {
-          showToast('Add Gemini/OpenRouter key, start Local GPU (A1111 :7860), or use ↗ Gemini / ChatGPT', 'info');
-          return;
-        }
-      }
-
-      if (gemKey) {
-        const parts = [{ text: cleanPrompt }];
-        const interInput = [{ type: 'text', text: cleanPrompt }];
-        allImgs.forEach(dUrl => {
-          const [meta, b64] = dUrl.split(',');
-          const mime = (meta?.match(/data:(.*?);/) || [])[1] || 'image/jpeg';
-          if (b64) {
-            parts.push({ inlineData: { mimeType: mime, data: b64 } });
-            interInput.push({ type: 'image', mime_type: mime, data: b64 });
-          }
-        });
-        for (const mName of ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']) {
-          if (outSrc) break;
-          try {
-            const resp = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${mName}:generateContent?key=${encodeURIComponent(gemKey)}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } })
-            }, 75000);
-            const data = await resp.json().catch(() => ({}));
-            const imgPart = (data?.candidates?.[0]?.content?.parts || []).find(pt => pt.inlineData?.data);
-            if (imgPart) { outSrc = `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`; break; }
-            if (data?.error?.message) {
-              lastErr = `${mName}: ${data.error.message.slice(0, 90)}`;
-              if ((resp.status === 429 || resp.status === 403 || resp.status === 400) && noQuotaRe.test(data.error.message)) noFreeQuota = true;
-            }
-          } catch (e) { lastErr = e.message; }
-        }
-        if (!outSrc && !noFreeQuota) {
-          try {
-            const ir = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/interactions', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gemKey },
-              body: JSON.stringify({ model: 'gemini-nano-banana-2.1', input: interInput })
-            }, 75000);
-            const idata = await ir.json().catch(() => ({}));
-            const outImg = idata?.output_image || idata?.interaction?.output_image;
-            if (outImg?.data) outSrc = `data:${outImg.mime_type || 'image/png'};base64,${outImg.data}`;
-          } catch (e) {}
-        }
-      }
-      if (!outSrc && orKey) {
-        try {
-          const r = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${orKey}`, 'HTTP-Referer': location.origin },
-            body: JSON.stringify({ model: 'google/gemini-2.5-flash-image-preview', modalities: ['image', 'text'], messages: [{ role: 'user', content: cleanPrompt }] })
-          }, 75000);
-          const d = await r.json().catch(() => ({}));
-          outSrc = d?.choices?.[0]?.message?.images?.[0]?.image_url?.url || '';
-          if (!outSrc && (r.status === 402 || noQuotaRe.test(d?.error?.message || ''))) noFreeQuota = true;
-          else if (!outSrc && d?.error?.message) lastErr = `OpenRouter: ${String(d.error.message).slice(0, 90)}`;
-        } catch (e) { lastErr = e.message; }
-      }
-      if (!outSrc && (gemKey || orKey)) outSrc = await tryLocalGpu(); // PC GPU (A1111) as the last free option
-      if (!outSrc && noFreeQuota) window.__ssiroImgApiNoQuota = true;
-
-      if (outSrc) {
-        state.thumbLab.generatedImages = { ...(state.thumbLab.generatedImages || {}), [vid]: outSrc };
-        addLog('Thumbnail Lab', `Generated AI Thumbnail for Variant ${vid}`, 'emerald');
-        showToast(`✅ Thumbnail ${vid} ready`);
-        renderAll();
-      } else {
-        if (noFreeQuota) showToast('फ़्री API key से इमेज नहीं बनती (Google/OpenRouter इसके पैसे लेते हैं) — हरे ChatGPT बटन से भेजें, बनी थंबनेल अपने-आप स्लॉट में आएगी', 'info');
-        else showToast(lastErr ? `Image API: ${lastErr} — ChatGPT बटन से भेजें` : 'Image generation unavailable — use ↗ Gemini / ChatGPT', 'info');
-        pointToChatGpt();
-      }
-    }));
-  });
 
   document.querySelectorAll('.use-gen-slot-btn').forEach(btn => {
     btn.addEventListener('click', () => {

@@ -1103,7 +1103,7 @@ const SYNC = { blocked: false, busy: false, ready: false, timer: null, warned: f
 const SYNC_STATE_EXTRA = ['autopilot', 'dailySafeCap', 'scheduleHours', 'repurposeMode', 'repurposeTone', 'repurposeFocus', 'commentScope', 'autoClean', 'uploadPilot', 'refAutoCollect', 'chatMessages'];
 // Section settings that live in their own localStorage keys
 // v231: which help boxes are open and which sub-tab is shown stay on each device (they made every tap upload the whole sync file)
-const SYNC_LS_KEYS = ['ssiro_poster_v2', 'ssiro_clipstudio', 'ssiro_rev_v1', 'ssiro_mgr_kb', 'ssiro_ui_lang', 'ssiro_plm_cfg'];
+const SYNC_LS_KEYS = ['ssiro_clipstudio', 'ssiro_rev_v1', 'ssiro_mgr_kb', 'ssiro_ui_lang', 'ssiro_plm_cfg'];
 const SYNC_TL_SKIP = /^(pixabayKey|pexelsKey|lastWorkAt|selectedWikiUrls|photoMeta|photoRoles)$/;
 const syncIsData = (u) => /^data:|^blob:/.test(String(u || ''));
 const syncObj = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
@@ -1254,8 +1254,7 @@ const SYNC_PARTS = {
 // Modules that read their storage once at start get the new values right away
 function syncRefreshLs(k, x) {
   try {
-    if (k === 'ssiro_poster_v2' && typeof PS !== 'undefined') { const p = JSON.parse(x || '{}'); ['tpl', 'ratio', 'fontHi', 'fontEn'].forEach(f => { if (p[f] !== undefined) PS[f] = p[f]; }); }
-    else if (k === 'ssiro_clipstudio' && window.CS) { const p = JSON.parse(x || '{}'); ['url', 'length', 'model', 'analysis', 'sel', 'filter', 'partMin', 'results'].forEach(f => { if (p[f] !== undefined) window.CS[f] = p[f]; }); if (window.CS.analysis && window.CS.status === 'idle') window.CS.status = 'ready'; }
+    if (k === 'ssiro_clipstudio' && window.CS) { const p = JSON.parse(x || '{}'); ['url', 'length', 'model', 'analysis', 'sel', 'filter', 'partMin', 'results'].forEach(f => { if (p[f] !== undefined) window.CS[f] = p[f]; }); if (window.CS.analysis && window.CS.status === 'idle') window.CS.status = 'ready'; }
     else if (k === 'ssiro_ui_lang' && window.SSIRO_Progress?.setLang && SSIRO_Progress.lang() !== x) SSIRO_Progress.setLang(x);
   } catch (e) {}
 }
