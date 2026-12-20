@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v234';
+const APP_VERSION = 'v235';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -2898,20 +2898,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       return;
     }
     try {
-      const blob = await ytThumbBlob(dataUrl);
-      const res = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(v.id)}&uploadType=media`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': blob.type || 'image/png' },
-        body: blob
-      });
-      if (res.status === 401) {
-        state.oauth.connected = false; state.oauth.accessToken = ''; saveState();
-        throw new Error('OAuth token expired (401) — reconnect Google Auth');
-      }
-      if (!res.ok) throw new Error(`Thumbnails API ${res.status}`);
-      v.thumbUrl = lightThumbUrl({ ...v, thumbUrl: dataUrl });
-      SSIRO_THUMB_MEM[v.id] = dataUrl; // Fix reads this to match the SEO to it
-      rescanThumbAfterUpload(v, dataUrl);
+      await ytSetThumbnail(v, dataUrl);
       const existingRec = state.fixHistory?.[v.id];
       const seoAlreadyOk = existingRec?.seoFixed || auditSeoMetadata(v.title, v.description, v.tags).overall >= 68;
       recordVideoFixInHistory(v, 'Thumbnail', null, { liveVerified: true, thumbFixed: true, seoFixed: seoAlreadyOk, allFixed: seoAlreadyOk });
@@ -3959,7 +3946,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-initVaultKey().then(() => { loadState(); try { purgeClipperStubs(); } catch (e) {} try { state.googleServices.lastSyncAt = Math.max(Number(state.googleServices.lastSyncAt) || 0, Number(localStorage.getItem('ssiro_full_sync_at')) || 0); } catch (e) {} ssiroRestoreTab(); saveState(); if (new URLSearchParams(location.search).get('preview') === '1' && typeof DEFAULT_VIDEOS !== 'undefined' && !state.videos.length) { state.videos = DEFAULT_VIDEOS.map(x => ({ ...x })); if (typeof applyVideoStatsAndHealth === 'function') applyVideoStatsAndHealth(state.videos); state.selectedVideoId = state.videos[0].id; state.theme = 'dark'; } try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup().then(() => renderDesktopStatusBar()); } catch (e) {} try { renderAll(); renderDesktopStatusBar(); } catch (e) {} (async () => { for (let i = 0; i < 6 && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { await detectOllamaOnStartup(); renderAll(); renderDesktopStatusBar(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
+initVaultKey().then(() => { loadState(); try { purgeClipperStubs(); } catch (e) {} try { state.googleServices.lastSyncAt = Math.max(Number(state.googleServices.lastSyncAt) || 0, Number(localStorage.getItem('ssiro_full_sync_at')) || 0); } catch (e) {} ssiroRestoreTab(); saveState(); if (new URLSearchParams(location.search).get('preview') === '1' && typeof DEFAULT_VIDEOS !== 'undefined' && !state.videos.length) { state.videos = DEFAULT_VIDEOS.map(x => ({ ...x })); if (typeof applyVideoStatsAndHealth === 'function') applyVideoStatsAndHealth(state.videos); state.selectedVideoId = state.videos[0].id; state.theme = 'dark'; } try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup().then(() => renderDesktopStatusBar()); } catch (e) {} try { renderAll(); renderDesktopStatusBar(); } catch (e) {} (async () => { const phone = window.SSIRO_Device && SSIRO_Device.needsPc && SSIRO_Device.needsPc('clip') && pcIsLocal(state.pcEngine.url); for (let i = 0; i < (phone ? 0 : 6) && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { await detectOllamaOnStartup(); renderAll(); renderDesktopStatusBar(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => (typeof thumbPhotoRestore === 'function' ? thumbPhotoRestore() : false).then(ok => { if (ok && state.activeTab === 'thumbnail') { try { renderAll(); } catch (e) {} } }).catch(() => {}))
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))

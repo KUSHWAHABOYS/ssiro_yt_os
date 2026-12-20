@@ -363,7 +363,7 @@ def is_valid_youtube_url(url):
     return host in YOUTUBE_HOSTS
 
 
-def is_allowed_origin(origin):
+def is_allowed_origin(origin, allow_lan=True):
     """Strict CORS origin validation preventing prefix/suffix spoofing."""
     if not origin:
         return False
@@ -378,7 +378,7 @@ def is_allowed_origin(origin):
         return True
     try:
         ip = ipaddress.ip_address(host)
-        if CFG.get("lan_mode") is True and ip.is_private and p.scheme == "http":
+        if allow_lan and CFG.get("lan_mode") is True and ip.is_private and p.scheme == "http":
             return True
     except ValueError:
         pass
@@ -712,7 +712,17 @@ def build_video_filter(watermark="", fade_edges=False, sub_path=None):
         vfs.append(f"drawtext=text='{safe_wm}':fontcolor=white@0.85:fontsize=20:x=w-tw-20:y=h-th-20:box=1:boxcolor=black@0.45:boxborderw=6")
     if sub_path and Path(sub_path).exists():
         # Escape path for FFmpeg subtitles filter cleanly on Windows and Linux
-        sub_esc = str(Path(sub_path).resolve()).replace("\\", "/").replace(":", "\\:")
+        sp = str(Path(sub_path).resolve())
+        if re.search(r"[^A-Za-z0-9_./:\\ -]", sp):
+            # v232: a quote, bracket or Hindi letter in the save path breaks the subtitles filter: use a plain copy in temp
+            try:
+                fd, tmp_sub = tempfile.mkstemp(suffix=Path(sp).suffix or ".srt", prefix="ssiro_sub_")
+                os.close(fd)
+                shutil.copyfile(sp, tmp_sub)
+                sp = tmp_sub
+            except Exception:
+                pass
+        sub_esc = sp.replace("\\", "/").replace(":", "\\:")
         vfs.append(f"subtitles='{sub_esc}':force_style='Fontsize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=3'")
     return ",".join(vfs)
 
@@ -1010,7 +1020,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return False
         origin = self.headers.get("Origin", "")
         if origin:
-            return is_allowed_origin(origin)
+            # v232: a page from another machine on the LAN (router, someone's server) open in this PC's browser is
+            # never trusted without the PIN, even with lan_mode on; only localhost pages and the app's own origins are
+            return is_allowed_origin(origin, allow_lan=False)
         return (self.headers.get("Sec-Fetch-Site") or "same-origin").lower() in ("same-origin", "none")
 
     def _pin_check(self):

@@ -14,6 +14,7 @@ def extension_dir():
     """Where the up-to-date Chrome extension folder is on this PC (load it from here in chrome://extensions)."""
     return (HERE.parent / EXT) if (HERE.parent / "index.html").exists() else (HERE / EXT)
 NO_WIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+LAST = {"written": [], "repo": False}  # files the last update replaced (for a rollback if the new engine does not start)
 
 
 def log(m):
@@ -119,6 +120,7 @@ def update_from_github():
                     pass
             log(f"update rolled back: {e}")
             return None
+        LAST["written"], LAST["repo"] = list(written), repo_dir is not None
         ext_n = sum(1 for d in written if EXT in d.parts)
         log(f"update ok, {len(written)} files changed (old copies in update_backup)"
             + (f"; Chrome extension updated in {extension_dir()} - press Reload in chrome://extensions" if ext_n else ""))
@@ -134,7 +136,8 @@ def set_pin(pin):
     try:
         cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
     except Exception:
-        cfg = {}
+        log("studio_config.json could not be read; PIN not changed (settings kept as they are)")
+        return
     cfg["pin"] = pin
     cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
@@ -154,10 +157,44 @@ def main():
     exe = sys.executable
     if exe.lower().endswith("pythonw.exe"):
         pass
+    start_engine(exe)
+    # v232: a new engine that compiles but crashes on start is taken back: the old files return and it starts again
+    if not wait_running(25) and LAST["written"]:
+        rollback_last_update()
+        start_engine(exe)
+        log("engine started again with the previous files" if wait_running(25) else "engine did not start; see the black window or launcher.log")
+    else:
+        log("engine started")
+
+
+def start_engine(exe):
     kw = {"creationflags": NO_WIN | 0x00000008} if os.name == "nt" else {"start_new_session": True}
     subprocess.Popen([exe, str(HERE / "server.py")], cwd=str(HERE), stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, **kw)
-    log("engine started")
+
+
+def wait_running(sec):
+    end = time.time() + sec
+    while time.time() < end:
+        if running():
+            return True
+        time.sleep(1)
+    return False
+
+
+def rollback_last_update():
+    backup = HERE / "update_backup"
+    base = HERE.parent if LAST["repo"] else HERE
+    n = 0
+    for dest in LAST["written"]:
+        bk = backup.joinpath(dest.relative_to(base))
+        try:
+            if bk.exists():
+                dest.write_bytes(bk.read_bytes()); n += 1
+        except Exception:
+            pass
+    log(f"new engine did not start: {n} files put back from update_backup")
+    LAST["written"] = []
 
 
 if __name__ == "__main__":

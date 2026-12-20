@@ -1119,6 +1119,23 @@ function trimTagsForYouTube(tags = [], maxTotalChars = 450, maxCount = 15) {
   return out;
 }
 
+// v232: one way to put a thumbnail on YouTube (SEO push and Thumbnail Lab both use it)
+async function ytSetThumbnail(v, dataUrl) {
+  try { if (typeof ensureFreshToken === 'function') await ensureFreshToken(); } catch (e) {}
+  const blob = await ytThumbBlob(dataUrl);
+  const res = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(v.id)}&uploadType=media`, {
+    method: 'POST', ssiroLane: 'manual',
+    headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': blob.type || 'image/png' },
+    body: blob
+  });
+  if (res.status === 401) { state.oauth.connected = false; state.oauth.accessToken = ''; saveState(); throw new Error('OAuth token expired (401) — reconnect Google Auth'); }
+  if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j?.error?.message || `Thumbnails API ${res.status}`); }
+  SSIRO_THUMB_MEM[v.id] = dataUrl; // Fix reads this to match the SEO to it
+  v.thumbUrl = lightThumbUrl({ ...v, thumbUrl: dataUrl });
+  state.thumbLab.doneAt = Date.now();
+  rescanThumbAfterUpload(v, dataUrl);
+  return true;
+}
 async function applyFixToYouTube(videoId, opts = {}) {
   const v = state.videos.find(x => x.id === videoId);
   if (!v) return false;
@@ -1214,22 +1231,7 @@ async function applyFixToYouTubeLocked(v, { opts, beforeSnap, safeTitle, safeDes
   let thumbUpdatedNow = false;
   if (hasNewThumb) {
     try {
-      const blob = await ytThumbBlob(opts.newThumbnailDataUrl);
-      const tRes = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(v.id)}&uploadType=media`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${state.oauth.accessToken}`, 'Content-Type': blob.type || 'image/png' },
-        body: blob
-      });
-      if (tRes.status === 401) {
-        state.oauth.connected = false; state.oauth.accessToken = ''; saveState();
-        throw new Error('OAuth token expired (401)');
-      }
-      if (!tRes.ok) throw new Error(`Thumbnails API ${tRes.status}`);
-      thumbUpdatedNow = true;
-      SSIRO_THUMB_MEM[v.id] = opts.newThumbnailDataUrl;
-      v.thumbUrl = lightThumbUrl({ ...v, thumbUrl: opts.newThumbnailDataUrl });
-      state.thumbLab.doneAt = Date.now();
-      rescanThumbAfterUpload(v, opts.newThumbnailDataUrl);
+      thumbUpdatedNow = await ytSetThumbnail(v, opts.newThumbnailDataUrl);
     } catch (terr) {
       showToast(`SEO updated; thumbnail failed: ${terr.message}`, 'error');
     }
@@ -1748,12 +1750,16 @@ def send_telegram_alert(message_text):
 
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "--clean":
-        if os.path.exists(OUT_DIR):
-            shutil.rmtree(OUT_DIR)
-            os.makedirs(OUT_DIR, exist_ok=True)
-            print("Cleaned & refreshed folder:", OUT_DIR)
-        else:
-            print("Folder already clean:", OUT_DIR)
+        # only the files this script made (listed in _auto_clipper_made.txt); Clip Studio clips and anything else stay
+        made = os.path.join(OUT_DIR, "_auto_clipper_made.txt")
+        n = 0
+        if os.path.exists(made):
+            for ln in open(made, encoding="utf-8").read().splitlines():
+                f = os.path.join(OUT_DIR, os.path.basename(ln.strip()))
+                if ln.strip() and os.path.isfile(f):
+                    os.remove(f); n += 1
+            os.remove(made)
+        print("Removed", n, "files made by this script from:", OUT_DIR)
         return
     if len(sys.argv) < 2:
         print("Usage: python ssiro_auto_clipper.py <video.mp4> | --url <youtube_url> | --clean")
@@ -1773,6 +1779,11 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     for c in CLIPS:
         raw_path = os.path.join(OUT_DIR, c["name"])
+        try:
+            with open(os.path.join(OUT_DIR, "_auto_clipper_made.txt"), "a", encoding="utf-8") as mf:
+                mf.write(c["name"] + chr(10) + c["name"].replace(".mp4", "_gemini_under90MB.mp4") + chr(10))
+        except Exception:
+            pass
         cmd = ["ffmpeg", "-y", "-ss", c["start"], "-to", c["end"], "-i", src]
         if c["vertical_short"]:
             cmd += ["-vf", "crop=ih*9/16:ih,scale=1080:1920", "-c:v", "libx264", "-preset", "fast", "-c:a", "aac"]

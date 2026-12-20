@@ -1748,7 +1748,7 @@ function renderClipperView() {
         ${pcIsLocal(state.pcEngine.url) ? '' : `<input id="pcEnginePinIn" type="password" value="${escapeHtml(state.pcEngine.pin)}" placeholder="PIN (Wi-Fi only)" class="sm:col-span-4 px-3 py-1.5 rounded-xl border border-warmborder text-xs font-mono bg-white" />`}
         <button id="pcEngineConnectBtn" class="sm:col-span-2 px-3 py-1.5 rounded-full text-xs font-bold bg-crimson text-white hover:bg-red-600">Connect PC</button>
       </div>
-      ${state.pcEngine.connected && state.pcEngine.status?.wifi_pin ? `<div class="flex items-center gap-2 text-[11px] text-ink"><span class="text-muted">Phone / Wi-Fi PIN</span><b class="font-mono tracking-widest">${escapeHtml(state.pcEngine.status.wifi_pin)}</b><button id="pcWifiPinCopy" type="button" title="Copy" aria-label="Copy PIN" class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200">⧉</button></div>` : ''}
+      ${state.pcEngine.connected && state.pcEngine.status?.wifi_pin && state.pcEngine.status?.lan_mode ? `<div class="flex items-center gap-2 text-[11px] text-ink"><span class="text-muted">Phone / Wi-Fi PIN</span><b class="font-mono tracking-widest">${escapeHtml(state.pcEngine.status.wifi_pin)}</b><button id="pcWifiPinCopy" type="button" title="Copy" aria-label="Copy PIN" class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200">⧉</button></div>` : ''}
       <div class="flex flex-wrap items-center gap-2">
         ${state.pcEngine.connected ? '' : '<button id="pcEngineStartBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-ink text-white hover:bg-zinc-800">▶ Start PC Engine</button>'}
         <button id="pcEngineRefreshFilesBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">Refresh</button>

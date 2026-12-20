@@ -384,8 +384,26 @@ def download_height(dur, max_mb):
     return _target_height(_video_kbps(dur, max_mb)) if max_mb else 1080
 
 
-def _final_encode(jid, src, dst, fmt, dur, max_mb, vf, enhance_voice, vertical=False):
+def _bleep_filter(bleeps, ranges):
+    """v232 Smart Bleep in Clip Studio: absolute video times of abusive words -> mute on the joined clip's timeline."""
+    out, base = [], 0.0
+    for a, b in ranges:
+        for r in bleeps or []:
+            try:
+                s, e = float(r[0]), float(r[1])
+            except Exception:
+                continue
+            if e <= a or s >= b or e - s > 8:
+                continue
+            s_rel, e_rel = base + max(s, a) - a, base + min(e, b) - a
+            out.append(f"volume=enable='between(t,{max(0.0, s_rel - 0.1):.2f},{e_rel + 0.1:.2f})':volume=0")
+        base += b - a
+    return ",".join(out)
+
+
+def _final_encode(jid, src, dst, fmt, dur, max_mb, vf, enhance_voice, vertical=False, mute=""):
     af = G["audio_filter"](False, enhance_voice, [], 0) if enhance_voice else ""
+    af = ",".join(x for x in [mute, af] if x)
     if fmt == "mp3":
         cmd = ["ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-i", str(src)] + (["-af", af] if af else []) + ["-vn", "-ac", "1", "-b:a", "96k", str(dst)]
         rc, out = G["run_cmd"](cmd)
@@ -446,12 +464,33 @@ VERTICAL_916 = ("split=2[ssa][ssb];[ssa]scale=1080:1920:force_original_aspect_ra
                 "[ssb]scale=1080:-2[ssfg];[ssbg][ssfg]overlay=(W-w)/2:(H-h)/2")
 
 
+_WIN_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
+
+
+def _fs_name(name, fallback="clip", limit=60):
+    """v232: a file/folder name that keeps Hindi (and any other) letters; only characters Windows forbids are removed.
+    The old ASCII-only name turned every Hindi title into the same "clip", so exports mixed and overwrote each other."""
+    t = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", str(name or "")).strip()
+    t = re.sub(r"\s+", "_", t).strip("._ ")[:limit].strip("._ ")
+    if not t or t.upper() in _WIN_RESERVED:
+        t = fallback
+    return t
+
+
+def _video_id(url):
+    m = re.search(r"(?:v=|youtu\.be/|/shorts/|/live/)([\w-]{11})", str(url or ""))
+    return m.group(1) if m else ""
+
+
 def worker_export(jid, p):
     tmp = None
     try:
         url = p["url"]
         out_root = Path(p.get("out_dir") or default_output_dir())
-        proj = G["safe_name"](p.get("project") or "clips")[:50] or "clips"
+        vid = _video_id(p.get("url"))
+        proj = _fs_name(p.get("project") or "clips", "clips", 50)
+        if vid and vid not in proj:
+            proj = f"{proj}_{vid}"  # one folder per video, even when two videos share a title
         out_dir = out_root / proj
         out_dir.mkdir(parents=True, exist_ok=True)
         tmp = out_dir / f"__tmp_{jid}"
@@ -476,7 +515,7 @@ def worker_export(jid, p):
             ranges[0] = (max(0, ranges[0][0] - pad_a), ranges[0][1])
             ranges[-1] = (ranges[-1][0], ranges[-1][1] + pad_b)
             dur = sum(b - a for a, b in ranges)
-            label = G["safe_name"](c.get("label") or f"clip_{i}")[:60]
+            label = _fs_name(c.get("label") or f"clip_{i}", f"clip_{i}", 60)
             G["log_job"](jid, f"[{i}/{len(clips)}] {label} ({dur/60:.1f} min)")
             height = download_height(dur, max_mb)
             files = _fetch_ranges(jid, url, ranges, tmp, f"c{i}", height)
@@ -494,7 +533,10 @@ def worker_export(jid, p):
             while dst.exists():
                 dst = out_dir / f"{i:02d}_{label}_{k}.{ext}"
                 k += 1
-            _final_encode(jid, joined, dst, fmt, dur, max_mb, vf, bool(p.get("enhance_voice", True)), vertical=bool(fmt == "mp4" and c.get("vertical")))
+            mute = _bleep_filter(c.get("bleeps"), ranges)
+            if mute:
+                G["log_job"](jid, f"Smart Bleep: {mute.count('volume=0')} word(s) muted")
+            _final_encode(jid, joined, dst, fmt, dur, max_mb, vf, bool(p.get("enhance_voice", True)), vertical=bool(fmt == "mp4" and c.get("vertical")), mute=mute)
             joined.unlink(missing_ok=True)
             pk = c.get("package") or {}
             lines = [f"TITLE: {pk.get('title','')}", "", "DESCRIPTION:", pk.get("description", ""), "", "TAGS: " + ", ".join(pk.get("tags") or []),
@@ -505,7 +547,16 @@ def worker_export(jid, p):
             made.append({"name": dst.name, "path": str(dst), "mb": round(mb, 1), "label": label, "minutes": round(dur / 60, 1)})
             G["set_job"](jid, files_done=made)
             G["log_job"](jid, f"✓ {dst.name} · {mb:.1f} MB")
-        (out_dir / "_package.json").write_text(json.dumps({"source": url, "clips": made, "created": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=2, ensure_ascii=False), encoding="utf-8")
+        # v232: earlier exports into this folder stay listed (so the app can still delete them)
+        pkg = out_dir / "_package.json"
+        old = {}
+        try:
+            old = json.loads(pkg.read_text(encoding="utf-8")) if pkg.exists() else {}
+        except Exception:
+            old = {}
+        names = {m["name"] for m in made}
+        keep = [c for c in (old.get("clips") or []) if c.get("name") not in names and (out_dir / str(c.get("name", ""))).exists()]
+        pkg.write_text(json.dumps({"source": url, "clips": keep + made, "created": old.get("created") or time.strftime("%Y-%m-%d %H:%M:%S"), "updated": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=2, ensure_ascii=False), encoding="utf-8")
         shutil.rmtree(tmp, ignore_errors=True)
         G["set_job"](jid, status="done", files=[m["name"] for m in made], out_dir=str(out_dir), results=made)
     except Exception as e:

@@ -61,10 +61,11 @@ RULES
 7. For each segment also write the upload package IN HINDI (Devanagari): a click-worthy but honest title (max 70 chars), a description (3 short paragraphs + exactly 3 hashtags), 8-12 tags, and a one-line hook. A clip viewer has no context, so the hook is a NEW line, not the first spoken line. ${HOOK_GUIDE}
 8. "why_cut" = why this part was chosen (1-2 sentences, Hindi or English). "why_reupload" = why it deserves a fresh upload (new audience, high information density, standalone, etc.).
 9. "opening_words" and "closing_words": the first and last ~8 words actually spoken in the clip (original language) so the editor can verify the cut.
+10. "bleeps": every moment inside the segment where someone says an abusive word or slur, as [["start","end"]] pairs of absolute time tight around the word (1-2 seconds each). Empty list if none. These are muted in the export (Smart Bleep).
 
 Return STRICT JSON only:
 {"video_title":"","duration":"H:MM:SS","speakers":[{"name":"","role":""}],
-"segments":[{"kind":"long|short","start":"","end":"","keep":[["",""]],"gaps":[{"start":"","end":"","reason":""}],"speakers":[""],"topic":"","score":8,"why_cut":"","why_reupload":"","opening_words":"","closing_words":"","title":"","description":"","tags":[""],"hook":""}]}`;
+"segments":[{"kind":"long|short","start":"","end":"","keep":[["",""]],"gaps":[{"start":"","end":"","reason":""}],"speakers":[""],"topic":"","score":8,"why_cut":"","why_reupload":"","opening_words":"","closing_words":"","bleeps":[["",""]],"title":"","description":"","tags":[""],"hook":""}]}`;
 
   function parseJson(txt) {
     let t = String(txt || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
@@ -289,7 +290,7 @@ Return STRICT JSON only:
       let ranges = (Array.isArray(s.keep) && s.keep.length ? s.keep : [[s.start, s.end]]).map(r => [parseTc(r[0]) + offset, parseTc(r[1]) + offset]).filter(r => isFinite(r[0]) && isFinite(r[1]) && r[1] - r[0] >= 3);
       if (!ranges.length) continue;
       ranges.sort((x, y) => x[0] - y[0]);
-      const g = { id: '', kind: s.kind === 'short' ? 'short' : 'long', ranges, start: ranges[0][0], end: ranges[ranges.length - 1][1], gaps: (s.gaps || []).map(x => ({ s: parseTc(x.start) + offset, e: parseTc(x.end) + offset, reason: x.reason || '' })).filter(x => isFinite(x.s) && isFinite(x.e)), speakers: s.speakers || [], topic: s.topic || '', score: Number(s.score) || 0, why_cut: s.why_cut || '', why_reupload: s.why_reupload || '', opening: s.opening_words || '', closing: s.closing_words || '', title: s.title || s.topic || 'Clip', description: s.description || '', tags: Array.isArray(s.tags) ? s.tags : String(s.tags || '').split(','), hook: s.hook || '' };
+      const g = { id: '', kind: s.kind === 'short' ? 'short' : 'long', ranges, start: ranges[0][0], end: ranges[ranges.length - 1][1], gaps: (s.gaps || []).map(x => ({ s: parseTc(x.start) + offset, e: parseTc(x.end) + offset, reason: x.reason || '' })).filter(x => isFinite(x.s) && isFinite(x.e)), bleeps: (Array.isArray(s.bleeps) ? s.bleeps : []).map(r => Array.isArray(r) ? [parseTc(r[0]) + offset, parseTc(r[1]) + offset] : null).filter(r => r && isFinite(r[0]) && isFinite(r[1]) && r[1] > r[0] && r[1] - r[0] <= 8), speakers: s.speakers || [], topic: s.topic || '', score: Number(s.score) || 0, why_cut: s.why_cut || '', why_reupload: s.why_reupload || '', opening: s.opening_words || '', closing: s.closing_words || '', title: s.title || s.topic || 'Clip', description: s.description || '', tags: Array.isArray(s.tags) ? s.tags : String(s.tags || '').split(','), hook: s.hook || '' };
       const L = segLen(g);
       if (g.kind === 'short' && L > 200) g.kind = 'long';
       if (g.kind === 'long' && L < 150) g.kind = 'short';
@@ -552,8 +553,8 @@ Return STRICT JSON only:
     CS.results = []; render();
     const pj = window.SSIRO_Progress ? SSIRO_Progress.begin({ hi: 'क्लिप काट कर सेव कर रहा है', en: 'Cutting and saving clips' }, { step: { hi: `0/${items.length} फ़ाइल`, en: `0/${items.length} files` }, to: 4 }) : null;
     try {
-      const body = { url: CS.analysis.url, project: (CS.analysis.title || 'clips').slice(0, 40), out_dir: CS.outDir || c.outputDir || '', fmt: c.clipFormat === 'mp3' ? 'mp3' : 'mp4', max_mb: parseInt(c.compressTargetMb) || 0, watermark: c.watermarkText || '', burn_captions: !!c.burnCaptions, fade_edges: c.fadeEdges !== false, enhance_voice: c.voicePolish !== false,
-        clips: items.map(it => ({ label: it.label, ranges: it.ranges, vertical: it.g.kind === 'short' && c.shortsVertical !== false, package: { title: it.title, description: it.g.description, tags: it.g.tags, hook: it.g.hook, why_cut: it.g.why_cut, why_reupload: it.g.why_reupload } })) };
+      const body = { url: CS.analysis.url, project: (CS.analysis.title || 'clips').slice(0, 40), out_dir: CS.outDir || (state.pcEngine.status || {}).output_dir || '', // v232: the folder shown is the folder used (no hidden D: default) fmt: c.clipFormat === 'mp3' ? 'mp3' : 'mp4', max_mb: parseInt(c.compressTargetMb) || 0, watermark: c.watermarkText || '', burn_captions: !!c.burnCaptions, fade_edges: c.fadeEdges !== false, enhance_voice: c.voicePolish !== false,
+        clips: items.map(it => ({ label: it.label, ranges: it.ranges, bleeps: c.smartBleep !== false ? (it.g.bleeps || []) : [], vertical: it.g.kind === 'short' && c.shortsVertical !== false, package: { title: it.title, description: it.g.description, tags: it.g.tags, hook: it.g.hook, why_cut: it.g.why_cut, why_reupload: it.g.why_reupload } })) };
       const { job_id } = await pc('/api/clip_export', body);
       const j = await poll(job_id, (j) => {
         CS.logs = (j.logs || []).slice(-6); CS.results = j.files_done || []; render();
@@ -771,7 +772,7 @@ Return STRICT JSON only:
     </div>`;
   }
   function html() {
-    const st = state.pcEngine.status || {}, outShown = CS.outDir || st.output_dir || cl().outputDir || 'D:\\SSIRO_Clips';
+    const st = state.pcEngine.status || {}, outShown = CS.outDir || st.output_dir || 'PC Engine default folder';
     const connected = !!state.pcEngine.connected;
     const A = CS.analysis, segs = A ? A.segments.filter(s => (s.deleted ? CS.showDel : passFilter(s))) : [];
     return `<div class="space-y-3">
