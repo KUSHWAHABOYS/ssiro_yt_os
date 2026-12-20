@@ -1778,7 +1778,9 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   const targetNames = (tl.selectedWikiUrls || []).filter(u => roleOf(u) === 'target').map(u => (typeof thumbTargetName === 'function' && thumbTargetName(tl, u)) || 'unnamed creator/logo');
   const selectedFontName = typeof getThumbFontName === 'function' ? getThumbFontName(tl) : (tl.selectedFont || 'auto');
   const wikiTitles = (tl.selectedWikiUrls || []).filter(u => roleOf(u) === 'topic').slice(0, THUMB_PHOTO_MAX).map(u => { const m = photoMetaFor(tl, u); return m.subject ? `${m.subject}: ${m.title}` : (m.title || u.split('/').pop()); }).filter(Boolean);
-  const aiMakeNames = (tl.photoMissing || []).filter(m => m.ai !== false).map(m => m.name);
+  // v231: a missing photo is shown from a real source (statue, inscription, site) unless he switched on AI reconstruction for it
+  const aiMakeNames = (tl.photoMissing || []).filter(m => m.ai === true).map(m => m.name);
+  const realSrcNames = (tl.photoMissing || []).filter(m => m.ai !== false && m.ai !== true).map(m => m.name);
   const rawPhotoInput = `${topicTitle} ${sourceFacts.slice(0, 400)}`.trim();
   const fallbackQuery = extractWikiSearchKeywords(rawPhotoInput, tl.photoCategory || 'all');
   // Fresh, topic-matched layout menu (recently used layouts are pushed back)
@@ -1830,7 +1832,7 @@ Style mood (not a layout): ${typeof THUMB_FORMAT_LOOK !== 'undefined' ? (THUMB_F
 Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${tl.mood || 'auto'} | Pattern: ${tl.patternOverride || 'auto'}
 Brand Font: ${selectedFontName}
 Niche: ${cls.niche}
-Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic' ? `AI (${tl.opponentAiPrompt || 'a fictional opponent'})` : 'NO — do not add any opponent, stranger or second person; besides the creator use only real objects, texts, inscriptions, places or symbols')}, ${targetNames.length ? `target=YES [${targetNames.join(', ')}] (the creator or channel this video talks about, attached as a photo or logo: in EVERY concept it is one of the two key points, large and clear, opposite the creator), ` : ''}attached_topic_photos=${wikiTitles.length}${wikiTitles.length ? ` [${wikiTitles.join(', ')}]` : ''}${aiMakeNames.length ? `, to be AI-made (no real photo found)=[${aiMakeNames.join(', ')}]` : ''}.
+Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic' ? `AI (${tl.opponentAiPrompt || 'a fictional opponent'})` : 'NO — do not add any opponent, stranger or second person; besides the creator use only real objects, texts, inscriptions, places or symbols')}, ${targetNames.length ? `target=YES [${targetNames.join(', ')}] (the creator or channel this video talks about, attached as a photo or logo: in EVERY concept it is one of the two key points, large and clear, opposite the creator), ` : ''}attached_topic_photos=${wikiTitles.length}${wikiTitles.length ? ` [${wikiTitles.join(', ')}]` : ''}${aiMakeNames.length ? `, artistic AI reconstruction allowed (no real photo exists)=[${aiMakeNames.join(', ')}]` : ''}${realSrcNames.length ? `, no photo attached, show only from a real source (statue, inscription, painting, site) or leave out=[${realSrcNames.join(', ')}]` : ''}.
 ${sense ? `UNDERSTOOD BY AI: ${sense.understood}${sense.claim ? `\nCore claim: ${sense.claim}` : ''}${sense.literal && intentObj.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense.mood || intentObj.label}\nOpponent, if one is shown: ${thumbOpponentLook(tl, topicTitle)}\n` : ''}ALREADY USED:
 ${pastThumbIdeas().map(x => `- ${x}`).join('\n') || '- none yet'}
 LAYOUT IDEAS (optional inspiration; id — name — layout):
@@ -2074,7 +2076,7 @@ const THUMB_QC_FIX = {
   text_over_face: 'Keep faces and the key subject on one side; leave the other 45% of the frame calm and dark for the headline.',
   unreadable_small: 'Make the main subject much bigger and simpler so it still reads at phone size.',
   too_much_text: 'No text in the picture except the given headline.',
-  reference_changed: 'Use the attached reference photo exactly: same face, same logo, not redrawn or restyled.',
+  reference_changed: 'Keep the attached person exactly the same person (same face, age, features) and the logo unchanged; only the expression and pose may change.',
   cluttered: 'One main subject and at most two supporting things on a plain background; remove the rest.'
 };
 const THUMB_QC_PART_FIX = {
@@ -2222,6 +2224,7 @@ ${refs.length ? `3. Any person or logo matching a REFERENCE is the same one, not
 ` : ''}${mustNot ? `Must not be shown wrongly: ${mustNot}
 ` : ''}SCORE each candidate in these parts (the parts add up to the score): topic 0-10 (right subject, era, place), concept 0-15 (one clear idea), relevance 0-10 (every picture belongs to this video), composition 0-15 (one clear focus, nothing important cut or crowded), typography 0-10 (headline readable, spelled right, not over a face or the key subject), color 0-10 (contrast and light), mobile 0-10 (still clear at phone size), clarity 0-10 (understood in 2 seconds), accuracy 0-10 (nothing false or misleading).
 HARD FAILS (list every one that applies; any hard fail caps the score at 49): wrong_topic, misleading, fake_text, garbled_headline, text_over_face, unreadable_small, too_much_text, reference_changed, cluttered.
+reference_changed means the person is no longer the same person (different face, age or features) or a logo was redrawn. A new expression, pose, angle or lighting on the SAME face is wanted, not a fail.
 Return STRICT JSON ONLY:
 {
   "winnerSlotLabel": "A" | "B" | "C",

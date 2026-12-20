@@ -550,13 +550,13 @@ ${trText.length > 20000 ? trText.slice(0, 20000) + '\n…' : trText}
 WRITING RULES (100% HUMANIZED, ZERO AI VIBES):
 • Write natural, crisp conversational Hindi/Hinglish like an experienced documentary creator speaking directly to thoughtful viewers.
 • NEVER use robotic AI clichés ("आज हम जानेंगे", "प्रमाणित विश्लेषण", "गहन विश्लेषण", "99% लोग", "मुख्य बिंदु", excessive emojis, or markdown ** asterisks).
-• Keep descriptions cleanly spaced (Claude editorial style): a compelling 2-line human story/context opener, Timestamps (00:00) only if the transcript has real timestamps, References only if named in the transcript, a genuine 1-line viewer question, then the channel link blocks below exactly once, the disclaimer, and 4-5 organic #hashtags on the very last line.
+• Keep descriptions cleanly spaced (Claude editorial style): a compelling 2-line human story/context opener, Timestamps (00:00) only if the transcript has real timestamps, References only if named in the transcript, a genuine 1-line viewer question, then the channel link blocks below exactly once, the disclaimer, and exactly 3 organic #hashtags on the very last line.
 • Tags must sound like real searches viewers type on YouTube India.
 
 Please return cleanly:
 1. 3 Natural High-CTR Hindi/Hinglish Titles
 2. Clean, Humanized SEO Description (Chapters only from real timestamps, exactly 3 hashtags at the bottom)${kb ? `\n   Copy these blocks exactly, once, near the end:\n${kb.text}\n\n${kb.disclaimer}` : ''}
-3. 10 Real-Search YouTube Tags (comma-separated)
+3. ${SEO_RULES.tags.min}-${SEO_RULES.tags.max} Real-Search YouTube Tags (comma-separated)\n\n${seoRuleText(String(video.type || '').toLowerCase() === 'short' ? 'short' : 'long')}
 4. Exact Timestamps to CUT (slow parts) vs EXTRACT as Shorts.
 ${typeof SEO_COMPLETE_RULES === 'string' ? SEO_COMPLETE_RULES : ''}`;
 }

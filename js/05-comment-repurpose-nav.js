@@ -452,6 +452,7 @@ async function runChannelFullAudit(curAuditCh, opts = {}) {
   });
   if (/^(Demo|API Error)/.test(res.providerUsed || '')) { res.providerUsed = 'Rule-based (real data)'; res.text = JSON.stringify(buildRuleBasedAudit(curAuditCh, brain, sum, dg)); }
   state.fullAuditReport = `[Multi-Agent Audit via ${res.providerUsed}]\n\n${res.text}`;
+  curAuditCh.auditReport = state.fullAuditReport; // the plan belongs to this channel only
   const todayD = new Date().toISOString().slice(0, 10);
   curAuditCh.auditHistory = (curAuditCh.auditHistory || []).filter(x => x.date !== todayD);
   curAuditCh.auditHistory.push({ date: todayD, avgHealth: brain.avgHealth, avgSeo: brain.avgSeo, views28d: sum?.views || 0, focus: brain.weakAreas[0] ? brain.weakAreas[0].slice(0, 28) : 'Growth Steady' });
@@ -1045,6 +1046,24 @@ function mapYtApiItemToVideo(item, chId, shortsSet, liveSet, retentionMap = {}, 
   };
 }
 
+// v231: a re-sync from YouTube keeps his unpushed work on each video: SEO drafts (title, description, tags, hashtags),
+// AI suggestions, clips and a real transcript. A draft that is now live on YouTube is not kept as a draft.
+const VIDEO_PLACEHOLDER_TR = /^Paste (this )?video('s)? transcript/i;
+function keepVideoWork(pv, v) {
+  if (!pv || !v) return v;
+  const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
+  [['optimizedTitle', 'title'], ['optimizedDescription', 'description'], ['optimizedTags', 'tags'], ['optimizedHashtags', 'hashtags']].forEach(([d, live]) => {
+    const draft = pv[d];
+    const empty = draft == null || draft === '' || (Array.isArray(draft) && !draft.length);
+    if (empty || same(draft, pv[live]) || same(draft, v[live])) return; // no draft, or the draft is what YouTube now shows
+    v[d] = Array.isArray(draft) ? [...draft] : draft;
+  });
+  ['aiSuggestedTitle', 'aiSuggestedDescription', 'lastEditedAt', 'seoAudit', 'fixReason'].forEach(f => { if (pv[f] !== undefined && pv[f] !== '' && v[f] == null) v[f] = pv[f]; });
+  if (Array.isArray(pv.clips) && pv.clips.length && !(v.clips || []).length) v.clips = pv.clips;
+  const tr = String(pv.transcript || '');
+  if (tr.length > 40 && !VIDEO_PLACEHOLDER_TR.test(tr) && (!v.transcript || VIDEO_PLACEHOLDER_TR.test(String(v.transcript)))) v.transcript = pv.transcript;
+  return v;
+}
 async function fetchChannelPlaylistSets(chId, authHdr = {}, apiKey = '') {
   const chSuffix = chId && chId.startsWith('UC') ? chId.slice(2) : '';
   if (!chSuffix) return { shortsSet: new Set(), liveSet: new Set(), videosSet: new Set() };
@@ -1092,7 +1111,7 @@ async function syncChannelByHandle(handleRaw, apiKey, { keepCurrentTab = false }
     }
     // an SEO draft he has not pushed yet stays with the video
     const prevVids = {}; [...(ex >= 0 ? (state.savedChannels[ex].videos || []) : []), ...(state.selectedChannel === chItem.id ? (state.videos || []) : [])].forEach(pv => { if (pv && pv.id) prevVids[pv.id] = pv; });
-    vids.forEach(v => { const pv = prevVids[v.id]; if (pv) SEO_WORK_FIELDS.forEach(f => { if (pv[f] !== undefined && pv[f] !== '' && v[f] === undefined) v[f] = pv[f]; }); });
+    vids.forEach(v => { const pv = prevVids[v.id]; if (pv) keepVideoWork(pv, v); });
     state.videos = vids;
     const prev = ex >= 0 ? state.savedChannels[ex] : null;
     const entry = {
@@ -1201,7 +1220,7 @@ async function syncChannelWithToken(rawToken, { keepCurrentTab = false } = {}) {
       if (pv && !v.retentionReal && pv.retentionReal) { v.avgRetention = pv.avgRetention; v.retentionReal = true; }
       if (pv && pv.retentionCurveReal && !v.retentionCurveReal) { v.retentionCurve = pv.retentionCurve; v.retentionLabels = pv.retentionLabels; v.retentionCurveReal = true; v._retentionChecked = pv._retentionChecked; }
       // an SEO draft he has not pushed yet stays with the video
-      if (pv) SEO_WORK_FIELDS.forEach(f => { if (pv[f] !== undefined && pv[f] !== '' && v[f] === undefined) v[f] = pv[f]; });
+      if (pv) keepVideoWork(pv, v);
       freshById[v.id] = v;
     });
     const merged = allIds.map(id => freshById[id] || (missedChunks ? prevById[id] : null)).filter(Boolean);
@@ -1480,37 +1499,47 @@ let __rtPromise = null;
 function refreshAccessTokenNow() {
   const o = state.oauth;
   if (!o.refreshToken || !o.clientId || !o.clientSecret) return Promise.resolve(false);
-  if (__rtPromise) return __rtPromise;
-  __rtPromise = (async () => {
+  // v231: the refresh belongs to the channel that asked for it; switching channels meanwhile never hands channel A's token to channel B
+  const forCh = state.selectedChannel, forRt = o.refreshToken;
+  if (__rtPromise && __rtPromise.forRt === forRt) return __rtPromise;
+  const p = (async () => {
     try {
       const r = await __origFetch('https://oauth2.googleapis.com/token', {
         method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: o.clientId, client_secret: o.clientSecret, refresh_token: o.refreshToken, grant_type: 'refresh_token' })
+        body: new URLSearchParams({ client_id: o.clientId, client_secret: o.clientSecret, refresh_token: forRt, grant_type: 'refresh_token' })
       });
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.access_token) {
+        if (state.selectedChannel !== forCh || state.oauth.refreshToken !== forRt) {
+          const rc0 = (state.savedChannels || []).find(x => x.id === forCh);
+          if (rc0) { rc0.accessToken = j.access_token; rc0.tokenExpiresAt = Date.now() + Math.max(300, Number(j.expires_in) || 3500) * 1000; if (j.refresh_token) rc0.refreshToken = j.refresh_token; saveState(); }
+          return false; // the open channel changed: the caller refreshes for the new one
+        }
         const wasOff = !state.oauth.connected;
         applyFreshAccessToken(j.access_token, j.expires_in);
         if (j.refresh_token) {
           state.oauth.refreshToken = j.refresh_token;
-          const rc = state.savedChannels.find(x => x.id === state.selectedChannel); if (rc) rc.refreshToken = j.refresh_token;
+          const rc = state.savedChannels.find(x => x.id === forCh); if (rc) rc.refreshToken = j.refresh_token;
           saveState();
         }
         if (wasOff) { try { renderHeaderAndPoolStatus(); } catch (e) {} }
         return true;
       }
       if (j.error === 'invalid_grant') { // revoked or expired by Google — ask once to log in again
-        const bad = o.refreshToken;
+        const bad = forRt;
         (state.savedChannels || []).forEach(c => { if (c.refreshToken === bad) c.refreshToken = ''; });
-        state.oauth.refreshToken = ''; state.oauth.connected = false; saveState();
+        if (state.oauth.refreshToken === bad) { state.oauth.refreshToken = ''; state.oauth.connected = false; }
+        saveState();
         showToast('Sign in to Google again', 'info');
         try { renderAll(); } catch (e) {}
       }
       return false;
     } catch (e) { return false; } // offline: keep everything, retry later
-    finally { setTimeout(() => { __rtPromise = null; }, 0); }
+    finally { setTimeout(() => { if (__rtPromise === p) __rtPromise = null; }, 0); }
   })();
-  return __rtPromise;
+  p.forRt = forRt;
+  __rtPromise = p;
+  return p;
 }
 let __silentBusy = null, __silentFailAt = 0;
 // Silent Google re-auth (no popup, no account chooser) for logins without a refresh token
@@ -1598,10 +1627,10 @@ function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false, retried =
         });
         const j = await r.json();
         if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
-        if (!j.refresh_token && !retried) {
-          // Google sends a refresh token only on fresh consent: drop the old grant and ask once more.
-          try { google.accounts.oauth2.revoke(j.access_token, () => startCodeFlowLogin({ autoSync, keepCurrentTab, retried: true, addChannel })); return; } catch {}
-        }
+        // v231: Google sends a refresh token only on a fresh consent. Dropping the old grant (revoke) signs out every other
+        // device of this Client ID too (the PC and its 24x7 work), so it is never done on its own any more.
+        const haveRt = Boolean(state.oauth.refreshToken || (addChannel ? '' : curCh?.refreshToken));
+        if (!j.refresh_token && !retried && !haveRt) window.__ssiroAskOffline = true;
         stashActiveChannelToken(); // the channel open now keeps its own login
         window.__ssiroLoginRt = j.refresh_token || '';
         state.oauth.refreshToken = j.refresh_token || '';
@@ -1609,9 +1638,19 @@ function startCodeFlowLogin({ autoSync = true, keepCurrentTab = false, retried =
         state.oauth.accessToken = j.access_token;
         state.oauth.tokenExpiresAt = Date.now() + (Math.max(300, Number(j.expires_in) || 3500) * 1000);
         state.oauth.loggedIn = true; state.oauth.connected = true;
-        if (!j.refresh_token) showToast('Signed in (session active)');
+        if (!j.refresh_token && haveRt) state.oauth.refreshToken = state.oauth.refreshToken || curCh?.refreshToken || '';
+        if (!j.refresh_token) showToast(haveRt ? '✅ Signed in' : 'Signed in (session active)');
         else showToast('✅ Signed in permanently');
         await runUnifiedPostLoginSync(j.access_token, { keepCurrentTab, channelOnly: addChannel && state.savedChannels.length > 0 });
+        // still no long login after Drive sync (which brings the PC's): ask before the one step that signs other devices out
+        if (window.__ssiroAskOffline && !state.oauth.refreshToken) {
+          window.__ssiroAskOffline = false;
+          setTimeout(() => {
+            if (confirm('इस डिवाइस पर हमेशा लॉगिन रहने के लिए Google से एक बार फिर अनुमति लेनी होगी।\n\nइससे दूसरे डिवाइस (जैसे PC) पर एक बार दोबारा लॉगिन करना पड़ेगा। अभी करें?\n\nनहीं चुनें तो यह डिवाइस 1 घंटे वाले लॉगिन पर चलेगा और ज़रूरत पर अपने-आप नया लेगा।')) {
+              try { google.accounts.oauth2.revoke(j.access_token, () => startCodeFlowLogin({ autoSync, keepCurrentTab, retried: true, addChannel })); } catch (e) {}
+            }
+          }, 800);
+        } else window.__ssiroAskOffline = false;
       } catch (e) {
         showToast(`❌ Login: ${e.message || e} — check Client Secret`, 'error');
       }
@@ -1690,14 +1729,9 @@ function triggerGoogleOAuthConnect({ fastReconnect = false, autoSync = true, cli
   return true;
 }
 
+// v231: logout forgets every login on THIS device only. It no longer revokes the Google grant, because a revoke also
+// signs out the other devices (PC) of the same Client ID and stops their 24x7 work.
 function logoutYouTubeAccount() {
-  const tok = state.oauth.accessToken;
-  try {
-    if (tok && window.google?.accounts?.oauth2?.revoke) {
-      google.accounts.oauth2.revoke(tok, () => {});
-    }
-  } catch (e) {}
-  try { if (state.oauth.refreshToken) __origFetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(state.oauth.refreshToken)}`, { method: 'POST' }).catch(() => {}); } catch (e) {}
   state.oauth.refreshToken = '';
   state.oauth.accessToken = '';
   state.oauth.tokenExpiresAt = 0;
@@ -1705,18 +1739,21 @@ function logoutYouTubeAccount() {
   state.oauth.loggedIn = false;
   state.oauth.authMethod = '';
   (state.savedChannels || []).forEach(ch => {
-    if (ch.refreshToken) { try { __origFetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(ch.refreshToken)}`, { method: 'POST' }).catch(() => {}); } catch (e) {} }
     ch.accessToken = ''; ch.tokenExpiresAt = 0; ch.refreshToken = '';
   });
   try { if (typeof SYNC_AUTH_KEY === 'string') localStorage.removeItem(SYNC_AUTH_KEY); } catch (e) {}
   try { if (typeof SYNC_TOK === 'object') { SYNC_TOK.at = ''; SYNC_TOK.exp = 0; } } catch (e) {}
   saveState();
-  addLog('Security', 'Logged out from SSIRO YT OS (all tokens revoked, app locked).', 'amber');
+  addLog('Security', 'Logged out on this device (other devices stay signed in, app locked).', 'amber');
   try { window.SSIRO_AUTH?.logout?.(); } catch (e) {}
   showToast('👋 Signed out — Software hidden');
   renderAll();
 }
 
+function confirmLogout() {
+  const en = (typeof SSIRO_Progress !== 'undefined' && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
+  return confirm(en ? 'Log out on this device? Other devices stay signed in. Next time just tap Continue with Google.' : 'इस डिवाइस से लॉगआउट करें? दूसरे डिवाइस लॉगिन रहेंगे। अगली बार बस Continue with Google दबाना होगा।');
+}
 function attemptSilentOAuthRefresh() {
   if (state.oauth.refreshToken) { ensureFreshToken().then(ok => { if (ok) { try { renderAll(); } catch (e) {} setTimeout(() => runBackgroundTracking(), 1500); } }); return; }
   if (!state.oauth.loggedIn || (state.oauth.connected && state.oauth.accessToken)) return;
@@ -1873,7 +1910,7 @@ function openChannelConnectModal() {
   };
   document.getElementById('modalOauthGuideBtn')?.addEventListener('click', showOAuthSetupGuideModal);
   document.getElementById('modalLogoutBtn')?.addEventListener('click', () => {
-    if (!confirm(T('लॉगआउट करें? अगली बार बस Continue with Google दबाना होगा।', 'Log out? Next time just tap Continue with Google.'))) return;
+    if (!confirmLogout()) return;
     closeModal(); logoutYouTubeAccount();
   });
   document.getElementById('modalSyncAllBtn')?.addEventListener('click', () => {
@@ -2240,6 +2277,7 @@ function renderHeaderAndPoolStatus() {
     }
   }
   const active = getActiveProviders();
+  try { if (window.SSIRO_24x7) state.autopilot = !SSIRO_24x7.paused(); } catch (e) {}
   const track = document.getElementById('autopilotToggle');
   const thumb = document.getElementById('autopilotThumb');
   const label = document.getElementById('autopilotLabel');

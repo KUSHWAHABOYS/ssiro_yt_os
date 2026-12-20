@@ -4,7 +4,8 @@
 // 2. Plan   : AI understands each video (topic + type), groups them into clear playlists, matches the
 //             old playlists, and writes titles/descriptions in the channel's own language.
 //             Result = a list of changes (create / edit / merge / delete / keep) with a diff per playlist.
-// 3. Apply  : NOTHING is written to YouTube until he approves cards and confirms. Writes run as a
+// 3. Apply  : no playlist is created, renamed or deleted until he approves cards and confirms (Auto-add only puts new
+//             public uploads into existing playlists, when it is switched on). Writes run as a
 //             resumable queue inside the YouTube quota manager (continues by itself after the daily reset).
 // Safety    : the login is checked to belong to this exact channel before any write; every playlist
 //             that will be edited or deleted is backed up first (Restore button brings it back);
@@ -86,9 +87,10 @@
   function rerender() { if (state.activeTab === 'playlists') { try { renderAll(); } catch (e) {} } }
 
   // ---------- YouTube calls (per-channel token, counted by the quota manager) ----------
+  let PLM_BG = 0; // v231: >0 while the 24x7 job runs: its reads and writes count on the background quota lane
   async function yt(chId, method, path, opts = {}) {
     if (typeof uapApi !== 'function') throw new Error('YouTube module not loaded');
-    const r = await uapApi(chId, method, path, opts);
+    const r = await uapApi(chId, method, path, PLM_BG > 0 && !(window.__ssiroUserWork > 0) ? { lane: 'background', ...opts } : opts);
     addSpend(opts.cost || 1);
     return r;
   }
@@ -698,7 +700,11 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
         (r.items || []).forEach(v => {
           const lbc = v.snippet?.liveBroadcastContent || 'none';
           const priv = v.status?.privacyStatus || '';
-          if ((priv !== 'public' && priv !== 'unlisted') || lbc !== 'none') return; // private / live now: checked again later
+          // v231: only a video the public can see (or one scheduled to go public) goes into a playlist. An unlisted video stays
+          // out (a public playlist would show it before its time); it is checked again and added once it is public.
+          const scheduled = priv === 'private' && Boolean(v.status?.publishAt);
+          if ((priv !== 'public' && !scheduled) || lbc !== 'none') return;
+          if (typeof uapPlaceholderTitle === 'function' && uapPlaceholderTitle(v.snippet?.title || '')) return; // raw file name: wait for the real title
           const dur = typeof parseIsoDurSec === 'function' ? parseIsoDurSec(v.contentDetails?.duration) : 0;
           const live = Boolean(v.liveStreamingDetails?.actualStartTime);
           m.data.videos[v.id] = { t: v.snippet?.title || '', d: String(v.snippet?.description || '').slice(0, 400), tags: (v.snippet?.tags || []).slice(0, 10), dur, live, lbc, pub: v.snippet?.publishedAt || '', views: 0, priv, kind: live ? 'stream' : (dur > 0 && dur <= 60) ? 'short' : 'video' };
@@ -907,7 +913,7 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
       </div>
       ${hiList(['Shorts की अलग प्लेलिस्ट बनती हैं (विषय के हिसाब से)।', 'गलत प्लेलिस्ट में पड़े अपने वीडियो सही प्लेलिस्ट में जाते हैं; दूसरे चैनल के वीडियो नहीं छेड़े जाते।', 'Re-sort हर वीडियो पर कोटा लेता है, इसलिए बंद रखा है।',
         'Daily budget: यह टैब रोज़ इतने ही YouTube units खर्च करेगा (एक बदलाव = 50 units)। बाकी कोटा लाइव, कमेंट और बाकी टूल्स के लिए बचा रहता है।',
-        'Auto-add: हर नया वीडियो (Public और Unlisted — Short, लंबा या Live) 20 मिनट के अंदर अपने-आप उसी तरह की सही प्लेलिस्ट में जुड़ता है — Plan की ज़रूरत नहीं। गलत लगे तो Undo।', 'यह तब चलता है जब ऐप PC या फ़ोन पर कहीं खुला हो — PC पर एक टैब खुला रखें।', 'Settings बदलने के बाद Remake दबाएँ।'])}
+        'Auto-add: हर नया Public वीडियो (या पब्लिश के लिए शेड्यूल हुआ) 20 मिनट के अंदर अपने-आप सही प्लेलिस्ट में जुड़ता है, बिना पूछे। Unlisted वीडियो तब जुड़ता है जब वह Public हो जाए। गलत लगे तो Undo।', 'यह तब चलता है जब ऐप PC या फ़ोन पर कहीं खुला हो — PC पर एक टैब खुला रखें।', 'Settings बदलने के बाद Remake दबाएँ।'])}
     </details>`;
     const help = `<details class="plm-det"><summary>How it works</summary>${hiList([
       'Scan: चैनल के सारे वीडियो, Live और Shorts और सारी पुरानी प्लेलिस्ट पढ़ता है।',
@@ -916,7 +922,7 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
       'आप टिक हटाकर कोई भी बदलाव रोक सकते हैं, नाम/डिस्क्रिप्शन खुद बदल सकते हैं, किसी वीडियो को बाहर रख सकते हैं।',
       'Apply दबाने और पक्का करने से पहले YouTube पर कुछ नहीं बदलता। हर बदली/हटाई प्लेलिस्ट का बैकअप बनता है।',
       'मंज़ूर काम रोज़ थोड़ा-थोड़ा (Daily budget तक) होता है और अगले दिन अपने-आप आगे चलता है — कोई जल्दी नहीं।',
-      'नई प्लेलिस्ट बनाना, नाम बदलना या हटाना हमेशा Plan और आपकी मंज़ूरी से ही होगा।',
+      'नई प्लेलिस्ट बनाना, नाम बदलना या हटाना हमेशा Plan और आपकी मंज़ूरी से ही होगा। सिर्फ़ Auto-add (चालू हो तो) नए Public वीडियो बिना पूछे जोड़ता है।',
       'दोनों चैनल पूरी तरह अलग: हर चैनल का अपना स्कैन, प्लान और बैकअप।'
     ])}</details>`;
 
@@ -996,19 +1002,22 @@ Return STRICT JSON only: {"p":[{"i":0,"title":"","description":"","keep":false}]
     window.__plmJob = true;
     SSIRO_24x7.register('playlists', {
       label: { hi: 'Playlist Manager (मंज़ूर बदलाव + नए वीडियो)', en: 'Playlist Manager (approved changes + new uploads)' },
-      everyMin: 10, firstDelayMin: 1, ai: false,
+      everyMin: 10, firstDelayMin: 1, ai: true,
       when: () => {
         if (budgetLeft() < 4) return `आज का हिस्सा पूरा (${nf(cfg().budget)} units)`;
         return chans().some(ch => { const mm = MEM[ch.id]; if (!mm || !hasLogin(ch.id)) return false; return (mm.queue && pending(mm.queue) && !mm.queue.paused) || (cfg().auto && Date.now() - (mm.maint?.lastCheck || 0) >= MAINT_EVERY); }) || 'कोई काम बाकी नहीं';
       },
       run: async () => {
         const out = [];
+        PLM_BG++;
+        try {
         for (const ch of chans()) {
           const mm = await mem(ch.id);
           if (!hasLogin(ch.id)) continue;
           if (mm.queue && pending(mm.queue)) { if (!mm.queue.paused) out.push(await runQueue(ch.id, { auto: true })); continue; }
           out.push(await maintTick(ch.id, { auto: true }));
         }
+        } finally { PLM_BG = Math.max(0, PLM_BG - 1); }
         return out.filter(Boolean).join(' · ') || 'कुछ नहीं';
       }
     });

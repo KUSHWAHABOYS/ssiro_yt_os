@@ -26,7 +26,9 @@ function showToast(msg, type = 'success') {
   span.textContent = String(msg || '');
   el.appendChild(span);
   c.appendChild(el);
-  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 260); }, 3200);
+  // v231: on the sign-in screen the message also shows inside the card (errors stay until the next try)
+  try { const gb = document.getElementById('gateErrBox'); if (gb && document.documentElement.classList.contains('ssiro-auth-locked') && type === 'error') gb.textContent = String(msg || ''); } catch (e) {}
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 260); }, type === 'error' ? 5000 : 3200);
 }
 
 function copyText(text, label = 'Copied to clipboard!') {
@@ -869,6 +871,15 @@ function evaluateVideoActionWindow(v, avgViews = 2000) {
     const left = Math.ceil(FIX_COOLDOWN_DAYS - daysSinceEdit);
     return { code: 'cooldown', badge: `🔒 Cooldown (${left}d left)`, tone: 'muted', shouldEdit: false, reason: `Recently fixed — waiting ${left} more day(s) of ${FIX_COOLDOWN_DAYS}-day algorithm rule before evaluating CTR & performance.` };
   }
+  // v231: one verdict everywhere — an older video goes by the same health check as Channel Doctor (Growing/Stable/Slowing/Dead)
+  const h = v.health;
+  if (h && h.code && h.code !== 'new') {
+    const why = (h.reasons || []).slice(0, 2).join(' · ');
+    if (h.code === 'growing') return { code: 'winner', badge: '🟢 Growing — leave it', tone: 'emerald', shouldEdit: false, reason: why || 'Growing well. Editing a winner can hurt reach.' };
+    if (h.code === 'stable') return { code: 'stable', badge: '🟢 Stable — leave it', tone: 'emerald', shouldEdit: false, reason: why || 'Doing fine — no change needed.' };
+    if (h.fixable) return { code: 'revival', badge: `♻️ ${h.label} · ${Math.round(ageDays)}d old`, tone: 'crimson', shouldEdit: true, reason: why || 'Below its usual views. A better title, thumbnail or tags can bring it back.' };
+    return { code: 'content', badge: `${h.label} · packaging OK`, tone: 'amber', shouldEdit: false, reason: why || 'Title, thumbnail and tags look fine — low topic demand. A new video on this topic works better than editing.' };
+  }
   const hasRealCtr = !v.ctrEstimated && v.ctr > 0;
   const isStrong = (v.views >= avgViews * 1.15 && (!hasRealCtr || v.ctr >= 5.5)) || (v.healthScore >= 85 && v.views >= avgViews);
   if (isStrong) {
@@ -980,8 +991,24 @@ function thumbJudge(rawScore, rawChecks) {
 window.thumbJudge = thumbJudge;
 
 // ---------------------------------------------------------------------------
+// v231: ONE set of SEO numbers for every writer (SEO Surgeon, Review Fix, Upload Autopilot, Daily Fix, A/B titles,
+// paid bridge, chat) and for every check. Change a number here and every prompt and check follows.
+// ---------------------------------------------------------------------------
+const SEO_RULES = {
+  title: { min: 40, max: 70, hardMin: 20, hardMax: 100 }, shortTitle: { min: 25, max: 60, hardMin: 15 },
+  kwWithin: 45,          // main keyword inside the first N characters of the title
+  descHook: 200,         // main keyword inside the first N characters of the description
+  tags: { min: 12, max: 15, checkMin: 8, checkMax: 20 }, shortTags: { min: 8, max: 12, checkMin: 5 },
+  tagChars: 450,         // all tags together (YouTube's limit is 500)
+  hashtags: 3
+};
+function seoRuleText(kind = 'long') {
+  const sh = kind === 'short' || kind === 'Short', t = sh ? SEO_RULES.shortTitle : SEO_RULES.title, tg = sh ? SEO_RULES.shortTags : SEO_RULES.tags;
+  return `NUMBERS (one rule for the whole app): title ${t.min}-${t.max} characters with the main search keyword inside the first ${SEO_RULES.kwWithin} characters; the same keyword in the first ${SEO_RULES.descHook} characters of the description and as the first tag; ${tg.min}-${tg.max} tags, all together under ${SEO_RULES.tagChars} characters; exactly ${SEO_RULES.hashtags} hashtags.`;
+}
+// ---------------------------------------------------------------------------
 // Target keyword checks, the way vidIQ (SEO scorecard) and TubeBuddy (SEO Studio) score a video:
-// one main search phrase that sits in the first 60 characters of the title, in the first 200 characters
+// one main search phrase that sits in the first SEO_RULES.kwWithin characters of the title, in the first 200 characters
 // of the description and in the tags ("triple keyword"). The app picks that phrase itself from the tags.
 // ---------------------------------------------------------------------------
 const SEO_KW_STOP = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'in', 'of', 'to', 'a', 'an', 'is', 'on', 'vs', 'ka', 'ki', 'ke', 'hai', 'aur', 'mein', 'का', 'की', 'के', 'है', 'और', 'में', 'से', 'को', 'पर', 'ने', 'या', 'भी', 'तो', 'एक', 'इस', 'उस', 'क्या', 'कौन', 'क्यों', 'कैसे']);
@@ -1122,20 +1149,20 @@ function seoKeywordChecks(title = '', desc = '', tagList = [], kind = 'long') {
   const d = String(desc || '');
   const tagsLow = tagList.map(x => String(x).toLowerCase().trim());
   const kwInTitle = has(t);
-  const inFront = has(t.slice(0, 60)) >= 0.8;
-  const inDesc200 = has(d.slice(0, 200)) >= 0.8;
+  const inFront = has(t.slice(0, SEO_RULES.kwWithin)) >= 0.8;
+  const inDesc200 = has(d.slice(0, SEO_RULES.descHook)) >= 0.8;
   const inTags = tagsLow.some(x => x === kw.toLowerCase()) || tagsLow.some(x => has(x) >= 0.8);
   const hashN = seoHashtagsOf(d).length;
   const tagChars = tagList.join(', ').length;
   const short = kind === 'short' || kind === 'Short';
   const checks = [
     { id: 'kw_title', ok: kwInTitle >= 0.8, label: 'Keyword in title', hi: 'मुख्य कीवर्ड के 80%+ शब्द टाइटल में' },
-    { id: 'kw_front', ok: inFront, label: 'Keyword in first 60 chars', hi: 'कीवर्ड टाइटल के पहले 60 अक्षरों में (सर्च में कटे नहीं)' },
+    { id: 'kw_front', ok: inFront, label: `Keyword in first ${SEO_RULES.kwWithin} chars`, hi: `कीवर्ड टाइटल के पहले ${SEO_RULES.kwWithin} अक्षरों में (सर्च में कटे नहीं)` },
     { id: 'kw_desc', ok: inDesc200, label: 'Keyword in first 200 chars', hi: 'कीवर्ड डिस्क्रिप्शन के पहले 200 अक्षरों में' },
     { id: 'kw_triple', ok: kwInTitle >= 0.8 && inDesc200 && inTags, label: 'Triple keyword', hi: 'एक ही कीवर्ड टाइटल + डिस्क्रिप्शन + टैग तीनों में' },
-    { id: 'tags_n', ok: tagList.length >= (short ? 5 : 8) && tagList.length <= 20, label: `Tags ${short ? '5' : '8'}+`, hi: 'काफ़ी टैग, पर ठूँसे हुए नहीं' },
+    { id: 'tags_n', ok: tagList.length >= (short ? SEO_RULES.shortTags.checkMin : SEO_RULES.tags.checkMin) && tagList.length <= SEO_RULES.tags.checkMax, label: `Tags ${short ? SEO_RULES.shortTags.checkMin : SEO_RULES.tags.checkMin}+`, hi: 'काफ़ी टैग, पर ठूँसे हुए नहीं' },
     { id: 'tags_len', ok: tagChars >= (short ? 80 : 200) && tagChars <= 500, label: 'Tag length', hi: 'टैग कुल 200-500 अक्षर (500 YouTube की सीमा)' },
-    { id: 'hashtags', ok: hashN === 3, label: '3 hashtags', hi: 'ठीक 3 हैशटैग (ऊपर यही 3 दिखते हैं; 15+ पर YouTube सब हटा देता)' },
+    { id: 'hashtags', ok: hashN === SEO_RULES.hashtags, label: `${SEO_RULES.hashtags} hashtags`, hi: 'ठीक 3 हैशटैग (ऊपर यही 3 दिखते हैं; 15+ पर YouTube सब हटा देता)' },
     { id: 'desc_len', ok: d.length >= (short ? 100 : 300), label: short ? 'Description 100+' : 'Description 300+', hi: 'डिस्क्रिप्शन काफ़ी लंबा' }
   ];
   const passed = checks.filter(c => c.ok).length;
@@ -1175,7 +1202,7 @@ function auditSeoMetadata(title = '', desc = '', tags = [], kind = 'long') {
   if (repeats) titleIssues.push('Words repeat');
   if (frontKwHits < 1 && d.length > 30) titleIssues.push('Put keyword first');
   const kwc = seoKeywordChecks(t, d, tagList, kind);
-  if (!kwc.checks[1].ok && t.length > 60 && !titleIssues.includes('Put keyword first')) titleIssues.push('Keyword in first 60 chars');
+  if (!kwc.checks[1].ok && t.length > SEO_RULES.kwWithin && !titleIssues.includes('Put keyword first')) titleIssues.push(`Keyword in first ${SEO_RULES.kwWithin} chars`);
   if (titleIssues.length && titleScore >= 80) titleScore = 79; // a title with a known problem is never 'Strong'
   const titleVerdict = titleScore >= 80 ? '🟢 Strong' : titleScore >= 56 ? '🟡 Average' : '🔴 Weak';
 
@@ -1229,16 +1256,14 @@ const SEO_DANGLING_RE = /(?:^|\s)(और|का|की|के|में|से|�
 const SEO_BAD_END_RE = /[|:\-–—,&(\/+=#@'"“‘«]$/;
 // Written into every SEO prompt so all tools follow the same formula
 const SEO_COMPLETE_RULES = `COMPLETENESS (hard rule, checked by code before anything goes live):
-- Title: one finished phrase of 40-90 characters (Shorts 25-70), never ends with a connector word (और, का, की, के, में, से, vs, and, of…) or with | : - , and every bracket or quote it opens is closed.
+- Title: one finished phrase of ${SEO_RULES.title.min}-${SEO_RULES.title.max} characters (Shorts ${SEO_RULES.shortTitle.min}-${SEO_RULES.shortTitle.max}), never ends with a connector word (और, का, की, के, में, से, vs, and, of…) or with | : - , and every bracket or quote it opens is closed.
 - Description: every sentence is finished and ends with । ? ! or . — keep the main text to about 600-1500 characters so it is never cut off.
-- Tags: 10-15 (Shorts 6-12) real search phrases. Hashtags: exactly 3.
+- Tags: ${SEO_RULES.tags.min}-${SEO_RULES.tags.max} (Shorts ${SEO_RULES.shortTags.min}-${SEO_RULES.shortTags.max}) real search phrases, all together under ${SEO_RULES.tagChars} characters. Hashtags: exactly ${SEO_RULES.hashtags}.
 Write shorter rather than leave anything half-written.
 KEYWORD PLACEMENT (how vidIQ and TubeBuddy score SEO): pick ONE main search phrase (2-4 words people really type for this topic).
-- Put it inside the first 60 characters of the title (search results cut the rest).
-- Put it naturally in the first 200 characters (first 2 lines) of the description.
+- Put it inside the first ${SEO_RULES.kwWithin} characters of the title (search results cut the rest).
+- Put it naturally in the first ${SEO_RULES.descHook} characters (first 2 lines) of the description.
 - Make it the FIRST tag, so title + description + tags all carry it ("triple keyword"). Other tags are close variations, no unrelated or misleading tags (YouTube spam policy).`;
-// v231: a title that fits is left exactly as written ("भाग एक" stays). Only a title that had to be cut
-// loses the separator or connector word the cut left hanging at its end.
 function seoTrimTitle(t, max = 100) {
   let s = String(t || '').replace(/\s+/g, ' ').trim();
   if (s.length <= max) return s.replace(/[\s|:\-–—,&\/+]+$/, '').trim();
@@ -1774,9 +1799,15 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false,
   const trKw = trAll ? seoTranscriptKeywords(trAll, 10) : [];
   const hookLow = String(curDesc || '').slice(0, 320).toLowerCase();
   const descOffTopic = trKw.length >= 4 && trKw.filter(k => hookLow.includes(k)).length < 2;
-  const needTitle = Boolean(trAll) || curAud.titleScore < 80 || Boolean(thumb);
-  const needDesc = !curAud.descPassed || descOffTopic;
-  const needTags = Boolean(trAll) || curAud.tagsScore < 80 || curAud.tagCount < 8;
+  // v231: three modes. surgicalOnly === true ("✨ Fix Weak"): only the parts that score weak.
+  // 'full' ("Full AI SEO"): every part. false (Review Fix, auto-suggest): title + tags checked against the transcript, description only if weak.
+  const weakTitle = curAud.titleScore < 80 || Boolean(thumb);
+  const weakDesc = !curAud.descPassed || descOffTopic;
+  const weakTags = curAud.tagsScore < 80 || curAud.tagCount < SEO_RULES.tags.checkMin;
+  const full = surgicalOnly === 'full', weakOnly = surgicalOnly === true;
+  const needTitle = full || (weakOnly ? weakTitle : (Boolean(trAll) || weakTitle));
+  const needDesc = full || weakDesc;
+  const needTags = full || (weakOnly ? weakTags : (Boolean(trAll) || weakTags));
   const allGood = !needTitle && !needDesc && !needTags;
 
   if (allGood) {
@@ -1812,8 +1843,8 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false,
   const sections = [];
   if (needTitle) {
     sections.push(`TITLE
-- 45-70 characters, Hindi (Devanagari) with English/Hinglish search words where people actually type them.
-- The main search keyword appears in the first 40 characters.
+- ${SEO_RULES.title.min}-${SEO_RULES.title.max} characters, Hindi (Devanagari) with English/Hinglish search words where people actually type them.
+- The main search keyword appears in the first ${SEO_RULES.kwWithin} characters.
 - Specific and honest: promise only what the video covers. No clickbait words (सनसनीखेज, चौंकाने वाला, होश उड़ जाएंगे), no ALL CAPS, no "**", at most one emoji and usually none.
 - Prefer one concrete anchor that is really in the material (a number, date, name, place or object). Never repeat a word for effect; avoid empty words (रहस्य, पूरा सच, secret).
 - Match the voice of the channel's best titles listed by the user.${thumb ? `
@@ -1849,7 +1880,7 @@ COMMENT JSON key: the same thought-provoking Hindi question from Block 4 (max 20
   }
   if (peers.length) {
     sections.push(`NICHE POSITIONING (top videos YouTube already recommends for this topic are listed by the user)
-- Find the search phrases these videos share that THIS video truly covers; use them in the title's first 40 characters, in Block 1-2 of the description and as tags, in the same word order people search.
+- Find the search phrases these videos share that THIS video truly covers; use them in the title's first ${SEO_RULES.kwWithin} characters, in Block 1-2 of the description and as tags, in the same word order people search.
 - Goal: YouTube should see this video as a close match and suggest it next to them. Do not copy their titles, and never use another channel's name or brand as a title word, tag or hashtag.`);
   }
   if (trAll) {
@@ -1860,7 +1891,7 @@ COMMENT JSON key: the same thought-provoking Hindi question from Block 4 (max 20
   if (needTags) {
     sections.push(`TAGS (always return the full final list)
 - Check each current tag against the transcript: keep tags that match what the video says and that people really search; drop the rest; add new ones from the transcript's main topics, names and texts.
-- 12-15 tags, total under 450 characters, no "#".
+- ${SEO_RULES.tags.min}-${SEO_RULES.tags.max} tags, total under ${SEO_RULES.tagChars} characters, no "#".
 - Tag 1 is the exact main keyword. Then a few close variants, then the other people, places, texts and topics the transcript covers.
 - Keep tags varied: no single word in more than 3 tags (the same word in almost every tag is tag stuffing and gets blocked).
 - Mix Hindi (Devanagari), Hinglish (Roman Hindi) and English search phrases of 2-5 words.

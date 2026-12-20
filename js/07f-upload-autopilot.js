@@ -279,9 +279,9 @@ async function uapWriteSeo(chId, it, { fix = false } = {}) {
 CHANNEL SEPARATION: write only as "${ch?.title || ''}". Never mention, name or link any other YouTube channel, website or social page (this channel's own links are added later).
 VOICE: a sharp human YouTuber talking to his audience — NOT a professor, NOT a press release. Simple spoken Hindi in Devanagari, with the English words people really search (e.g. Debate, Buddhism, Ashoka, Ramayana, Proof). Punchy, a little spicy, curiosity-driven, click-worthy — but every word must be TRUE to the transcript. No fake promises, no invented facts, no "100% सच", no ALL CAPS, no "shocking" unless something really is. Title: at most one emoji, usually none.
 DEBATES: if people argue (host vs caller/guest), make the clash visible: who claimed what, who countered. Use names only if spoken in the video. Match the channel's own debate style, e.g. "<Topic> Debate | <Hindi hook>".
-${short ? 'This is a YouTube SHORT: title 35-60 characters, one hook line, description 2-4 lines, include #shorts.' : 'This is a long video: title 45-70 characters with the main search keyword in the first 40 characters.'}
+${short ? 'This is a YouTube SHORT: one hook line, description 2-4 lines, include #shorts.' : 'This is a long video.'} ${seoRuleText(short ? 'short' : 'long')}
 Follow YouTube's own metadata guidance and its spam / deceptive-practices policy:
-TITLE: main search keyword in the first 40 characters, max 100 characters, describes what really happens in the video, no hashtags in the title, no misleading claim.
+TITLE: main search keyword in the first ${SEO_RULES.kwWithin} characters, max 100 characters, describes what really happens in the video, no hashtags in the title, no misleading claim.
 DESCRIPTION (each thing in its own place): first 2 lines (~150 characters) = the hook with the main keyword — this shows above "more" and in search. Then 3-6 short lines: topic, claim, counter-claim / evidence, what the viewer learns; use the main keyword and 2-3 related phrases naturally, no keyword stuffing, no list of tags inside the description. ${short ? '' : 'Then "⏱️ Chapters:" with 4-8 lines "mm:ss Title" from real [timestamps] in the transcript: first one 00:00, at least 3, each at least 10 seconds apart, in order (skip chapters if there are no timestamps).'} If the current description names sources, books, inscriptions or credits, keep them under "📚 Sources:". Do NOT add social links, subscribe blocks or hashtags (added later). No < or > characters.
 TAGS: first tag = the exact main keyword; then spelling variants (Hindi Devanagari + Hinglish/English), topic names, people/places/texts/inscriptions really discussed. Keep them varied: no single word may appear in more than 3 tags (repeating the main word in every tag is tag stuffing and gets blocked). All must be relevant to this video. Never other channels' or creators' names, never unrelated trending words (YouTube spam policy).
 SEARCH TEST: silently decide the 3 exact phrases a viewer would type to find this video; the title and the first 2 description lines must contain those words naturally.
@@ -289,7 +289,7 @@ TITLE + THUMBNAIL are one unit: ${seen ? `the thumbnail is FINAL and already say
 HASHTAGS: exactly 3, relevant, most important first (YouTube shows the first 3 above the title).
 ${typeof THUMB_HEADLINE_RULE === 'string' ? THUMB_HEADLINE_RULE + '\n' : ''}${typeof SEO_COMPLETE_RULES === 'string' ? SEO_COMPLETE_RULES : ''}
 Return STRICT JSON only:
-{"kind":"debate|lecture|explainer|short|clip|other","topic":"one line","claim":"main claim and who made it","counter":"counter-claim and who made it, or empty","titles":["best title","alternative","alternative"],"description":"...","tags":["12-18 search phrases, Hindi and English, 1-4 words each, no #"],"hashtags":["3 hashtags"],"thumb_text":"2-5 plain Hindi words for the thumbnail: names the real subject and adds what the title does not say","thumb_scene":"English: what the thumbnail image should show — concrete subjects, objects, places, the clash","pinned_comment":"one Hindi question to start discussion"}`;
+{"kind":"debate|lecture|explainer|short|clip|other","topic":"one line","claim":"main claim and who made it","counter":"counter-claim and who made it, or empty","titles":["best title","alternative","alternative"],"description":"...","tags":["${(short ? SEO_RULES.shortTags : SEO_RULES.tags).min}-${(short ? SEO_RULES.shortTags : SEO_RULES.tags).max} search phrases, Hindi and English, 1-4 words each, no #"],"hashtags":["3 hashtags"],"thumb_text":"2-5 plain Hindi words for the thumbnail: names the real subject and adds what the title does not say","thumb_scene":"English: what the thumbnail image should show — concrete subjects, objects, places, the clash","pinned_comment":"one Hindi question to start discussion"}`;
   const usr = `Channel's best titles (their style):\n${uapStyleTitles(chId) || '-'}\n\nCurrent title: ${it.title || '-'}\nCurrent description: ${String(it.description || '').slice(0, fix ? 2500 : 600) || '-'}${fix ? `\nCurrent tags: ${(it.tags || []).join(', ') || '-'}\nThis is an already PUBLIC video: check the current title, description and tags against the TRANSCRIPT below. Keep its real topic and any sources. Keep the current tags that fit what the video says and people search; replace the rest. If the current title promises something the video does not cover or misses its main topic, it must change.` : ''}\nLength: ${secToTs(it.durationSec || 0)}\n\nTRANSCRIPT:\n${uapFitTranscript(it.transcript || '', short ? 8000 : 30000)}`;
   const sysAll = fix ? `${sys}
 THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
@@ -340,7 +340,7 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
   hashtags = [...new Set(hashtags.map(h => h.toLowerCase()))].map(l => hashtags.find(h => h.toLowerCase() === l)).slice(0, 3); // YouTube shows 3; more than 15 = all ignored
   const seenT = new Set();
   const rawTags = (p.tags || []).map(t => uapNoAngle(String(t).replace(/^#/, '').replace(/[,"]/g, ' ').replace(/\s+/g, ' ').trim())).filter(t => t && t.length <= 60 && !seenT.has(t.toLowerCase()) && seenT.add(t.toLowerCase()));
-  const tags = typeof trimTagsForYouTube === 'function' ? trimTagsForYouTube(rawTags, 450, 18) : rawTags.slice(0, 15); // YouTube limit 500 chars incl. quotes
+  const tags = typeof trimTagsForYouTube === 'function' ? trimTagsForYouTube(rawTags, SEO_RULES.tagChars, (short ? SEO_RULES.shortTags : SEO_RULES.tags).max) : rawTags.slice(0, 15); // YouTube limit 500 chars incl. quotes
   it.draft = {
     title: ordered[0], alts: ordered.slice(1, 3), why,
     body: uapCleanChapters(seoTrimDesc(uapNoAngle(String(p.description).replace(/\*{2,}/g, '').replace(/\r\n/g, '\n').replace(/(^|\n)(\s*#[^\s#]+)+\s*(?=\n|$)/g, '$1').trim()), 4000), it.durationSec),
@@ -402,60 +402,8 @@ function uapFullDescription(chId, it) {
 
 // ---------- 4. thumbnail ----------
 // Same skeleton, layouts and memory as Thumbnail Lab (no face: photos are added in Thumbnail Lab)
-function uapThumbPrompt(chId, it) {
-  const d = it.draft || {}, topic = `${d.title || it.title} ${d.topic || ''}`;
-  const funny = THUMB_FUNNY_RE.test(topic) || THUMB_ABSURD_RE.test(topic);
-  const fmt = funny ? 'funny' : d.kind === 'debate' ? 'debate' : 'documentary';
-  let lay = findThumbConcept(it.thumbLayout);
-  if (!lay) {
-    lay = pickThumbConcepts({ formatId: fmt, intent: funny ? 'funny' : d.kind === 'debate' ? 'debate' : 'auto' }, topic, 12).find(x => x.people !== 'host') || null;
-    if (lay) { it.thumbLayout = lay.id; logThumbConcepts([lay.id], 'used', [d.thumbScene]); }
-  }
-  let typo = '';
-  try { typo = typeof brandTypographyLine === 'function' ? brandTypographyLine() : ''; } catch (e) {}
-  return `Create ONE finished YouTube thumbnail, 16:9, 1280x720.
-Topic: ${d.topic || it.title}.
-STRUCTURE: three layers, nothing else
-1. MAIN POINT (about 45% of the frame, sharpest): ${d.thumbScene || 'one strong subject of the topic'}
-2. SECOND POINT (about 25%, smaller): ${fmt === 'documentary' ? 'the one thing that answers or clashes with it' : 'the person on the other side, a fictional ordinary man of today, face large and clear, opposite expression'}
-3. BACKGROUND: one simple real setting, soft focus
-${lay ? `Placement: ${lay.layout} Light: ${lay.light}. Colours: ${lay.palette || 'two main colours and one accent'}.\n` : ''}Where the layout says "creator", use a fictional presenter seen from behind or leave him out.
-HEADLINE, exact Hindi, no other words: "${d.thumbText || ''}"${typo ? `, font: ${typo}` : ''}. Large, no outline, never over a face.
-LOOK: ${funny ? 'comedy with a premium film look; the joke is the claim itself, never a person, faith or community; nothing sexual' : 'premium and photorealistic'}. Readable on a phone. Bottom-right corner empty. No watermark, logo, emoji or extra people. ${THUMB_SENSITIVITY_RULES}`;
-}
-async function uapGenImage(prompt) {
-  const gemKey = state.providers.find(p => p.id === 'gemini' && p.apiKey)?.apiKey || '';
-  const orKey = state.providers.find(p => p.id === 'openrouter' && p.apiKey)?.apiKey || '';
-  const noQuotaRe = /limit:\s*0\b|billing|insufficient|credits|not available in your|requires a paid/i;
-  if (gemKey && !window.__ssiroImgApiNoQuota) {
-    for (const m of ['gemini-3.1-flash-image', 'gemini-2.5-flash-image']) {
-      try {
-        const r = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(gemKey)}`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } })
-        }, 90000);
-        const d = await r.json().catch(() => ({}));
-        const im = (d?.candidates?.[0]?.content?.parts || []).find(pt => pt.inlineData?.data);
-        if (!im && noQuotaRe.test(JSON.stringify(d?.error || ''))) { window.__ssiroImgApiNoQuota = true; break; }
-        if (im) return `data:${im.inlineData.mimeType || 'image/png'};base64,${im.inlineData.data}`;
-      } catch (e) {}
-    }
-  }
-  if (orKey && !window.__ssiroImgApiNoQuota) {
-    try {
-      const r = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${orKey}`, 'HTTP-Referer': location.origin },
-        body: JSON.stringify({ model: 'google/gemini-2.5-flash-image-preview', modalities: ['image', 'text'], messages: [{ role: 'user', content: prompt }] })
-      }, 90000);
-      const d = await r.json().catch(() => ({}));
-      const u = d?.choices?.[0]?.message?.images?.[0]?.image_url?.url || '';
-      if (u) return u;
-      if (r.status === 402 || noQuotaRe.test(JSON.stringify(d?.error || ''))) window.__ssiroImgApiNoQuota = true;
-    } catch (e) {}
-  }
-  if (typeof generateWithLocalGpu === 'function') { try { const u = await generateWithLocalGpu(prompt, '16:9'); if (u) return u; } catch (e) {} }
-  return '';
-}
+// v231: the old thumbnail prompt template and the in-app image generator were removed: thumbnails come from the
+// Thumbnail Lab (its prompt goes to ChatGPT/Gemini), one prompt builder for the whole app.
 // Looks at the thumbnail already on YouTube: his own designed one -> final (or a short list of flaws); a raw video frame -> we make one.
 async function uapCheckThumb(it) {
   const url = it.thumbHi || it.thumbUrl;
@@ -486,10 +434,9 @@ async function uapMakeThumb(chId, it, { manual = false } = {}) {
   }
   if (it.thumbCheck.designed) { it.st.thumb = 'set'; it.ownThumb = true; return; } // his own thumbnail stays; flaws are only listed
   if (it.privacy === 'public') { it.st.thumb = it.thumbCheck.unchecked ? '' : 'pending'; return; } // daily fix: never replace a public thumbnail
-  if (!manual && it.thumbCheck.unchecked) { it.st.thumb = 'pending'; it.thumbTriedAt = Date.now(); return; } // could not see the current thumbnail: it may be his own, so nothing is made without a press
-  const img = await uapGenImage(uapThumbPrompt(chId, it));
-  if (img) { await uapImgPut(it.id, img); it.hasImg = true; it.st.thumb = 'ready'; }
-  else it.st.thumb = 'pending';
+  // v231: the app never makes thumbnail images itself (his rule: the app writes the prompt, ChatGPT/Gemini make the picture).
+  // A plain frame waits for a thumbnail from the Thumbnail Lab ("Open in Thumbnail Lab" → "Use Lab A/B/C").
+  it.st.thumb = 'pending';
   it.thumbTriedAt = Date.now();
 }
 
@@ -640,7 +587,7 @@ async function uapApplyMetaInner(chId, it, { auto = false, allowPublic = false }
   const v = await uapLiveVideo(chId, it.id, auto);
   if (v.status?.privacyStatus === 'public' && auto && !(allowPublic && it.isFix)) throw new Error('पब्लिक वीडियो — अपने-आप नहीं बदलेंगे');
   const before = { title: v.snippet.title, description: v.snippet.description || '', tags: v.snippet.tags || [], categoryId: v.snippet.categoryId, defaultLanguage: v.snippet.defaultLanguage || '', defaultAudioLanguage: v.snippet.defaultAudioLanguage || '' };
-  const snip = { title: seoTrimTitle(uapNoAngle(d.title)), description: uapFullDescription(chId, it), tags: typeof trimTagsForYouTube === 'function' ? trimTagsForYouTube(d.tags || [], 450, 18) : (d.tags || []), categoryId: v.snippet.categoryId || '27' };
+  const snip = { title: seoTrimTitle(uapNoAngle(d.title)), description: uapFullDescription(chId, it), tags: typeof trimTagsForYouTube === 'function' ? trimTagsForYouTube(d.tags || [], SEO_RULES.tagChars, 18) : (d.tags || []), categoryId: v.snippet.categoryId || '27' };
   // one completeness rule for every push: a half title, a cut description, too few tags or no 3 hashtags never go live
   const prevOwn = uapTouchedByUs(chId, it.id) ? '' : before.description;
   it._prevOwn = prevOwn;
@@ -749,7 +696,10 @@ async function uapProcessItem(chId, it, { manual = false } = {}) {
   if (it.done || it.ignored) return;
   if (it.uploadStatus && !/processed|uploaded/.test(it.uploadStatus)) { it.st.transcript = 'wait'; return; }
   // transcript: YouTube's own captions show up some time after upload; retry every 30 min, then fall back to title + description
-  if (!it.draft && !it.transcript && (manual || !it.trAt || Date.now() - it.trAt > 30 * 60000)) {
+  // v231: a video with no captions is asked again after 30 min, 2 h, 6 h, then once a day, and after 6 tries it waits for a
+  // pasted transcript (each try costs 50+ quota units; it used to retry every 30 min for ever)
+  const trGap = [30, 120, 360, 1440, 1440, 1440][Math.min(5, it.tries || 0)] * 60000;
+  if (!it.draft && !it.transcript && (manual || !it.trAt || ((it.tries || 0) < 6 && Date.now() - it.trAt > trGap))) {
     it.trAt = Date.now(); it.tries = (it.tries || 0) + 1;
     it.st.transcript = 'run';
     const t = await uapTranscript(chId, it, { auto });
@@ -772,8 +722,20 @@ async function uapProcessItem(chId, it, { manual = false } = {}) {
   if (!uapKitOk(chId)) { it.err = 'ऑटो रुका: पहले नीचे "डिस्क्रिप्शन के लिंक" जाँचकर सेव करें'; return; }
   if (!it.st.applied && !own) await uapApplyMeta(chId, it, { auto: true });
   if (it.st.thumb === 'ready' && c.verified !== false) { try { await uapSetThumb(chId, it, { auto: true }); } catch (e) { it.err = e.message; } }
-  const thumbOk = it.kind === 'short' || it.st.thumb === 'set';
-  if (!it.st.scheduled && (it.st.applied || own) && thumbOk && it.slot) await uapSchedule(chId, it, it.slot, { auto: true });
+  // v231: a long video is scheduled as soon as its title/description are on (it used to wait for a thumbnail forever).
+  // If no designed thumbnail is on it 3 hours before going public, the publish time moves one day later (up to 3 times).
+  if (!it.st.scheduled && (it.st.applied || own) && it.slot) await uapSchedule(chId, it, it.slot, { auto: true });
+  if (it.kind !== 'short' && it.st.scheduled && it.st.thumb !== 'set' && it.publishAt) {
+    const left = new Date(it.publishAt).getTime() - Date.now();
+    if (left > 15 * 60000 && left < 3 * 3600000) {
+      try { const tc = await uapCheckThumb(it); if (tc && tc.designed) { it.thumbCheck = tc; it.ownThumb = true; it.st.thumb = 'set'; } } catch (e) {}
+      if (it.st.thumb !== 'set' && (it.thumbDelays || 0) < 3) {
+        await uapSchedule(chId, it, new Date(new Date(it.publishAt).getTime() + 86400000).toISOString(), { auto: true });
+        it.thumbDelays = (it.thumbDelays || 0) + 1;
+        it.err = 'थंबनेल नहीं लगा था — पब्लिश का समय 1 दिन आगे किया (Thumbnail Lab से थंबनेल लगाएँ)';
+      }
+    }
+  }
 }
 // ---------- 7b. daily fix of under-performing public videos (Home "Videos Needing Fix") ----------
 const uapIstDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -803,8 +765,11 @@ function uapFixCandidates(chId) {
   // first: videos taken out of Impact Fix or found incomplete (cut title/description, few tags, no 3 hashtags)
   const inc = state.seoIncomplete || {}, rc = c.recheck || {};
   const liveBad = (v) => !seoCompleteness({ title: v.title, description: v.description, tags: v.tags || [], kind: v.type === 'Short' ? 'short' : 'long', prev: uapTouchedByUs(chId, v.id) ? '' : v.description }).ok;
-  const first = list.filter(v => (rc[v.id] || inc[v.id]) && !c.items[v.id] && !c.fixItems[v.id] && !triedToday(v))
-    .sort((a, b) => (liveBad(b) - liveBad(a)) || (rank(a) - rank(b)));
+  // v231: a fixed video that dropped after its 14-day window gets its old title back first (no 45-day wait)
+  const restoreNow = list.filter(v => !c.items[v.id] && !c.fixItems[v.id] && !triedToday(v) && Boolean(uapRestoreTitle(v)));
+  const restoreIds = new Set(restoreNow.map(v => v.id));
+  const first = [...restoreNow, ...list.filter(v => !restoreIds.has(v.id) && (rc[v.id] || inc[v.id]) && !c.items[v.id] && !c.fixItems[v.id] && !triedToday(v))
+    .sort((a, b) => (liveBad(b) - liveBad(a)) || (rank(a) - rank(b)))];
   const firstIds = new Set(first.map(v => v.id));
   const pre = list.filter(v => !firstIds.has(v.id) && !c.items[v.id] && !c.fixItems[v.id] && !triedToday(v) && preRule(v));
   const preIds = new Set([...pre.map(v => v.id), ...firstIds]);
@@ -1043,7 +1008,13 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
     const trKw = typeof seoTranscriptKeywords === 'function' ? seoTranscriptKeywords(trA, 10) : [];
     const hookLow = String(it.description || '').slice(0, 320).toLowerCase();
     if (plan.desc !== 'full' && trKw.length >= 4 && trKw.filter(k => hookLow.includes(k)).length < 2) { plan.desc = 'full'; if (!gaps.includes('Description')) gaps.push('Description'); }
-    const fullAi = true; // the AI checks title, description and tags against the transcript on every video
+    // v231: the title must also be about what the video says (no top transcript word in it = off the video)
+    const titleLow = String(it.title || '').toLowerCase();
+    if (!plan.title && trKw.length >= 4 && !trKw.some(k => titleLow.includes(k))) { plan.title = true; if (!gaps.includes('Title')) gaps.push('Title'); }
+    // the full rewrite (6-8k tokens + a review call) runs only when the title, the tags or the whole description need it,
+    // or the video was fixed before and is still weak; a few missing description parts go through the small parts-only call
+    const restoreDue = Boolean(uapRestoreTitle(v));
+    const fullAi = plan.title || plan.tags || plan.desc === 'full' || Boolean(plan.audit) || restoreDue;
     job?.step({ hi: 'AI ट्रांसक्रिप्ट से टाइटल, डिस्क्रिप्शन और टैग जाँच रहा है', en: 'AI is checking title, description and tags against the transcript' }, 50, 85);
     if (fullAi) {
       await uapWriteSeo(chId, it, { fix: true });
@@ -1322,7 +1293,7 @@ function uapItemCard(chId, it) {
   const sched = it.publishAt && new Date(it.publishAt).getTime() > Date.now();
   const left = [];
   if (!d) left.push(it.st.transcript === 'need' ? 'Transcript needed — no captions yet, SEO not written (rechecks every 30 min)' : it.st.transcript === 'wait' ? 'Waiting for YouTube captions (rechecks every 30 min)' : 'Title not written yet');
-  if (it.kind !== 'short' && !['set'].includes(it.st.thumb)) left.push(it.st.thumb === 'ready' ? 'Thumbnail not on YouTube yet' : 'Thumbnail not made yet');
+  if (it.kind !== 'short' && !['set'].includes(it.st.thumb)) left.push(it.st.thumb === 'ready' ? 'Thumbnail not on YouTube yet' : 'Thumbnail: make it in Thumbnail Lab');
   if (d && !it.st.applied) left.push('Title/description not on YouTube yet');
   if (!sched) left.push('Not scheduled');
   return `
@@ -1342,9 +1313,10 @@ function uapItemCard(chId, it) {
     <div class="flex flex-wrap gap-1">
       ${uapStepChip('Transcript', it.st.transcript)}${uapStepChip('Title/Tags', it.st.seo)}${uapStepChip(thumbLabel, it.st.thumb)}${uapStepChip('On YouTube', it.st.applied)}${uapStepChip(sched ? 'Scheduled ' + uapIst(it.publishAt) : 'Schedule', sched ? 'done' : '')}
     </div>
-    ${left.length ? `<div class="text-[11px] font-semibold ${left.some(x => x.includes('not made')) ? 'text-crimson' : 'text-amber-800'}">Pending: ${left.map(escapeHtml).join(' · ')}</div>` : '<div class="text-[11px] font-bold text-emerald-700">✓ All ready</div>'}
+    ${left.length ? `<div class="text-[11px] font-semibold ${left.some(x => x.includes('Thumbnail Lab')) ? 'text-crimson' : 'text-amber-800'}">Pending: ${left.map(escapeHtml).join(' · ')}</div>` : '<div class="text-[11px] font-bold text-emerald-700">✓ All ready</div>'}
     ${it.err ? `<div class="text-[11px] text-crimson">⚠ ${escapeHtml(it.err)}</div>` : ''}
     ${uapThumbNote(it)}
+    ${!d && it.st.transcript === 'need' ? `<textarea data-uap-field="transcript" data-id="${escapeHtml(it.id)}" rows="3" placeholder="Paste transcript (no captions found)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-[11px] bg-white"></textarea>` : ''}
     ${d ? `
     <div class="space-y-2">
       <input data-uap-field="title" data-id="${escapeHtml(it.id)}" value="${escapeHtml(d.title)}" maxlength="100" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-semibold bg-white" />
@@ -1364,9 +1336,7 @@ function uapItemCard(chId, it) {
       <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
         <div class="text-[11px] font-bold text-ink">🖼 Thumbnail ${d.thumbText ? `· "${escapeHtml(d.thumbText)}"` : ''}</div>
         <div class="flex flex-wrap gap-1.5">
-          <button data-uap-act="gen-thumb" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-ink text-white">${img ? '↻ Make new' : '✨ Make'}</button>
-          <button data-uap-act="copy-prompt" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">📋 Copy prompt</button>
-          <button data-uap-act="open-lab" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">Open in Thumbnail Lab</button>
+          <button data-uap-act="open-lab" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-ink text-white">Thumbnail Lab</button>
           ${[0, 1, 2].filter(i => sanitizeImageUrl(state.thumbLab?.slots?.[i])).map(i => `<button data-uap-act="use-slot" data-id="${escapeHtml(it.id)}" data-i="${i}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder">Use Lab ${'ABC'[i]}</button>`).join('')}
           <label class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white border border-warmborder cursor-pointer">⬆ My image<input type="file" accept="image/*" data-uap-file="${escapeHtml(it.id)}" class="hidden"></label>
         </div>
@@ -1577,7 +1547,7 @@ function renderUploadAutopilotView() {
         <button data-uap-act="mode" data-mode="ask" class="py-2 rounded-xl text-[11px] font-bold ${c.mode !== 'auto' ? 'bg-ink text-white' : 'bg-white border border-warmborder text-ink'}">✋ Ask me first</button>
         <button data-uap-act="mode" data-mode="auto" class="py-2 rounded-xl text-[11px] font-bold ${c.mode === 'auto' ? 'bg-emerald-600 text-white' : 'bg-white border border-warmborder text-ink'}">⚡ Fully automatic</button>
       </div>
-      <div class="text-[10px] text-muted">${c.mode === 'auto' ? 'Applies by itself when ready · public videos never touched' : 'You see every change first'}</div>
+      <div class="text-[10px] text-muted">${c.mode === 'auto' ? 'New uploads: applied and scheduled by itself · public videos only with Daily Fix Auto apply' : 'You see every change first'}</div>
       ${helpToggle('uap_mode', c.mode === 'auto' ? '<ul class="fa-bullets"><li>टाइटल तभी बदलता है जब वह तारीख़/फ़ाइल-नाम जैसा हो</li><li>या डिस्क्रिप्शन खाली हो</li><li>थंबनेल लगेगा और सही समय पर शेड्यूल होगा</li></ul>' : '<ul class="fa-bullets"><li>AI वीडियो पढ़कर टाइटल और थंबनेल अपने-आप बनाता है</li><li>YouTube पर लगाने से पहले आपसे पूछेगा</li></ul>', 'What does this mode do?')}
       ${c.verified === false ? '<div class="text-[11px] font-semibold text-crimson">⚠ Channel not phone-verified — custom thumbnails blocked. Verify once at youtube.com/verify</div>' : ''}
       ${window.SSIRO_Quota ? `${SSIRO_Quota.meterHtml()}${helpToggle('uap_quota', '<ul class="fa-bullets"><li>YouTube रोज़ सीमित यूनिट देता है</li><li>टाइटल/शेड्यूल/थंबनेल ≈ 50 यूनिट, कैप्शन पढ़ना ≈ 250</li><li>Daily Fix काली लकीर पर रुक जाता है, ताकि लाइव के लिए कोटा बचे</li></ul>', 'What is quota?')}` : `<div>
@@ -1683,7 +1653,7 @@ if (!window.__uapBound) {
     else if (act === 'tog-settings') { UAP_UI.openSettings = !UAP_UI.openSettings; }
     else if (act === 'mode') {
       const m = b.getAttribute('data-mode'), c = uapCh(chId);
-      if (m === 'auto' && c.mode !== 'auto' && !confirm('पूरी तरह ऑटोमैटिक चालू करें?\n\nतैयार वीडियो पर टाइटल/डिस्क्रिप्शन/टैग और थंबनेल अपने-आप लगेंगे और सुझाए समय पर शेड्यूल होंगे। पब्लिक वीडियो कभी नहीं बदलेंगे। हर बदलाव रिकॉर्ड में दिखेगा।')) return;
+      if (m === 'auto' && c.mode !== 'auto' && !confirm('पूरी तरह ऑटोमैटिक चालू करें?\n\nनए Unlisted/Private वीडियो पर टाइटल/डिस्क्रिप्शन/टैग अपने-आप लगेंगे और सुझाए समय पर शेड्यूल होंगे। थंबनेल Thumbnail Lab से लगेगा; पब्लिश से 3 घंटे पहले तक थंबनेल न हो तो समय 1 दिन आगे होगा।\nपुराने पब्लिक वीडियो सिर्फ़ तब बदलेंगे जब Daily Fix में Auto apply चालू हो। हर बदलाव रिकॉर्ड में दिखेगा और Undo हो सकता है।')) return;
       c.mode = m; saveState(); renderAll(); showToast(m === 'auto' ? '⚡ ऑटोमैटिक चालू' : '✋ अब हर बदलाव से पहले पूछेगा', 'info');
       if (m === 'auto') uapRun(chId);
     }
@@ -1695,8 +1665,6 @@ if (!window.__uapBound) {
     else if (act === 'alt') { const i = +b.getAttribute('data-i'); const a = it.draft.alts[i]; it.draft.alts[i] = it.draft.title; it.draft.title = a; it.st.applied = ''; saveState(); renderAll(); }
     else if (act === 'process') busy('पढ़ रहा है…', () => uapProcessItem(chId, it, { manual: true }));
     else if (act === 'redo') busy('लिख रहा है…', async () => { const tr = it.transcript; it.draft = null; it.st.seo = ''; it.st.applied = ''; it.transcript = tr; await uapProcessItem(chId, it, { manual: true }); });
-    else if (act === 'gen-thumb') busy('बना रहा है…', async () => { await uapImgDel(it.id); it.st.thumb = ''; it.thumbRead = null; it.thumbLayout = ''; it.thumbTriedAt = 0; await uapMakeThumb(chId, it, { manual: true }); if (it.st.thumb === 'pending') showToast('इमेज API से नहीं बना — प्रॉम्प्ट कॉपी करें', 'info'); });
-    else if (act === 'copy-prompt') copyText(uapThumbPrompt(chId, it), 'थंबनेल प्रॉम्प्ट कॉपी हुआ');
     else if (act === 'use-slot') { const src = sanitizeImageUrl(state.thumbLab?.slots?.[+b.getAttribute('data-i')]); if (src) uapThumbAttached(chId, it, src).then(ch => { if (ch) showToast('टाइटल थंबनेल के हिसाब से बना — पुराना नीचे रखा है', 'info'); }); }
     else if (act === 'open-lab') {
       if (chId !== state.selectedChannel) switchToSavedChannel(chId);
@@ -1720,7 +1688,14 @@ if (!window.__uapBound) {
   document.addEventListener('change', (e) => {
     const f = e.target.closest?.('[data-uap-field]');
     if (f) {
-      const it = itemOf(f.getAttribute('data-id')); if (!it?.draft) return;
+      const it0 = itemOf(f.getAttribute('data-id'));
+      if (it0 && f.getAttribute('data-uap-field') === 'transcript') { // pasted transcript (video with no captions): SEO is written from it next
+        const t = String(f.value || '').trim();
+        if (t.length >= 150) { it0.transcript = t.slice(0, 40000); it0.st.transcript = 'done'; it0.err = ''; saveState(); showToast('ट्रांसक्रिप्ट मिल गई — अब टाइटल/डिस्क्रिप्शन बनेंगे', 'info'); uapRun(UAP_UI.ch, { manual: true }); }
+        else showToast('ट्रांसक्रिप्ट कम से कम 150 अक्षर की हो', 'error');
+        return;
+      }
+      const it = it0; if (!it?.draft) return;
       const k = f.getAttribute('data-uap-field'), v = f.value;
       if (k === 'promo') { it.promo = Boolean(f.checked); it.st.applied = ''; saveState(); return; }
       if (k === 'title') it.draft.title = uapNoAngle(v).trim().slice(0, 100);

@@ -51,7 +51,7 @@ const AGENT_MODULES = [
   { id: 'thumbnail', label: 'Thumbnail Lab', sub: 'Vision A/B Test', icon: 'image', status: 'Vision', hindi: 'थंबनेल की कमियाँ (टेक्स्ट, रंग, चेहरा) पकड़ता है और हाई-CTR नए थंबनेल कॉन्सेप्ट व AI प्रॉम्प्ट बनाता है।' },
   { id: 'planner', label: 'Planner', sub: 'Video & live calendar', icon: 'calendar-days', status: 'New', hindi: 'आने वाले वीडियो, Shorts और लाइव की लिस्ट — क्या बनाना है, किस दिन, और काम कहाँ तक पहुँचा।' },
   { id: 'uploads', label: 'Upload Autopilot', sub: 'All videos · new + old', icon: 'rocket', status: 'New', hindi: 'नए वीडियो तैयार करके शेड्यूल करता है, और पुराने सभी वीडियो पर नज़र रखकर कमज़ोर वाले रोज़ थोड़े-थोड़े सुधारता है।' },
-  { id: 'playlists', label: 'Playlist Manager', sub: 'Smart topic playlists', icon: 'list-video', status: 'New', hindi: 'हर वीडियो को समझकर विषय (History, Archaeology, Debate, Rebuttal…) और Live/Shorts के हिसाब से प्लेलिस्ट बनाता है, पुरानी सुधारता है। आपकी मंज़ूरी के बिना YouTube पर कुछ नहीं बदलता।' },
+  { id: 'playlists', label: 'Playlist Manager', sub: 'Smart topic playlists', icon: 'list-video', status: 'New', hindi: 'हर वीडियो को समझकर विषय (History, Archaeology, Debate, Rebuttal…) और Live/Shorts के हिसाब से प्लेलिस्ट बनाता है, पुरानी सुधारता है। प्लेलिस्ट बनाना/बदलना/हटाना आपकी मंज़ूरी से; Auto-add नए Public वीडियो अपने-आप जोड़ता है।' },
   { id: 'research', label: 'Research', sub: 'Evidence & Debate', icon: 'library', status: 'New', hindi: 'अपने प्रमाणों का Vault, बहस की तैयारी और स्क्रिप्ट के दावों की जाँच।' },
   { id: 'radar', label: 'Trend Radar', sub: 'Competitor Spy', icon: 'radar', status: 'AI', hindi: 'आपके निश में ट्रेंडिंग टॉपिक्स, कॉम्पिटिटर गैप और हाई-सर्च वीडियो आइडिया ढूँढ़ता है।' },
   { id: 'script', label: 'Script Architect', sub: 'Hooks & Outline', icon: 'file-text', status: 'AI', hindi: '30-सेकंड का दमदार हुक, हिंदी/हिंग्लिश स्टोरीलाइन, पैटर्न इंटरप्ट्स और B-Roll क्यूज़ तैयार करता है।' },
@@ -476,19 +476,20 @@ function initVaultKey() {
   });
 }
 
+const __aesKeyCache = { enc: null, dec: new Map(), decPass: new Map() };
 async function aesEncryptPayload(plainText, passphrase) {
   if (!window.crypto?.subtle) throw new Error('Web Crypto API not available (requires HTTPS or localhost)');
   const enc = new TextEncoder();
-  const salt = crypto.getRandomValues(new Uint8Array(16));
+  // v231: the slow key step (100k rounds) runs once per session for the same passphrase; every upload still gets a new random IV
+  let ck = __aesKeyCache.enc;
+  if (!ck || ck.pass !== passphrase) {
+    const salt0 = crypto.getRandomValues(new Uint8Array(16));
+    const keyMat0 = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+    const key0 = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt0, iterations: 100000, hash: 'SHA-256' }, keyMat0, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+    ck = __aesKeyCache.enc = { pass: passphrase, salt: salt0, key: key0 };
+  }
+  const salt = ck.salt, key = ck.key;
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const keyMat = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
-  const key = await crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
-    keyMat,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt']
-  );
   const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(plainText)));
   const combined = new Uint8Array(salt.length + iv.length + cipher.length);
   combined.set(salt, 0);
@@ -512,14 +513,14 @@ async function aesDecryptPayload(packed, passphrase) {
   const iv = bytes.slice(16, 28);
   const cipher = bytes.slice(28);
   const enc = new TextEncoder();
-  const keyMat = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
-  const key = await crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
-    keyMat,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['decrypt']
-  );
+  const ckey = passphrase.length + ':' + Array.from(salt).join(',');
+  let key = __aesKeyCache.dec.get(ckey);
+  if (!key || __aesKeyCache.decPass.get(ckey) !== passphrase) {
+    const keyMat = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+    key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, keyMat, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    if (__aesKeyCache.dec.size > 8) { __aesKeyCache.dec.clear(); __aesKeyCache.decPass.clear(); }
+    __aesKeyCache.dec.set(ckey, key); __aesKeyCache.decPass.set(ckey, passphrase);
+  }
   const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
   return new TextDecoder().decode(plainBuf);
 }
@@ -794,6 +795,32 @@ async function idbReadSnapshot() {
   });
 }
 
+// small key/value helpers in the same IndexedDB store (v231: the last synced copy, for item-by-item merging)
+async function idbPutKey(key, value) {
+  const db = await openVaultIdb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(value, key);
+      tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(true); };
+      tx.onerror = tx.onabort = () => { try { db.close(); } catch (e) {} resolve(false); };
+    } catch (e) { try { db.close(); } catch (e2) {} resolve(false); }
+  });
+}
+async function idbGetKey(key) {
+  const db = await openVaultIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+      tx.oncomplete = tx.onerror = tx.onabort = () => { try { db.close(); } catch (e) {} };
+    } catch (e) { try { db.close(); } catch (e2) {} resolve(null); }
+  });
+}
 async function idbClearSnapshot() {
   const db = await openVaultIdb();
   if (!db) return;
@@ -1072,9 +1099,11 @@ const SYNC = { blocked: false, busy: false, ready: false, timer: null, warned: f
 // v226: SYNC_KEYS above were only a part of the app. These parts carry every other section's data and
 // settings (and the screen you were on), so phone and PC show the same thing. Keys, tokens and
 // device-only things (folders on the PC, quota counters, photo files) stay on each device.
-const SYNC_STATE_EXTRA = ['autopilot', 'dailySafeCap', 'scheduleHours', 'theme', 'repurposeMode', 'repurposeTone', 'repurposeFocus', 'commentScope', 'autoClean', 'uploadPilot', 'refAutoCollect', 'chatMessages'];
+// v231: the light/dark theme stays on each device (a dark PC no longer turns the phone dark)
+const SYNC_STATE_EXTRA = ['autopilot', 'dailySafeCap', 'scheduleHours', 'repurposeMode', 'repurposeTone', 'repurposeFocus', 'commentScope', 'autoClean', 'uploadPilot', 'refAutoCollect', 'chatMessages'];
 // Section settings that live in their own localStorage keys
-const SYNC_LS_KEYS = ['ssiro_poster_v2', 'ssiro_clipstudio', 'ssiro_rev_v1', 'ssiro_mgr_kb', 'ssiro_ui_lang', 'ssiro_plm_cfg', 'ssiro_open_v1', 'ssiro_ak_tab', 'ssiro_planner_help_hidden'];
+// v231: which help boxes are open and which sub-tab is shown stay on each device (they made every tap upload the whole sync file)
+const SYNC_LS_KEYS = ['ssiro_poster_v2', 'ssiro_clipstudio', 'ssiro_rev_v1', 'ssiro_mgr_kb', 'ssiro_ui_lang', 'ssiro_plm_cfg'];
 const SYNC_TL_SKIP = /^(pixabayKey|pexelsKey|lastWorkAt|selectedWikiUrls|photoMeta|photoRoles)$/;
 const syncIsData = (u) => /^data:|^blob:/.test(String(u || ''));
 const syncObj = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
@@ -1089,6 +1118,24 @@ function syncNotePlace(tab) {
   try { cloudSyncMarkDirty(); } catch (e) {}
 }
 const SYNC_HOLD = { edits: {} }; // video edits for channels/videos this device hasn't loaded yet (kept, never dropped)
+// v231: the held edits are kept on the device too, so a reload never loses them (and the next push never wipes them in the cloud)
+try { SYNC_HOLD.edits = JSON.parse(localStorage.getItem('ssiro_sync_hold') || '{}') || {}; } catch (e) { SYNC_HOLD.edits = {}; }
+function syncHoldSave() { try { localStorage.setItem('ssiro_sync_hold', JSON.stringify(SYNC_HOLD.edits)); } catch (e) {} }
+// held edits whose video has now arrived on this device are put on it (his draft on this device wins over an older held one)
+function syncHoldApply() {
+  let n = 0;
+  (state.savedChannels || []).forEach(ch => {
+    const held = SYNC_HOLD.edits[ch.id]; if (!held) return;
+    (ch.videos || []).forEach(v => {
+      const e = held[v.id]; if (!e) return;
+      if (!(v.lastEditedAt && syncStamp({ at: v.lastEditedAt }) > syncStamp({ at: e.lastEditedAt }))) Object.assign(v, e);
+      delete held[v.id]; n++;
+    });
+    if (!Object.keys(held).length) delete SYNC_HOLD.edits[ch.id];
+  });
+  if (n) syncHoldSave();
+  return n;
+}
 const SYNC_VID_FIELDS = ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'aiSuggestedTitle', 'status', 'issues', 'applied', 'lastEditedAt', 'clips', 'transcript'];
 const SYNC_PARTS = {
   // Thumbnail Lab choices (title, style, font, format…). Web photo picks travel; photo files from your PDF stay on the device that has them.
@@ -1133,11 +1180,14 @@ const SYNC_PARTS = {
   ve: {
     get() {
       const o = {};
+      try { syncHoldApply(); } catch (e) {}
       (state.savedChannels || []).forEach(ch => {
         const m = {};
         (ch.videos || []).forEach(v => {
           if (!v?.id) return;
-          const edited = v.applied || v.lastEditedAt || (v.optimizedTitle && v.optimizedTitle !== v.title) || (v.optimizedDescription && v.optimizedDescription !== v.description) || (v.clips && v.clips.length) || (v.status && v.status !== 'pending');
+          // v231: only real work counts (a draft, a pushed fix, clips) — a health label alone made every video "edited"
+          const edited = v.applied || v.lastEditedAt || (v.optimizedTitle && v.optimizedTitle !== v.title) || (v.optimizedDescription && v.optimizedDescription !== v.description)
+            || (v.optimizedTags?.length && JSON.stringify(v.optimizedTags) !== JSON.stringify(v.tags || [])) || v.aiSuggestedTitle || (v.clips && v.clips.length);
           if (!edited) return;
           const e = {}; SYNC_VID_FIELDS.forEach(k => { if (v[k] !== undefined) e[k] = v[k]; });
           if (e.optimizedDescription === v.description) delete e.optimizedDescription;
@@ -1148,21 +1198,24 @@ const SYNC_PARTS = {
         });
         const held = SYNC_HOLD.edits[ch.id] || {};
         Object.keys(held).forEach(id => { if (!m[id] && !(ch.videos || []).some(v => v.id === id)) m[id] = held[id]; });
-        if (Object.keys(m).length) o[ch.id] = Object.fromEntries(Object.entries(m).slice(-120));
+        // newest work first, so the latest drafts are always the ones that travel
+        if (Object.keys(m).length) o[ch.id] = Object.fromEntries(Object.entries(m).sort((x, y) => syncStamp({ at: y[1].lastEditedAt }) - syncStamp({ at: x[1].lastEditedAt })).slice(0, 200));
       });
       Object.keys(SYNC_HOLD.edits).forEach(cid => { if (!o[cid] && !(state.savedChannels || []).some(c => c.id === cid)) o[cid] = SYNC_HOLD.edits[cid]; });
       return o;
     },
     set(v) {
       v = syncObj(v);
+      let holdChanged = false;
       Object.entries(v).forEach(([cid, vids]) => {
         const ch = (state.savedChannels || []).find(c => c.id === cid);
         Object.entries(syncObj(vids)).forEach(([id, e]) => {
           const vid = ch && (ch.videos || []).find(x => x.id === id);
           if (vid) Object.assign(vid, e);
-          else { (SYNC_HOLD.edits[cid] = SYNC_HOLD.edits[cid] || {})[id] = e; }
+          else { (SYNC_HOLD.edits[cid] = SYNC_HOLD.edits[cid] || {})[id] = e; holdChanged = true; }
         });
       });
+      if (holdChanged) syncHoldSave();
       // keep the selected channel's working copy in step
       try { const cur = (state.savedChannels || []).find(c => c.id === state.selectedChannel); if (cur && Array.isArray(state.videos) && state.videos !== cur.videos) state.videos.forEach(x => { const e = syncObj(v[cur.id])[x.id]; if (e) Object.assign(x, e); }); } catch (e) {}
     }
@@ -1191,7 +1244,8 @@ const SYNC_PARTS = {
       if (!v || !v.tab || v.dev === syncDevId()) return;
       const p = syncPlace(); if ((p.at || 0) >= (v.at || 0)) return;
       try { localStorage.setItem(SYNC_PLACE_KEY, JSON.stringify(v)); } catch (e) {}
-      const busy = Date.now() - (window.__ssiroLastInputAt || 0) < 60000; // never pull the screen away while you are working on this device
+      // v231: only when the app has just been opened or brought back on screen (never in the middle of work)
+      const busy = Date.now() - (window.__ssiroLastInputAt || 0) < 60000 || Date.now() - (window.__ssiroShownAt || 0) > 45000;
       const ok = typeof AGENT_MODULES === 'undefined' || AGENT_MODULES.some(m => m.id === v.tab);
       if (!busy && ok && state.activeTab !== v.tab) { state.activeTab = v.tab; SYNC.placeMoved = v.tab; }
     }
@@ -1258,7 +1312,8 @@ function cloudSyncMarkDirty() {
   const h = syncHash(JSON.stringify(syncPayload())), m = syncMeta();
   if (h === m.hash) return;
   setSyncMeta({ hash: h, at: Date.now() });
-  if (SYNC.ready) { clearTimeout(SYNC.timer); SYNC.timer = setTimeout(cloudSyncPush, 1500); }
+  // v231: edits are gathered for a few seconds (max 20 s) and sent as one upload instead of one per tap
+  if (SYNC.ready) { clearTimeout(SYNC.timer); if (!SYNC.firstDirtyAt) SYNC.firstDirtyAt = Date.now(); const wait = Math.max(500, Math.min(6000, 20000 - (Date.now() - SYNC.firstDirtyAt))); SYNC.timer = setTimeout(() => { SYNC.firstDirtyAt = 0; cloudSyncPush(); }, wait); }
 }
 // One fixed "Sync account" (its own Gmail), independent of which channel is selected. Refresh token is vault-encrypted on device.
 const SYNC_AUTH_KEY = 'ssiro_sync_auth';
@@ -1417,6 +1472,66 @@ async function driveSyncFileId() {
   SYNC.lastMod = j.files?.[0]?.modifiedTime || '';
   return j.files?.[0]?.id || '';
 }
+// ===== v231: item-by-item merge when phone and PC both changed the same section =====
+// base = the copy both devices last agreed on (kept in IndexedDB), local = this device, remote = Drive.
+// Objects merge key by key, lists of items merge by their id, so a planner item added on the phone and a
+// Vault entry added on the PC both survive. Where both changed the very same item, the newer one wins.
+const SYNC_BASE_KEY = 'ssiro_sync_base';
+const syncSame = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const syncIsObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+const syncItemId = (x) => (x && typeof x === 'object') ? (x.id ?? x.key ?? x.videoId ?? x.url ?? null) : null;
+function syncStamp(x) {
+  if (!x || typeof x !== 'object') return 0;
+  for (const f of ['updatedAt', 'editedAt', 'lastEditedAt', 'at', 'fixedAt', 'addedAt', 'createdAt', 'ts', 'date']) {
+    const v = x[f]; if (v == null || v === '') continue;
+    const n = typeof v === 'number' ? v : Date.parse(v);
+    if (n) return n;
+  }
+  return 0;
+}
+function syncPick(local, remote, pref) { const a = syncStamp(local), b = syncStamp(remote); return a > b ? local : b > a ? remote : pref === 'L' ? local : remote; }
+function syncMerge3(base, local, remote, pref) {
+  if (syncSame(local, remote)) return remote;
+  { const a = syncStamp(local), b = syncStamp(remote); if (a > b) pref = 'L'; else if (b > a) pref = 'R'; } // the newer item decides a field both changed
+  if (base !== undefined) {
+    if (syncSame(local, base)) return remote;  // only the cloud changed it
+    if (syncSame(remote, base)) return local;  // only this device changed it
+  }
+  if (syncIsObj(local) && syncIsObj(remote)) {
+    const b = syncIsObj(base) ? base : {}, out = {};
+    const keys = [...new Set([...Object.keys(remote), ...Object.keys(local)])];
+    for (const k of keys) {
+      const inL = k in local, inR = k in remote, inB = k in b;
+      if (inL && inR) out[k] = syncMerge3(inB ? b[k] : undefined, local[k], remote[k], pref);
+      else if (inR) { if (!(inB && syncSame(b[k], remote[k]))) out[k] = remote[k]; } // deleted here and unchanged there: stays deleted
+      else if (inL) { if (!(inB && syncSame(b[k], local[k]))) out[k] = local[k]; }
+    }
+    return out;
+  }
+  const isItems = (a) => Array.isArray(a) && a.length && a.every(x => syncItemId(x) != null);
+  if (Array.isArray(local) && Array.isArray(remote) && (isItems(local) || isItems(remote)) && (!local.length || isItems(local)) && (!remote.length || isItems(remote))) {
+    const bMap = new Map((Array.isArray(base) ? base : []).filter(x => syncItemId(x) != null).map(x => [String(syncItemId(x)), x]));
+    const lMap = new Map(local.map(x => [String(syncItemId(x)), x])), rMap = new Map(remote.map(x => [String(syncItemId(x)), x]));
+    const out = [];
+    const order = [...remote.map(x => String(syncItemId(x))), ...local.map(x => String(syncItemId(x))).filter(id => !rMap.has(id))];
+    for (const id of order) {
+      const l = lMap.get(id), r = rMap.get(id), bb = bMap.get(id);
+      if (l && r) out.push(syncIsObj(l) && syncIsObj(r) ? syncMerge3(bb, l, r, pref) : syncPick(l, r, pref));
+      else if (r) { if (!(bb && syncSame(bb, r))) out.push(r); }
+      else if (l) { if (!(bb && syncSame(bb, l))) out.push(l); }
+    }
+    return out;
+  }
+  if (Array.isArray(local) && Array.isArray(remote) && local.every(x => typeof x !== 'object') && remote.every(x => typeof x !== 'object')) {
+    // plain lists (ids, words): both sides' additions kept, removals on one side respected
+    const bSet = new Set(Array.isArray(base) ? base.map(String) : []);
+    const lSet = new Set(local.map(String)), rSet = new Set(remote.map(String));
+    return [...remote.filter(x => lSet.has(String(x)) || !bSet.has(String(x))), ...local.filter(x => !rSet.has(String(x)) && !bSet.has(String(x)))];
+  }
+  return syncPick(local, remote, pref);
+}
+const syncStripSec = (d) => { if (!d || typeof d !== 'object') return d; const o = { ...d }; delete o._sec; return o; };
+function syncSaveBase(d) { try { idbPutKey(SYNC_BASE_KEY, syncStripSec(d)).catch(() => {}); } catch (e) {} }
 async function cloudSyncPull(opts = {}) { await cloudSyncPullData(opts); try { await cloudMediaPull(); } catch (e) {} try { paintSyncBtn(); } catch (e) {} }
 async function cloudSyncPullData({ silent = true } = {}) {
   if (SYNC.busy || !hasSyncAccount() || !hasSyncPass()) { SYNC.ready = true; return; }
@@ -1459,6 +1574,7 @@ async function cloudSyncPullData({ silent = true } = {}) {
         applySyncSecrets(remote.data._sec, false);
         saveState(); SYNC.applying = false;
         setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: Date.now(), pushedAt: 0, seen: remote.updatedAt || 0, base: syncKeyHashes(remote.data) });
+        syncSaveBase(remote.data);
         try { renderAll(); } catch (e) {}
         SYNC.busy = false; SYNC.ready = true;
         if (!silent) showToast('☁ Synced from cloud');
@@ -1471,6 +1587,7 @@ async function cloudSyncPullData({ silent = true } = {}) {
         // This device also has unsent edits: keep the sections only this device changed, take the rest from the cloud.
         const localDirty = (m.at || 0) > (m.pushedAt || 0) && m.base && typeof m.base === 'object';
         let keptLocal = false;
+        const baseCopy = localDirty ? await idbGetKey(SYNC_BASE_KEY).catch(() => null) : null;
         SYNC.applying = true;
         const local = syncPayload(); // hash the same trimmed copy that was pushed, so an unchanged section never looks "changed here"
         SYNC_ALL.forEach(k => {
@@ -1478,12 +1595,21 @@ async function cloudSyncPullData({ silent = true } = {}) {
           const lh = syncHash(JSON.stringify(local[k] ?? null)), rh = syncHash(JSON.stringify(remote.data[k] ?? null));
           if (lh === rh) return;
           if (localDirty && m.base[k] && lh !== m.base[k] && rh === m.base[k]) { keptLocal = true; return; }
+          // both devices changed this section: join them item by item instead of dropping this device's edits
+          if (localDirty && m.base[k] && lh !== m.base[k] && rh !== m.base[k] && k !== 'place') {
+            const b = baseCopy && syncHash(JSON.stringify(baseCopy[k] ?? null)) === m.base[k] ? baseCopy[k] : undefined;
+            const merged = syncMerge3(b, local[k], remote.data[k]);
+            syncSet(k, merged);
+            if (!syncSame(merged, remote.data[k])) keptLocal = true;
+            return;
+          }
           syncSet(k, remote.data[k]);
         });
         applySyncSecrets(remote.data._sec, !localDirty);
         saveState();
         SYNC.applying = false;
         setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: keptLocal ? Date.now() : remote.updatedAt, pushedAt: remote.updatedAt, seen: remote.updatedAt || 0, base: syncKeyHashes(remote.data) });
+        syncSaveBase(remote.data);
         try { renderAll(); } catch (e) {}
         if (!silent) showToast('☁ Synced from cloud');
         if (keptLocal) { SYNC.busy = false; SYNC.ready = true; return cloudSyncPush(); }
@@ -1528,6 +1654,7 @@ async function cloudSyncPush() {
     const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(payload), syncPass()) });
     const f = await driveUploadJson(id, SYNC_FILE, body);
     setSyncMeta({ pushedAt: m.at, seen: m.at, base: syncKeyHashes(payload), remoteMod: (f && f.modifiedTime) || '', bytes: body.length }); SYNC.okAt = Date.now(); SYNC.err = '';
+    syncSaveBase(payload);
   } catch (e) { SYNC.err = syncLog('', e); }
   SYNC.busy = false; try { paintSyncBtn(); } catch (e) {}
 }
@@ -1649,6 +1776,8 @@ async function cloudMediaPull() {
   if (push) await cloudMediaPush();
 }
 ['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => { window.__ssiroLastInputAt = Date.now(); }, { capture: true, passive: true }));
+window.__ssiroShownAt = Date.now();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) window.__ssiroShownAt = Date.now(); });
 function saveState() {
   try { if (window.ssiroRememberCid) window.ssiroRememberCid(state.oauth && state.oauth.clientId); } catch (e) {} // public Client ID: kept in plain storage so a logout or lost vault never asks for it again
   if (!VAULT_READY) return;
@@ -1768,6 +1897,8 @@ function saveState() {
     realAnalytics: ch.realAnalytics || null,
     channelBrain: ch.channelBrain || null,
     auditHistory: (ch.auditHistory || []).slice(-14),
+    auditReport: String(ch.auditReport || '').slice(0, 14000), // v231: each channel keeps its own Growth Plan (kept after reload)
+    lastAuditAt: Number(ch.lastAuditAt || 0), lastAuditBy: ch.lastAuditBy || '',
     videos: (ch.videos || []).slice(0, 200).map(vid => buildCompactVideoForStorage(vid, 5000))
   }));
   const fullIdbPayload = {

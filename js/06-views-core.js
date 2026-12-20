@@ -942,7 +942,7 @@ function renderFullAuditView() {
         '<b>Content plan</b>: अगले वीडियो के विषय',
         'AI key न हो तो नियम-आधारित रिपोर्ट बनती है'
       ])}
-      <div id="fullAuditAiBox" class="fa-plan">${state.fullAuditReport ? renderFullAuditReportHtml(state.fullAuditReport) : `<div class="fa-empty"><span>अभी कोई प्लान नहीं — "Run Audit" दबाएँ</span></div>`}</div>
+      <div id="fullAuditAiBox" class="fa-plan">${((state.savedChannels || []).find(c => c.id === state.selectedChannel)?.auditReport) ? renderFullAuditReportHtml((state.savedChannels || []).find(c => c.id === state.selectedChannel).auditReport) : `<div class="fa-empty"><span>अभी कोई प्लान नहीं — "Run Audit" दबाएँ</span></div>`}</div>
     </div>
 
     <!-- CHANNEL DNA -->

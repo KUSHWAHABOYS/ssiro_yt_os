@@ -814,10 +814,10 @@ function renderThumbnailView() {
           <span class="tlx-miss-name">${escapeHtml(m.label && m.label !== m.name ? `${m.label} · ${m.name}` : m.name)}</span>
           ${m.living ? '' : `<button type="button" data-miss-copy="${i}" class="miss-copy-btn tlx-btn sq sm" title="Copy image prompt" aria-label="Copy image prompt">${tlxIco('copy')}</button>`}
           <label class="tlx-btn sq sm" title="Add its photo" aria-label="Add its photo">${tlxIco('image-plus')}<input type="file" accept="image/*" data-miss-add="${i}" class="miss-add-in hidden" /></label>
-          ${m.living ? '' : `<button type="button" data-ai-make="${i}" class="ai-make-btn tlx-chip ${m.ai !== false ? 'on' : ''}" title="AI makes it in the thumbnail" aria-label="AI makes it in the thumbnail">${tlxIco('sparkles')}AI</button>`}
+          ${m.living ? '' : `<button type="button" data-ai-make="${i}" class="ai-make-btn tlx-chip ${m.ai === true ? 'on' : ''}" title="AI reconstruction (off: real source only)" aria-label="AI reconstruction">${tlxIco('sparkles')}AI</button>`}
           <button type="button" data-miss-del="${i}" class="miss-del-btn tlx-btn sq sm" title="Remove" aria-label="Remove">${tlxIco('x')}</button>
         </div>`).join('')}
-      ${infoToggle('<ul><li>Copy: सिर्फ़ इसी की हाइपर-रियलिस्टिक इमेज बनाने का प्रॉम्प्ट</li><li>बनी इमेज यहीं जोड़ें</li><li>AI चालू: ChatGPT इसे सीधे थंबनेल में बनाएगा</li><li>आज के जीवित व्यक्ति का चेहरा AI से नहीं बनता, असली फ़ोटो जोड़ें</li></ul>', 'Help')}
+      ${infoToggle('<ul><li>Copy: सिर्फ़ इसी की हाइपर-रियलिस्टिक इमेज बनाने का प्रॉम्प्ट</li><li>बनी इमेज यहीं जोड़ें</li><li>AI बंद (शुरू में): सिर्फ़ असली स्रोत (प्रतिमा, शिलालेख, स्थल) से दिखेगा, नहीं तो छोड़ा जाएगा</li><li>AI चालू: ChatGPT इसका कलात्मक पुनर्निर्माण बनाएगा (असली फ़ोटो जैसा दावा नहीं)</li><li>आज के जीवित व्यक्ति का चेहरा AI से नहीं बनता, असली फ़ोटो जोड़ें</li></ul>', 'Help')}
     </div>` : '';
   const sense = thumbSense(tl, activeTitle);
   const topicCard = thumbTopicCard(tl);
@@ -955,7 +955,7 @@ function renderThumbnailView() {
         <div class="tlx-stat">
           <span title="Concept">${tlxIco('layers')}<b>${escapeHtml((tl.concepts || []).find(x => x.layoutId === vr.layoutId)?.title || '–')}</b></span>
           <span title="Images going" class="ok">${tlxIco('images')}<b>${thumbSendImages(tl, vr).length}</b></span>
-          ${(tl.photoMissing || []).some(m => m.ai !== false) ? `<span title="AI will make">${tlxIco('sparkles')}<b>${Math.min(2, (tl.photoMissing || []).filter(m => m.ai !== false).length)}</b></span>` : ''}
+          ${(tl.photoMissing || []).some(m => m.ai === true) ? `<span title="AI reconstruction">${tlxIco('sparkles')}<b>${Math.min(2, (tl.photoMissing || []).filter(m => m.ai === true).length)}</b></span>` : ''}
         </div>
         <button type="button" data-final-var="${vr.id}" class="final-prompt-btn tlx-btn ${ready ? '' : 'pri tlx-cta'} tlx-full">${tlxIco(ready ? 'check' : 'wand-sparkles')}<span>${ready ? 'Final ready · Rebuild' : tl.finals?.[vr.id] ? 'Update Final Prompt' : 'Final Prompt'}</span></button>
         ${ready ? `<div class="tlx-acts tlx-ico-acts" style="--n:4">
@@ -1109,7 +1109,7 @@ function renderThumbnailView() {
         <section id="thumbAssetsSection" class="tlx-card tlx-assets">
           <div class="tlx-head"><h3>${tlxIco('images')}Assets</h3></div>
           ${tlxAcc({ id: 'thumbMyFaceSection', key: 'myFaceAccOpen', icon: 'scan-face', title: 'My Face', status: hp.photo ? (bank.length ? `${bank.length} saved` : 'Ready') : 'None', ok: Boolean(hp.photo), open: Boolean(tl.myFaceAccOpen), body: faceBody })}
-          ${tlxAcc({ id: 'thumbPhotosSection', key: 'photosAccOpen', icon: 'search', title: 'Topic Photos', status: `${wikiSel.length ? `${wikiSel.length} attached` : 'None'}${(tl.photoMissing || []).some(m => m.ai !== false) ? ` · ${(tl.photoMissing || []).filter(m => m.ai !== false).length} AI` : ''}`, ok: Boolean(wikiSel.length), open: Boolean(tl.photosAccOpen), body: photoBody })}
+          ${tlxAcc({ id: 'thumbPhotosSection', key: 'photosAccOpen', icon: 'search', title: 'Topic Photos', status: `${wikiSel.length ? `${wikiSel.length} attached` : 'None'}${(tl.photoMissing || []).some(m => m.ai === true) ? ` · ${(tl.photoMissing || []).filter(m => m.ai === true).length} AI` : ''}`, ok: Boolean(wikiSel.length), open: Boolean(tl.photosAccOpen), body: photoBody })}
           <div id="thumbBrandSection">${renderBrandKitCard()}</div>
         </section>
       </div>
@@ -1124,7 +1124,7 @@ function renderThumbnailView() {
             <span title="Font">${tlxIco('type')}<b>${escapeHtml(getThumbFontName(tl).split('/')[0].trim())}</b></span>
             <span title="Face" class="${hp.photo ? 'ok' : ''}">${tlxIco('scan-face')}<b>${hp.photo ? '✓' : '–'}</b></span>
             <span title="Photos" class="${wikiSel.length ? 'ok' : ''}">${tlxIco('images')}<b>${wikiSel.length}</b></span>
-            ${(tl.photoMissing || []).some(m => m.ai !== false) ? `<span title="AI-made">${tlxIco('sparkles')}<b>${(tl.photoMissing || []).filter(m => m.ai !== false).length}</b></span>` : ''}
+            ${(tl.photoMissing || []).some(m => m.ai === true) ? `<span title="AI reconstruction">${tlxIco('sparkles')}<b>${(tl.photoMissing || []).filter(m => m.ai === true).length}</b></span>` : ''}
           </div>
           <div class="tlx-row">
             <button type="button" id="runAgentThumbPipelineBtn" class="tlx-btn ${tl.autoSetupDone && hasConcepts ? '' : 'pri'} grow tlx-cta">${tlxIco('sparkles')}<span>${tl.autoSetupDone && hasConcepts ? 'New ideas' : 'Understand'}</span></button>

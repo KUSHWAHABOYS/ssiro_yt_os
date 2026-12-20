@@ -71,7 +71,7 @@
     try { const st = window.SSIRO_24x7 && SSIRO_24x7.status(); if (st) jobs = Object.entries(st.jobs || {}).slice(0, 10).map(([id, j]) => `${id}: ${j.ok ? 'ok' : 'failed'}${j.msg ? ' (' + String(j.msg).slice(0, 50) + ')' : ''}`).join('; ') + (st.paused ? ' [paused]' : ''); } catch (e) {}
     const plan = (state.planner || []).filter(Boolean).slice(0, 6).map(p => `${p.title || p.topic || p.name || 'item'}${p.date ? ' (' + String(p.date).slice(0, 10) + ')' : ''}${p.status ? ' [' + p.status + ']' : ''}`).join('; ');
     const comments = Array.isArray(state.comments) ? state.comments.length : 0;
-    const audit = String(state.fullAuditReport || '').replace(/\s+/g, ' ').slice(0, 1400);
+    const audit = String(((state.savedChannels || []).find(c => c.id === state.selectedChannel) || {}).auditReport || '').replace(/\s+/g, ' ').slice(0, 1400);
     // Upload Autopilot's Creator Memory (recurring weak points found while it checks every video) + its watch progress
     const ids = chans.length ? chans.map(c => [c.id, c.title || 'Channel']) : [[state.selectedChannel, (state.oauth && state.oauth.channelTitle) || 'Channel']];
     const creator = ids.map(([id, t]) => {

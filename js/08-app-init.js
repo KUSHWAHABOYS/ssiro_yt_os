@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v231';
+const APP_VERSION = 'v232';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -185,13 +185,13 @@ function bindViewEvents() {
     if (!trX) { showToast('📄 Transcript needed — no captions found. Open Review Fix and tap 📋 to paste it', 'error'); return; }
     const res = await runMasterAI({
       taskType: 'seo', maxTokens: 120,
-      systemPrompt: `Return ONE YouTube title only (no quotes, no explanation) in Hindi (Devanagari, English/Hinglish search words where natural) for a history/archaeology channel: 45-70 characters, main search keyword within the first 40 characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.`,
+      systemPrompt: `Return ONE YouTube title only (no quotes, no explanation) in Hindi (Devanagari, English/Hinglish search words where natural) for a history/archaeology channel: ${SEO_RULES.title.min}-${SEO_RULES.title.max} characters, main search keyword within the first ${SEO_RULES.kwWithin} characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.`,
       userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nCurrent title: ${v.title}\nDescription: ${String(v.description || '').slice(0, 500)}\n\nVideo transcript (the title must say what the video really says):\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(trX, 6000) : trX.slice(0, 6000)}`,
       demoFallbackFn: () => ''
     });
     if (!aiOk(res)) { showToast('AI unavailable', 'error'); return; }
-    const t = res.text.split('\n').map(x => x.trim()).filter(Boolean)[0].replace(/^["'“”]+|["'“”]+$/g, '').replace(/\*+/g, '').slice(0, 98);
-    if (t.length < 20) { showToast('Incomplete AI reply — retry', 'error'); return; }
+    const t = seoTrimTitle(String(res.text.split('\n').map(x => x.trim()).filter(Boolean)[0] || '').replace(/^["'“”]+|["'“”]+$/g, '').replace(/\*+/g, ''), 98);
+    if (res.cut || !seoTitleComplete(t)) { showToast('Incomplete AI reply — retry', 'error'); return; } // same completeness check as every other writer
     v.optimizedTitle = t;
     saveState();
     showToast(`New title ready (${res.providerUsed})`);
@@ -563,7 +563,9 @@ function bindViewEvents() {
     }
     if (!v._seoAutoSuggested && getActiveProviders().length > 0 && (!v.aiSuggestedTitle || !v.optimizedDescription || v.optimizedDescription === v.description)) {
       v._seoAutoSuggested = true;
-      (async () => {
+      // v231: only for a video he stays on (4 s), not for every video passed while scrolling the picker
+      setTimeout(async () => {
+        if (state.activeTab !== 'seo' || state.selectedVideoId !== v.id) { v._seoAutoSuggested = false; return; }
         try {
           // suggestions only after reading the video (captions; no PC/Gemini work in the background)
           if (typeof ensureSeoTranscript === 'function' && !(await ensureSeoTranscript(v, { noPc: true, noGemini: true }))) return;
@@ -585,10 +587,10 @@ function bindViewEvents() {
           }
           if (changed) {
             saveState();
-            if (state.activeTab === 'seo' && state.selectedVideoId === v.id) renderAll();
+            if (state.activeTab === 'seo' && state.selectedVideoId === v.id && !liveUserIsTyping()) renderAll();
           }
         } catch (e) {}
-      })();
+      }, 4000);
     }
   }
   document.getElementById('applyAiSuggestedTitleBtn')?.addEventListener('click', () => {
@@ -689,13 +691,19 @@ function bindViewEvents() {
       return;
     }
 
-    const res = await runMasterAI({
+    let res = await runMasterAI({
       taskType: 'seo',
       systemPrompt,
       userPrompt,
       maxTokens: needDesc ? 4000 : 1200,
       demoFallbackFn: () => ''
     });
+    // v231: same fallback as Review Fix — a failed or cut reply is asked once more with a shorter transcript and more room
+    if (!aiOk(res) || res.cut) {
+      const small = buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly, null, needDesc ? 2000 : 800);
+      const again = await runMasterAI({ taskType: 'seo', systemPrompt: small.systemPrompt, userPrompt: small.userPrompt, maxTokens: needDesc ? 6000 : 1800, fresh: true, demoFallbackFn: () => '' });
+      if (aiOk(again) && !again.cut) res = again;
+    }
     if (!aiOk(res)) { showToast('AI unavailable — add a key or retry', 'error'); return; }
     if (res.cut) { showToast('AI का जवाब बीच में कटा — अधूरा नहीं भरा, फिर से दबाएँ', 'error'); return; }
     try {
@@ -734,7 +742,7 @@ function bindViewEvents() {
   const seoSurgical = document.getElementById('seoSurgicalBtn');
   if (seoSurgical) seoSurgical.addEventListener('click', () => withButtonLoading(seoSurgical, 'Refining...', () => runSmartSeoUpdate(seoSurgical, true)));
   const seoGen = document.getElementById('seoGenerateBtn');
-  if (seoGen) seoGen.addEventListener('click', () => withButtonLoading(seoGen, 'Generating...', () => runSmartSeoUpdate(seoGen, false)));
+  if (seoGen) seoGen.addEventListener('click', () => withButtonLoading(seoGen, 'Generating...', () => runSmartSeoUpdate(seoGen, 'full')));
   const seoBG = document.getElementById('seoBridgeGemini');
   if (seoBG) seoBG.addEventListener('click', () => launchPaidBridge('gemini', v, 'SEO Title, Description & Tags Fix'));
   const seoBC = document.getElementById('seoBridgeChatGPT');
@@ -752,7 +760,7 @@ function bindViewEvents() {
     const res = await runMasterAI({
       taskType: 'seo',
       json: true, maxTokens: 900,
-      systemPrompt: `Write 3 YouTube title options in Hindi (Devanagari, with English/Hinglish search words where natural) for a history/archaeology channel. Each 45-70 characters, main search keyword within the first 40 characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.
+      systemPrompt: `Write 3 YouTube title options in Hindi (Devanagari, with English/Hinglish search words where natural) for a history/archaeology channel. Each ${SEO_RULES.title.min}-${SEO_RULES.title.max} characters, main search keyword within the first ${SEO_RULES.kwWithin} characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.
 Return STRICT JSON array: [{"angle":"Curiosity","title":"..."},{"angle":"Evidence","title":"..."},{"angle":"Question","title":"..."}]`,
       userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nOriginal title: ${v.title}\nDescription: ${(v.description || '').slice(0, 600)}\n\nVideo transcript (every title must say what the video really says):\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(trX, 6000) : trX.slice(0, 6000)}`,
       demoFallbackFn: () => ''
@@ -1212,7 +1220,10 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   });
   const wipeBtn = document.getElementById('wipeAllDataBtn');
   if (wipeBtn) wipeBtn.addEventListener('click', () => {
-    if (!confirm('सारा डेटा और keys मिटाएँ? यह वापस नहीं होगा।')) return;
+    if (!confirm('इस डिवाइस का सारा डेटा और keys मिटाएँ? यह वापस नहीं होगा।\n\nदूसरे डिवाइस और Drive का डेटा नहीं मिटेगा: दोबारा लॉगिन करने पर वहीं से वापस आ जाएगा।')) return;
+    // v231: a wipe is for this device only. Sync stops first, so the empty state is never uploaded over the other device's data.
+    SYNC.blocked = true; clearTimeout(SYNC.timer); try { clearTimeout(MEDIA_SYNC.timer); } catch (e) {}
+    try { ['ssiro_sync_meta', 'ssiro_sync_media_meta', 'ssiro_sync_auth', 'ssiro_sync_hold', 'ssiro_full_sync_at'].forEach(k => localStorage.removeItem(k)); idbPutKey('ssiro_sync_base', null); } catch (e) {}
     try {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(CORE_STORAGE_KEY);
@@ -2269,7 +2280,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       saveState();
       rebuildThumbVariantsIfReady();
       const missN = (tl.photoMissing || []).length;
-      showToast(imgs.length ? `✅ ${imgs.length} photos${missN ? ` · ${missN} not found (AI will make)` : ''}` : 'Real photo not found — AI will make it', imgs.length ? 'success' : 'info');
+      showToast(imgs.length ? `✅ ${imgs.length} photos${missN ? ` · ${missN} not found (real source only, or switch on AI)` : ''}` : 'Real photo not found — add one, or switch on AI reconstruction', imgs.length ? 'success' : 'info');
       renderAll();
     } catch (err) {
       showToast(`Photo search error: ${err.message}`, 'error');
@@ -2310,7 +2321,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const y = window.scrollY;
     const m = (state.thumbLab.photoMissing || [])[Number(btn.getAttribute('data-ai-make'))];
     if (!m) return;
-    m.ai = m.ai === false;
+    m.ai = m.ai === true ? undefined : true; // off (real source only) ⇄ on (AI reconstruction)
     saveState(); rebuildThumbVariantsIfReady(); renderAll(); window.scrollTo(0, y);
   }));
   document.querySelectorAll('.miss-copy-btn').forEach(btn => btn.addEventListener('click', () => {
@@ -3633,14 +3644,18 @@ document.getElementById('mobileDrawerBackdrop').addEventListener('click', closeM
 document.getElementById('closeModalBtn').addEventListener('click', closeModal);
 document.getElementById('modalBackdrop').addEventListener('click', e => { if (e.target.id === 'modalBackdrop') closeModal(); });
 
+// v231: the header switch is the real pause of all 24x7 work (same as Pause in the 24x7 card)
 document.getElementById('autopilotToggle').addEventListener('click', () => {
-  state.autopilot = !state.autopilot;
+  const on = window.SSIRO_24x7 ? SSIRO_24x7.paused() : !state.autopilot;
+  if (window.SSIRO_24x7) SSIRO_24x7.setPaused(!on);
+  state.autopilot = on;
   saveState();
   renderHeaderAndPoolStatus();
   addLog('Auto-Pilot', `24/7 Autonomous mode switched ${state.autopilot ? 'ON' : 'PAUSED'}`, state.autopilot ? 'emerald' : 'amber');
   showToast(`24/7 Auto-Pilot ${state.autopilot ? 'Enabled' : 'Paused'}`);
 });
 
+window.addEventListener('ssiro24x7', () => { try { const on = !SSIRO_24x7.paused(); if (state.autopilot !== on) { state.autopilot = on; renderHeaderAndPoolStatus(); } } catch (e) {} });
 document.getElementById('channelSelector').addEventListener('change', e => {
   const val = e.target.value;
   if (val === 'oauth') {
@@ -3665,7 +3680,9 @@ document.getElementById('runAuditBtn').addEventListener('click', () => {
   state.activeTab = 'full_audit';
   renderAll();
   window.scrollTo(0, 0);
-  setTimeout(() => document.getElementById('runDeepFullAuditBtn')?.click(), 80);
+  // v231: opens the audit; a new (AI) audit runs only when this channel has none from the last 24 hours
+  const ch = (state.savedChannels || []).find(c => c.id === state.selectedChannel);
+  if (!ch?.auditReport || Date.now() - (ch.lastAuditAt || 0) > 24 * 3600000) setTimeout(() => document.getElementById('runDeepFullAuditBtn')?.click(), 80);
 });
 
 document.getElementById('openAiPoolBtn').addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
@@ -3678,8 +3695,8 @@ const handleHeaderAuthClick = () => {
 };
 document.getElementById('authHeaderBtn')?.addEventListener('click', handleHeaderAuthClick);
 document.getElementById('authHeaderBtnMobile')?.addEventListener('click', handleHeaderAuthClick);
-document.getElementById('logoutHeaderBtn')?.addEventListener('click', () => logoutYouTubeAccount());
-document.getElementById('logoutHeaderBtnMobile')?.addEventListener('click', () => logoutYouTubeAccount());
+document.getElementById('logoutHeaderBtn')?.addEventListener('click', () => { if (confirmLogout()) logoutYouTubeAccount(); });
+document.getElementById('logoutHeaderBtnMobile')?.addEventListener('click', () => { if (confirmLogout()) logoutYouTubeAccount(); });
 document.getElementById('openAiPoolBtnMobile')?.addEventListener('click', () => { state.activeTab = 'autopilot'; renderAll(); });
 document.getElementById('fullscreenBtn')?.addEventListener('click', () => {
   if (!document.fullscreenElement) {

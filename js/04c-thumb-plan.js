@@ -385,7 +385,7 @@ function thumbPickedParts(vr, title, facts, tl) {
 function thumbFinalSig(vr, title, tl) {
   const k = (d) => d ? `${String(d).length}:${String(d).slice(-24)}` : '';
   const c = (tl.concepts || []).find(x => x.layoutId === vr.layoutId) || {};
-  return JSON.stringify([String(title || '').trim(), vr.layoutId, c.main || c.title, tl.formatId, tl.subStyleId, tl.intent, tl.intentAuto, tl.mood, tl.patternOverride, tl.sizeRatio, tl.debatePhotoMode, tl.opponentAiPrompt, k(tl.opponentPhoto), k(getThumbHostPick(tl, null, vr).photo), thumbPhotoUrls(tl).map(u => String(u).slice(-40) + thumbPhotoRole(tl, u) + thumbTargetName(tl, u)), (tl.photoMissing || []).map(m => [m.name, m.ai !== false])]);
+  return JSON.stringify([String(title || '').trim(), vr.layoutId, c.main || c.title, tl.formatId, tl.subStyleId, tl.intent, tl.intentAuto, tl.mood, tl.patternOverride, tl.sizeRatio, tl.debatePhotoMode, tl.opponentAiPrompt, k(tl.opponentPhoto), k(getThumbHostPick(tl, null, vr).photo), thumbPhotoUrls(tl).map(u => String(u).slice(-40) + thumbPhotoRole(tl, u) + thumbTargetName(tl, u)), (tl.photoMissing || []).map(m => [m.name, m.ai === true ? 'ai' : m.ai === false ? 'off' : 'real'])]);
 }
 const thumbFinalReady = (vr, title, tl) => Boolean(vr && tl.finals?.[vr.id] && tl.finals[vr.id].sig === thumbFinalSig(vr, title, tl));
 async function buildThumbFinal(vr, title, facts, tl) {
@@ -570,7 +570,10 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   // only what this concept's three layers show is created; the other missing photos belong to other concepts
   const layerText = `${main} ${second} ${back}`;
   const makeHere = thumbMakeForLayers(make, layerText);
-  const makeLines = makeHere.map(m => `- ${m.name}: no photo is attached yet. Search/ground ONLY from an authentic real-world source if available; STRICTLY DO NOT invent, fabricate, or AI-generate a fake ${m.kind || 'topic'} image.`);
+  // v231: one rule with the Lab's "AI" switch per missing photo: off (default) = only a real source; on = an honest artistic reconstruction
+  const makeLines = makeHere.map(m => m.ai === true
+    ? `- ${m.name}: no real photo exists. Show it as an honest artistic reconstruction (like a museum painting or statue), clearly not a photograph, no readable writing, nothing that claims to be a real record.`
+    : `- ${m.name}: no photo is attached yet. Show it ONLY as it appears in an authentic real-world source (statue, inscription, painting, site); if none fits, leave it out. STRICTLY DO NOT invent or AI-generate a fake ${m.kind || 'topic'} image.`);
   if (aiOpp) makeLines.push(`- Debate Opponent (ONLY allowed AI-generated person): create a fictional debater/opponent (not any real individual), face large, clear, expressive and photorealistic: ${thumbOpponentLook(tl, title)}.`);
 
   const tCheck = tl.titleCheck && String(tl.titleCheck.title || '').trim() === String(title || '').trim() ? tl.titleCheck : null;
@@ -627,7 +630,7 @@ Make it look different from a standard "face left, gold text right, blue backgro
 
 7. WHAT TOP THUMBNAILS DO NOW (follow all)
 - One clear focal point that reads in one second at 160 px wide on a phone.
-- At most three things: the hero, one proof, the headline.
+- At most three main things: the hero, one proof, the headline. Extra attached photos go small, as a strip or inset, never as equal-size heroes.
 - A real face, when one is attached, fills about a quarter to a third of the frame with a genuine expression; eyes sharp.
 - Strong depth: sharp subject, soft background, clean separation.
 - Show the proof, not the answer, so the viewer has to click.
