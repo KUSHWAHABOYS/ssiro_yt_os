@@ -786,6 +786,47 @@ function thumbPhotoPersistSoon() {
     }, 1200);
   } catch (e) {}
 }
+// v232: the ideas, designs, returned thumbnails and the brief survive a reload too (phone PWA is often closed while he is in ChatGPT).
+// Kept on this device only, next to the photos, for the same topic; a new topic still starts clean.
+const THUMB_KEEP_FIELDS = ['aiSummary', 'sense', 'finals', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'hookLocked', 'lockedHookIdx', 'concepts', 'selectedConceptIdx', 'regenCount', 'variants', 'activeVar', 'slots', 'slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'refine', 'sideTried', 'lastSide', 'slotCodes', 'winnerSlot', 'arenaReview', 'autoSetupDone', 'autoSetupKey', 'intentAuto', 'personSceneContext', 'facePick', 'topicCard', 'resultsFor', 'resultsAt', 'docText', 'docGarbled', 'handoffVideoId', 'handoffBanner'];
+const THUMB_BIG_FIELDS = ['slots', 'slotsRaw', 'slotsComposed', 'slotHistory'];
+let __thumbWorkSig = '', __thumbWorkTimer = 0;
+function thumbWorkSig(tl) {
+  try {
+    const small = THUMB_KEEP_FIELDS.filter(f => !THUMB_BIG_FIELDS.includes(f)).map(f => tl[f]);
+    const big = THUMB_BIG_FIELDS.map(f => JSON.stringify(tl[f] ?? null).length);
+    return `${thumbTopicKey(tl)}|${JSON.stringify(small).length}|${JSON.stringify(small).slice(-200)}|${big.join(',')}`;
+  } catch (e) { return String(Date.now()); }
+}
+function thumbWorkPersistSoon() {
+  try {
+    if (!__thumbPhotoReady) return;
+    const tl = state.thumbLab || {};
+    const sig = thumbWorkSig(tl);
+    if (sig === __thumbWorkSig) return;
+    clearTimeout(__thumbWorkTimer);
+    __thumbWorkTimer = setTimeout(async () => {
+      const t = state.thumbLab || {};
+      const rec = { topic: thumbTopicKey(t), at: Date.now(), f: {} };
+      THUMB_KEEP_FIELDS.forEach(f => { if (t[f] !== undefined) rec.f[f] = t[f]; });
+      try { if (JSON.stringify(rec).length > 30e6) delete rec.f.slotHistory; } catch (e) { return; }
+      const db = await thumbPhotoDb(); if (!db) return;
+      try { const tx = db.transaction('p', 'readwrite'); tx.objectStore('p').put(rec, 'work'); tx.oncomplete = () => { __thumbWorkSig = sig; try { db.close(); } catch (e) {} }; tx.onerror = () => { try { db.close(); } catch (e) {} }; } catch (e) { try { db.close(); } catch (e2) {} }
+    }, 1500);
+  } catch (e) {}
+}
+async function thumbWorkRestore(db) {
+  try {
+    const tl = state.thumbLab;
+    const rec = await new Promise((res) => { try { const r = db.transaction('p', 'readonly').objectStore('p').get('work'); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); } catch (e) { res(null); } });
+    if (!rec || !rec.f || rec.topic !== thumbTopicKey(tl) || tl.doneAt) return false;
+    if (tl.concepts?.length || tl.variants?.length || (tl.slots || []).some(Boolean)) return false; // something newer is already here
+    Object.assign(tl, rec.f);
+    if (!tl.resultsFor) tl.resultsFor = rec.topic;
+    __thumbWorkSig = thumbWorkSig(tl);
+    return true;
+  } catch (e) { return false; }
+}
 async function thumbPhotoRestore() {
   try { return await thumbPhotoRestoreCore(); } finally { __thumbPhotoReady = true; }
 }
@@ -793,9 +834,10 @@ async function thumbPhotoRestoreCore() {
   try {
     const tl = state.thumbLab;
     const db = await thumbPhotoDb(); if (!db) return false;
+    const work = await thumbWorkRestore(db);
     const rec = await new Promise((res) => { try { const r = db.transaction('p', 'readonly').objectStore('p').get('cur'); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); } catch (e) { res(null); } });
     try { db.close(); } catch (e) {}
-    if (!rec || (rec.topic || '') !== (typeof thumbTopicKey === 'function' ? thumbTopicKey(tl) : '')) return false;
+    if (!rec || (rec.topic || '') !== (typeof thumbTopicKey === 'function' ? thumbTopicKey(tl) : '')) return work;
     let n = 0;
     tl.wikiDataUrlCache = tl.wikiDataUrlCache || {};
     Object.entries(rec.cache || {}).forEach(([u, d]) => { if (!tl.wikiDataUrlCache[u] && String(d).startsWith('data:image/')) { tl.wikiDataUrlCache[u] = d; n++; } });
@@ -805,6 +847,6 @@ async function thumbPhotoRestoreCore() {
     const sel = (tl.selectedWikiUrls || []).filter(u => !have.has(u) && !back.some(w => w.url === u) && rec.meta?.[u]).map(u => ({ url: u, ...rec.meta[u], thumb: tl.wikiDataUrlCache[u] || rec.meta[u].thumb || u }));
     if (back.length || sel.length) tl.wikiImages = [...back, ...sel, ...(tl.wikiImages || [])];
     __thumbPhotoSig = '';
-    return n > 0 || back.length > 0;
+    return work || n > 0 || back.length > 0;
   } catch (e) { return false; }
 }

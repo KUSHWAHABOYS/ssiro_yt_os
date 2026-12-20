@@ -1968,70 +1968,39 @@ async function handoffVideoToThumbnailLab(video) {
   if (!video) return;
   closeModal();
   const tl = state.thumbLab;
+  // v232: the old topic's results go first, then the old thumbnail goes into slot A (it used to be wiped by the
+  // fresh-topic check on the next draw), and the same full pipeline as the main button runs (Understand, photos, concepts)
+  const prevKey = tl.resultsFor || '';
   state.selectedVideoId = video.id;
   tl.inputMode = 'video';
+  if (prevKey && prevKey !== thumbTopicKey(tl)) dropThumbResults(tl);
   tl.manualTitle = video.title || '';
-  tl.docText = [video.description, video.transcript].filter(Boolean).join('\n\n').slice(0, 4000);
+  tl.docText = '';
   tl.sizeRatio = video.type === 'Short' ? '9:16' : '16:9';
-
   const safeOldThumb = sanitizeImageUrl(video.thumbUrl);
-  if (tl.handoffVideoId !== video.id || !tl.slots[0]) {
+  if (tl.handoffVideoId !== video.id || !tl.slots?.[0]) {
     tl.slots = [safeOldThumb || null, null, null];
     tl.winnerSlot = null;
     tl.arenaReview = null;
     tl.handoffVideoId = video.id;
   }
-
-  const intentObj = detectThumbIntent(video.title || '', tl.docText, 'auto');
-  tl.formatId = intentObj.fmt || 'documentary';
-  tl.subStyleId = YT_THUMB_FORMATS_DB[tl.formatId]?.subStyles[0]?.id || '';
-  tl.intent = 'auto';
-  tl.handoffProgress = {
-    active: true, step: 1, videoTitle: video.title,
-    msg: '1/3: Analyzing current thumbnail…'
-  };
+  tl.resultsFor = thumbTopicKey(tl); tl.resultsAt = Date.now();
+  tl.autoSetupDone = false;
   tl.handoffBanner = '';
   state.activeTab = 'thumbnail';
   renderAll();
-
-  const pj = window.SSIRO_Progress ? SSIRO_Progress.begin({ hi: 'पुराने थंबनेल का नया डिज़ाइन', en: 'Redesigning the old thumbnail' }, { step: { hi: 'पुराना थंबनेल देख रहा है', en: 'Looking at the old thumbnail' }, to: 15 }) : null;
-  const updateProgressUi = (step, msg) => {
-    if (pj) pj.step(step >= 3 ? { hi: 'प्रॉम्प्ट तैयार कर रहा है', en: 'Preparing the prompt' } : { hi: 'कमियाँ देखकर 6 कॉन्सेप्ट बना रहा है', en: 'Spotting weak points, making 6 concepts' }, step >= 3 ? 95 : 15, step >= 3 ? 99 : 95);
-    tl.handoffProgress = { active: true, step, videoTitle: video.title, msg };
-    const box = document.getElementById('thumbHandoffProgressBox');
-    if (box) {
-      const txtEl = box.querySelector('[data-hp-msg]');
-      const barEl = box.querySelector('[data-hp-bar]');
-      if (txtEl) txtEl.textContent = msg;
-      if (barEl) barEl.style.width = `${Math.round((step / 3) * 100)}%`;
-    }
-  };
-
+  if (typeof window.__ssiroThumbFullSetup !== 'function') { showToast('Thumbnail Lab खुला — Create दबाएँ', 'info'); return; }
   try {
-    updateProgressUi(2, '2/3: Building concepts & hooks…');
-    const cls = autoClassifyTopicClient(`${video.title} ${tl.docText.slice(0, 500)}`, tl.formatId === 'debate' ? 'debate' : 'auto', tl.selectedFont);
+    await window.__ssiroThumbFullSetup({ fresh: false });
     const weaknesses = (video.thumbAudit?.weaknesses || []).join('; ');
-    const counterHint = weaknesses
-      ? `Old thumbnail flaws to COUNTER: ${weaknesses}. Suggestion: ${video.thumbAudit?.counterSuggestion || ''}`
-      : `Design fresh high-CTR counter-angles superior to the existing thumbnail of "${video.title}".`;
-    const provUsed = await generateThumbConceptsAndVariantsCore({
-      topicTitle: video.title,
-      sourceFacts: tl.docText || video.title,
-      cls, tl, counterHint
-    });
-    updateProgressUi(3, '3/3: Prompts ready');
-    tl.handoffProgress = null;
     tl.handoffBanner = weaknesses
-      ? `पुराने थंबनेल की कमियों (${weaknesses.slice(0, 120)}) को काउंटर करने के लिए 6 नए कॉन्सेप्ट व प्रॉम्प्ट तैयार हैं (${provUsed})।`
-      : `वीडियो डेटा व पुराना थंबनेल (Slot A) लोड हो गया — नीचे किसी वैरिएंट से ChatGPT/Gemini में नया बनाकर Slot B/C में लगाएँ!`;
-    addLog('Thumbnail Lab', `Loaded "${video.title.slice(0, 32)}" (Old Thumb → Slot A) & built 6 counter concepts`, 'emerald');
-    showToast('✅ Strategy & prompts ready');
-    if (pj) pj.done({ hi: '6 नए कॉन्सेप्ट तैयार', en: '6 new concepts ready' });
+      ? `पुराना थंबनेल Slot A में है। उसकी कमियों (${weaknesses.slice(0, 120)}) को काउंटर करने वाले कॉन्सेप्ट तैयार हैं।`
+      : 'पुराना थंबनेल Slot A में है। नए कॉन्सेप्ट तैयार हैं, किसी variant से ChatGPT/Gemini में नया बनाएँ।';
+    addLog('Thumbnail Lab', `Loaded "${String(video.title || '').slice(0, 32)}" (old thumb in slot A) and built counter concepts`, 'emerald');
   } catch (err) {
-    tl.handoffProgress = null;
-    if (pj) pj.fail('⚠️ ' + String(err.message || '').slice(0, 80));
-    showToast(`Handoff note: ${err.message}`, 'info');
+    showToast(`Thumbnail Lab: ${String(err?.message || err).slice(0, 80)}`, 'info');
   }
+  saveState();
   renderAll();
 }
 

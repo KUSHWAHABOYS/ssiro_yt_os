@@ -842,7 +842,7 @@ async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKe
     ? 'Voice: Quiet, intriguing curiosity — pause-worthy mystery that draws thoughtful minds in.'
     : tone === 'bold'
     ? 'Voice: Calm, fearless clarity — respectfully challenges shallow claims with grounded confidence.'
-    : 'Voice: Deeply heartfelt, soulful and poetic human warmth — touches emotion, pride, and reflection.';
+    : 'Voice: Warm and personal, but grounded: every line rests on what the video shows (inscription, site, text), no flowery poetry.';
 
   const schemaByTarget = targetCard === 'yt'
     ? `{
@@ -875,7 +875,7 @@ async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKe
 
   const res = await runMasterAI({
     taskType: 'seo',
-    systemPrompt: `You are an acclaimed Indian storyteller and YouTube creator writing like Claude at its best — soulful, deeply human, emotionally resonant, and visually clean.
+    systemPrompt: `You write social posts for an evidence-based Indian history channel (archaeology, inscriptions, texts): warm, human and clear, never flowery, every claim tied to the video, visually clean.
 Rules:
 - ZERO raw markdown (**bold**, ###, ---, or [Label](url) links).
 - LINK RULE (CRITICAL): Always place the FULL raw https:// URL on its OWN standalone line surrounded by spaces/newlines so WhatsApp, Telegram, Facebook, X, Threads and YouTube make it 100% clickable. NEVER attach emojis or punctuation (like ▶️https:// or https://...।) directly onto the URL.
@@ -891,7 +891,9 @@ ${schemaByTarget}`,
   const provLbl = aiOk(res) ? res.providerUsed : '📝 Template';
   state.repurposeLoading = false;
   state.repurposeCardLoading = '';
-  const prevRep = normalizeRepurposeResult(state.repurposeResult, v, mode, tone, focusNote);
+  // v232: a single card refresh keeps the other cards of THIS video and day only, never another video's posts
+  const cur0 = state.repurposeResult;
+  const prevRep = normalizeRepurposeResult(cur0 && cur0.videoId === v.id && cur0.dateKey === todayKey && cur0.mode === mode ? cur0 : buildDailyRepurposeFallback(v, mode, tone, focusNote), v, mode, tone, focusNote);
   try {
     const parsed = extractJsonFromAI(res.text);
     const base = targetCard === 'all' ? {} : prevRep;

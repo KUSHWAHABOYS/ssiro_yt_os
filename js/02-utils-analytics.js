@@ -1079,6 +1079,9 @@ const THUMB_HEADLINE_RULE = `THUMBNAIL HEADLINE (the words written on the pictur
 // generic words that do not tie a headline to a topic on their own
 const THUMB_GENERIC_WORDS = new Set('प्रमाण सबूत दावा सवाल जवाब सच झूठ इतिहास कहानी लेख वीडियो video देखो देखिए साल सदी पुराना पुरानी असली नकली गलत सही बात लोग सब कुछ बड़ा बड़ी proof truth history claim'.split(' '));
 const thumbDigits = (t) => String(t || '').replace(/[०-९]/g, d => '०१२३४५६७८९'.indexOf(d)).replace(/,/g, '');
+// letters as the eye counts them (पु, त्व = one each), so Hindi lines are not judged longer than they look
+const __thumbSeg = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter('hi', { granularity: 'grapheme' }) : null;
+function thumbVisLen(x) { const t = String(x || ''); try { return __thumbSeg ? [...__thumbSeg.segment(t)].length : [...t].length; } catch (e) { return [...t].length; } }
 function thumbHeadlineWords(t) {
   return String(t || '').replace(/[|।!?.,"“”'‘’:;()–—-]/g, ' ').split(/\s+/).filter(Boolean);
 }
@@ -1087,7 +1090,10 @@ function thumbHeadlineCheck(text, material = '') {
   const t = String(text || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
   if (!t) return { ok: false, why: 'empty', words: 0 };
   const words = thumbHeadlineWords(t);
-  if (words.length > THUMB_HEADLINE_MAX_WORDS || [...t.replace(/\s*\|\s*/g, ' ')].length > 36) return { ok: false, why: 'long', words: words.length };
+  // v232: the same numbers the prompt asks for: at most 2 lines of about 15 characters (a little slack, never 36 on one line)
+  const lines = t.split(/\s*\|\s*/).filter(Boolean);
+  const len = thumbVisLen;
+  if (words.length > THUMB_HEADLINE_MAX_WORDS || lines.length > 2 || len(lines.join(' ')) > 32 || lines.some(l => len(l) > 18)) return { ok: false, why: 'long', words: words.length };
   if (THUMB_DRAMA_RE.test(t)) return { ok: false, why: 'drama', words: words.length };
   const mat = String(material || '').toLowerCase();
   if (mat.trim().length < 8) return { ok: true, words: words.length };
@@ -1134,10 +1140,16 @@ function thumbHeadlineFallbacks(title = '', subject = '', debate = false) {
   const subjW = seoKwWords(subject).length ? seoKwWords(subject) : seoKwWords(seoTargetKeyword(title, []));
   const tails = debate ? ['कौन सही?', 'दावा या प्रमाण?', 'प्रमाण क्या?', 'जवाब प्रमाण से', 'स्रोत क्या कहते?', 'कब और कहाँ?']
     : ['प्रमाण क्या?', 'दावा या प्रमाण?', 'कब और कहाँ?', 'किसने और कब?', 'स्रोत क्या कहते?', 'पुरातत्व क्या कहता?'];
-  return tails.map(tail => {
+  // v232: the order turns with the title, so B and C do not show the same two lines on every video;
+  // the subject part is cut to fit one line of about 15 characters
+  const seed = [...String(title || subject)].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  const turned = tails.map((_, i) => tails[(i + seed) % tails.length]);
+  return turned.map(tail => {
     const n = Math.max(1, Math.min(3, THUMB_HEADLINE_MAX_WORDS - tail.split(' ').length));
-    const head = subjW.slice(0, n).join(' ');
-    return head ? `${head} | ${tail}` : tail;
+    let hw = subjW.slice(0, n);
+    while (hw.length > 1 && thumbVisLen(hw.join(' ')) > 15) hw = hw.slice(0, -1);
+    const head = hw.join(' ');
+    return head && thumbVisLen(head) <= 18 ? `${head} | ${tail}` : tail;
   });
 }
 if (typeof window !== 'undefined') Object.assign(window, { thumbHeadlineCheck, thumbHeadlineFallbacks, thumbHeadlineSpellFix });

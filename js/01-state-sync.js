@@ -937,7 +937,7 @@ function applySavedStateObj(saved) {
     if (!saved.thumbLabMeta.textModeSet || !saved.thumbLabMeta.textModeV224) { state.thumbLab.textMode = 'ai'; state.thumbLab.textModeV224 = true; } // v224 (once for everyone): the image AI writes the headline with full typography (the phone share path never brings the image back for a real-font overlay)
   }
   if (saved.ssiroSmartMeta && typeof saved.ssiroSmartMeta === 'object') {
-    state.ssiroSmart = { ...state.ssiroSmart, ...saved.ssiroSmartMeta, running: false, botToken: '', botTokenExp: 0, botRefreshToken: vdec(saved.ssiroSmartMeta.botRefreshToken || '', 'bot_rt') };
+    state.ssiroSmart = { ...state.ssiroSmart, ...saved.ssiroSmartMeta, running: false, botToken: Date.now() < (Number(saved.ssiroSmartMeta.botTokenExp) || 0) ? vdec(saved.ssiroSmartMeta.botToken || '', 'bot_at') : '', botTokenExp: Number(saved.ssiroSmartMeta.botTokenExp) || 0, botRefreshToken: vdec(saved.ssiroSmartMeta.botRefreshToken || '', 'bot_rt') };
     try { if (state.ssiroSmart.quotaDay !== new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })) { state.ssiroSmart.quotaDay = ''; state.ssiroSmart.quotaUsed = 0; } } catch (e) {} // a past day's live quota never carries over
   }
   if (saved.pcEngineUrl) state.pcEngine.url = saved.pcEngineUrl;
@@ -1572,7 +1572,7 @@ async function cloudSyncPullData({ silent = true } = {}) {
           else if (empty(firstLocal[k])) syncSet(k, remote.data[k]);
         });
         applySyncSecrets(remote.data._sec, false);
-        saveState(); SYNC.applying = false;
+        saveStateNow(); SYNC.applying = false;
         setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: Date.now(), pushedAt: 0, seen: remote.updatedAt || 0, base: syncKeyHashes(remote.data) });
         syncSaveBase(remote.data);
         try { renderAll(); } catch (e) {}
@@ -1606,7 +1606,7 @@ async function cloudSyncPullData({ silent = true } = {}) {
           syncSet(k, remote.data[k]);
         });
         applySyncSecrets(remote.data._sec, !localDirty);
-        saveState();
+        saveStateNow();
         SYNC.applying = false;
         setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: keptLocal ? Date.now() : remote.updatedAt, pushedAt: remote.updatedAt, seen: remote.updatedAt || 0, base: syncKeyHashes(remote.data) });
         syncSaveBase(remote.data);
@@ -1753,7 +1753,7 @@ async function cloudMediaPull() {
         syncDecryptFailed(); throw e;
       }
       MEDIA_SYNC.cloud = (data.hostBank || []).length;
-      const apply = (fn) => { MEDIA_SYNC.applying = true; fn(); saveState(); MEDIA_SYNC.applying = false; try { renderAll(); } catch (e) {} };
+      const apply = (fn) => { MEDIA_SYNC.applying = true; fn(); saveStateNow(); MEDIA_SYNC.applying = false; try { renderAll(); } catch (e) {} };
       if (!m.synced) { // first sync on this device: merge, keep photos from both (minus ones deleted elsewhere)
         let gone = {};
         apply(() => { gone = mediaMergeApply(data, m); });
@@ -1778,10 +1778,28 @@ async function cloudMediaPull() {
 ['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => { window.__ssiroLastInputAt = Date.now(); }, { capture: true, passive: true }));
 window.__ssiroShownAt = Date.now();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) window.__ssiroShownAt = Date.now(); });
+// v232: saveState is called from ~270 places, often on every key or tap. Calls within a moment are joined into one
+// write (at most 1.5 s apart while he keeps typing); anything pending is written when the page is hidden or closed.
+let __saveT = 0, __saveFirst = 0, __saveOff = false;
 function saveState() {
+  if (__saveOff) return;
+  if (!__saveFirst) __saveFirst = Date.now();
+  clearTimeout(__saveT);
+  if (Date.now() - __saveFirst > 1500) { saveStateFlush(); return; }
+  __saveT = setTimeout(saveStateFlush, 350);
+}
+function saveStateFlush() { clearTimeout(__saveT); __saveT = 0; __saveFirst = 0; if (!__saveOff) saveStateNow(); }
+window.__ssiroSaveCancel = (stop = false) => { clearTimeout(__saveT); __saveT = 0; __saveFirst = 0; if (stop) __saveOff = true; }; // a wipe: nothing old is written back (stop = the page reloads next)
+window.__ssiroSaveFlush = () => { if (__saveT) saveStateFlush(); };
+try {
+  addEventListener('pagehide', () => window.__ssiroSaveFlush());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') window.__ssiroSaveFlush(); });
+} catch (e) {}
+function saveStateNow() {
   try { if (window.ssiroRememberCid) window.ssiroRememberCid(state.oauth && state.oauth.clientId); } catch (e) {} // public Client ID: kept in plain storage so a logout or lost vault never asks for it again
   if (!VAULT_READY) return;
-  try { if (typeof thumbPhotoPersistSoon === 'function') thumbPhotoPersistSoon(); } catch (e) {} // v225: his photos are kept on this device
+  try { if (typeof thumbPhotoPersistSoon === 'function') thumbPhotoPersistSoon(); } catch (e) {}
+  try { if (typeof thumbWorkPersistSoon === 'function') thumbWorkPersistSoon(); } catch (e) {} // v232: ideas, designs and returned thumbnails too // v225: his photos are kept on this device
   // only real work counts (a tap or key in the last 2 minutes), not background saves while the tab is left open
   if (state.activeTab === 'thumbnail' && (state.thumbLab.manualTitle || state.thumbLab.concepts?.length) && Date.now() - (window.__ssiroLastInputAt || 0) < 120000) state.thumbLab.lastWorkAt = Date.now();
   const corePayload = {
@@ -1836,6 +1854,7 @@ function saveState() {
       photoMeta: Object.fromEntries(Object.entries(state.thumbLab.photoMeta || {}).filter(([u]) => !u.startsWith('data:') && (state.thumbLab.selectedWikiUrls || []).includes(u))),
       photoMissing: (state.thumbLab.photoMissing || []).slice(0, 6),
       photoTopicKey: (state.thumbLab.photoTopicKey || '').slice(0, 220),
+      docSig: String(state.thumbLab.docSig || '').slice(0, 200), docName: String(state.thumbLab.docName || '').slice(0, 200), // v232: a document keeps its topic after reload
       strictPhotoLock: state.thumbLab.strictPhotoLock,
       lastWorkAt: state.thumbLab.lastWorkAt || 0,
       doneAt: state.thumbLab.doneAt || 0,
@@ -1857,6 +1876,7 @@ function saveState() {
     ssiroSmartMeta: {
       botName: state.ssiroSmart.botName,
       botRefreshToken: venc(state.ssiroSmart.botRefreshToken, 'bot_rt'),
+      botToken: Date.now() < (state.ssiroSmart.botTokenExp || 0) ? venc(state.ssiroSmart.botToken, 'bot_at') : '', botTokenExp: Number(state.ssiroSmart.botTokenExp) || 0, botSetUpAt: Number(state.ssiroSmart.botSetUpAt) || 0, // v232: survives a reload within its hour
       channelKnowledge: (state.ssiroSmart.channelKnowledge || '').slice(0, 1500),
       quickText: (state.ssiroSmart.quickText || '').slice(0, 2000),
       promoText: (state.ssiroSmart.promoText || '').slice(0, 1500),
@@ -1867,7 +1887,8 @@ function saveState() {
       cooldownSec: state.ssiroSmart.cooldownSec,
       quotaUsed: Number(state.ssiroSmart.quotaUsed) || 0,
       quotaDay: state.ssiroSmart.quotaDay || '',
-      voiceListen: Boolean(state.ssiroSmart.voiceListen)
+      voiceListen: Boolean(state.ssiroSmart.voiceListen),
+      mode: state.ssiroSmart.mode === 'auto' ? 'auto' : 'suggest' // v232: his Auto / Ask choice is kept
     },
     oauth: {
       clientId: venc(state.oauth.clientId, 'oa_cid'),

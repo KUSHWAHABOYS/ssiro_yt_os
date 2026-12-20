@@ -340,6 +340,7 @@
     gate.querySelector('#gateResetDeviceBtn')?.addEventListener('click', () => {
       if (confirm(T('इस डिवाइस का ऐप डेटा मिट जाएगा (Google Drive बैकअप सुरक्षित रहेगा)। आगे बढ़ें?', 'This clears app data on THIS device (your Google Drive backup stays safe). Continue?'))) {
         const keepCid = (window.ssiroPubCid ? window.ssiroPubCid() : '');
+        try { window.__ssiroSaveCancel?.(true); } catch (e) {}
         clearSession();
         localStorage.removeItem(CRED_KEY);
         Object.keys(localStorage).filter(k => k.startsWith('ssiro')).forEach(k => localStorage.removeItem(k));

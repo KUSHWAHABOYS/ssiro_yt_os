@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v232';
+const APP_VERSION = 'v233';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -1223,6 +1223,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     if (!confirm('इस डिवाइस का सारा डेटा और keys मिटाएँ? यह वापस नहीं होगा।\n\nदूसरे डिवाइस और Drive का डेटा नहीं मिटेगा: दोबारा लॉगिन करने पर वहीं से वापस आ जाएगा।')) return;
     // v231: a wipe is for this device only. Sync stops first, so the empty state is never uploaded over the other device's data.
     SYNC.blocked = true; clearTimeout(SYNC.timer); try { clearTimeout(MEDIA_SYNC.timer); } catch (e) {}
+    try { window.__ssiroSaveCancel?.(); } catch (e) {}
     try { ['ssiro_sync_meta', 'ssiro_sync_media_meta', 'ssiro_sync_auth', 'ssiro_sync_hold', 'ssiro_full_sync_at'].forEach(k => localStorage.removeItem(k)); idbPutKey('ssiro_sync_base', null); } catch (e) {}
     try {
       localStorage.removeItem(STORAGE_KEY);
@@ -2044,16 +2045,22 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     try {
       const out = await runThumbFullSetupCore(o, pj);
       if (pj && out === false) pj.fail({ hi: 'पहले Title / PDF / Video चुनें', en: 'Pick a Title / PDF / Video first' });
+      else if (pj && out === 'moved') pj.fail({ hi: 'Title बदल गया, रोका', en: 'Title changed, stopped' });
       else if (pj) { const _c = state.thumbLab.concepts?.length || 0, _p = state.thumbLab.selectedWikiUrls?.length || 0; pj.done({ hi: `${_c} कॉन्सेप्ट + ${_p} फ़ोटो तैयार`, en: `${_c} concepts + ${_p} photos ready` }); }
     } catch (e) { if (pj) pj.fail('⚠️ ' + String(e?.message || e).slice(0, 80)); throw e; }
     finally { THUMB_RUN.busy = false; }
   };
+  window.__ssiroThumbFullSetup = (o) => runThumbFullSetup(o); // v232: the old-thumbnail redesign uses this same pipeline
   const runThumbFullSetupCore = async ({ fresh = false } = {}, pj = null) => {
     let ctx = await getActiveThumbContextAsync();
     const tl = ctx.tl;
     if (!ctx.topicTitle && !ctx.sourceFacts) { showToast('पहले Title / PDF / Video चुनें', 'error'); return false; }
     if (tl.resultsFor && tl.resultsFor !== thumbTopicKey(tl)) { dropThumbResults(tl); ctx = getActiveThumbContext(); }
     tl.resultsFor = thumbTopicKey(tl); tl.resultsAt = Date.now();
+    // v232: if he types another title (or picks another file/video) while this runs, this run's results are thrown away
+    const runKey = tl.resultsFor;
+    const moved = () => thumbTopicKey(tl) !== runKey;
+    const stop = () => { showToast('Title बदल गया, पुराने टॉपिक का नतीजा छोड़ दिया', 'info'); try { renderAll(); } catch (e) {} return 'moved'; };
     const staleAuto = (tl.docAutoKey && tl.docAutoKey !== tl.manualTitle) || (!tl.docAutoKey && tl.docText && tl.docText === tl.aiSummary && tl.autoSetupKey && tl.autoSetupKey !== tl.manualTitle);
     if (tl.inputMode === 'title' && !tl.linkSource && staleAuto) { tl.docText = ''; tl.docAutoKey = ''; ctx = getActiveThumbContext(); }
     // Step progress on the button that was pressed, so a long run never looks frozen
@@ -2075,6 +2082,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const p = extractJsonFromAI(res.text);
       if (p && typeof p === 'object') plan = p;
     } catch (e) {}
+    if (moved()) return stop();
     // 1. summary / description
     if (plan.summary) {
       // kept as facts for the AI only; the brief box keeps just what the creator typed
@@ -2086,7 +2094,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const t = plan.topic && typeof plan.topic === 'object' ? plan.topic : {};
       const c = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
       tl.topicCard = (c(t.subjectEn, 90) || c(t.subject, 90))
-        ? { key: thumbTopicKey(tl), subject: c(t.subject, 90), subjectEn: c(t.subjectEn, 90), era: c(t.era, 80), place: c(t.place, 80), visuals: c(t.visuals, 260), wiki: '', wikiTitle: '' }
+        ? { key: runKey, subject: c(t.subject, 90), subjectEn: c(t.subjectEn, 90), era: c(t.era, 80), place: c(t.place, 80), visuals: c(t.visuals, 260), wiki: '', wikiTitle: '' }
         : null;
     }
     const wikiFacts = tl.topicCard ? fetchThumbWikiFacts(tl.topicCard).catch(() => null) : Promise.resolve(null);
@@ -2122,7 +2130,8 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       try {
         await smartAutoFetchBestWebPhotos(ctx.topicTitle, tl.aiSummary || ctx.sourceFacts, tl, queries.length ? { queries, bookQuery: plan.bookQuery, secondPerson: plan.secondPerson, sceneMode: plan.sceneMode, subjects: plan.photoSubjects } : '');
       } catch (e) {}
-      tl.photoTopicKey = thumbTopicKey(tl);
+      if (moved()) return stop();
+      tl.photoTopicKey = runKey;
     }
     // too many: only auto-found photos give way, never one the creator gave
     while ((tl.selectedWikiUrls || []).length > THUMB_PHOTO_MAX) {
@@ -2137,6 +2146,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     } catch (e) {}
     // research: Wikipedia confirms who/when before the ideas are written
     await wikiFacts;
+    if (moved()) return stop();
     // 5. hooks + 6 concepts using all of the above
     ctx = getActiveThumbContext();
     const curVid = tl.inputMode === 'video' ? getSelectedVideo() : null;
@@ -2145,6 +2155,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     let provUsed = '';
     try { provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle: ctx.topicTitle, sourceFacts: ctx.sourceFacts, cls: ctx.cls, tl, counterHint }); }
     finally { delete tl.__freshRun; }
+    if (moved()) return stop();
     tl.handoffBanner = '';
     // his own photo bank: the best photo for each concept of this topic
     try { await pickThumbFacesForConcepts(tl, ctx); } catch (e) {}
@@ -2161,6 +2172,19 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     showToast(`✅ ${tl.concepts?.length || 0} concepts, ${tl.selectedWikiUrls?.length || 0} photos — अब concept चुनें`);
     renderAll();
     setTimeout(() => document.getElementById('thumbPlanBox')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
+    thumbAutoFinals(tl, runKey); // v232: the final prompts are made in the background, no extra tap per design
+  };
+  // v232: after Create, A/B/C get their final prompt one after another; the Send buttons show as each is ready
+  const thumbAutoFinals = async (tl, runKey) => {
+    for (const vr of [...(tl.variants || [])].sort((a, b) => (a.id === tl.activeVar ? -1 : b.id === tl.activeVar ? 1 : 0))) {
+      if (THUMB_RUN.busy || thumbTopicKey(tl) !== runKey || tl.resultsFor !== runKey) return;
+      const ctx = getActiveThumbContext();
+      if (thumbFinalReady(vr, ctx.topicTitle, tl)) continue;
+      try { const r = await buildThumbFinal(vr, ctx.topicTitle, ctx.sourceFacts, tl); if (r?.changed) return; } catch (e) { return; }
+      if (thumbTopicKey(tl) !== runKey) return;
+      rebuildThumbVariantsIfReady(); saveState();
+      const f = document.activeElement; if (!(f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)) && state.activeTab === 'thumbnail') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); }
+    }
   };
   const runTlBtn = document.getElementById('runAgentThumbPipelineBtn');
   if (runTlBtn) runTlBtn.addEventListener('click', () => withButtonLoading(runTlBtn, 'Working…', async () => {
@@ -2277,6 +2301,11 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
       const curTopic = thumbTopicKey(tl);
       if (tl.photoTopicKey !== curTopic) { tl.photoMissing = []; tl.photoTopicKey = curTopic; }
       const imgs = await smartAutoFetchBestWebPhotos(modeFallback || typedQ, tl.docText || v.description || v.transcript || '', tl, typedQ);
+      if (thumbTopicKey(tl) !== curTopic) { // v232: the title changed during the search: these photos belong to the old topic
+        const got = new Set((imgs || []).map(x => x.url || x));
+        tl.wikiImages = (tl.wikiImages || []).filter(w => !got.has(w.url)); tl.selectedWikiUrls = (tl.selectedWikiUrls || []).filter(u => !got.has(u)); tl.photoMissing = []; tl.photoTopicKey = '';
+        showToast('Title बदल गया, पुराने टॉपिक की फ़ोटो छोड़ दीं', 'info'); renderAll(); return;
+      }
       saveState();
       rebuildThumbVariantsIfReady();
       const missN = (tl.photoMissing || []).length;
@@ -2758,11 +2787,15 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
             im.onerror = res; im.src = dUrl;
           })));
           const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+          // v232: when the prompt rides in the link, the photos go to the clipboard; when the prompt is in the clipboard
+          // (long prompt, or Gemini), the photos are saved as one picture to Downloads so neither overwrites the other
           if (blob && target === 'chatgpt' && targetUrl !== 'https://chatgpt.com/') await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          else if (blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ssiro-photos-${vr.id}.png`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); window.__ssiroPhotosSaved = imgs.length; }
         } catch (e) {}
       }
       go(targetUrl);
       if (hasBridge) showToast(`✅ ${imgs.length} फ़ोटो + पूरा prompt ${label} को दिया — बनी थंबनेल अपने-आप स्लॉट में आएगी`);
+      else if (window.__ssiroPhotosSaved) { showToast(`✅ पूरा prompt कॉपी (Ctrl+V) · ${window.__ssiroPhotosSaved} फ़ोटो Downloads में ssiro-photos-${vr.id}.png — ${label} में खींचकर डालें`); window.__ssiroPhotosSaved = 0; }
       else showToast(target === 'chatgpt' && targetUrl !== 'https://chatgpt.com/' ? `✅ Prompt ChatGPT में · ${imgs.length} फ़ोटो कॉपी — Ctrl+V करें` : `✅ पूरा prompt कॉपी — ${label} में Ctrl+V करें, फिर फ़ोटो जोड़ें`);
     });
   });
@@ -3082,7 +3115,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   const smConnBtn = document.getElementById('smConnectBotBtn');
   if (smConnBtn) smConnBtn.addEventListener('click', () => {
     const cid = (state.oauth.clientId || '').trim();
-    if (!cid) { showToast('Add Google Client ID first', 'error'); return; }
+    if (!cid) { showToast('पहले मुख्य Google login करें', 'error'); return; }
     if (!window.google?.accounts?.oauth2) { showToast('Google Sign-In loading...', 'info'); return; }
     if (state.oauth.clientSecret) { smBotCodeLogin(cid); return; }
     const cl = google.accounts.oauth2.initTokenClient({
@@ -3126,6 +3159,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
           const sm = state.ssiroSmart;
           sm.botToken = j.access_token;
           sm.botTokenExp = Date.now() + Math.max(300, Number(j.expires_in) || 3500) * 1000;
+          sm.botSetUpAt = sm.botSetUpAt || Date.now();
           if (j.refresh_token) sm.botRefreshToken = j.refresh_token;
           saveState();
           showToast(sm.botRefreshToken ? '✅ Moderator bot signed in permanently' : 'Moderator bot connected');
@@ -3189,6 +3223,7 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const sm = state.ssiroSmart; const id = b.getAttribute('data-sm-ok');
     const pd = (sm.pending || []).find(x => x.id === id); if (!pd) return;
     const text = (document.querySelector(`[data-sm-edit="${id}"]`)?.value || pd.reply).trim();
+    if (pd.test) { sm.pending = sm.pending.filter(x => x.id !== id); showToast('यह टेस्ट जवाब था, लाइव में नहीं भेजा', 'info'); smRerender(); return; } // v232
     const ok = pd.kind === 'ban' ? await smTimeout(pd.channelId) : await smPostChat(text);
     if (!ok) { showToast('Not sent — is the live on?', 'error'); return; }
     sm.pending = sm.pending.filter(x => x.id !== id);
@@ -3203,11 +3238,25 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
     const todayK = ssiroLocalYmd();
     const repCur = state.repurposeResult;
     const autoKey = `${todayK}|${v.id}|${state.repurposeMode || 'video_promo'}|${state.repurposeTone || 'heartfelt'}`;
-    if ((!repCur || repCur.dateKey !== todayK || repCur.videoId !== v.id) && !state.repurposeLoading && window.__autoRepDoneKey !== autoKey && getActiveProviders().length > 0) {
+    // v232: a day's template (AI was busy) is tried again with AI after 30 minutes
+    const repTpl = repCur && /Template/i.test(String(repCur.providerUsed || ''));
+    const retryTpl = repTpl && Date.now() - (window.__autoRepTriedAt?.[autoKey] || 0) > 30 * 60000;
+    if ((!repCur || repCur.dateKey !== todayK || repCur.videoId !== v.id || (repCur.mode || 'video_promo') !== (state.repurposeMode || 'video_promo') || retryTpl) && !state.repurposeLoading && (window.__autoRepDoneKey !== autoKey || retryTpl) && getActiveProviders().length > 0) {
       window.__autoRepDoneKey = autoKey;
+      window.__autoRepTriedAt = { ...(window.__autoRepTriedAt || {}), [autoKey]: Date.now() };
       setTimeout(() => runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', true, { tone: state.repurposeTone || 'heartfelt', focusNote: state.repurposeFocus || '' }), 40);
     }
   }
+  // v232: switching Promo/Poll/Fact or the tone keeps each version (AI-written or edited by him) for today;
+  // a version not made yet is written by AI (the template shows only when no AI is set up)
+  const repKey = () => `${ssiroLocalYmd()}|${v.id}|${state.repurposeMode || 'video_promo'}|${state.repurposeTone || 'heartfelt'}`;
+  const repStash = () => { const r = state.repurposeResult; if (r && r.videoId === v.id) { window.__repCache = { ...(window.__repCache || {}), [repKey()]: r }; } };
+  const repUnstash = () => {
+    const hit = window.__repCache?.[repKey()];
+    if (hit) { state.repurposeResult = hit; return; }
+    const mode = state.repurposeMode || 'video_promo', tone = state.repurposeTone || 'heartfelt', focusNote = state.repurposeFocus || '';
+    state.repurposeResult = getActiveProviders().length > 0 ? null : normalizeRepurposeResult(buildDailyRepurposeFallback(v, mode, tone, focusNote), v, mode, tone, focusNote);
+  };
   const ensureMutableRep = () => {
     const mode = state.repurposeMode || 'video_promo';
     const tone = state.repurposeTone || 'heartfelt';
@@ -3229,10 +3278,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   });
   document.querySelectorAll('.rep-mode-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      repStash();
       state.repurposeMode = btn.getAttribute('data-rep-mode') || 'video_promo';
-      const tone = state.repurposeTone || 'heartfelt';
-      const focusNote = state.repurposeFocus || '';
-      state.repurposeResult = normalizeRepurposeResult(buildDailyRepurposeFallback(v, state.repurposeMode, tone, focusNote), v, state.repurposeMode, tone, focusNote);
+      repUnstash();
       window.__autoRepDoneKey = '';
       saveState();
       renderAll();
@@ -3240,10 +3288,9 @@ Return STRICT JSON array: [{"kind":"short"|"debate_part"|"cut","label":"short Hi
   });
   document.querySelectorAll('.rep-tone-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      repStash();
       state.repurposeTone = btn.getAttribute('data-rep-tone') || 'heartfelt';
-      const mode = state.repurposeMode || 'video_promo';
-      const focusNote = state.repurposeFocus || '';
-      state.repurposeResult = normalizeRepurposeResult(buildDailyRepurposeFallback(v, mode, state.repurposeTone, focusNote), v, mode, state.repurposeTone, focusNote);
+      repUnstash();
       window.__autoRepDoneKey = '';
       saveState();
       renderAll();

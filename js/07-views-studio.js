@@ -2096,7 +2096,15 @@ async function smHandleSpeech(spoken) {
     }
   } catch (e) { console.warn('smArchive', e); }
 }
-function smToken() { return state.ssiroSmart.botToken || state.oauth.accessToken; }
+// v232: once a moderator bot is set up, posts and bans go only through it; when its login has run out nothing is
+// posted from the main channel by mistake (replies wait in the queue). Without a bot they go from the main channel, as before.
+function smBotSetUp() { const sm = state.ssiroSmart; return Boolean(sm.botRefreshToken || sm.botSetUpAt); }
+function smToken() {
+  const sm = state.ssiroSmart;
+  if (sm.botToken && Date.now() < (sm.botTokenExp || 0) - 30000) return sm.botToken;
+  if (smBotSetUp()) { if (Date.now() - (window.__smBotWarnAt || 0) > 600000) { window.__smBotWarnAt = Date.now(); showToast('Bot login ख़त्म — जवाब queue में रुके हैं, Bot Login फिर दबाएँ', 'error'); } return ''; }
+  return state.oauth.accessToken;
+}
 // Moderator bot stays signed in: its refresh token gets a new 1-hour token before the old one ends.
 let __smRtBusy = null;
 function smEnsureBotToken(force = false) {
@@ -2156,14 +2164,24 @@ async function smTimeout(channelId, seconds = 300) {
   smQuotaAdd(200);
   return Boolean(r && r.ok);
 }
-function smRerender() { if (state.activeTab === 'ssiro_smart') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); } }
+// v232: a reply he is editing is kept: typed text is saved into the queue item, and the tab is not redrawn while he types
+function smRerender() {
+  if (state.activeTab !== 'ssiro_smart') return;
+  document.querySelectorAll('[data-sm-edit]').forEach(t => { const pd = (state.ssiroSmart.pending || []).find(x => x.id === t.getAttribute('data-sm-edit')); if (pd) pd.reply = t.value; });
+  const f = document.activeElement;
+  if (f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName) && f.closest?.('main, #mainContent, body')) {
+    if (!window.__smRerenderWait) { window.__smRerenderWait = true; f.addEventListener('blur', () => { window.__smRerenderWait = false; setTimeout(smRerender, 150); }, { once: true }); }
+    return;
+  }
+  const y = window.scrollY; renderAll(); window.scrollTo(0, y);
+}
 // Decide what to do with one viewer message. Nothing is posted here unless Auto mode is on.
 async function smProcessMessage(author, text, channelId = null, { test = false } = {}) {
   const sm = state.ssiroSmart;
   const msg = String(text || '').trim();
   if (msg.length < 4) return;
   const queue = (item) => {
-    sm.pending = [{ id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, at: Date.now(), viewer: author, channelId, comment: msg, ...item }, ...(sm.pending || [])].slice(0, 40);
+    sm.pending = [{ id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, at: Date.now(), viewer: author, channelId, comment: msg, ...(test ? { test: true } : {}), ...item }, ...(sm.pending || [])].slice(0, 40);
   };
   const log = (kind, reply) => { sm.modLogs = [{ viewer: author, comment: msg, reply, kind }, ...(sm.modLogs || [])].slice(0, 60); };
   const auto = sm.mode === 'auto' && !test;
@@ -2175,7 +2193,7 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
     const keys = ln.slice(0, i).split(',').map(s => s.trim().toLowerCase()).filter(Boolean), ans = ln.slice(i + 2).trim();
     if (ans && keys.some(k => low.includes(k))) {
       const reply = `@${author} ${ans}`.slice(0, 190);
-      if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { if (await smPostChat(reply)) log('quick', reply); } else queue({ kind: 'link', reply });
+      if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { if (await smPostChat(reply)) log('quick', reply); else queue({ kind: 'link', reply }); } else queue({ kind: 'link', reply });
       return;
     }
   }
@@ -2190,7 +2208,7 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
       const warn = `@${author} कृपया चैट में अभद्र भाषा या प्रचार लिंक न डालें 🙏`;
       if (auto && Date.now() - (sm.lastWarnAt || 0) < 45000) return;
       sm.lastWarnAt = Date.now();
-      if (auto) { if (await smPostChat(warn)) log('warn', warn); } else queue({ kind: 'warn', reply: warn });
+      if (auto) { if (await smPostChat(warn)) log('warn', warn); else queue({ kind: 'warn', reply: warn }); } else queue({ kind: 'warn', reply: warn });
     }
     return;
   }
@@ -2202,7 +2220,7 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
   const wantsLink = /(लिंक|link|वीडियो|video|देखें|dekh)/i.test(msg);
   if (isQ && vid && wantsLink) { // answered locally — no AI call
     const reply = `@${author} इस विषय पर हमारा वीडियो: "${String(vid.title).slice(0, 70)}" 👉 https://youtu.be/${vid.id}`;
-    if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { if (await smPostChat(reply)) log('link', reply); } else queue({ kind: 'link', reply });
+    if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { if (await smPostChat(reply)) log('link', reply); else queue({ kind: 'link', reply }); } else queue({ kind: 'link', reply });
     return;
   }
   const res = await runMasterAI({
@@ -2224,7 +2242,7 @@ ${vid && wantsLink ? `Relevant channel video: "${vid.title}" https://youtu.be/${
   if (!aiOk(res)) return; // no AI available → stay silent instead of posting a canned line
   const reply = String(res.text).replace(/\s+/g, ' ').trim().slice(0, 190);
   if (!reply || /^@?\S*\s*SKIP\b/i.test(reply) || /^SKIP/i.test(reply)) return;
-  if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000) { if (await smPostChat(reply)) log('reply', reply); } else queue({ kind: 'reply', reply });
+  if (auto && Date.now() - (sm.lastReplyAt || 0) > 30000 && smToken()) { if (await smPostChat(reply)) log('reply', reply); else queue({ kind: 'reply', reply }); } else queue({ kind: 'reply', reply });
 }
 async function smPollOnce() {
   // Reading chat uses the channel login (auto-refreshed); only posting uses the moderator token.
@@ -2327,6 +2345,7 @@ function renderSsiroSmartView() {
   const help = `
     <ol class="list-decimal pl-4 space-y-1">
       <li><b>Bot Login</b> दबाकर अपनी <b>दूसरी (मॉडरेटर) Google ID</b> से लॉगिन करें। मुख्य चैनल की ID से न करें, ताकि बैन/वार्निंग बॉट के नाम से जाएँ।</li>
+      <li>बॉट न जोड़ा हो तो जवाब और बैन मुख्य चैनल से जाते हैं। बॉट जोड़ने के बाद उसका login ख़त्म हो जाए तो कुछ भी मुख्य चैनल से नहीं जाता, जवाब queue में रुकते हैं।</li>
       <li>YouTube पर उस ID को अपने चैनल का <b>मॉडरेटर</b> बनाएँ (Studio → Settings → Community → Moderators)।</li>
       <li>लाइव शुरू होने के बाद <b>लाइव ढूँढें</b> दबाएँ, या लाइव का लिंक पेस्ट करें।</li>
       <li><b>✋ पूछकर</b> मोड में हर जवाब पहले आपके पास आता है, आप ✓ भेजें दबाएँ। <b>⚡ अपने-आप</b> मोड में बॉट ख़ुद जवाब भेजता है।</li>
@@ -2432,7 +2451,7 @@ function renderSsiroSmartView() {
           <div class="flex items-center justify-between"><span class="text-[12px] font-bold text-ink">✋ मंज़ूरी बाकी (${pend})</span><button type="button" id="smClearPendingBtn" class="text-[11px] font-bold text-muted">सब हटाएँ</button></div>
           ${sm.pending.slice(0, 15).map(pd => `
             <div class="p-2.5 rounded-xl border ${pd.kind === 'ban' || pd.kind === 'warn' ? 'border-red-200 bg-red-50/50' : 'border-warmborder bg-white'} text-xs space-y-1.5">
-              <div class="text-muted"><b class="text-ink">${escapeHtml(pd.viewer)}</b>: ${escapeHtml(pd.comment)}</div>
+              <div class="text-muted">${pd.test ? '<span class="px-1.5 py-0.5 mr-1 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Test</span>' : ''}<b class="text-ink">${escapeHtml(pd.viewer)}</b>: ${escapeHtml(pd.comment)}</div>
               ${pd.kind === 'ban' ? '' : `<textarea data-sm-edit="${pd.id}" rows="2" class="w-full p-2 rounded-lg border border-warmborder text-xs">${escapeHtml(pd.reply)}</textarea>`}
               <div class="flex gap-1.5 justify-end">
                 <button type="button" data-sm-skip="${pd.id}" class="sm-skip-btn px-3 py-1.5 rounded-lg bg-stone-100 text-[11px] font-bold text-ink" aria-label="छोड़ें">✕ छोड़ें</button>
