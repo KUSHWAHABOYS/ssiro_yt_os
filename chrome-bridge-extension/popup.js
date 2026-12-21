@@ -60,6 +60,9 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('openStudioBtn').addEventListener('click', () => {
     chrome.tabs.create({ url: 'https://kushwahaboys.github.io/ssiro_yt_os/' });
   });
+  document.getElementById('openYtSeoBtn')?.addEventListener('click', () => {
+    chrome.tabs.create({ url: 'https://kushwahaboys.github.io/yt-seo/' });
+  });
 
   document.getElementById('checkUpdateBtn').addEventListener('click', async () => {
     const msgEl = document.getElementById('updateMsg');

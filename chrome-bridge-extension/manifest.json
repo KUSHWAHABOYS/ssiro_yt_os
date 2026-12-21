@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "SSIRO YT — AI Bridge",
   "short_name": "SSIRO YT Bridge",
-  "version": "4.0",
-  "description": "1-Click sends Reference Photos, Lettering Card & Prompt directly to ChatGPT & Gemini.",
+  "version": "4.1",
+  "description": "1-Click sends Reference Photos, Lettering Card & Prompt directly to ChatGPT & Gemini — for SSIRO YT OS and YT SEO.",
   "permissions": [
     "storage",
     "unlimitedStorage"
@@ -24,7 +24,7 @@
     "128": "icon-128.png"
   },
   "action": {
-    "default_title": "YT SEO — SSIRO AI Bridge",
+    "default_title": "SSIRO AI Bridge — SSIRO YT OS + YT SEO",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icon-16.png",
@@ -36,6 +36,7 @@
     {
       "matches": [
         "https://kushwahaboys.github.io/ssiro_yt_os/*",
+        "https://kushwahaboys.github.io/yt-seo/*",
         "http://127.0.0.1:5050/*",
         "http://localhost:5050/*"
       ],
