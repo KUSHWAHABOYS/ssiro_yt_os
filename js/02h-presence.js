@@ -156,6 +156,6 @@
     window.addEventListener('online', () => setTimeout(beat, 2000));
   }
 
-  window.SSIRO_Presence = { beat, gate, pickRunner, othersQuota, status: () => ({ mine: P.mine, holder: P.holder, devices: JSON.parse(JSON.stringify(P.devices)), readAt: P.readAt, err: P.err }) };
+  window.SSIRO_Presence = { reset: () => { P.fileId = ''; P.readAt = 0; P.devices = {}; P.mine = false; P.holder = null; setTimeout(beat, 3000); }, me, beat, gate, pickRunner, othersQuota, status: () => ({ mine: P.mine, holder: P.holder, devices: JSON.parse(JSON.stringify(P.devices)), readAt: P.readAt, err: P.err }) };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

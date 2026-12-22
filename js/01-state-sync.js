@@ -51,7 +51,7 @@ const AGENT_MODULES = [
   { id: 'thumbnail', label: 'Thumbnail Lab', sub: 'Vision A/B Test', icon: 'image', status: 'Vision', hindi: 'थंबनेल की कमियाँ (टेक्स्ट, रंग, चेहरा) पकड़ता है और हाई-CTR नए थंबनेल कॉन्सेप्ट व AI प्रॉम्प्ट बनाता है।' },
   { id: 'planner', label: 'Planner', sub: 'Video & live calendar', icon: 'calendar-days', status: 'New', hindi: 'आने वाले वीडियो, Shorts और लाइव की लिस्ट — क्या बनाना है, किस दिन, और काम कहाँ तक पहुँचा।' },
   { id: 'uploads', label: 'Upload Autopilot', sub: 'All videos · new + old', icon: 'rocket', status: 'New', hindi: 'नए वीडियो तैयार करके शेड्यूल करता है, और पुराने सभी वीडियो पर नज़र रखकर कमज़ोर वाले रोज़ थोड़े-थोड़े सुधारता है।' },
-  { id: 'playlists', label: 'Playlist Manager', sub: 'Smart topic playlists', icon: 'list-video', status: 'New', hindi: 'हर वीडियो को समझकर विषय (History, Archaeology, Debate, Rebuttal…) और Live/Shorts के हिसाब से प्लेलिस्ट बनाता है, पुरानी सुधारता है। प्लेलिस्ट बनाना/बदलना/हटाना आपकी मंज़ूरी से; Auto-add नए Public वीडियो अपने-आप जोड़ता है।' },
+  { id: 'playlists', label: 'Playlist Manager', sub: 'Smart topic playlists', icon: 'list-video', status: 'New', hindi: 'ज़्यादा से ज़्यादा 10-12 छोटी English नाम वाली प्लेलिस्ट: विषय वाली + 1 Shorts + 1 Live। हर वीडियो सही एक प्लेलिस्ट में; फ़ालतू प्लेलिस्ट आपकी मंज़ूरी से हटती हैं; नए वीडियो अपने-आप जुड़ते हैं; फ़ोन-PC एक साथ।' },
   { id: 'research', label: 'Research', sub: 'Evidence & Debate', icon: 'library', status: 'New', hindi: 'अपने प्रमाणों का Vault, बहस की तैयारी और स्क्रिप्ट के दावों की जाँच।' },
   { id: 'radar', label: 'Trend Radar', sub: 'Competitor Spy', icon: 'radar', status: 'AI', hindi: 'आपके निश में ट्रेंडिंग टॉपिक्स, कॉम्पिटिटर गैप और हाई-सर्च वीडियो आइडिया ढूँढ़ता है।' },
   { id: 'script', label: 'Script Architect', sub: 'Hooks & Outline', icon: 'file-text', status: 'AI', hindi: '30-सेकंड का दमदार हुक, हिंदी/हिंग्लिश स्टोरीलाइन, पैटर्न इंटरप्ट्स और B-Roll क्यूज़ तैयार करता है।' },
@@ -1237,6 +1237,17 @@ const SYNC_PARTS = {
       });
     }
   },
+  // v239: Playlist Manager brain (topics, which playlist each video belongs to, new-upload log) — the same on phone and PC
+  plb: {
+    get() { try { const o = JSON.parse(localStorage.getItem(PLB_KEY) || 'null'); return o && typeof o === 'object' && Object.keys(o).length ? o : null; } catch (e) { return null; } },
+    set(v) {
+      if (!v || typeof v !== 'object') return;
+      let cur = null; try { cur = JSON.parse(localStorage.getItem(PLB_KEY) || 'null'); } catch (e) {}
+      const out = plbMerge(cur, v);
+      try { localStorage.setItem(PLB_KEY, JSON.stringify(out)); } catch (e) {}
+      try { window.SSIRO_PLM && SSIRO_PLM.brainChanged && SSIRO_PLM.brainChanged(); } catch (e) {}
+    }
+  },
   // The section you were on, so the other device opens the same one
   place: {
     get() { const p = syncPlace(); return p.tab ? p : null; },
@@ -1251,6 +1262,46 @@ const SYNC_PARTS = {
     }
   }
 };
+// ===== v239: Playlist brain merge (pure; phone + PC never lose each other's work) =====
+// per channel: { tv, topics:[{k,title,desc,pid,pa}], shorts:{pid,title,pa}, live:{pid,title,pa}, cls:{vid:k}, seen:{vid:1}, log:[], goal:{at,dels,done,run} }
+const PLB_KEY = 'ssiro_plm_brain';
+function plbMerge(local, remote) {
+  const L = (local && typeof local === 'object') ? local : {}, R = (remote && typeof remote === 'object') ? remote : {};
+  const out = {};
+  const slot = (a, b) => { // a playlist slot: the one that was set last wins
+    a = a || null; b = b || null; if (!a) return b; if (!b) return a;
+    return (Number(b.pa) || 0) > (Number(a.pa) || 0) ? b : a;
+  };
+  [...new Set([...Object.keys(L), ...Object.keys(R)])].forEach(ch => {
+    const a = L[ch], b = R[ch];
+    if (!a || typeof a !== 'object') { out[ch] = b; return; }
+    if (!b || typeof b !== 'object') { out[ch] = a; return; }
+    const ta = Number(a.tv) || 0, tb = Number(b.tv) || 0;
+    const o = {};
+    if (ta !== tb) { // a newer topic design replaces the older one with its video map
+      const n = tb > ta ? b : a;
+      o.tv = n.tv; o.topics = n.topics || []; o.cls = { ...(n.cls || {}) };
+    } else {
+      o.tv = ta;
+      const tm = {};
+      (a.topics || []).forEach(t => { if (t && t.k) tm[t.k] = t; });
+      (b.topics || []).forEach(t => { if (t && t.k) tm[t.k] = tm[t.k] ? slot(tm[t.k], t) : t; });
+      const order = [...(a.topics || []), ...(b.topics || [])].map(t => t && t.k).filter((k, i, arr) => k && arr.indexOf(k) === i);
+      o.topics = order.map(k => tm[k]);
+      o.cls = { ...(a.cls || {}), ...(b.cls || {}) };
+    }
+    o.shorts = slot(a.shorts, b.shorts); o.live = slot(a.live, b.live);
+    o.seen = { ...(a.seen || {}), ...(b.seen || {}) };
+    const lg = {}; [...(a.log || []), ...(b.log || [])].forEach(e => { if (e && e.at) lg[e.at + '|' + (e.vid || '')] = e; });
+    o.log = Object.values(lg).sort((x, y) => y.at - x.at).slice(0, 40);
+    const ga = a.goal || null, gb = b.goal || null;
+    let g = !ga ? gb : !gb ? ga : (Number(gb.at) || 0) > (Number(ga.at) || 0) ? gb : (Number(ga.at) || 0) > (Number(gb.at) || 0) ? ga : { ...ga, done: Math.max(Number(ga.done) || 0, Number(gb.done) || 0), run: ((gb.run && gb.run.at) || 0) > ((ga.run && ga.run.at) || 0) ? gb.run : ga.run };
+    if (g) o.goal = g;
+    o.at = Math.max(Number(a.at) || 0, Number(b.at) || 0);
+    out[ch] = o;
+  });
+  return out;
+}
 // Modules that read their storage once at start get the new values right away
 function syncRefreshLs(k, x) {
   try {
@@ -1316,7 +1367,7 @@ function cloudSyncMarkDirty() {
 }
 // One fixed "Sync account" (its own Gmail), independent of which channel is selected. Refresh token is vault-encrypted on device.
 const SYNC_AUTH_KEY = 'ssiro_sync_auth';
-const SYNC_TOK = { at: '', exp: 0 };
+const SYNC_TOK = { at: '', exp: 0, ch: '' };
 const syncAuth = () => { try { return JSON.parse(localStorage.getItem(SYNC_AUTH_KEY)) || {}; } catch (e) { return {}; } };
 const hasSyncAccount = () => {
   const a = syncAuth();
@@ -1336,9 +1387,34 @@ const SYNC_PW_KEY = 'ssiro_sync_pw';
 // No user password: the cloud copy is AES-encrypted with a key derived from your Google OAuth Client ID + Secret (already needed on every device).
 const legacyPass = () => { try { return vdec(localStorage.getItem(SYNC_PW_KEY) || '', 'sync_pw'); } catch (e) { return ''; } };
 // The key comes from the Google account that owns the Drive sync folder, so every device that reads that folder derives the same key.
+// v239: with no separate Sync account, Drive Sync used whichever channel was open, so a phone on one channel and a PC on
+// the other wrote to two different Drives and never saw each other. Now one fixed "home" channel carries the sync on every device.
+const SYNC_HOME_KEY = 'ssiro_sync_home';
+function syncHomeCh() {
+  const list = (state.savedChannels || []).filter(c => c && c.id && (c.refreshToken || c.accessToken || c.id === state.selectedChannel));
+  let h = ''; try { h = localStorage.getItem(SYNC_HOME_KEY) || ''; } catch (e) {}
+  if (h && list.some(c => c.id === h)) return h;
+  return list.map(c => c.id).sort()[0] || '';
+}
+function setSyncHome(chId) {
+  try { localStorage.setItem(SYNC_HOME_KEY, chId); } catch (e) {}
+  SYNC_TOK.at = ''; SYNC_TOK.exp = 0; SYNC_TOK.ch = '';
+  setSyncMeta({ synced: false, pushedAt: 0, remoteMod: '' });
+  try { if (window.SSIRO_Presence && SSIRO_Presence.reset) SSIRO_Presence.reset(); } catch (e) {}
+  cloudSyncPull({ silent: false });
+}
+// Short code that is the same on every device that shares one Drive Sync (compare phone and PC).
+function syncCode() {
+  const id = syncAuth().rt ? 'acc|' + String(syncEmail() || '').trim().toLowerCase() : 'ch|' + syncHomeCh();
+  if (id.length < 5) return '';
+  let h = 7; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return h.toString(36).toUpperCase().slice(-4).padStart(4, '0');
+}
 const syncOwnerEmail = () => {
   const a = syncAuth();
   if (a.rt) return String(syncEmail() || '').trim().toLowerCase();
+  const home = syncHomeCh();
+  if (home) return 'ch:' + home; // same on every device (a channel id, not a login email that differs per device)
   return String(state.oauth?.userEmail || '').trim().toLowerCase();
 };
 const syncPass = () => {
@@ -1357,8 +1433,11 @@ async function syncDecrypt(enc) {
   const csec = String(o.clientSecret || '').trim();
   const em = String(o.userEmail || '').trim().toLowerCase();
   const sem = String(syncEmail() || '').trim().toLowerCase();
+  const hm = syncHomeCh();
+  const homeEm = String(((state.savedChannels || []).find(c => c.id === hm) || {}).email || '').trim().toLowerCase();
   const candidates = [
     syncPass(),
+    homeEm && cid ? `ssiro-sync|${cid}|${homeEm}` : '',
     em && cid ? `ssiro-sync|${cid}|${em}` : '',
     sem && cid ? `ssiro-sync|${cid}|${sem}` : '',
     csec && cid ? `ssiro-sync|${cid}|${csec}` : ''
@@ -1375,16 +1454,23 @@ async function syncDecrypt(enc) {
 }
 function syncDecryptFailed() { SYNC.blocked = true; if (!SYNC.decWarned) { SYNC.decWarned = true; showToast('Sync: open the app once on the device that set it up (PC) to upgrade', 'error'); } }
 async function syncAccessToken(retry = true) {
-  if (SYNC_TOK.at && Date.now() < SYNC_TOK.exp - 120000) return SYNC_TOK.at;
   const a = syncAuth(), rt = vdec(a.rt || '', 'sync_rt');
+  const home = rt ? '' : syncHomeCh();
+  if (SYNC_TOK.at && Date.now() < SYNC_TOK.exp - 120000 && (rt || !home || SYNC_TOK.ch === home)) return SYNC_TOK.at;
+  if (!rt && home && home !== state.selectedChannel && typeof uapToken === 'function') { // the home channel's own login, whichever channel is open
+    const t = await uapToken(home).catch(() => '');
+    const ch = (state.savedChannels || []).find(c => c.id === home);
+    if (t) { SYNC_TOK.at = t; SYNC_TOK.exp = (ch && ch.accessToken === t && ch.tokenExpiresAt) || (Date.now() + 3000 * 1000); SYNC_TOK.ch = home; return t; }
+  }
   const mainEmail = String(state?.oauth?.userEmail || '').trim().toLowerCase();
   const sameAsMain = !syncOwnerEmail() || syncOwnerEmail() === mainEmail;
   const mainTok = async () => {
     try { if (typeof ensureFreshToken === 'function') await ensureFreshToken(); } catch (e) {}
     return state?.oauth?.accessToken || '';
   };
-  if (!rt) { // no fixed sync account: the signed-in Google account is the sync account
-    const t = await mainTok(); if (t) return t;
+  if (!rt) { // no fixed sync account: the home channel's Google login is the sync account
+    if (home && home !== state.selectedChannel) throw new Error('no-sync-account');
+    const t = await mainTok(); if (t) { SYNC_TOK.at = t; SYNC_TOK.exp = state.oauth.tokenExpiresAt || (Date.now() + 3000 * 1000); SYNC_TOK.ch = home || state.selectedChannel; return t; }
     throw new Error('no-sync-account');
   }
   const cid = String(state.oauth?.clientId || '').trim();
@@ -1427,7 +1513,7 @@ function connectSyncAccount() {
         if (!j.refresh_token) throw new Error('No refresh token — remove app access in Google account and retry');
         const u = await (await __origFetch('https://www.googleapis.com/oauth2/v2/userinfo', { headers: { Authorization: `Bearer ${j.access_token}` } })).json().catch(() => ({}));
         localStorage.setItem(SYNC_AUTH_KEY, JSON.stringify({ em: venc(u.email || '', 'sync_em'), rt: venc(j.refresh_token, 'sync_rt') }));
-        SYNC_TOK.at = j.access_token; SYNC_TOK.exp = Date.now() + (j.expires_in || 3600) * 1000;
+        SYNC_TOK.at = j.access_token; SYNC_TOK.exp = Date.now() + (j.expires_in || 3600) * 1000; SYNC_TOK.ch = '';
         SYNC.warned = false; SYNC.authBad = false; setSyncMeta({ synced: false, pushedAt: 0 });
         showToast('☁ Sync account connected');
         try { renderAll(); } catch (e) {}
@@ -1436,7 +1522,7 @@ function connectSyncAccount() {
     }
   }).requestCode();
 }
-function disconnectSyncAccount() { localStorage.removeItem(SYNC_AUTH_KEY); SYNC_TOK.at = ''; setSyncMeta({ synced: false, pushedAt: 0 }); showToast('Sync account removed'); try { renderAll(); } catch (e) {} }
+function disconnectSyncAccount() { localStorage.removeItem(SYNC_AUTH_KEY); SYNC_TOK.at = ''; SYNC_TOK.ch = ''; setSyncMeta({ synced: false, pushedAt: 0 }); showToast('Sync account removed'); try { renderAll(); } catch (e) {} }
 async function driveSyncFetch(url, opts = {}) {
   if (SYNC.authBad && Date.now() - (SYNC.badAt || 0) < 10 * 60000) throw new Error('authBad');
   let tok; try { tok = await syncAccessToken(); } catch (e) { if (/invalid_grant|sync token/.test(String(e.message))) SYNC.badAt = Date.now(); throw e; }
@@ -1593,6 +1679,7 @@ async function cloudSyncPullData({ silent = true } = {}) {
           if (!(k in remote.data)) return;
           const lh = syncHash(JSON.stringify(local[k] ?? null)), rh = syncHash(JSON.stringify(remote.data[k] ?? null));
           if (lh === rh) return;
+          if (k === 'plb') { syncSet(k, remote.data[k]); if (!syncSame(syncGet(k), remote.data[k])) keptLocal = true; return; } // joined, never replaced
           if (localDirty && m.base[k] && lh !== m.base[k] && rh === m.base[k]) { keptLocal = true; return; }
           // both devices changed this section: join them item by item instead of dropping this device's edits
           if (localDirty && m.base[k] && lh !== m.base[k] && rh !== m.base[k] && k !== 'place') {

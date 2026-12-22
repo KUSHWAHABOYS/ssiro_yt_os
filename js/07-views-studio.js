@@ -2847,7 +2847,7 @@ function renderAkGoogleCard() {
     ${state.savedChannels.length ? `<button type="button" data-open-ch-sheet class="ak-add">＋ ${akT('चैनल जोड़ें / बदलें', 'Add / switch channel')}</button>` : ''}
     ${window.SSIRO_Quota ? SSIRO_Quota.meterHtml() : ''}
     <div class="ak-list">
-      <div class="ak-li"><span>☁ ${akT('फ़ोन ⇄ PC सिंक', 'Phone ⇄ PC sync')}</span><span class="ak-li-acts">
+      <div class="ak-li"><span>☁ ${akT('फ़ोन ⇄ PC सिंक', 'Phone ⇄ PC sync')}${typeof hasSyncAccount === 'function' && hasSyncAccount() && typeof syncCode === 'function' && syncCode() ? ` <b class="text-[10px] opacity-70">ID ${escapeHtml(syncCode())}</b>` : ''}</span><span class="ak-li-acts">
         <button id="syncNowBtn" class="px-3 py-1 rounded-full text-[10px] font-bold text-white bg-slate-500 shrink-0">Sync now</button>
         ${syncOn ? `<button id="syncOffBtn" class="ak-btn ak-btn-sm shrink-0">${akT('हटाएँ', 'Remove')}</button>` : `<button id="syncConnectBtn" class="ak-btn ak-btn-sm shrink-0">${akT('जोड़ें', 'Connect')}</button>`}
       </span></div>

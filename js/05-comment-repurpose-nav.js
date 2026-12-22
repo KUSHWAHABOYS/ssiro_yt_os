@@ -1462,6 +1462,7 @@ async function syncGoogleDriveData(token) {
     if (typeof SYNC_TOK === 'object' && !(typeof syncAuth === 'function' && syncAuth().rt)) {
       SYNC_TOK.at = token;
       SYNC_TOK.exp = state.oauth.tokenExpiresAt || (Date.now() + 3500 * 1000);
+      SYNC_TOK.ch = state.selectedChannel || ''; // v239: used for sync only when this channel is the sync home
     }
     if (typeof cloudSyncPull === 'function') {
       await cloudSyncPull({ silent: true }).catch(() => {});
