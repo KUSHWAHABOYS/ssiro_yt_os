@@ -741,182 +741,225 @@ function buildPlatformSafeShareText(text, vidUrl, maxEncodedLen = 1650) {
   return `${cut}...${urlSuffix}`;
 }
 
-function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
-  const todayKey = ssiroLocalYmd();
-  const title = (v?.optimizedTitle || v?.title || 'आज की नई पड़ताल').replace(/\*{2,}/g, '').trim();
-  const shortEnt = title.split(/[:|\-–—?]/)[0].trim().slice(0, 46) || title.slice(0, 46);
-  const vidUrl = getRepurposeVideoUrl(v);
+// v238: Shorts & Social rebuilt. ONE short AI call writes the core post in his own voice
+// (post + short version + poll + hashtags); every platform's version, with that platform's link rule,
+// is put together here, so writing is fast and links are always right.
+const SX_PLATFORMS = [
+  { k: 'yt', name: 'YouTube', label: 'Community post', icon: 'youtube', color: '#FF0000' },
+  { k: 'fb', name: 'Facebook', label: 'Post + first comment', icon: 'facebook', color: '#1877F2' },
+  { k: 'ig', name: 'Instagram', label: 'Caption', icon: 'instagram', color: '#E1306C' },
+  { k: 'wa', name: 'WhatsApp & Telegram', label: 'Broadcast', icon: 'whatsapp', color: '#22C55E' },
+  { k: 'x', name: 'X', label: 'Post + reply', icon: 'x', color: '#18181B' },
+  { k: 'th', name: 'Threads', label: 'Post', icon: 'threads', color: '#18181B' }
+];
+const SX_POST_KEYS = ['yt', 'fb', 'fbc', 'ig', 'wa', 'x', 'xr', 'th'];
+
+function sxChannelName() {
+  try {
+    return (state.savedChannels || []).find(c => c.id === state.selectedChannel)?.title || state.oauth?.channelTitle || 'Sanaatan Samiksha';
+  } catch (e) { return 'Sanaatan Samiksha'; }
+}
+function sxPick(arr, seed) { let h = 0; for (const c of String(seed)) h = (h * 31 + c.charCodeAt(0)) | 0; return arr[Math.abs(h) % arr.length]; }
+// Removes what makes a post look machine-written: markdown, long dashes, stray links and hashtags
+function sxClean(t) {
+  return String(t || '')
+    .replace(/\r/g, '')
+    .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1')
+    .replace(/\*{2,}|_{2,}|^#{1,6}\s+|^\s*[-=_]{3,}\s*$/gm, '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/(^|\s)#[^\s#.,!?।]+/g, '$1')
+    .replace(/\s*[—–]+\s*/g, ', ')
+    .replace(/,\s*([,।?!])/g, '$1')
+    .replace(/^\s*,\s*/gm, '')
+    .replace(/[ \t]+\n/g, '\n').replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n').trim();
+}
+function sxCut(t, max) {
+  t = String(t || '').trim();
+  if (t.length <= max) return t;
+  const s = t.slice(0, max);
+  const i = Math.max(s.lastIndexOf('।'), s.lastIndexOf('?'), s.lastIndexOf('!'), s.lastIndexOf('\n'));
+  return (i > max * 0.5 ? s.slice(0, i + 1) : `${s.slice(0, max - 1).trim()}…`).trim();
+}
+function sxPoll(core) {
+  const q = sxCut(sxClean(core.poll_q || core.pollQ || (core.poll && core.poll.q) || ''), 140);
+  const raw = core.poll_o || core.pollO || (core.poll && core.poll.o) || [];
+  const o = (Array.isArray(raw) ? raw : String(raw).split(/\n|\|/))
+    .map(x => sxClean(String(x).replace(/^\s*(?:\d+[.)]|[0-9]️⃣|[-•])\s*/, ''))).filter(Boolean)
+    .map(x => sxCut(x, 65)).slice(0, 4);
+  return q && o.length >= 2 ? { q, o } : null;
+}
+// Each platform gets its own version: link inline where it is clickable and safe,
+// link in the first comment on Facebook, in the reply on X, and a bio line on Instagram
+function sxBuildPosts(core, v) {
+  const url = getRepurposeVideoUrl(v);
   const shortUrl = getRepurposeShortUrl(v);
-  const cleanFocus = String(focusNote || '').replace(/\*{2,}/g, '').trim().slice(0, 120);
-
-  const toneHookMap = {
-    heartfelt: `कभी शांत बैठकर सोचिए — "${shortEnt}" सिर्फ़ इतिहास का कोई पन्ना नहीं, हमारी जड़ों की एक अनकही धड़कन है।`,
-    curious: `बहुत कम लोगों ने कभी इस नज़रिए से सोचा होगा कि "${shortEnt}" के पीछे असली कहानी क्या कहती है।`,
-    bold: `शोर और अधूरे दावों से अलग — आज "${shortEnt}" को बिल्कुल सीधे, साफ़ और सच्चे आईने में देखने का वक़्त है।`
-  };
-  const opener = toneHookMap[tone] || toneHookMap.heartfelt;
-  const focusLine = cleanFocus
-    ? `\n• ख़ास बात: ${cleanFocus}`
-    : tone === 'curious'
-    ? `\n• जो बात अक्सर अनसुनी रह जाती है, वही पूरा अर्थ बदल देती है।`
-    : tone === 'bold'
-    ? `\n• एक ठोस प्रमाण सौ सुनी-सुनाई बातों पर भारी पड़ता है।`
-    : `\n• जब अतीत की सच्चाई दिल तक पहुँचती है, तो गर्व और समझ दोनों गहरे होते हैं।`;
-
-  const communityPoll = mode === 'daily_debate'
-    ? `${opener}\n\nआपकी नज़र में "${shortEnt}" को सबसे सही ढंग से कौन-सा प्रमाण समझाता है?\n\n1️⃣ शिलालेख और ज़मीनी पुरातात्विक साक्ष्य\n2️⃣ उस दौर के मूल साहित्य और पांडुलिपियाँ\n3️⃣ दोनों को साथ रखकर पढ़ना ज़रूरी है\n4️⃣ इस अनकहे पहलू पर एक और गहरा वीडियो बनाइए 👇\n\n▶️ वीडियो देखें:\n${vidUrl}`
-    : `"${shortEnt}" — जब आप ऐसी ऐतिहासिक और सांस्कृतिक कहानियाँ सुनते हैं, तो मन में सबसे पहला भाव क्या आता है?\n\n1️⃣ अपनी विरासत पर गहरा गर्व महसूस होता है\n2️⃣ लगता है हमें मूल स्रोतों तक और गहराई से जाना चाहिए\n3️⃣ अभी पूरा वीडियो देखना है 👇\n\n▶️ वीडियो देखें:\n${vidUrl}`;
-
-  const communityPost = mode === 'daily_fact'
-    ? `${opener}${focusLine}\n\nकई बार किताबों की दो लाइनों के पीछे सदियों की तपस्या और सचाई छिपी होती है। "${shortEnt}" की इस यात्रा को मैंने पूरी संवेदनशीलता से इस वीडियो में पिरोया है।\n\n▶️ पूरा संदर्भ देखें:\n${vidUrl}\n\nइस कहानी के किस हिस्से ने आपको सबसे ज़्यादा छू लिया? नीचे दिल से लिखिएगा।`
-    : `${opener}${focusLine}\n\n"${title}" — इसे बनाते समय बार-बार यही लगा कि काश हर पाठक और दर्शक इसे सिर्फ़ जानकारी की तरह नहीं, एक जीवंत अनुभव की तरह महसूस करे।\n\n▶️ थोड़ा समय निकालकर ज़रूर देखें:\n${vidUrl}\n\nक्या इस विषय से जुड़ा कोई प्रश्न या एहसास आपके मन में भी है? कमेंट में बात करते हैं।`;
-
-  const broadcastPost = `✨ ${shortEnt}\n\n${opener}${focusLine}\n\nशोर से दूर, थोड़े सुकून के साथ यह पूरा वीडियो सुनिए — यक़ीन मानिए, यह नज़रिए को बदल देगा:\n\n▶️ पूरा वीडियो देखें:\n${vidUrl}\n\nअच्छा लगे तो किसी एक ऐसे मित्र को ज़रूर भेजें जो गहरी बातें पसंद करता हो।`;
-
-  const xTweets = [
-    `1/ ${opener}\n\nज़्यादातर चर्चाएँ ऊपर-ऊपर से गुज़र जाती हैं, लेकिन असल कहानी गहराई में साँस लेती है। 🧵👇`,
-    `2/ ${cleanFocus || `"${shortEnt}" में सबसे मार्मिक मोड़ तब आता है जब मूल स्रोतों को बिना किसी पूर्वाग्रह के एक साथ पढ़ा जाता है।`}\n\nयही संवेदना और प्रमाण हमें आज भी जोड़ते हैं।`,
-    `3/ पूरी पड़ताल शांत मन से यहाँ देखें:\n${shortUrl}\n\nआपका पहला विचार क्या रहा? कमेंट में लिखिएगा।`
-  ];
-
-  const igFbCaption = `${opener}${focusLine}\n\n"${title}"\n\nकभी-कभी अतीत से मिला एक सच्चा प्रमाण आज के पूरे नज़रिए को रोशन कर देता है। पूरा वीडियो चैनल पर लाइव है।\n\n▶️ Watch Full Story:\n${vidUrl}\n\nअगर बात दिल को छूए, तो ❤️ या अपनी राय ज़रूर लिखें।\n\n#IndianHeritage #UntoldHistory #Storytelling #Indology`;
-
+  const seed = `${ssiroLocalYmd()}|${v?.id || ''}`;
+  const post = sxClean(core.post);
+  const short = sxClean(core.short) || sxCut(post, 240);
+  const tags = (Array.isArray(core.tags) ? core.tags : String(core.tags || '').split(/[\s,]+/))
+    .map(t => String(t).replace(/^#+/, '').replace(/[\s#.,]+/g, '')).filter(t => t.length > 1).slice(0, 5).map(t => `#${t}`);
+  const watch = sxPick(['▶️ पूरा वीडियो यहाँ देखिए:', '👇 पूरा वीडियो यहाँ है:', '▶️ पूरी बात इस वीडियो में:'], seed);
+  const fbLine = sxPick([
+    '👇 वीडियो का लिंक पहले कमेंट में है, वहीं क्लिक करके पूरा देखिए।',
+    '🔗 लिंक कमेंट बॉक्स में दिया है, उस पर क्लिक करके पूरा वीडियो देखिए।',
+    '👇 पूरा वीडियो देखने के लिए कमेंट में दिए लिंक पर क्लिक करें।'
+  ], seed);
+  const ch = sxChannelName();
   return {
-    dateKey: todayKey,
+    yt: `${post}\n\n${watch}\n${url}`,
+    fb: `${post}\n\n${fbLine}`,
+    fbc: `▶️ पूरा वीडियो यहाँ देखें:\n${url}`,
+    ig: `${post}\n\n🔗 पूरा वीडियो YouTube पर "${ch}" चैनल पर है, लिंक प्रोफ़ाइल में दिया है।${tags.length ? `\n\n${tags.join(' ')}` : ''}`,
+    wa: `${post}\n\n${watch}\n${url}`,
+    x: sxCut(short, 270),
+    xr: `पूरा वीडियो यहाँ 👇\n${shortUrl}`,
+    th: `${sxCut(short, 420)}\n\n${shortUrl}`
+  };
+}
+function sxMakeResult(core, v, mode, tone, providerUsed) {
+  const c = { post: sxClean(core.post), short: sxClean(core.short), tags: core.tags || [] };
+  return {
+    v: 2,
+    dateKey: ssiroLocalYmd(),
     videoId: v?.id || 'default',
-    mode,
-    tone,
-    communityPoll,
-    communityPost,
-    broadcastPost,
-    xTweets,
-    igFbCaption,
-    providerUsed: 'Daily Smart Template'
+    mode, tone,
+    core: c,
+    poll: sxPoll(core),
+    posts: sxBuildPosts(c, v),
+    providerUsed: providerUsed || 'Daily Smart Template'
   };
 }
 
-function normalizeRepurposeResult(rep, v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
-  const fb = buildDailyRepurposeFallback(v, mode, tone, focusNote);
-  if (!rep || typeof rep !== 'object') return fb;
-  const vidUrl = getRepurposeVideoUrl(v);
-  const shortUrl = getRepurposeShortUrl(v);
-  const rawTweets = splitThreadToBoxes(rep.xTweets || rep.xThread);
-  const tweets = (rawTweets.length ? rawTweets : fb.xTweets).map((tw, idx, arr) =>
-    idx === arr.length - 1
-      ? ensureClickablePostUrl(tw, shortUrl, { requireUrl: true, ctaLine: '▶️ पूरा वीडियो:', maxLen: 278 })
-      : ensureClickablePostUrl(tw, shortUrl, { requireUrl: false })
-  );
-  return {
-    dateKey: rep.dateKey || fb.dateKey,
-    videoId: rep.videoId || (v?.id || 'default'),
-    mode: rep.mode || mode,
-    tone: rep.tone || tone,
-    communityPoll: ensureClickablePostUrl(rep.communityPoll || fb.communityPoll, vidUrl, { requireUrl: true, ctaLine: '▶️ वीडियो देखें:' }),
-    communityPost: ensureClickablePostUrl(rep.communityPost || fb.communityPost, vidUrl, { requireUrl: true, ctaLine: '▶️ पूरा वीडियो देखें:' }),
-    broadcastPost: ensureClickablePostUrl(rep.broadcastPost || rep.telegramPost || fb.broadcastPost, vidUrl, { requireUrl: true, ctaLine: '▶️ पूरा वीडियो देखें:' }),
-    xTweets: tweets,
-    igFbCaption: ensureClickablePostUrl(rep.igFbCaption || fb.igFbCaption, vidUrl, { requireUrl: true, ctaLine: '▶️ Watch Full Story:' }),
-    providerUsed: rep.providerUsed || 'Daily Sync'
+function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
+  const title = sxClean(v?.optimizedTitle || v?.title || 'आज का नया वीडियो');
+  const topic = title.split(/[:|?।!]/)[0].trim().slice(0, 60) || title.slice(0, 60);
+  const focus = sxClean(focusNote).slice(0, 140);
+  const open = {
+    heartfelt: `${topic}, इस पर बोलने से पहले मैंने खुद सारे सबूत एक-एक करके देखे।`,
+    curious: `${topic}, इस पर सवाल बहुत हैं, पर सबूत कोई नहीं दिखाता।`,
+    bold: `${topic} पर जो बातें फैलाई जा रही हैं, उनमें से आधी का कोई आधार ही नहीं है।`
+  }[tone] || '';
+  const lines = mode === 'daily_debate'
+    ? [open, 'तो सीधा सवाल, आप किस पर भरोसा करेंगे? सुनी-सुनाई बात पर, या ज़मीन से निकले सबूत पर?', focus, 'इस वीडियो में मैंने दोनों पक्ष रखे हैं।', 'पूरा देखिए, फिर कमेंट में अपनी राय खुलकर लिखिए।']
+    : mode === 'daily_fact'
+    ? [open, focus || 'एक बात जो ज़्यादातर लोग नहीं जानते, वो इस वीडियो में साफ़ दिखेगी।', 'शिलालेख और पुरातत्व ख़ुद बोलते हैं, बस उन्हें पढ़ना आना चाहिए।', 'एक बार पूरा देखिए, और बताइए किस बात ने आपको चौंकाया।']
+    : [open, focus, 'इस वीडियो में मैंने वही रखा है जो शिलालेख, खुदाई और मूल ग्रंथ बताते हैं।', 'आधा-अधूरा मत सुनिए, पूरा देखिए।', 'फिर कमेंट में बताइए, आप किस बात से सहमत नहीं हैं।'];
+  const post = lines.filter(Boolean).join('\n');
+  const core = {
+    post,
+    short: [open, focus || 'पूरे सबूतों के साथ बात रखी है, एक बार देखिए।'].filter(Boolean).join('\n'),
+    poll_q: mode === 'daily_debate' ? `${topic}, आप किस पर ज़्यादा भरोसा करते हैं?` : `${topic}, आपकी क्या राय है?`,
+    poll_o: mode === 'daily_debate'
+      ? ['शिलालेख और पुरातत्व', 'प्राचीन ग्रंथ', 'दोनों को साथ पढ़ना होगा']
+      : ['पहले से जानता था', 'पहली बार सुना', 'पूरा वीडियो देखकर बताऊँगा'],
+    tags: ['सनातन', 'इतिहास', 'IndianHistory', 'Archaeology']
   };
+  return sxMakeResult(core, v, mode, tone, 'Daily Smart Template');
+}
+
+// Today's result in the v2 shape; older saved results (v1 fields) are carried over, nothing is lost
+function normalizeRepurposeResult(rep, v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
+  if (rep && typeof rep === 'object' && rep.v === 2 && rep.posts) {
+    const fresh = rep.core && rep.core.post ? sxBuildPosts(rep.core, v) : null;
+    const posts = { ...rep.posts };
+    SX_POST_KEYS.forEach(k => { if (typeof posts[k] !== 'string') posts[k] = fresh ? fresh[k] : ''; });
+    return { ...rep, posts, poll: rep.poll && rep.poll.q ? rep.poll : null };
+  }
+  if (rep && typeof rep === 'object' && (rep.communityPost || rep.igFbCaption || rep.broadcastPost)) {
+    const tweets = splitThreadToBoxes(rep.xTweets || rep.xThread);
+    const pollTxt = String(rep.communityPoll || '');
+    const pollLines = pollTxt.split('\n').map(s => s.trim()).filter(Boolean).filter(s => !/https?:\/\//.test(s) && !/वीडियो देखें/.test(s));
+    const optLines = pollLines.filter(s => /^(?:\d+[.)]|[0-9]️⃣)/.test(s));
+    const qLine = pollLines.find(s => /\?/.test(s)) || pollLines[0] || '';
+    return sxMakeResult({
+      post: rep.communityPost || rep.igFbCaption || rep.broadcastPost,
+      short: (tweets[0] || '').replace(/^\s*1\/\s*/, ''),
+      poll_q: qLine, poll_o: optLines,
+      tags: (String(rep.igFbCaption || '').match(/#[^\s#]+/g) || [])
+    }, v, rep.mode || mode, rep.tone || tone, rep.providerUsed);
+  }
+  return buildDailyRepurposeFallback(v, mode, tone, focusNote);
 }
 
 async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKey = false, opts = {}) {
   if (!v) return null;
   if (silentIfNoKey && getActiveProviders().length === 0) return null;
-  const todayKey = ssiroLocalYmd();
   const tone = opts.tone || state.repurposeTone || 'heartfelt';
   const focusNote = (opts.focusNote !== undefined ? opts.focusNote : state.repurposeFocus) || '';
-  const targetCard = opts.targetCard || 'all';
+  const ch = sxChannelName();
   const title = v.optimizedTitle || v.title || 'YouTube Video';
-  const desc = String(v.optimizedDescription || v.description || '').slice(0, 700);
-  const vidUrl = getRepurposeVideoUrl(v);
-  const shortUrl = getRepurposeShortUrl(v);
+  const desc = String(v.optimizedDescription || v.description || '').replace(/https?:\/\/\S+/g, '').slice(0, 600);
+  const tr = String(v.transcript || (window.__seoTr && window.__seoTr[v.id]) || '').replace(/\s+/g, ' ').slice(0, 2200);
 
   const modeRule = mode === 'daily_debate'
-    ? 'Trigger thoughtful reflection and respectful dialogue (Community Debate).'
+    ? 'Goal: start a debate. Put one sharp, fair question at the centre that makes people take a side in the comments.'
     : mode === 'daily_fact'
-    ? 'Highlight one unforgettable, moving historical insight viewers carry with them today.'
-    : 'Invite viewers warmly to experience the full story without sounding pushy or promotional.';
-
+    ? 'Goal: one striking fact or proof from this video that people will repeat to others, then why it matters.'
+    : 'Goal: make people click and watch the full video today. Show what they will find in it, without sounding like an ad.';
   const toneRule = tone === 'curious'
-    ? 'Voice: Quiet, intriguing curiosity — pause-worthy mystery that draws thoughtful minds in.'
+    ? 'Tone: curious. Open with a question or a puzzle that has an answer in the video.'
     : tone === 'bold'
-    ? 'Voice: Calm, fearless clarity — respectfully challenges shallow claims with grounded confidence.'
-    : 'Voice: Warm and personal, but grounded: every line rests on what the video shows (inscription, site, text), no flowery poetry.';
+    ? 'Tone: bold and direct. Call out a common wrong claim and say plainly what the evidence shows. Firm, never rude.'
+    : 'Tone: warm and personal. Say why this topic matters to you and to the viewer, in simple words.';
 
-  const schemaByTarget = targetCard === 'yt'
-    ? `{
-  "communityPoll": "1 evocative question + 3-4 clean numbered options (1️⃣ 2️⃣ 3️⃣ 4️⃣) + standalone line with ${vidUrl}",
-  "communityPost": "4-part Hindi/Hinglish post: Hook -> 2 emotional human lines -> Highlight bullet (•) -> standalone line with ${vidUrl} -> Warm question"
-}`
-    : targetCard === 'broadcast'
-    ? `{
-  "broadcastPost": "Telegram & WhatsApp Broadcast: ✨ Title -> Hook -> 2 warm story lines -> • Key highlight -> blank line -> ▶️\\n${vidUrl}\\n-> 1 personal invite line"
-}`
-    : targetCard === 'social'
-    ? `{
-  "igFbCaption": "Spaced IG/FB/Threads post: Evocative Hook -> Emotional human story -> blank line -> ▶️\\n${vidUrl}\\n-> Genuine question -> 4 tasteful hashtags"
-}`
-    : targetCard === 'x'
-    ? `{
-  "xTweets": ["1/ Sharp emotional hook <= 255 chars", "2/ Deep human insight or proof <= 255 chars", "3/ Moving takeaway + standalone line ${shortUrl} + question <= 255 chars"]
-}`
-    : `{
-  "communityPoll": "1 evocative question + 3-4 clean numbered options (1️⃣ 2️⃣ 3️⃣ 4️⃣) + standalone line with ${vidUrl}",
-  "communityPost": "Spaced YouTube Community Post: Hook -> 2 warm lines -> • Highlight -> standalone line ${vidUrl} -> Sincere closing question",
-  "broadcastPost": "Telegram & WhatsApp Broadcast: ✨ Title -> Hook -> Warm story -> • Highlight -> blank line -> ▶️\\n${vidUrl}\\n-> Friendly share invite",
-  "xTweets": ["1/ Evocative hook <= 255 chars", "2/ Deep human insight or proof <= 255 chars", "3/ Moving takeaway + standalone line ${shortUrl} + question <= 255 chars"],
-  "igFbCaption": "Spaced IG/FB/Threads caption -> standalone line ${vidUrl} -> Warm question -> 4 hashtags"
-}`;
-
-  if (targetCard === 'all') state.repurposeLoading = true;
-  else state.repurposeCardLoading = targetCard;
+  state.repurposeLoading = true;
   if (state.activeTab === 'repurpose') renderAll();
 
-  const res = await runMasterAI({
+  let res = { text: '', providerUsed: 'Daily Smart Template' };
+  try { res = await runMasterAI({
     taskType: 'seo',
-    systemPrompt: `You write social posts for an evidence-based Indian history channel (archaeology, inscriptions, texts): warm, human and clear, never flowery, every claim tied to the video, visually clean.
-Rules:
-- ZERO raw markdown (**bold**, ###, ---, or [Label](url) links).
-- LINK RULE (CRITICAL): Always place the FULL raw https:// URL on its OWN standalone line surrounded by spaces/newlines so WhatsApp, Telegram, Facebook, X, Threads and YouTube make it 100% clickable. NEVER attach emojis or punctuation (like ▶️https:// or https://...।) directly onto the URL.
-- NEVER use robotic AI clichés ("आज हम जिस सच को", "बिना किसी घुमाव के", "अफ़वाहों से दूर", "In today's video").
-- Systematic structure: 1 evocative hook line -> blank line -> 2 warm emotional lines -> crisp visual highlight -> standalone Video URL line -> genuine closing question.
-- ${toneRule}
-Return STRICT JSON ONLY with keys:
-${schemaByTarget}`,
-    userPrompt: `Date: ${todayKey} | Mode: ${modeRule}${focusNote ? `\nCreator Focus Angle: ${focusNote}` : ''}\nVideo Title: ${title}\nVideo URL: ${vidUrl}\nContext: ${desc}`,
-    demoFallbackFn: () => JSON.stringify(buildDailyRepurposeFallback(v, mode, tone, focusNote))
-  });
+    json: true,
+    manual: true,
+    fresh: !!opts.fresh,
+    maxTokens: 1000,
+    temperature: 0.85,
+    progressLabel: 'Writing posts',
+    systemPrompt: `You ghost-write social posts for "${ch}", a Hindi YouTube channel run by an independent researcher of Indian history (archaeology, inscriptions, original texts). The posts must read as if he typed them himself on his phone.
+His voice:
+- First person (मैंने, मेरा, मुझे). Plain spoken Hindi in Devanagari, English words only where people really use them.
+- Line 1 stops the scroll: a sharp claim, a surprising fact from THIS video, or a direct question. Never a greeting, never the video title copied.
+- Short lines, one thought per line, mixing very short lines with normal ones.
+- Name at least one concrete thing from the video: a site, inscription, text, king, date or number.
+- Real feeling said simply (pride, surprise, a little anger at wrong claims). No poetry, no metaphors, no heavy words.
+- End with a natural nudge to watch and to comment, like a person, not a marketer.
+- At most 2 emojis in the whole post. No hashtags, no links, no long dashes, no markdown.
+Never use: आइए जानते हैं, क्या आप जानते हैं, इस वीडियो में हम, दोस्तों, रहस्य, अनकही, अनसुनी, धड़कन, यात्रा, सफ़र, गहराई से, रोचक, दिलचस्प, पिरोया, संवेदनशीलता, अद्भुत, अविश्वसनीय, "In today's video".
+His style (example only, never copy its topic or words):
+"""लोग कहते हैं रामायण बाद में लिखी गई और जातक पहले।
+पर क्या किसी ने दोनों की तारीख़ एक साथ रखकर देखी?
+मैंने देखी। और जो निकला, वो बहुत लोगों को चुभेगा।
+भाषा, शिलालेख और कथा, तीनों को एक-एक करके रखा है।
+आधा मत सुनिए, पूरा देखिए। फिर कमेंट में बताइए, ग़लत कहाँ हूँ।"""
+${modeRule}
+${toneRule}
+Return JSON only:
+{"post":"the main post, 60-110 words, 5-9 short lines","short":"2-3 lines, max 230 characters: the strongest hook plus why to watch","poll_q":"YouTube poll question, max 100 characters","poll_o":["2 to 4 short options, each max 60 characters"],"tags":["4-5 hashtag words without #, Hindi and English mixed"]}`,
+    userPrompt: `Video title: ${title}${focusNote ? `\nAngle he wants: ${focusNote}` : ''}${desc ? `\nDescription: ${desc}` : ''}${tr ? `\nFrom the video (transcript): ${tr}` : ''}`,
+    demoFallbackFn: () => ''
+  }); } catch (e) { console.warn('Shorts & Social AI failed', e); }
 
-  const provLbl = aiOk(res) ? res.providerUsed : '📝 Template';
   state.repurposeLoading = false;
-  state.repurposeCardLoading = '';
-  // v232: a single card refresh keeps the other cards of THIS video and day only, never another video's posts
-  const cur0 = state.repurposeResult;
-  const prevRep = normalizeRepurposeResult(cur0 && cur0.videoId === v.id && cur0.dateKey === todayKey && cur0.mode === mode ? cur0 : buildDailyRepurposeFallback(v, mode, tone, focusNote), v, mode, tone, focusNote);
+  let core = null;
   try {
     const parsed = extractJsonFromAI(res.text);
-    const base = targetCard === 'all' ? {} : prevRep;
-    state.repurposeResult = normalizeRepurposeResult({
-      ...base,
-      ...parsed,
-      dateKey: todayKey,
-      videoId: v.id,
-      mode,
-      tone,
-      providerUsed: provLbl
-    }, v, mode, tone, focusNote);
-  } catch (e) {
-    const fb = buildDailyRepurposeFallback(v, mode, tone, focusNote);
-    const patched = targetCard === 'broadcast'
-      ? { ...prevRep, broadcastPost: String(res.text || fb.broadcastPost).replace(/\*{2,}/g, '').slice(0, 900) }
-      : targetCard === 'all'
-      ? { ...fb, providerUsed: provLbl }
-      : { ...prevRep, providerUsed: provLbl };
-    state.repurposeResult = normalizeRepurposeResult({ ...patched, dateKey: todayKey, videoId: v.id, mode, tone, providerUsed: provLbl }, v, mode, tone, focusNote);
+    if (parsed && typeof parsed === 'object' && String(parsed.post || '').trim().length > 30) core = parsed;
+  } catch (e) {}
+  if (!core && aiOk(res) && String(res.text || '').trim().length > 60 && !/^\s*[{[]/.test(res.text)) {
+    core = { post: res.text, short: '' }; // the AI wrote plain text instead of JSON: still use it
   }
+  state.repurposeResult = core
+    ? sxMakeResult(core, v, mode, tone, aiOk(res) ? res.providerUsed : 'Daily Smart Template')
+    : { ...buildDailyRepurposeFallback(v, mode, tone, focusNote), aiFailed: getActiveProviders().length > 0 };
   saveState();
   return state.repurposeResult;
+}
+
+// Text of a post with clickable links and line breaks kept
+function sxRichHtml(text) {
+  return escapeHtml(String(text || ''))
+    .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/(^|\s)(#[^\s#<]+)/g, '$1<span class="sx-tag">$2</span>');
 }
 
 // ============================================================================

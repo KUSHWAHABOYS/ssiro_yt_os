@@ -57,7 +57,7 @@ const AGENT_MODULES = [
   { id: 'script', label: 'Script Architect', sub: 'Hooks & Outline', icon: 'file-text', status: 'AI', hindi: '30-सेकंड का दमदार हुक, हिंदी/हिंग्लिश स्टोरीलाइन, पैटर्न इंटरप्ट्स और B-Roll क्यूज़ तैयार करता है।' },
   { id: 'comments', label: 'Comment Monitor', sub: 'Live comments & replies', icon: 'message-square', status: 'Live', hindi: 'दोनों चैनल के कमेंट अपने-आप लगातार आते हैं, हर कमेंट के साथ उसका वीडियो, पूरी बातचीत, और आपके अंदाज़ में जवाब (Off / Safe / Full)।' },
   { id: 'ssiro_smart', label: 'SSIRO Smart', sub: 'Live Mod & Fact Bot', icon: 'shield-alert', status: 'Live', hindi: 'अलग मॉडरेटर ID से आपकी लाइव चैट संभालता है: स्पैम को वार्निंग/बैन, गलत तथ्यों का स्रोतों सहित सुधार और आपकी लाइव आवाज़ सुनकर वीडियो लिंक पोस्ट करता है।' },
-  { id: 'repurpose', label: 'Shorts & Social', sub: 'Multi-Platform', icon: 'share-2', status: 'AI', hindi: 'एक लंबे वीडियो से 3 YouTube Shorts स्क्रिप्ट, कम्युनिटी पोल और Telegram/WhatsApp/X पोस्ट तैयार करता है।' },
+  { id: 'repurpose', label: 'Shorts & Social', sub: 'Posts for every platform', icon: 'share-2', status: 'AI', hindi: 'एक वीडियो से YouTube, Facebook, Instagram, WhatsApp, X और Threads के लिए आपके अंदाज़ की अलग-अलग पोस्ट और YouTube पोल।' },
   { id: 'chat', label: 'AI Command Chat', sub: 'Multi-AI + Bridge', icon: 'bot', status: 'Master', hindi: 'अपने चैनल के डेटा के साथ सीधे Gemini, Groq, NVIDIA या पेड ChatGPT/Gemini ब्रिज से कोई भी काम लें।' },
   { id: 'autopilot', label: 'AI Pool & 24/7 Kit', sub: 'Keys, OAuth', icon: 'cpu', status: 'Setup', hindi: '1 से 10 फ़्री API Keys जोड़ें, Google OAuth सेट करें और PC FFmpeg क्लिपर स्क्रिप्ट डाउनलोड करें। 24x7 काम इसी ऐप में चलता है।' }
 ];

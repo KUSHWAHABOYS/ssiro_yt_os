@@ -2476,10 +2476,16 @@ function renderSsiroSmartView() {
 }
 
 // ============================================================================
-// VIEW 9: SHORTS & CROSS-PLATFORM REPURPOSER
+// VIEW 9: SHORTS & SOCIAL (v238 redesign: one platform at a time, shown the way it will look when posted)
 // ============================================================================
 // Local calendar day (IST on the owner's phone), not the UTC day from toISOString
 function ssiroLocalYmd(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+const SX_ICON = {
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
+  help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  wand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4V2"/><path d="M15 16v-2"/><path d="M8 9h2"/><path d="M20 9h2"/><path d="M17.8 11.8 19 13"/><path d="M15 9h.01"/><path d="M17.8 6.2 19 5"/><path d="m3 21 9-9"/><path d="M12.2 6.2 11 5"/></svg>'
+};
 function renderRepurposeView() {
   const v = getSelectedVideo();
   if (!v) {
@@ -2491,225 +2497,141 @@ function renderRepurposeView() {
       </div>
     `;
   }
-  const todayKey = ssiroLocalYmd(); // local (IST) day, same as 05
-  const postedKey = ssiroLocalYmd(); // posted checklist follows the local (IST) day
+  const todayKey = ssiroLocalYmd();
   const mode = state.repurposeMode || 'video_promo';
   const tone = state.repurposeTone || 'heartfelt';
   const focusNote = state.repurposeFocus || '';
   const rawRep = state.repurposeResult;
   const isStale = !rawRep || rawRep.dateKey !== todayKey || rawRep.videoId !== v.id;
-  const rep = normalizeRepurposeResult(isStale ? buildDailyRepurposeFallback(v, mode, tone, focusNote) : rawRep, v, mode, tone, focusNote);
-  const rt = state.repurposeToggles || { yt: false, broadcast: false, social: false, x: false };
-  const doneMap = (state.repurposePosted && state.repurposePosted[postedKey]) || {};
-  const doneCount = ['yt', 'broadcast', 'social', 'x'].filter(k => doneMap[k]).length;
-  const iconBtn = 'w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white border border-warmborder hover:border-ink flex items-center justify-center transition shrink-0 shadow-2xs';
-  const cardCtrl = (k, titleLabel) => {
-    const isDone = !!doneMap[k];
-    const isSpin = state.repurposeCardLoading === k;
-    return `
-      <button type="button" data-rep-posted="${k}" title="${isDone ? 'Posted Today' : `Mark ${titleLabel} Done`}" class="rep-posted-btn w-7 h-7 sm:w-8 sm:h-8 rounded-xl border flex items-center justify-center transition shrink-0 ${isDone ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-muted border-warmborder hover:border-ink hover:text-ink'}">${BRAND_SVG.check}</button>
-      <button type="button" data-rep-refresh="${k}" title="Rewrite ${titleLabel}" class="rep-card-refresh-btn ${iconBtn} text-muted hover:text-ink ${isSpin ? 'animate-spin text-crimson' : ''}">${BRAND_SVG.refresh}</button>
-    `;
-  };
-  const donePill = (k) => doneMap[k]
-    ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Done</span>'
-    : '';
+  const hasAI = getActiveProviders().length > 0;
+  const loading = !!state.repurposeLoading || (isStale && hasAI); // AI is about to write today's set
+  const rep = normalizeRepurposeResult(isStale ? null : rawRep, v, mode, tone, focusNote);
+  const posts = rep.posts;
+  const tab = SX_PLATFORMS.some(p => p.k === state.sxTab) ? state.sxTab : 'yt';
+  const P = SX_PLATFORMS.find(p => p.k === tab);
+  const editing = state.sxEdit === tab && !loading;
+  const done = (state.repurposePosted && state.repurposePosted[todayKey]) || {};
+  const doneN = SX_PLATFORMS.filter(p => done[p.k]).length;
   const vidUrl = getRepurposeVideoUrl(v);
-  const shortUrl = getRepurposeShortUrl(v);
-  const isRealVid = isRepurposeRealVideo(v);
-  const linkPreviewPill = (slotKey, postText, fallback = vidUrl) => {
-    const href = extractFirstPostUrl(postText, fallback);
-    return `<div class="mt-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-between gap-2">
-      <a data-rep-preview-link="${slotKey}" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-mono text-blue-600 underline truncate min-w-0">🔗 ${escapeHtml(href)}</a>
-      <span class="text-[9px] font-bold text-emerald-700 shrink-0">Clickable ✓</span>
-    </div>`;
-  };
+  const realId = extractRealYtVideoId(v);
+  const ch = sxChannelName();
+  const ava = escapeHtml((ch.trim()[0] || 'S').toUpperCase());
+  const icon = (k) => BRAND_SVG[k] || '';
+  const isTpl = /Template/i.test(String(rep.providerUsed || ''));
+
+  const skel = `<div class="sx-skel"><i></i><i></i><i></i><i></i><i class="sx-skel-s"></i></div>`;
+  const body = (field, rows = 6) => loading
+    ? skel
+    : editing
+    ? `<textarea data-sx-field="${field}" rows="${rows}" class="sx-edit rep-autogrow">${escapeHtml(posts[field] || '')}</textarea>`
+    : `<div class="sx-text">${sxRichHtml(posts[field] || '')}</div>`;
+  const miniCopy = (what, title) => `<button type="button" class="sx-ibtn sx-ibtn-s" data-sx-copy="${what}" title="${title}" aria-label="${title}">${BRAND_SVG.copy}</button>`;
+  const xLen = (posts.x || '').length;
+
+  let extra = '';
+  if (tab === 'yt' && !loading) {
+    const pl = rep.poll;
+    extra = pl ? `
+      <div class="sx-poll">
+        <div class="sx-sub"><span>Poll</span>${miniCopy('poll', 'Copy poll')}</div>
+        ${editing
+          ? `<input data-sx-poll="q" class="sx-input" value="${escapeHtml(pl.q)}" maxlength="140" />
+             ${pl.o.map((o, i) => `<input data-sx-poll="${i}" class="sx-input" value="${escapeHtml(o)}" maxlength="65" />`).join('')}`
+          : `<div class="sx-poll-q">${escapeHtml(pl.q)}</div>
+             ${pl.o.map((o, i) => `<button type="button" class="sx-opt" data-sx-opt="${i}" title="Copy option"><span>${escapeHtml(o)}</span>${BRAND_SVG.copy}</button>`).join('')}`}
+      </div>` : '';
+  } else if (tab === 'fb' && !loading) {
+    extra = `
+      <div class="sx-reply">
+        <div class="sx-ava sx-ava-s">${ava}</div>
+        <div class="sx-bubble">
+          <div class="sx-sub"><span>First comment</span>${miniCopy('fbc', 'Copy comment with link')}</div>
+          ${body('fbc', 3)}
+        </div>
+      </div>`;
+  } else if (tab === 'x' && !loading) {
+    extra = `
+      <div class="sx-reply sx-thread">
+        <div class="sx-ava sx-ava-s">${ava}</div>
+        <div class="sx-bubble">
+          <div class="sx-sub"><span>Reply with link</span>${miniCopy('xr', 'Copy reply')}</div>
+          ${body('xr', 3)}
+        </div>
+      </div>`;
+  }
+
+  const goBtns = tab === 'wa'
+    ? `<button type="button" class="sx-go" data-sx-go="wa" style="--c:#22C55E" title="Copy & open WhatsApp" aria-label="WhatsApp">${icon('whatsapp')}</button>
+       <button type="button" class="sx-go" data-sx-go="tg" style="--c:#229ED9" title="Copy & open Telegram" aria-label="Telegram">${icon('telegram')}</button>
+       <button type="button" class="sx-go sx-go-ghost" data-sx-go="share" title="Share via phone" aria-label="Share">${BRAND_SVG.share}</button>`
+    : `<button type="button" class="sx-go" data-sx-go="${tab}" style="--c:${P.color}" title="Copy & open ${P.name}" aria-label="${P.name}">${icon(P.icon)}</button>`;
 
   return `
-    ${moduleHeader('repurpose', `
-      <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-        <select id="repVideoPicker" class="text-xs font-medium bg-white border border-warmborder rounded-xl px-2.5 py-1.5 flex-1 sm:max-w-[220px] truncate">
-          ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
-        </select>
-        <button id="regenRepurposeBtn" title="Refresh All Platforms" class="w-8 h-8 rounded-xl bg-crimson text-white hover:bg-red-600 flex items-center justify-center text-xs font-bold transition shrink-0">${BRAND_SVG.refresh}</button>
-        <button id="repNativeShareBtn" title="Share via Phone" class="w-8 h-8 rounded-xl bg-white border border-warmborder hover:border-ink flex items-center justify-center transition shrink-0 shadow-2xs">${BRAND_SVG.share}</button>
-      </div>
-    `)}
+    ${moduleHeader('repurpose')}
 
-    <!-- SLIM DAILY MODE, TONE & CHECKLIST BAR -->
-    <div class="bento-card px-3.5 py-2.5 space-y-2">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1">
-          ${[['video_promo', 'Promo'], ['daily_debate', 'Poll'], ['daily_fact', 'Fact']].map(([mk, ml]) => `
-            <button type="button" data-rep-mode="${mk}" class="rep-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${mode === mk ? 'bg-ink text-white' : 'text-muted hover:text-ink hover:bg-stone-100'}">${ml}</button>
-          `).join('')}
+    <div class="sx-wrap">
+      <div class="bento-card sx-video">
+        ${realId ? `<img class="sx-thumb" src="https://i.ytimg.com/vi/${escapeHtml(realId)}/mqdefault.jpg" alt="" loading="lazy" />` : `<div class="sx-thumb sx-thumb-empty">${icon('youtube')}</div>`}
+        <div class="sx-vmeta">
+          <select id="repVideoPicker" class="sx-select" aria-label="Video">
+            ${state.videos.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${escapeHtml(x.title)}</option>`).join('')}
+          </select>
+          <div class="sx-url"><span>${escapeHtml(vidUrl.replace(/^https?:\/\/(www\.)?/, ''))}</span>${!realId ? '<b class="sx-warn">Demo URL</b>' : ''}</div>
         </div>
-        <div class="flex items-center gap-1.5">
-          <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full ${doneCount === 4 ? 'bg-emerald-600 text-white' : 'bg-[#F7F6F2] text-ink border border-warmborder'}">
-            ${doneCount}/4 Done
-          </span>
-          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isStale ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
-            ${todayKey}
-          </span>
-        </div>
-      </div>
-      <div class="pt-2 border-t border-warmborder/60 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1">
-          <span class="text-[10px] font-semibold text-muted mr-1">Tone:</span>
-          ${[['heartfelt', 'Heartfelt'], ['curious', 'Curious'], ['bold', 'Bold']].map(([tk, tl]) => `
-            <button type="button" data-rep-tone="${tk}" class="rep-tone-btn px-2.5 py-0.5 rounded-lg text-[10px] font-bold transition ${tone === tk ? 'bg-crimson text-white' : 'bg-[#F7F6F2] text-muted hover:text-ink'}">${tl}</button>
-          `).join('')}
-        </div>
-        <input id="repFocusIn" type="text" value="${escapeHtml(focusNote)}" placeholder="Focus angle (optional)..." class="text-[11px] bg-[#F7F6F2] border border-warmborder rounded-lg px-2.5 py-1 w-full sm:w-56 focus:outline-none focus:border-ink" />
-      </div>
-      <div class="pt-2 border-t border-warmborder/60 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5 min-w-0 flex-1">
-          <span class="text-[10px] font-bold text-muted shrink-0">Share Link:</span>
-          <span id="repActiveVideoAnchor" class="text-[11px] font-mono text-ink/80 truncate min-w-0 select-all">${escapeHtml(vidUrl)}</span>
-          ${!isRealVid ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">Demo URL</span>' : ''}
-        </div>
-        <button type="button" id="copyRepVidUrlBtn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-[#F7F6F2] border border-warmborder hover:border-ink text-ink shrink-0">Copy Link</button>
-      </div>
-    </div>
-
-    ${state.repurposeLoading ? `
-      <div class="px-4 py-2.5 rounded-xl border border-crimson bg-red-50/40 text-xs font-semibold text-crimson animate-pulse">
-        ⏳ Crafting soulful posts...
-      </div>
-    ` : ''}
-
-    <!-- SYSTEMATIC ACCORDION CARDS (ZERO INNER SCROLL — FULL-HEIGHT TOGGLES + CLEAN SVG BRAND ICONS) -->
-    <div class="space-y-3">
-      <!-- 1. YOUTUBE COMMUNITY -->
-      <div class="bento-card p-3.5 sm:p-4">
-        <div data-rep-toggle="yt" class="rep-toggle-hdr flex items-center justify-between gap-2 cursor-pointer select-none">
-          <div class="min-w-0">
-            <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
-              <span>${rt.yt ? '▾' : '▸'}</span>
-              <span class="truncate">YouTube Community</span>
-              ${donePill('yt')}
-            </div>
-            <div class="text-[10px] text-muted pl-4">Poll &amp; Story Post</div>
-          </div>
-          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            ${cardCtrl('yt', 'YouTube Community')}
-            <button type="button" data-copy-field="communityPoll" title="Copy Poll" class="copy-field-btn ${iconBtn}">${BRAND_SVG.copy}</button>
-            <button type="button" data-social-launch="yt_poll" title="Post on YouTube" class="social-launch-btn ${iconBtn}">${BRAND_SVG.youtube}</button>
-          </div>
-        </div>
-        <div class="${rt.yt ? 'mt-3 pt-3 border-t border-warmborder grid grid-cols-1 lg:grid-cols-2 gap-3' : 'hidden'}">
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between text-[10px] font-bold text-muted">
-              <span>Poll</span>
-              <div class="flex items-center gap-1">
-                <button type="button" data-copy-field="communityPoll" class="copy-field-btn px-2 py-0.5 rounded bg-[#F7F6F2] border border-warmborder text-ink">Copy</button>
-                <button type="button" data-social-launch="yt_poll" title="Open YT Community" class="social-launch-btn w-6 h-6 rounded bg-white border border-warmborder flex items-center justify-center">${BRAND_SVG.youtube}</button>
-              </div>
-            </div>
-            <textarea id="repPollIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.communityPoll)}</textarea>
-            ${linkPreviewPill('poll', rep.communityPoll)}
-          </div>
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between text-[10px] font-bold text-muted">
-              <span>Post</span>
-              <div class="flex items-center gap-1">
-                <button type="button" data-copy-field="communityPost" class="copy-field-btn px-2 py-0.5 rounded bg-[#F7F6F2] border border-warmborder text-ink">Copy</button>
-                <button type="button" data-social-launch="yt_post" title="Open YT Community" class="social-launch-btn w-6 h-6 rounded bg-white border border-warmborder flex items-center justify-center">${BRAND_SVG.youtube}</button>
-              </div>
-            </div>
-            <textarea id="repPostIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.communityPost)}</textarea>
-            ${linkPreviewPill('post', rep.communityPost)}
-          </div>
+        <div class="sx-vbtns">
+          <button type="button" id="copyRepVidUrlBtn" class="sx-ibtn" title="Copy video link" aria-label="Copy video link">${SX_ICON.link}</button>
+          <button type="button" id="regenRepurposeBtn" class="sx-ibtn sx-ibtn-main ${loading ? 'sx-spin' : ''}" title="Write all posts again" aria-label="Write again">${BRAND_SVG.refresh}</button>
         </div>
       </div>
 
-      <!-- 2. BROADCAST (TELEGRAM & WHATSAPP) -->
-      <div class="bento-card p-3.5 sm:p-4">
-        <div data-rep-toggle="broadcast" class="rep-toggle-hdr flex items-center justify-between gap-2 cursor-pointer select-none">
-          <div class="min-w-0">
-            <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
-              <span>${rt.broadcast ? '▾' : '▸'}</span>
-              <span class="truncate">Broadcast</span>
-              ${donePill('broadcast')}
-            </div>
-            <div class="text-[10px] text-muted pl-4">Telegram &amp; WhatsApp</div>
-          </div>
-          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            ${cardCtrl('broadcast', 'Broadcast')}
-            <button type="button" data-copy-field="broadcastPost" title="Copy Broadcast" class="copy-field-btn ${iconBtn}">${BRAND_SVG.copy}</button>
-            <button type="button" data-social-launch="telegram" title="Send on Telegram" class="social-launch-btn ${iconBtn}">${BRAND_SVG.telegram}</button>
-            <button type="button" data-social-launch="whatsapp" title="Send on WhatsApp" class="social-launch-btn ${iconBtn}">${BRAND_SVG.whatsapp}</button>
-          </div>
+      <div class="sx-controls">
+        <div class="sx-seg" role="group" aria-label="Post type">
+          ${[['video_promo', 'Promo'], ['daily_debate', 'Debate'], ['daily_fact', 'Fact']].map(([mk, ml]) => `<button type="button" data-rep-mode="${mk}" class="rep-mode-btn ${mode === mk ? 'on' : ''}">${ml}</button>`).join('')}
         </div>
-        <div class="${rt.broadcast ? 'mt-3 pt-3 border-t border-warmborder' : 'hidden'}">
-          <textarea id="repBroadcastIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.broadcastPost)}</textarea>
-          ${linkPreviewPill('broadcast', rep.broadcastPost)}
+        <div class="sx-seg" role="group" aria-label="Tone">
+          ${[['heartfelt', 'Heartfelt'], ['curious', 'Curious'], ['bold', 'Bold']].map(([tk, tl]) => `<button type="button" data-rep-tone="${tk}" class="rep-tone-btn ${tone === tk ? 'on' : ''}">${tl}</button>`).join('')}
+        </div>
+        <div class="sx-focus">
+          <span class="sx-focus-ic">${SX_ICON.wand}</span>
+          <input id="repFocusIn" type="text" value="${escapeHtml(focusNote)}" placeholder="Focus angle (optional)" />
+          <button type="button" class="sx-ibtn sx-ibtn-s" data-sx-help title="Help" aria-label="Help">${SX_ICON.help}</button>
         </div>
       </div>
-
-      <!-- 3. SOCIAL FEED (IG, FACEBOOK & THREADS) -->
-      <div class="bento-card p-3.5 sm:p-4">
-        <div data-rep-toggle="social" class="rep-toggle-hdr flex items-center justify-between gap-2 cursor-pointer select-none">
-          <div class="min-w-0">
-            <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
-              <span>${rt.social ? '▾' : '▸'}</span>
-              <span class="truncate">Social Feed</span>
-              ${donePill('social')}
-            </div>
-            <div class="text-[10px] text-muted pl-4">IG, Facebook &amp; Threads</div>
-          </div>
-          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            ${cardCtrl('social', 'Social Feed')}
-            <button type="button" data-copy-field="igFbCaption" title="Copy Caption" class="copy-field-btn ${iconBtn}">${BRAND_SVG.copy}</button>
-            <button type="button" data-social-launch="threads" title="Post on Threads" class="social-launch-btn ${iconBtn}">${BRAND_SVG.threads}</button>
-            <button type="button" data-social-launch="facebook" title="Share on Facebook" class="social-launch-btn ${iconBtn}">${BRAND_SVG.facebook}</button>
-            <button type="button" data-social-launch="instagram" title="Open Instagram" class="social-launch-btn ${iconBtn}">${BRAND_SVG.instagram}</button>
-          </div>
-        </div>
-        <div class="${rt.social ? 'mt-3 pt-3 border-t border-warmborder' : 'hidden'}">
-          <textarea id="repIgFbIn" rows="4" class="rep-autogrow w-full p-3 rounded-xl bg-[#F7F6F2] border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(rep.igFbCaption)}</textarea>
-          ${linkPreviewPill('social', rep.igFbCaption)}
-        </div>
+      <div class="sx-help ${state.sxHelp ? '' : 'hidden'}">
+        <ul>
+          <li>हर प्लेटफ़ॉर्म की पोस्ट अलग है, उसके नियम के हिसाब से।</li>
+          <li>Facebook: पोस्ट में लिंक नहीं, लिंक पहले कमेंट में डालें।</li>
+          <li>X: लिंक वाली लाइन रिप्लाई में, ताकि पहुँच कम न हो।</li>
+          <li>Instagram: कैप्शन में लिंक नहीं चलता, इसलिए प्रोफ़ाइल वाला लिंक।</li>
+          <li>रंगीन बटन: पोस्ट कॉपी होकर ऐप खुलता है, बस पेस्ट करें।</li>
+          <li>✏️ से बदलें, ✓ से "पोस्ट हो गई" मार्क करें। हर दिन नई पोस्ट अपने-आप बनती है।</li>
+        </ul>
       </div>
 
-      <!-- 4. X THREAD (SEPARATE TWEET CARDS) -->
-      <div class="bento-card p-3.5 sm:p-4">
-        <div data-rep-toggle="x" class="rep-toggle-hdr flex items-center justify-between gap-2 cursor-pointer select-none">
-          <div class="min-w-0">
-            <div class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
-              <span>${rt.x ? '▾' : '▸'}</span>
-              <span class="truncate">X Thread</span>
-              ${donePill('x')}
-            </div>
-            <div class="text-[10px] text-muted pl-4">${rep.xTweets.length} Separate Posts</div>
-          </div>
-          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            ${cardCtrl('x', 'X Thread')}
-            <button type="button" id="copyFullXThreadBtn" title="Copy All Tweets" class="${iconBtn}">${BRAND_SVG.copy}</button>
-            <button type="button" data-post-tw="0" title="Post Tweet 1 on X" class="post-tw-btn ${iconBtn}">${BRAND_SVG.x}</button>
-          </div>
+      <div class="sx-tabs" role="tablist">
+        ${SX_PLATFORMS.map(p => `
+          <button type="button" role="tab" aria-selected="${p.k === tab}" data-sx-tab="${p.k}" class="sx-tab ${p.k === tab ? 'on' : ''}" style="--c:${p.color}" title="${p.name}" aria-label="${p.name}">
+            ${icon(p.icon)}${done[p.k] ? '<i class="sx-dot"></i>' : ''}
+          </button>`).join('')}
+      </div>
+
+      <div class="bento-card sx-card" style="--c:${P.color}">
+        <div class="sx-head">
+          <div class="sx-ava">${ava}</div>
+          <div class="sx-who"><b>${escapeHtml(ch)}</b><span>${P.name} · ${P.label}</span></div>
+          <span class="sx-count">${doneN}/${SX_PLATFORMS.length}</span>
         </div>
-        <div class="${rt.x ? 'mt-3 pt-3 border-t border-warmborder grid grid-cols-1 md:grid-cols-3 gap-3' : 'hidden'}">
-          ${rep.xTweets.map((tw, idx, arr) => {
-            const len = tw.length;
-            const hasTwUrl = /https?:\/\/\S+/i.test(tw) || idx === arr.length - 1;
-            return `
-              <div class="p-3 rounded-2xl bg-[#F7F6F2] border border-warmborder space-y-2">
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-1.5 text-[10px] font-bold">
-                    <span class="px-2 py-0.5 rounded bg-ink text-white">#${idx + 1}</span>
-                    <span data-tw-count="${idx}" class="${len > 280 ? 'text-crimson' : 'text-emerald-700'} font-mono">${len}/280</span>
-                  </div>
-                  <div class="flex items-center gap-1">
-                    <button type="button" data-copy-tw="${idx}" title="Copy Tweet ${idx + 1}" class="copy-tw-btn w-7 h-7 rounded-lg bg-white border border-warmborder hover:border-ink flex items-center justify-center">${BRAND_SVG.copy}</button>
-                    <button type="button" data-post-tw="${idx}" title="Post Tweet ${idx + 1} on X" class="post-tw-btn w-7 h-7 rounded-lg bg-white border border-warmborder hover:border-ink flex items-center justify-center">${BRAND_SVG.x}</button>
-                  </div>
-                </div>
-                <textarea data-tw-input="${idx}" rows="3" class="rep-autogrow rep-tweet-in w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(tw)}</textarea>
-                ${hasTwUrl ? linkPreviewPill(`tw_${idx}`, tw, shortUrl) : ''}
-              </div>
-            `;
-          }).join('')}
+        ${body(tab, tab === 'x' || tab === 'th' ? 4 : 9)}
+        ${tab === 'x' && !loading ? `<div class="sx-len ${xLen > 270 ? 'bad' : ''}">${xLen}/280</div>` : ''}
+        ${extra}
+        ${!loading && rep.aiFailed ? '<div class="sx-note">AI अभी व्यस्त था, यह साधा नमूना है। ⟳ दबाकर दोबारा लिखवाएँ।</div>' : (!loading && isTpl && !hasAI ? '<div class="sx-note">AI key जोड़ने पर पोस्ट आपके अंदाज़ में लिखी जाएगी।</div>' : '')}
+        <div class="sx-actions">
+          <div class="sx-actions-l">
+            <button type="button" class="sx-ibtn ${editing ? 'sx-on' : ''}" data-sx-edit="${tab}" title="${editing ? 'Done editing' : 'Edit'}" aria-label="Edit" ${loading ? 'disabled' : ''}>${editing ? BRAND_SVG.check : SX_ICON.edit}</button>
+            <button type="button" class="sx-ibtn" data-sx-copy="${tab}" title="Copy post" aria-label="Copy" ${loading ? 'disabled' : ''}>${BRAND_SVG.copy}</button>
+            <button type="button" class="sx-ibtn ${done[tab] ? 'sx-done' : ''}" data-sx-done="${tab}" title="${done[tab] ? 'Posted today' : 'Mark as posted'}" aria-label="Posted">${BRAND_SVG.check}</button>
+          </div>
+          <div class="sx-actions-r">${loading ? '' : goBtns}</div>
         </div>
       </div>
     </div>

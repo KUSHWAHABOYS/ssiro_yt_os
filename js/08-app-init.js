@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v237';
+const APP_VERSION = 'v238';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -2870,35 +2870,35 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
 
   document.getElementById('smToggleRunBtn')?.addEventListener('click', () => { if (state.ssiroSmart.running) { smStop(); showToast('Live assistant stopped'); } else smStart(); });
 
-  // Repurpose / Shorts & Social events (Daily Freshness + Tone + Posted Checklist + Per-Card Regen)
+  // Shorts & Social events (v238: platform tabs, preview, edit, copy & open)
   if (state.activeTab === 'repurpose' && v) {
     const todayK = ssiroLocalYmd();
     const repCur = state.repurposeResult;
     const autoKey = `${todayK}|${v.id}|${state.repurposeMode || 'video_promo'}|${state.repurposeTone || 'heartfelt'}`;
-    // v232: a day's template (AI was busy) is tried again with AI after 30 minutes
-    const repTpl = repCur && /Template/i.test(String(repCur.providerUsed || ''));
+    // a day's template (AI was busy) is tried again with AI after 30 minutes
+    const repTpl = repCur && (repCur.aiFailed || /Template/i.test(String(repCur.providerUsed || '')));
     const retryTpl = repTpl && Date.now() - (window.__autoRepTriedAt?.[autoKey] || 0) > 30 * 60000;
     if ((!repCur || repCur.dateKey !== todayK || repCur.videoId !== v.id || (repCur.mode || 'video_promo') !== (state.repurposeMode || 'video_promo') || retryTpl) && !state.repurposeLoading && (window.__autoRepDoneKey !== autoKey || retryTpl) && getActiveProviders().length > 0) {
       window.__autoRepDoneKey = autoKey;
       window.__autoRepTriedAt = { ...(window.__autoRepTriedAt || {}), [autoKey]: Date.now() };
-      setTimeout(() => runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', true, { tone: state.repurposeTone || 'heartfelt', focusNote: state.repurposeFocus || '' }), 40);
+      setTimeout(() => runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', true, { tone: state.repurposeTone || 'heartfelt', focusNote: state.repurposeFocus || '' }).then(() => { if (state.activeTab === 'repurpose') renderAll(); }), 40);
     }
   }
-  // v232: switching Promo/Poll/Fact or the tone keeps each version (AI-written or edited by him) for today;
-  // a version not made yet is written by AI (the template shows only when no AI is set up)
-  const repKey = () => `${ssiroLocalYmd()}|${v.id}|${state.repurposeMode || 'video_promo'}|${state.repurposeTone || 'heartfelt'}`;
-  const repStash = () => { const r = state.repurposeResult; if (r && r.videoId === v.id) { window.__repCache = { ...(window.__repCache || {}), [repKey()]: r }; } };
+  // switching Promo/Debate/Fact or the tone keeps each version (AI-written or edited by him) for today
+  const repKey = () => `${ssiroLocalYmd()}|${v?.id}|${state.repurposeMode || 'video_promo'}|${state.repurposeTone || 'heartfelt'}`;
+  const repStash = () => { const r = state.repurposeResult; if (v && r && r.videoId === v.id) { window.__repCache = { ...(window.__repCache || {}), [repKey()]: r }; } };
   const repUnstash = () => {
     const hit = window.__repCache?.[repKey()];
     if (hit) { state.repurposeResult = hit; return; }
     const mode = state.repurposeMode || 'video_promo', tone = state.repurposeTone || 'heartfelt', focusNote = state.repurposeFocus || '';
-    state.repurposeResult = getActiveProviders().length > 0 ? null : normalizeRepurposeResult(buildDailyRepurposeFallback(v, mode, tone, focusNote), v, mode, tone, focusNote);
+    state.repurposeResult = getActiveProviders().length > 0 ? null : buildDailyRepurposeFallback(v, mode, tone, focusNote);
   };
   const ensureMutableRep = () => {
     const mode = state.repurposeMode || 'video_promo';
     const tone = state.repurposeTone || 'heartfelt';
-    const focusNote = state.repurposeFocus || '';
-    state.repurposeResult = normalizeRepurposeResult(state.repurposeResult, v, mode, tone, focusNote);
+    const cur = state.repurposeResult;
+    const fresh = cur && cur.dateKey === ssiroLocalYmd() && cur.videoId === v.id;
+    state.repurposeResult = normalizeRepurposeResult(fresh ? cur : null, v, mode, tone, state.repurposeFocus || '');
     return state.repurposeResult;
   };
   const setRepPosted = (cardKey, val = true) => {
@@ -2908,234 +2908,159 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     state.repurposePosted[todayK][cardKey] = val;
     saveState();
   };
-  document.getElementById('repVideoPicker')?.addEventListener('change', e => {
-    state.selectedVideoId = e.target.value;
-    window.__autoRepDoneKey = '';
-    renderAll();
-  });
-  document.querySelectorAll('.rep-mode-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      repStash();
-      state.repurposeMode = btn.getAttribute('data-rep-mode') || 'video_promo';
-      repUnstash();
-      window.__autoRepDoneKey = '';
-      saveState();
-      renderAll();
-    });
-  });
-  document.querySelectorAll('.rep-tone-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      repStash();
-      state.repurposeTone = btn.getAttribute('data-rep-tone') || 'heartfelt';
-      repUnstash();
-      window.__autoRepDoneKey = '';
-      saveState();
-      renderAll();
-    });
-  });
-  const repFocusEl = document.getElementById('repFocusIn');
-  if (repFocusEl) {
-    repFocusEl.addEventListener('input', e => {
-      state.repurposeFocus = e.target.value;
-      saveState();
-    });
-    repFocusEl.addEventListener('keydown', e => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        document.getElementById('regenRepurposeBtn')?.click();
-      }
-    });
-  }
-  document.querySelectorAll('.rep-posted-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const k = btn.getAttribute('data-rep-posted');
-      const todayK = ssiroLocalYmd();
-      const cur = !!(state.repurposePosted?.[todayK]?.[k]);
-      setRepPosted(k, !cur);
-      renderAll();
-    });
-  });
-  document.querySelectorAll('.rep-card-refresh-btn').forEach(btn => {
-    btn.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      const k = btn.getAttribute('data-rep-refresh');
-      if (!k || state.repurposeCardLoading) return;
-      const out = await runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', false, {
-        tone: state.repurposeTone || 'heartfelt',
-        focusNote: state.repurposeFocus || '',
-        targetCard: k
-      });
-      if (out) showToast(`Refreshed ${k.toUpperCase()} (${out.tone}) via ${out.providerUsed}`, 'success');
-      renderAll();
-    });
-  });
   const autoGrowRepBoxes = () => {
     document.querySelectorAll('.rep-autogrow').forEach(ta => {
       if (ta.offsetParent === null) return;
       ta.style.height = 'auto';
-      ta.style.height = `${Math.max(58, ta.scrollHeight)}px`;
+      ta.style.height = `${Math.max(64, ta.scrollHeight + 2)}px`;
     });
   };
   if (state.activeTab === 'repurpose') setTimeout(autoGrowRepBoxes, 15);
-  document.querySelectorAll('.rep-toggle-hdr').forEach(hdr => {
-    hdr.addEventListener('click', (e) => {
-      if (e.target.closest('button')) return;
-      const k = hdr.getAttribute('data-rep-toggle');
-      if (!state.repurposeToggles) state.repurposeToggles = { yt: false, broadcast: false, social: false, x: false };
-      state.repurposeToggles[k] = !state.repurposeToggles[k];
-      renderAll();
-    });
+  document.getElementById('repVideoPicker')?.addEventListener('change', e => {
+    state.selectedVideoId = e.target.value;
+    state.sxEdit = '';
+    window.__autoRepDoneKey = '';
+    renderAll();
   });
-  const syncRepPreviewLink = (slotKey, text, fallback) => {
-    const a = document.querySelector(`[data-rep-preview-link="${slotKey}"]`);
-    if (!a) return;
-    const href = extractFirstPostUrl(text, fallback);
-    a.href = href;
-    a.textContent = `🔗 ${href}`;
-  };
-  document.getElementById('copyRepVidUrlBtn')?.addEventListener('click', () => {
-    copyText(getRepurposeVideoUrl(v), 'Clickable video link copied!');
-  });
-  document.getElementById('repPollIn')?.addEventListener('input', e => { ensureMutableRep().communityPoll = e.target.value; syncRepPreviewLink('poll', e.target.value, getRepurposeVideoUrl(v)); autoGrowRepBoxes(); saveState(); });
-  document.getElementById('repPostIn')?.addEventListener('input', e => { ensureMutableRep().communityPost = e.target.value; syncRepPreviewLink('post', e.target.value, getRepurposeVideoUrl(v)); autoGrowRepBoxes(); saveState(); });
-  document.getElementById('repBroadcastIn')?.addEventListener('input', e => { ensureMutableRep().broadcastPost = e.target.value; syncRepPreviewLink('broadcast', e.target.value, getRepurposeVideoUrl(v)); autoGrowRepBoxes(); saveState(); });
-  document.getElementById('repIgFbIn')?.addEventListener('input', e => { ensureMutableRep().igFbCaption = e.target.value; syncRepPreviewLink('social', e.target.value, getRepurposeVideoUrl(v)); autoGrowRepBoxes(); saveState(); });
-
-  document.querySelectorAll('.rep-tweet-in').forEach(ta => {
-    ta.addEventListener('input', () => {
-      const idx = Number(ta.getAttribute('data-tw-input'));
-      const repObj = ensureMutableRep();
-      repObj.xTweets[idx] = ta.value;
-      const cntEl = document.querySelector(`[data-tw-count="${idx}"]`);
-      if (cntEl) {
-        cntEl.textContent = `${ta.value.length}/280`;
-        cntEl.className = `${ta.value.length > 280 ? 'text-crimson' : 'text-emerald-700'} font-mono`;
-      }
-      syncRepPreviewLink(`tw_${idx}`, ta.value, getRepurposeShortUrl(v));
-      autoGrowRepBoxes();
-      saveState();
-    });
-  });
-  document.querySelectorAll('.copy-field-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const repObj = ensureMutableRep();
-      const fld = btn.getAttribute('data-copy-field');
-      const vidUrl = getRepurposeVideoUrl(v);
-      const cleanTxt = ensureClickablePostUrl(repObj[fld] || '', vidUrl, { requireUrl: true });
-      copyText(cleanTxt, 'Post with clickable link copied!');
-    });
-  });
-  document.querySelectorAll('.copy-tw-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const idx = Number(btn.getAttribute('data-copy-tw'));
-      const repObj = ensureMutableRep();
-      const shortUrl = getRepurposeShortUrl(v);
-      const rawTw = repObj.xTweets[idx] || '';
-      const cleanTw = idx === repObj.xTweets.length - 1 || /https?:\/\/\S+/i.test(rawTw)
-        ? ensureClickablePostUrl(rawTw, shortUrl, { requireUrl: true, maxLen: 278 })
-        : rawTw;
-      copyText(cleanTw, `Tweet #${idx + 1} copied!`);
-    });
-  });
-  document.querySelectorAll('.post-tw-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const idx = Number(btn.getAttribute('data-post-tw'));
-      const repObj = ensureMutableRep();
-      const shortUrl = getRepurposeShortUrl(v);
-      const rawTw = repObj.xTweets[idx] || '';
-      const hasUrl = /https?:\/\/\S+/i.test(rawTw);
-      const txt = hasUrl ? ensureClickablePostUrl(rawTw, shortUrl, { requireUrl: true, maxLen: 278 }) : rawTw;
-      copyText(hasUrl ? txt : `${txt}\n${shortUrl}`, `Tweet #${idx + 1} copied & opening X!`);
-      setRepPosted('x', true);
-      const xIntent = hasUrl
-        ? `https://twitter.com/intent/tweet?text=${encodeURIComponent(txt)}`
-        : `https://twitter.com/intent/tweet?text=${encodeURIComponent(txt)}&url=${encodeURIComponent(shortUrl)}`;
-      window.open(xIntent, '_blank', 'noopener,noreferrer');
-      renderAll();
-    });
-  });
-  document.getElementById('copyFullXThreadBtn')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const repObj = ensureMutableRep();
-    const shortUrl = getRepurposeShortUrl(v);
-    const cleanTweets = repObj.xTweets.map((t, i, a) => i === a.length - 1 ? ensureClickablePostUrl(t, shortUrl, { requireUrl: true, maxLen: 278 }) : t);
-    copyText(cleanTweets.join('\n\n---\n\n'), `All ${cleanTweets.length} Tweets copied!`);
-  });
-  document.querySelectorAll('.social-launch-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const target = btn.getAttribute('data-social-launch');
-      const repObj = ensureMutableRep();
-      const vidUrl = getRepurposeVideoUrl(v);
-      const chId = state.selectedChannel && String(state.selectedChannel).startsWith('UC') ? state.selectedChannel : '';
-      const ytCommUrl = chId ? `https://www.youtube.com/channel/${chId}/community` : 'https://studio.youtube.com/';
-      if (target === 'yt_poll' || target === 'yt_post') {
-        const raw = target === 'yt_poll' ? repObj.communityPoll : repObj.communityPost;
-        const txt = ensureClickablePostUrl(raw, vidUrl, { requireUrl: true });
-        copyText(txt, `Copied with clickable link! Paste inside YouTube Community.`);
-        setRepPosted('yt', true);
-        window.open(ytCommUrl, '_blank', 'noopener,noreferrer');
-      } else if (target === 'telegram') {
-        const tgTxt = ensureClickablePostUrl(repObj.broadcastPost, vidUrl, { requireUrl: true });
-        copyText(tgTxt, 'Broadcast with link copied — opening Telegram!');
-        setRepPosted('broadcast', true);
-        const tgSafe = buildPlatformSafeShareText(tgTxt, vidUrl, 1500);
-        window.open(`https://t.me/share/url?url=${encodeURIComponent(vidUrl)}&text=${encodeURIComponent(tgSafe)}`, '_blank', 'noopener,noreferrer');
-      } else if (target === 'whatsapp') {
-        const waTxt = ensureClickablePostUrl(repObj.broadcastPost, vidUrl, { requireUrl: true });
-        copyText(waTxt, 'Broadcast with link copied — opening WhatsApp!');
-        setRepPosted('broadcast', true);
-        const waSafe = buildPlatformSafeShareText(waTxt, vidUrl, 1650);
-        window.open(`https://wa.me/?text=${encodeURIComponent(waSafe)}`, '_blank', 'noopener,noreferrer');
-      } else if (target === 'threads') {
-        const thTxt = ensureClickablePostUrl(repObj.igFbCaption, vidUrl, { requireUrl: true });
-        copyText(thTxt, 'Caption with link copied — opening Threads!');
-        setRepPosted('social', true);
-        const thSafe = buildPlatformSafeShareText(thTxt, vidUrl, 1600);
-        window.open(`https://www.threads.net/intent/post?text=${encodeURIComponent(thSafe)}`, '_blank', 'noopener,noreferrer');
-      } else if (target === 'facebook') {
-        const fbTxt = ensureClickablePostUrl(repObj.igFbCaption, vidUrl, { requireUrl: true });
-        copyText(fbTxt, 'Caption & link copied — opening Facebook Share!');
-        setRepPosted('social', true);
-        window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(vidUrl)}`, '_blank', 'noopener,noreferrer');
-      } else if (target === 'instagram') {
-        const igTxt = ensureClickablePostUrl(repObj.igFbCaption, vidUrl, { requireUrl: true });
-        copyText(igTxt, 'Caption copied');
-        setRepPosted('social', true);
-        window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
-      }
-      renderAll();
-    });
-  });
-  document.getElementById('repNativeShareBtn')?.addEventListener('click', async () => {
-    const repObj = ensureMutableRep();
-    const vidUrl = getRepurposeVideoUrl(v);
-    const sharePost = ensureClickablePostUrl(repObj.broadcastPost, vidUrl, { requireUrl: true });
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: v.optimizedTitle || v.title, text: `${sharePost}\n`, url: vidUrl });
-        return;
-      } catch (e) {}
-    }
-    copyText(sharePost, 'Broadcast & clickable link copied!');
-  });
-  const regRep = document.getElementById('regenRepurposeBtn');
-  if (regRep) regRep.addEventListener('click', () => withButtonLoading(regRep, '...', async () => {
-    const out = await runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', false, {
-      tone: state.repurposeTone || 'heartfelt',
-      focusNote: state.repurposeFocus || '',
-      targetCard: 'all'
-    });
-    if (out) {
-      addLog('Shorts & Social', `Generated Today's Social Pack (${out.mode}/${out.tone}) via ${out.providerUsed}`, 'emerald');
-      showToast(`Generated ${out.tone} posts via ${out.providerUsed}!`, 'success');
-      renderAll();
-    }
+  document.querySelectorAll('.rep-mode-btn').forEach(btn => btn.addEventListener('click', () => {
+    if (btn.classList.contains('on')) return;
+    repStash();
+    state.repurposeMode = btn.getAttribute('data-rep-mode') || 'video_promo';
+    repUnstash();
+    state.sxEdit = '';
+    window.__autoRepDoneKey = '';
+    saveState();
+    renderAll();
   }));
+  document.querySelectorAll('.rep-tone-btn').forEach(btn => btn.addEventListener('click', () => {
+    if (btn.classList.contains('on')) return;
+    repStash();
+    state.repurposeTone = btn.getAttribute('data-rep-tone') || 'heartfelt';
+    repUnstash();
+    state.sxEdit = '';
+    window.__autoRepDoneKey = '';
+    saveState();
+    renderAll();
+  }));
+  const repFocusEl = document.getElementById('repFocusIn');
+  if (repFocusEl) {
+    repFocusEl.addEventListener('input', e => { state.repurposeFocus = e.target.value; saveState(); });
+    repFocusEl.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); repFocusEl.blur(); document.getElementById('regenRepurposeBtn')?.click(); }
+    });
+  }
+  document.querySelector('[data-sx-help]')?.addEventListener('click', () => { state.sxHelp = !state.sxHelp; renderAll(); });
+  document.querySelectorAll('[data-sx-tab]').forEach(btn => btn.addEventListener('click', () => {
+    state.sxTab = btn.getAttribute('data-sx-tab');
+    state.sxEdit = '';
+    renderAll();
+  }));
+  document.querySelectorAll('[data-sx-edit]').forEach(btn => btn.addEventListener('click', () => {
+    const k = btn.getAttribute('data-sx-edit');
+    state.sxEdit = state.sxEdit === k ? '' : k;
+    renderAll();
+    if (state.sxEdit) setTimeout(() => document.querySelector(`[data-sx-field="${k}"]`)?.focus(), 30);
+  }));
+  document.querySelectorAll('[data-sx-field]').forEach(ta => ta.addEventListener('input', () => {
+    ensureMutableRep().posts[ta.getAttribute('data-sx-field')] = ta.value;
+    autoGrowRepBoxes();
+    saveState();
+  }));
+  document.querySelectorAll('[data-sx-poll]').forEach(inp => inp.addEventListener('input', () => {
+    const r = ensureMutableRep();
+    if (!r.poll) return;
+    const k = inp.getAttribute('data-sx-poll');
+    if (k === 'q') r.poll.q = inp.value; else r.poll.o[Number(k)] = inp.value;
+    saveState();
+  }));
+  const sxText = (what) => {
+    const r = ensureMutableRep();
+    if (what === 'poll') return r.poll ? `${r.poll.q}\n\n${r.poll.o.map((o, i) => `${i + 1}. ${o}`).join('\n')}` : '';
+    return String(r.posts[what] || '').trim();
+  };
+  document.querySelectorAll('[data-sx-copy]').forEach(btn => btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const what = btn.getAttribute('data-sx-copy');
+    const t = sxText(what);
+    if (!t) return;
+    copyText(t, what === 'fbc' ? 'Comment with link copied' : what === 'xr' ? 'Reply with link copied' : what === 'poll' ? 'Poll copied' : 'Post copied');
+  }));
+  document.querySelectorAll('[data-sx-opt]').forEach(btn => btn.addEventListener('click', () => {
+    const r = ensureMutableRep();
+    const o = r.poll?.o?.[Number(btn.getAttribute('data-sx-opt'))];
+    if (o) copyText(o, 'Option copied');
+  }));
+  document.querySelectorAll('[data-sx-done]').forEach(btn => btn.addEventListener('click', () => {
+    const k = btn.getAttribute('data-sx-done');
+    setRepPosted(k, !state.repurposePosted?.[ssiroLocalYmd()]?.[k]);
+    renderAll();
+  }));
+  document.querySelectorAll('[data-sx-go]').forEach(btn => btn.addEventListener('click', async () => {
+    const target = btn.getAttribute('data-sx-go');
+    const vidUrl = getRepurposeVideoUrl(v);
+    const open = (u) => window.open(u, '_blank', 'noopener,noreferrer');
+    if (target === 'yt') {
+      const chId = state.selectedChannel && String(state.selectedChannel).startsWith('UC') ? state.selectedChannel : '';
+      copyText(sxText('yt'), 'Post copied. Paste it in Community');
+      setRepPosted('yt', true);
+      open(chId ? `https://www.youtube.com/channel/${chId}/community` : 'https://studio.youtube.com/');
+    } else if (target === 'fb') {
+      copyText(sxText('fb'), 'Post copied. After posting, copy the first comment (link) here');
+      setRepPosted('fb', true);
+      open('https://www.facebook.com/');
+    } else if (target === 'ig') {
+      copyText(sxText('ig'), 'Caption copied');
+      setRepPosted('ig', true);
+      open('https://www.instagram.com/');
+    } else if (target === 'wa') {
+      const t = sxText('wa');
+      copyText(t, 'Copied. Opening WhatsApp');
+      setRepPosted('wa', true);
+      open(`https://wa.me/?text=${encodeURIComponent(buildPlatformSafeShareText(t, vidUrl, 1650))}`);
+    } else if (target === 'tg') {
+      const t = sxText('wa');
+      copyText(t, 'Copied. Opening Telegram');
+      setRepPosted('wa', true);
+      const body = t.replace(vidUrl, '').replace(/\n{3,}/g, '\n\n').trim();
+      open(`https://t.me/share/url?url=${encodeURIComponent(vidUrl)}&text=${encodeURIComponent(body.slice(0, 1400))}`);
+    } else if (target === 'share') {
+      const t = sxText('wa');
+      if (navigator.share) {
+        try { await navigator.share({ text: t }); setRepPosted('wa', true); renderAll(); return; } catch (e) { return; }
+      }
+      copyText(t, 'Copied');
+      return;
+    } else if (target === 'x') {
+      copyText(sxText('xr'), 'Post opened. Reply with link copied: paste it as the first reply');
+      setRepPosted('x', true);
+      open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(sxText('x'))}`);
+    } else if (target === 'th') {
+      const t = sxText('th');
+      copyText(t, 'Copied. Opening Threads');
+      setRepPosted('th', true);
+      open(`https://www.threads.net/intent/post?text=${encodeURIComponent(t.slice(0, 500))}`);
+    }
+    renderAll();
+  }));
+  document.getElementById('copyRepVidUrlBtn')?.addEventListener('click', () => copyText(getRepurposeVideoUrl(v), 'Video link copied'));
+  const regRep = document.getElementById('regenRepurposeBtn');
+  if (regRep) regRep.addEventListener('click', async () => {
+    if (state.repurposeLoading) return;
+    state.sxEdit = '';
+    window.__ssiroUserWork = (window.__ssiroUserWork || 0) + 1;
+    try {
+      const out = await runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', false, {
+        tone: state.repurposeTone || 'heartfelt', focusNote: state.repurposeFocus || '', fresh: true
+      });
+      if (out) {
+        addLog('Shorts & Social', `Wrote today's posts (${out.mode}/${out.tone}) via ${out.providerUsed}`, 'emerald');
+        if (out.aiFailed) showToast('AI busy, simple draft shown. Try again in a minute', 'error');
+      }
+    } finally {
+      window.__ssiroUserWork = Math.max(0, (window.__ssiroUserWork || 1) - 1);
+      renderAll();
+    }
+  });
 
   // AI Command Chat events (engine in js/07i-chat.js)
   const sendChat = async (customText) => {
