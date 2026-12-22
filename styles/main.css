@@ -2076,3 +2076,19 @@ body.dark-mode .sx-tab svg.text-ink, body.dark-mode .sx-card svg.text-ink { colo
 .sx-side-opts { display: flex; flex-wrap: wrap; gap: 5px; }
 .sx-side-opts span { font-size: 11.5px; padding: 4px 9px; border-radius: 999px; background: var(--bg-surface); border: 1px solid var(--border-warm); color: var(--text-ink); }
 .sx-side-ft { font-size: 10.5px; color: var(--text-muted); text-align: right; }
+
+/* v241: 3 title variants (Hindi / Hinglish / Hindi + EN), ★ = AI pick, one tap fills the title box */
+.seo-tv { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; min-width: 0; }
+.seo-tv-opt { display: flex; flex-direction: column; gap: 3px; width: 100%; min-width: 0; text-align: left; padding: 8px 10px; border-radius: 12px; background: var(--bg-subtle); border: 1px solid var(--border-warm); color: var(--text-ink); cursor: pointer; transition: border-color .15s, background .15s; }
+.seo-tv-opt:hover { border-color: var(--text-ink); }
+.seo-tv-opt.is-on { border-color: #18181B; background: var(--bg-surface); box-shadow: inset 3px 0 0 #E63946; }
+body.dark-mode .seo-tv-opt.is-on { border-color: #F4F4F5; }
+.seo-tv-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.seo-tv-tag { font-size: 10px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; color: var(--text-muted); white-space: nowrap; }
+.seo-tv-best { font-size: 10px; font-weight: 800; color: #fff; background: #E63946; border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+.seo-tv-len { margin-left: auto; font-size: 10px; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.seo-tv-txt { font-size: 12px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; word-break: break-word; }
+.seo-tv-why { font-size: 10.5px; color: var(--text-muted); line-height: 1.35; overflow-wrap: anywhere; }
+.seo-tv-gen { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 9px; background: #E63946; color: #fff; border: 0; cursor: pointer; flex: none; font-size: 11px; font-weight: 800; }
+.seo-tv-gen:hover { background: #dc2626; }
+.seo-tv-gen:disabled { opacity: .7; cursor: wait; }

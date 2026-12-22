@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v240';
+const APP_VERSION = 'v241';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -175,18 +175,12 @@ function bindViewEvents() {
   if (dashRegen) dashRegen.addEventListener('click', () => withButtonLoading(dashRegen, 'Running...', async () => {
     const trX = typeof ensureSeoTranscript === 'function' ? await ensureSeoTranscript(v, { onStatus: (t) => showToast(t, 'info') }) : '';
     if (!trX) { showToast('📄 Transcript needed — no captions found. Open Review Fix and tap 📋 to paste it', 'error'); return; }
-    const res = await runMasterAI({
-      taskType: 'seo', maxTokens: 120,
-      systemPrompt: `Return ONE YouTube title only (no quotes, no explanation) in Hindi (Devanagari, English/Hinglish search words where natural) for a history/archaeology channel: ${SEO_RULES.title.min}-${SEO_RULES.title.max} characters, main search keyword within the first ${SEO_RULES.kwWithin} characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.`,
-      userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nCurrent title: ${v.title}\nDescription: ${String(v.description || '').slice(0, 500)}\n\nVideo transcript (the title must say what the video really says):\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(trX, 6000) : trX.slice(0, 6000)}`,
-      demoFallbackFn: () => ''
-    });
-    if (!aiOk(res)) { showToast('AI unavailable', 'error'); return; }
-    const t = seoTrimTitle(String(res.text.split('\n').map(x => x.trim()).filter(Boolean)[0] || '').replace(/^["'“”]+|["'“”]+$/g, '').replace(/\*+/g, ''), 98);
-    if (res.cut || !seoTitleComplete(t)) { showToast('Incomplete AI reply — retry', 'error'); return; } // same completeness check as every other writer
-    v.optimizedTitle = t;
+    let set; // v241: same 3-variant rule as every other title writer; the AI's pick becomes the new title
+    try { set = await seoGenTitleSet(v, trX); } catch (e) { showToast(e.code === 'ai' ? 'AI unavailable' : 'Incomplete AI reply — retry', 'error'); return; }
+    v.titleSet = set;
+    v.optimizedTitle = seoTitleSetBest(set);
     saveState();
-    showToast(`New title ready (${res.providerUsed})`);
+    showToast(`3 titles ready · AI pick applied (${set.by})`);
     renderAll();
   }));
 
@@ -569,6 +563,7 @@ function bindViewEvents() {
           let changed = false;
           if (r.title) {
             v.aiSuggestedTitle = r.title;
+            if (r.titleSet) v.titleSet = r.titleSet; // 3 variants shown under the Title box, nothing applied by itself
             changed = true;
           }
           if (r.description) {
@@ -701,6 +696,7 @@ function bindViewEvents() {
     try {
       const r = normalizeSeoAiReply(extractJsonFromAI(res.text), { needTitle, needDesc, needTags, origDesc: v.description || curDesc, chaptersOk, durSec });
       const updated = [];
+      if (r.titleSet) v.titleSet = r.titleSet;
       if (r.title) {
         const t = r.title;
         document.getElementById('seoTitleInput').value = t;
@@ -746,40 +742,17 @@ function bindViewEvents() {
   if (revNiche) revNiche.addEventListener('change', e => { state.revenueNiche = e.target.value; saveState(); renderAll(); });
 
   const genAbBtn = document.getElementById('genAbTitlesBtn');
-  if (genAbBtn) genAbBtn.addEventListener('click', () => withButtonLoading(genAbBtn, 'Generating...', async () => {
+  if (genAbBtn) genAbBtn.addEventListener('click', () => withButtonLoading(genAbBtn, '…', async () => {
     const trX = typeof ensureSeoTranscript === 'function' ? await ensureSeoTranscript(v, { onStatus: (t) => showToast(t, 'info') }) : '';
     if (!trX) { showToast('📄 Transcript needed — no captions found. Open Review Fix and tap 📋 to paste it', 'error'); return; }
-    const res = await runMasterAI({
-      taskType: 'seo',
-      json: true, maxTokens: 900,
-      systemPrompt: `Write 3 YouTube title options in Hindi (Devanagari, with English/Hinglish search words where natural) for a history/archaeology channel. Each ${SEO_RULES.title.min}-${SEO_RULES.title.max} characters, main search keyword within the first ${SEO_RULES.kwWithin} characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.
-Return STRICT JSON array: [{"angle":"Curiosity","title":"..."},{"angle":"Evidence","title":"..."},{"angle":"Question","title":"..."}]`,
-      userPrompt: `Channel's best titles:\n${topChannelTitles(v.id, 5) || '-'}\n\nOriginal title: ${v.title}\nDescription: ${(v.description || '').slice(0, 600)}\n\nVideo transcript (every title must say what the video really says):\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(trX, 6000) : trX.slice(0, 6000)}`,
-      demoFallbackFn: () => ''
-    });
-    if (!aiOk(res)) { showToast('AI unavailable', 'error'); return; }
-    try {
-      const m = res.text.match(/\[[\s\S]*\]/);
-      const arr = JSON.parse(m ? m[0] : res.text);
-      if (res.cut) throw new Error('cut');
-      if (Array.isArray(arr) && arr.length) { if (state.seoExtrasFor !== v.id) state.chapterPinResult = null; state.abTitles = arr.slice(0, 3).map(x => ({ ...x, title: seoTrimTitle(x?.title || '', 98) })).filter(x => seoTitleComplete(x.title)); state.seoExtrasFor = v.id; }
-    } catch (e) { showToast('Incomplete AI reply — retry', 'error'); return; }
-    showToast(`3 A/B Title hooks ready via ${res.providerUsed}`);
+    let set;
+    try { set = await seoGenTitleSet(v, trX); } catch (e) { showToast(e.code === 'ai' ? 'AI unavailable' : 'Incomplete AI reply — retry', 'error'); return; }
+    v.titleSet = set; // v241: 3 variants under the Title box, the AI's pick goes in the box
+    v.optimizedTitle = seoTitleSetBest(set);
+    saveState();
+    showToast(`3 titles ready · AI pick applied (${set.by})`);
     renderAll();
   }));
-  document.querySelectorAll('.pick-ab-title-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const newT = btn.getAttribute('data-pick-ab-title');
-      if (!newT) return;
-      v.optimizedTitle = newT.slice(0, 98);
-      const tIn = document.getElementById('seoTitleInput');
-      if (tIn) tIn.value = v.optimizedTitle;
-      refreshLiveSeoScore();
-      autoGrowSeoBoxes();
-      saveState();
-      showToast('Selected A/B Title applied to SEO Editor!');
-    });
-  });
 
   const genCpBtn = document.getElementById('genChapterPinBtn');
   if (genCpBtn) genCpBtn.addEventListener('click', () => withButtonLoading(genCpBtn, 'Generating...', async () => {
@@ -1626,7 +1599,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
         try {
           const tRes = await runMasterAI({
             taskType: 'reasoning',
-            systemPrompt: 'Read this document and return STRICT JSON ONLY: {"videoTitle":"55-70 char compelling Hindi/Hinglish YouTube title based strictly on this document"}',
+            systemPrompt: 'Read this document and return STRICT JSON ONLY: {"videoTitle":"55-70 char compelling YouTube title in Hindi with the searchable keywords in English letters, based strictly on this document"}',
             userPrompt: sampleThumbSource(state.thumbLab.docText, 5000),
             demoFallbackFn: () => '{}'
           });

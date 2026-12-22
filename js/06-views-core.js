@@ -1480,16 +1480,17 @@ function renderSeoView() {
 
         <div>
           <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] font-semibold text-ink">Title</label>
+            <span class="inline-flex items-center gap-1.5"><label class="text-[11px] font-semibold text-ink">Title</label><button type="button" id="genAbTitlesBtn" title="3 titles: Hindi, Hinglish, Hindi + EN" aria-label="3 titles" class="seo-tv-gen"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i></button></span>
             <span id="seoTitleRankBadge" class="text-[10px] font-bold ${afterAudit.titleScore >= 80 ? 'text-emerald-700' : afterAudit.titleScore >= 56 ? 'text-amber-700' : 'text-crimson'}">${afterAudit.titleVerdict} ${afterAudit.titleScore}/100</span>
           </div>
-          ${(v.aiSuggestedTitle && v.aiSuggestedTitle !== v.optimizedTitle) ? `
+          ${!(v.titleSet?.variants?.length > 1) && (v.aiSuggestedTitle && v.aiSuggestedTitle !== v.optimizedTitle) ? `
             <div class="mt-1 mb-1.5 p-2 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-emerald-950 leading-snug break-words">✨ <strong>AI Suggest:</strong> ${escapeHtml(v.aiSuggestedTitle)}</span>
               <button type="button" id="applyAiSuggestedTitleBtn" class="px-2.5 py-1 rounded-lg bg-emeraldpro text-white text-[10px] font-bold shrink-0 hover:bg-emerald-600">Apply</button>
             </div>
           ` : ''}
           <textarea id="seoTitleInput" rows="2" class="seo-autogrow mt-1 w-full p-2.5 rounded-xl bg-white border border-warmborder text-xs font-semibold leading-snug resize-none overflow-hidden focus:outline-none focus:border-ink">${escapeHtml(v.optimizedTitle)}</textarea>
+          ${typeof seoTitlePickerHtml === 'function' ? seoTitlePickerHtml(v.titleSet, v.optimizedTitle, '#seoTitleInput') : ''}
         </div>
 
         <div>
@@ -1526,8 +1527,8 @@ function renderSeoView() {
     </div>
     `}
 
-    <!-- PERFORMANCE-BASED GRAPHICAL REVENUE ESTIMATOR + A/B TITLE LAB -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <!-- PERFORMANCE-BASED GRAPHICAL REVENUE ESTIMATOR (v241: the 3 titles live under the Title box) -->
+    <div class="grid grid-cols-1 gap-4">
       <div class="bento-card p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div>
@@ -1562,32 +1563,6 @@ function renderSeoView() {
         </div>
       </div>
 
-      <div class="bento-card p-4 space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <div>
-            <h2 class="text-sm font-bold text-ink">A/B Title Lab</h2>
-          </div>
-          <button id="genAbTitlesBtn" class="px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-crimson text-white hover:bg-red-600 shrink-0">3 Titles</button>
-        </div>
-        ${(state.abTitles && state.abTitles.length) ? `
-          <div class="space-y-2">
-            ${state.abTitles.map((t, i) => {
-              const tAud = auditSeoMetadata(t.title, v.optimizedDescription || v.description, v.optimizedTags || v.tags, v.type === 'Short' ? 'short' : 'long');
-              return `
-              <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-[10px] font-bold text-crimson uppercase">${escapeHtml(t.angle || `Option ${i + 1}`)}</span>
-                    <span class="text-[10px] font-bold px-1.5 rounded bg-white border border-warmborder ${tAud.titleScore >= 80 ? 'text-emerald-700' : 'text-amber-700'}">${tAud.titleScore}/100</span>
-                  </div>
-                  <div class="text-xs font-semibold text-ink break-words mt-0.5">${escapeHtml(t.title)}</div>
-                </div>
-                <button data-pick-ab-title="${escapeHtml(t.title)}" class="pick-ab-title-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-warmborder hover:border-ink shrink-0">Apply</button>
-              </div>
-            `;}).join('')}
-          </div>
-        ` : ''}
-      </div>
     </div>
 
     <!-- AUTO CHAPTERS & PINNED COMMENT GENERATOR -->

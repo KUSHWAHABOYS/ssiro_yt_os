@@ -552,10 +552,10 @@ WRITING RULES (100% HUMANIZED, ZERO AI VIBES):
 • Write natural, crisp conversational Hindi/Hinglish like an experienced documentary creator speaking directly to thoughtful viewers.
 • NEVER use robotic AI clichés ("आज हम जानेंगे", "प्रमाणित विश्लेषण", "गहन विश्लेषण", "99% लोग", "मुख्य बिंदु", excessive emojis, or markdown ** asterisks).
 • Keep descriptions cleanly spaced (Claude editorial style): a compelling 2-line human story/context opener, Timestamps (00:00) only if the transcript has real timestamps, References only if named in the transcript, a genuine 1-line viewer question, then the channel link blocks below exactly once, the disclaimer, and exactly 3 organic #hashtags on the very last line.
-• Tags must sound like real searches viewers type on YouTube India.
+• Tags must sound like real searches viewers type on YouTube India, written in English letters.
 
 Please return cleanly:
-1. 3 Natural High-CTR Hindi/Hinglish Titles
+1. 3 Natural High-CTR Titles, one per style of the LANGUAGE rule below (Hindi, Hinglish, Hindi + English keywords); mark the best one with ★ and say why in one Hindi line
 2. Clean, Humanized SEO Description (Chapters only from real timestamps, exactly 3 hashtags at the bottom)${kb ? `\n   Copy these blocks exactly, once, near the end:\n${kb.text}\n\n${kb.disclaimer}` : ''}
 3. ${SEO_RULES.tags.min}-${SEO_RULES.tags.max} Real-Search YouTube Tags (comma-separated)\n\n${seoRuleText(String(video.type || '').toLowerCase() === 'short' ? 'short' : 'long')}
 4. Exact Timestamps to CUT (slow parts) vs EXTRACT as Shorts.
@@ -849,7 +849,7 @@ function isOwnVideoId(id) { return isYtId(id) && allVideoLists().some(l => l.som
 function studioVideoUrl(id) { return isYtId(id) ? `https://studio.youtube.com/video/${encodeURIComponent(id)}/edit` : ''; }
 function ytOpenUrl(id, type) { if (!isYtId(id)) return ''; return isOwnVideoId(id) ? studioVideoUrl(id) : (type === 'Short' ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`); }
 function ytOpenLabel(id) { return isOwnVideoId(id) ? 'Studio' : 'YouTube'; }
-const SEO_WORK_FIELDS = ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'optimizedHashtags', 'aiSuggestedTitle', 'aiSuggestedDescription'];
+const SEO_WORK_FIELDS = ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'optimizedHashtags', 'aiSuggestedTitle', 'aiSuggestedDescription', 'titleSet'];
 const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'refine', 'sideTried', 'lastSide', 'autoStatus', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx', 'deepBrief', 'titleCheck', 'linkSource', 'aiSummary', 'docSig', 'topicCard'];
 function hasSeoDraft(v) {
   if (!v) return false;
@@ -1429,6 +1429,7 @@ async function openFixReviewModal(videoId) {
           <span id="revTitleBadge" class="text-[10px] font-bold text-emerald-700"></span>
         </div>
         <input id="revNewTitleIn" type="text" value="${escapeHtml(v.optimizedTitle || v.title)}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-bold focus:outline-none focus:border-ink" />
+        <div id="revTitleVariants">${typeof seoTitlePickerHtml === 'function' ? seoTitlePickerHtml(v.titleSet, v.optimizedTitle || v.title, '#revNewTitleIn') : ''}</div>
       </div>
 
       <div>
@@ -1584,6 +1585,7 @@ async function openFixReviewModal(videoId) {
     // No AI answer: fill a real rule-based fix so nothing goes out unchanged, and say why AI failed
     const useLocal = (why) => {
       const loc = localSeoFallback(v, curT, curD, tgNow, { needTitle, needDesc, needTags });
+      if (needTitle && loc.title) { v.titleSet = null; const tvB = document.getElementById('revTitleVariants'); if (tvB) tvB.innerHTML = ''; }
       setVal('revNewTitleIn', loc.title); setVal('revNewDescIn', loc.description); setVal('revNewTagsIn', loc.tags?.join(', ') || (!curTg.length ? tgNow.join(', ') : ''));
       const got = [loc.title && 'Title', loc.description && 'Description', loc.tags && 'Tags'].filter(Boolean);
       if (stTxt) stTxt.textContent = `⚠️ AI नहीं चला${why ? ` (${why})` : ''} — ${got.length ? `नियमों से सुधारा: ${got.join(', ')}। जाँच कर Push करें` : 'खुद बदलें या थोड़ी देर बाद ✨ दबाएँ'}`;
@@ -1615,9 +1617,14 @@ async function openFixReviewModal(videoId) {
         if (r.cut.includes('Description') && lf.description) r.description = lf.description;
       }
       // AI sent the old title back (or a weaker one): use the rule-based title instead
-      if (needTitle && (!r.title || r.title.trim() === curT.trim())) { const lt = localSeoFallback(v, curT, curD, tgNow, { needTitle: true, needDesc: false, needTags: false }).title; if (lt) r.title = lt; }
+      if (needTitle && !r.titleSet && (!r.title || r.title.trim() === curT.trim())) { const lt = localSeoFallback(v, curT, curD, tgNow, { needTitle: true, needDesc: false, needTags: false }).title; if (lt) r.title = lt; }
       if (needTags && !r.tags?.length) { const lg = localSeoFallback(v, r.title || curT, r.description || curD, tgNow, { needTitle: false, needDesc: false, needTags: true }).tags; if (lg?.length) r.tags = lg; }
       setVal('revNewTitleIn', r.title);
+      if (needTitle) { // v241: the 3 title variants, AI pick already in the box, one tap for another
+        v.titleSet = r.titleSet && !r.cut?.includes('Title') ? r.titleSet : null;
+        const tvBox = document.getElementById('revTitleVariants');
+        if (tvBox) tvBox.innerHTML = seoTitlePickerHtml(v.titleSet, r.title || curT, '#revNewTitleIn');
+      }
       setVal('revNewDescIn', r.description);
       setVal('revNewTagsIn', r.tags?.join(', ') || (!curTg.length ? tgNow.join(', ') : ''));
       setVal('revCommentIn', r.comment);

@@ -152,6 +152,7 @@
       `APP FEATURES:\n${k.features}`,
       `CHANNELS (updated now):\n${k.channels}`,
       `APP STATUS: ${k.status}\nLive screen: ${screen}\n${channelSummary ? 'Quick context: ' + channelSummary : ''}`,
+      typeof SEO_LANG_RULES === 'string' ? `WHEN YOU WRITE A YOUTUBE TITLE, DESCRIPTION, TAGS OR HASHTAGS, use the app's one rule:\n${SEO_LANG_RULES}\nShow the 3 titles as a numbered list and mark the best with ★.` : '',
       `PLANNER: ${k.planner}`,
       `LATEST CHANNEL AUDIT: ${k.audit}`,
       `CREATOR WEAK POINTS (Upload Autopilot's Creator Memory, from checking transcripts and videos): ${k.creator}. When the user asks where they are going wrong or what to improve, use these.`,

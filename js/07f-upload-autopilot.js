@@ -283,13 +283,13 @@ ${short ? 'This is a YouTube SHORT: one hook line, description 2-4 lines, includ
 Follow YouTube's own metadata guidance and its spam / deceptive-practices policy:
 TITLE: main search keyword in the first ${SEO_RULES.kwWithin} characters, max 100 characters, describes what really happens in the video, no hashtags in the title, no misleading claim.
 DESCRIPTION (each thing in its own place): first 2 lines (~150 characters) = the hook with the main keyword — this shows above "more" and in search. Then 3-6 short lines: topic, claim, counter-claim / evidence, what the viewer learns; use the main keyword and 2-3 related phrases naturally, no keyword stuffing, no list of tags inside the description. ${short ? '' : 'Then "⏱️ Chapters:" with 4-8 lines "mm:ss Title" from real [timestamps] in the transcript: first one 00:00, at least 3, each at least 10 seconds apart, in order (skip chapters if there are no timestamps).'} If the current description names sources, books, inscriptions or credits, keep them under "📚 Sources:". Do NOT add social links, subscribe blocks or hashtags (added later). No < or > characters.
-TAGS: first tag = the exact main keyword; then spelling variants (Hindi Devanagari + Hinglish/English), topic names, people/places/texts/inscriptions really discussed. Keep them varied: no single word may appear in more than 3 tags (repeating the main word in every tag is tag stuffing and gets blocked). All must be relevant to this video. Never other channels' or creators' names, never unrelated trending words (YouTube spam policy).
+TAGS: first tag = the exact main keyword; then spelling variants (English letters only: English + Hinglish, see LANGUAGE), topic names, people/places/texts/inscriptions really discussed. Keep them varied: no single word may appear in more than 3 tags (repeating the main word in every tag is tag stuffing and gets blocked). All must be relevant to this video. Never other channels' or creators' names, never unrelated trending words (YouTube spam policy).
 SEARCH TEST: silently decide the 3 exact phrases a viewer would type to find this video; the title and the first 2 description lines must contain those words naturally.
 TITLE + THUMBNAIL are one unit: ${seen ? `the thumbnail is FINAL and already says "${seen.text || '(no text)'}"${seen.shows ? ` (shows: ${seen.shows})` : ''}. The title must add what it does not say, not repeat its words (the main keyword may repeat).` : 'thumb_text must say what the title does NOT say (the twist, the clash, the question), never the same words.'}
 HASHTAGS: exactly 3, relevant, most important first (YouTube shows the first 3 above the title).
 ${typeof THUMB_HEADLINE_RULE === 'string' ? THUMB_HEADLINE_RULE + '\n' : ''}${typeof SEO_COMPLETE_RULES === 'string' ? SEO_COMPLETE_RULES : ''}
 Return STRICT JSON only:
-{"kind":"debate|lecture|explainer|short|clip|other","topic":"one line","claim":"main claim and who made it","counter":"counter-claim and who made it, or empty","titles":["best title","alternative","alternative"],"description":"...","tags":["${(short ? SEO_RULES.shortTags : SEO_RULES.tags).min}-${(short ? SEO_RULES.shortTags : SEO_RULES.tags).max} search phrases, Hindi and English, 1-4 words each, no #"],"hashtags":["3 hashtags"],"thumb_text":"2-5 plain Hindi words for the thumbnail: names the real subject and adds what the title does not say","thumb_scene":"English: what the thumbnail image should show — concrete subjects, objects, places, the clash","pinned_comment":"one Hindi question to start discussion"}`;
+{"kind":"debate|lecture|explainer|short|clip|other","topic":"one line","claim":"main claim and who made it","counter":"counter-claim and who made it, or empty",${SEO_TITLES_JSON},"description":"...","tags":["${(short ? SEO_RULES.shortTags : SEO_RULES.tags).min}-${(short ? SEO_RULES.shortTags : SEO_RULES.tags).max} search phrases in English letters, 1-4 words each, no #"],"hashtags":["3 hashtags in English letters"],"thumb_text":"2-5 plain Hindi words for the thumbnail: names the real subject and adds what the title does not say","thumb_scene":"English: what the thumbnail image should show — concrete subjects, objects, places, the clash","pinned_comment":"one Hindi question to start discussion"}`;
   const usr = `Channel's best titles (their style):\n${uapStyleTitles(chId) || '-'}\n\nCurrent title: ${it.title || '-'}\nCurrent description: ${String(it.description || '').slice(0, fix ? 2500 : 600) || '-'}${fix ? `\nCurrent tags: ${(it.tags || []).join(', ') || '-'}\nThis is an already PUBLIC video: check the current title, description and tags against the TRANSCRIPT below. Keep its real topic and any sources. Keep the current tags that fit what the video says and people search; replace the rest. If the current title promises something the video does not cover or misses its main topic, it must change.` : ''}\nLength: ${secToTs(it.durationSec || 0)}\n\nTRANSCRIPT:\n${uapFitTranscript(it.transcript || '', short ? 8000 : 30000)}`;
   const sysAll = fix ? `${sys}
 THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
@@ -307,10 +307,11 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
   if (!p || !Array.isArray(p.titles) || !p.titles[0] || !p.description) throw new Error('AI का जवाब अधूरा — फिर से चलाएँ');
   if (res.cut || uapParseJson.cut) throw Object.assign(new Error('AI का जवाब बीच में कटा — अधूरा title/description नहीं लगाया'), { code: 'incomplete' });
   const cur0 = String(it.title || '').trim();
-  const titles = p.titles.map(t => seoTrimTitle(uapNoAngle(String(t).replace(/\*+/g, '').replace(/^["'“”]+|["'“”]+$/g, '').replace(/\s+/g, ' ').trim()))).filter(t => seoTitleComplete(t, it.kind));
+  const firstSet = typeof seoTitleSetFrom === 'function' ? seoTitleSetFrom(p, { kind: it.kind, clean: uapNoAngle }) : null; // v241: Hindi / Hinglish / Hindi+EN
+  const titles = firstSet ? firstSet.variants.map(x => x.title) : p.titles.map(t => seoTrimTitle(uapNoAngle(String(typeof t === 'string' ? t : (t?.title || '')).replace(/\*+/g, '').replace(/^["'“”]+|["'“”]+$/g, '').replace(/\s+/g, ' ').trim()))).filter(t => seoTitleComplete(t, it.kind));
   if (!titles.length) throw new Error('AI ने टाइटल नहीं दिया — फिर से चलाएँ');
   // second AI: checks honesty + pull of the titles (different provider when available)
-  let best = 0, why = '', keepTitle = false;
+  let best = firstSet ? firstSet.best : 0, why = firstSet?.why || '', keepTitle = false;
   try {
     const rv = await runMasterAI({
       taskType: 'reasoning', json: true, maxTokens: 800, temperature: 0.2,
@@ -326,7 +327,7 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
     const fixedT = q?.fixed && !qCut ? seoTrimTitle(uapNoAngle(String(q.fixed).trim())) : '';
     if (seoTitleComplete(fixedT, it.kind) && !looksLikeInstr(fixedT)) titles[best] = fixedT;
     if (!seen && q?.thumb && String(q.thumb).trim().length <= 40 && !looksLikeInstr(String(q.thumb)) && titleThumbRepeats(titles[best], p.thumb_text)) p.thumb_text = uapNoAngle(String(q.thumb).trim());
-    why = String(q?.why || '').slice(0, 80);
+    why = String(q?.why || why || '').slice(0, 80);
   } catch (e) {}
   // the thumbnail text follows the same rule as the Thumbnail Lab: short, no hype, about this video
   if (!seen && typeof thumbHeadlineCheck === 'function') {
@@ -341,8 +342,10 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
   const seenT = new Set();
   const rawTags = (p.tags || []).map(t => uapNoAngle(String(t).replace(/^#/, '').replace(/[,"]/g, ' ').replace(/\s+/g, ' ').trim())).filter(t => t && t.length <= 60 && !seenT.has(t.toLowerCase()) && seenT.add(t.toLowerCase()));
   const tags = typeof trimTagsForYouTube === 'function' ? trimTagsForYouTube(rawTags, SEO_RULES.tagChars, (short ? SEO_RULES.shortTags : SEO_RULES.tags).max) : rawTags.slice(0, 15); // YouTube limit 500 chars incl. quotes
+  // the 3 variants stay as they are (Hindi, Hinglish, Hindi+EN) so he can switch with one tap; ★ = AI pick
+  const variants = titles.map(t => ({ style: typeof seoTitleStyleOf === 'function' ? seoTitleStyleOf(t) : '', title: t }));
   it.draft = {
-    title: ordered[0], alts: ordered.slice(1, 3), why,
+    title: ordered[0], alts: ordered.slice(1, 3), why, variants, best: keepTitle ? -1 : best,
     body: uapCleanChapters(seoTrimDesc(uapNoAngle(String(p.description).replace(/\*{2,}/g, '').replace(/\r\n/g, '\n').replace(/(^|\n)(\s*#[^\s#]+)+\s*(?=\n|$)/g, '$1').trim()), 4000), it.durationSec),
     keepTitle,
     tags, hashtags, kind: p.kind || '', topic: String(p.topic || '').slice(0, 200), claim: String(p.claim || '').slice(0, 300), counter: String(p.counter || '').slice(0, 300),
@@ -367,11 +370,17 @@ async function uapPairTitle(chId, it, src) {
   const was = d.title;
   const res = await runMasterAI({
     taskType: 'seo', json: true, maxTokens: 700, temperature: 0.6,
-    systemPrompt: `You write YouTube titles for the Hindi channel "${uapChannel(chId)?.title || ''}". The thumbnail is final; title and thumbnail make ONE promise together. The title adds what the thumbnail does not say and does not repeat its words (the main search keyword may repeat). 45-70 characters, main keyword in the first 40, every word true to the facts, no ALL CAPS, no hashtags. Return STRICT JSON: {"title":""}. If the current title already pairs well, return "" for title.`,
+    systemPrompt: `You write YouTube titles for the Hindi channel "${uapChannel(chId)?.title || ''}". The thumbnail is final; title and thumbnail make ONE promise together. The title adds what the thumbnail does not say and does not repeat its words (the main search keyword may repeat). 45-70 characters, main keyword in the first 40, every word true to the facts, no ALL CAPS, no hashtags.
+${typeof SEO_LANG_RULES === 'string' ? SEO_LANG_RULES : ''}
+Return STRICT JSON: {${typeof SEO_TITLES_JSON === 'string' ? SEO_TITLES_JSON : '"title":""'}}. If the current title already pairs well, keep it as the variant of its own style.`,
     userPrompt: `Thumbnail text: ${seen.text || '-'}\nThumbnail shows: ${seen.shows || '-'}\nCurrent title: ${was}\nTopic: ${d.topic || '-'} | Claim: ${d.claim || '-'} | Answer: ${d.counter || '-'}\nMain keywords: ${(d.tags || []).slice(0, 5).join(', ')}`
   });
-  const t = aiOk(res) && !res.cut ? seoTrimTitle(uapNoAngle(String(uapParseJson(res.text)?.title || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim())) : '';
-  if (!seoTitleComplete(t, it.kind) || uapParseJson.cut || t === was || d.title !== was || /same language|max\s*\d+\s*char|pairs well/i.test(t)) return false;
+  const pj = aiOk(res) && !res.cut ? uapParseJson(res.text) : null;
+  const set = pj && !uapParseJson.cut && typeof seoTitleSetFrom === 'function' ? seoTitleSetFrom(pj, { kind: it.kind, clean: uapNoAngle }) : null;
+  const t = set ? seoTitleSetBest(set) : (pj ? seoTrimTitle(uapNoAngle(String(pj.title || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim())) : '');
+  if (!seoTitleComplete(t, it.kind) || uapParseJson.cut || d.title !== was || /same language|max\s*\d+\s*char|pairs well/i.test(t)) return false;
+  if (set) { d.variants = set.variants; d.best = set.best; if (set.why) d.why = set.why; }
+  if (t === was) return false; // the title already pairs well: only the 3 variants are refreshed
   d.title = t; d.alts = [was, ...(d.alts || [])].slice(0, 3); it.st.applied = '';
   return true;
 }
@@ -909,8 +918,8 @@ async function uapPatchParts(chId, it, parts, { diagnose = false } = {}) {
   const ch = uapChannel(chId);
   const kw = typeof seoTargetKeyword === 'function' ? seoTargetKeyword(it.title, it.tags || []) : '';
   const want = {
-    hook: `"hook":"2 lines (~150 chars) in simple spoken Hindi with the main search keyword${kw ? ` (${kw.replace(/"/g, '')})` : ''} inside the first 200 characters, true to the transcript"`,
-    detail: '"detail":"3-5 short Hindi lines: topic, claim, counter-claim or evidence, what the viewer learns"',
+    hook: `"hook":"2 lines (~150 chars) in simple spoken Hindi with the main search keyword${kw ? ` (${kw.replace(/"/g, '')})` : ''} written in English letters inside the first 200 characters, true to the transcript"`,
+    detail: '"detail":"3-5 short Hindi lines: topic, claim, counter-claim or evidence, what the viewer learns; searchable names and keywords in English letters"',
     chapters: '"chapters":"4-8 lines mm:ss Title from real [timestamps] in the transcript; first 00:00, each at least 10 s apart; empty if no timestamps"'
   };
   const fields = parts.filter(x => want[x]).map(x => want[x]);
@@ -1319,9 +1328,10 @@ function uapItemCard(chId, it) {
     ${!d && it.st.transcript === 'need' ? `<textarea data-uap-field="transcript" data-id="${escapeHtml(it.id)}" rows="3" placeholder="Paste transcript (no captions found)" class="w-full px-3 py-2 rounded-xl border border-warmborder text-[11px] bg-white"></textarea>` : ''}
     ${d ? `
     <div class="space-y-2">
-      <input data-uap-field="title" data-id="${escapeHtml(it.id)}" value="${escapeHtml(d.title)}" maxlength="100" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-semibold bg-white" />
-      ${(d.alts || []).length ? `<div class="flex flex-wrap gap-1">${d.alts.map((a, i) => `<button data-uap-act="alt" data-id="${escapeHtml(it.id)}" data-i="${i}" class="px-2 py-1 rounded-lg text-[10px] font-semibold bg-stone-100 text-ink text-left">↺ ${escapeHtml(a)}</button>`).join('')}</div>` : ''}
-      ${d.why ? `<div class="text-[10px] text-muted">Second AI: ${escapeHtml(d.why)}</div>` : ''}
+      <input id="uapT_${escapeHtml(it.id)}" data-uap-field="title" data-id="${escapeHtml(it.id)}" value="${escapeHtml(d.title)}" maxlength="100" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs font-semibold bg-white" />
+      ${uapTitlePicker(it, 'uapT_')}
+      ${!(d.variants?.length > 1) && (d.alts || []).length ? `<div class="flex flex-wrap gap-1">${d.alts.map((a, i) => `<button data-uap-act="alt" data-id="${escapeHtml(it.id)}" data-i="${i}" class="px-2 py-1 rounded-lg text-[10px] font-semibold bg-stone-100 text-ink text-left">↺ ${escapeHtml(a)}</button>`).join('')}</div>` : ''}
+      ${d.why && !(d.variants?.length > 1) ? `<div class="text-[10px] text-muted">Second AI: ${escapeHtml(d.why)}</div>` : ''}
       ${d.claim ? `<div class="text-[10px] text-muted">Claim: ${escapeHtml(d.claim)}${d.counter ? ` · Answer: ${escapeHtml(d.counter)}` : ''}</div>` : ''}
       <details class="text-[11px]"><summary class="cursor-pointer font-bold text-ink">Description, tags, hashtags</summary>
         <div class="mt-2 space-y-1.5">
@@ -1361,6 +1371,13 @@ function uapThumbNote(it) {
   if (!tc.designed) return it.isFix ? '<div class="text-[10px] text-crimson font-semibold">Thumbnail is a plain video frame — make a new one (Thumbnail Lab)</div>' : '';
   return `<div class="text-[11px] ${tc.verdict === 'good' ? 'text-emerald-700' : 'text-amber-800'} font-semibold">🖼 ${tc.verdict === 'good' ? `Your thumbnail is good (${tc.score}/100)` : `Your thumbnail ${tc.score}/100 · weak: ${tc.issues.map(escapeHtml).join(' · ') || '—'}`} <button data-uap-act="rethumb" data-id="${escapeHtml(it.id)}" class="underline text-muted font-normal">Check again</button></div>`;
 }
+// v241: the 3 title variants (Hindi, Hinglish, Hindi+EN) with the AI pick, one tap fills the title box
+function uapTitlePicker(it, pre) {
+  const d = it.draft || {};
+  if (typeof seoTitlePickerHtml !== 'function' || !(d.variants?.length > 1)) return '';
+  const sel = `#${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(pre + it.id) : pre + it.id}`;
+  return seoTitlePickerHtml({ variants: d.variants, best: Number.isInteger(d.best) ? d.best : -1, why: d.keepTitle ? 'अभी वाला टाइटल ही सबसे ठीक — बदला नहीं' : (d.why || '') }, d.title, sel);
+}
 function uapFixCard(chId, it) {
   const d = it.draft || {};
   const changed = d.title && d.title !== it.title && it.fixState === 'review';
@@ -1378,7 +1395,8 @@ function uapFixCard(chId, it) {
     ${it.err ? `<div class="text-[10px] text-crimson">⚠ ${escapeHtml(it.err)}</div>` : ''}
     ${uapThumbNote(it)}
     ${it.fixState === 'review' && d.title ? `
-    <input data-uap-field="title" data-id="${escapeHtml(it.id)}" value="${escapeHtml(d.title)}" maxlength="100" class="w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] font-semibold bg-white" />
+    <input id="uapFT_${escapeHtml(it.id)}" data-uap-field="title" data-id="${escapeHtml(it.id)}" value="${escapeHtml(d.title)}" maxlength="100" class="w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] font-semibold bg-white" />
+    ${uapTitlePicker(it, 'uapFT_')}
     <details class="text-[11px]"><summary class="cursor-pointer font-bold text-ink">Description, tags, hashtags</summary>
       <textarea data-uap-field="body" data-id="${escapeHtml(it.id)}" rows="6" class="mt-1.5 w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white">${escapeHtml(d.body || '')}</textarea>
       <input data-uap-field="tags" data-id="${escapeHtml(it.id)}" value="${escapeHtml((d.tags || []).join(', '))}" class="w-full px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white" />

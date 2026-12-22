@@ -1007,6 +1007,104 @@ function seoRuleText(kind = 'long') {
   return `NUMBERS (one rule for the whole app): title ${t.min}-${t.max} characters with the main search keyword inside the first ${SEO_RULES.kwWithin} characters; the same keyword in the first ${SEO_RULES.descHook} characters of the description and as the first tag; ${tg.min}-${tg.max} tags, all together under ${SEO_RULES.tagChars} characters; exactly ${SEO_RULES.hashtags} hashtags.`;
 }
 // ---------------------------------------------------------------------------
+// v241: ONE language rule for every title / description / tag / hashtag writer (Upload Autopilot, Review Fix
+// from Channel Doctor, Impact & Fixed and Full Audit, SEO Surgeon, A/B Title Lab, Dashboard, paid bridge).
+// Every title writer returns 3 variants (Hindi, Hinglish, Hindi + English keywords) and the AI marks the best one.
+// ---------------------------------------------------------------------------
+const SEO_TITLE_STYLES = [
+  { id: 'hindi', en: 'Hindi', hi: 'पूरा टाइटल हिंदी (देवनागरी) में' },
+  { id: 'hinglish', en: 'Hinglish', hi: 'रोमन अक्षरों में हिंदी-English' },
+  { id: 'mix', en: 'Hindi + EN', hi: 'हिंदी वाक्य, सर्च कीवर्ड English में' }
+];
+const SEO_LANG_RULES = `LANGUAGE (one rule for the whole app):
+- TITLES: whenever a title is asked, write exactly 3 variants of the same title (same facts, same main search keyword), one in each style:
+  1. "hindi": natural Hindi in Devanagari only.
+  2. "hinglish": Hindi written in Roman (English) letters, with the English words people really type.
+  3. "mix": a Hindi (Devanagari) sentence whose searchable keywords (topic, text, place, person, "Debate", "History", "Proof"…) are written in English letters, e.g. "Sanskrit vs Pali: कौन सी भाषा पुरानी है?".
+  Each variant follows every title rule (length, keyword in front, honest, complete). Then decide which ONE of the 3 will get the most search traffic and clicks for THIS video and this channel's audience (judge by the channel's best titles) and give its index (0, 1 or 2) as "best", with a short Hindi reason (max 80 characters) as "why".
+- DESCRIPTION: Hindi text, but every searchable keyword phrase (the main keyword, topics, names of texts, places, people, dynasties, inscriptions) is written in English letters, e.g. "Ashoka Inscriptions", "Sanskrit vs Pali".
+- TAGS: search phrases in English letters only (English, plus a few Hinglish phrases people really type). No Devanagari tags.
+- HASHTAGS: English letters only, no spaces, e.g. #SanskritVsPali.`;
+// JSON shape every title writer asks for (the parser below also takes a plain "title" or a list of strings)
+const SEO_TITLES_JSON = '"titles": [{"style":"hindi","title":"..."},{"style":"hinglish","title":"..."},{"style":"mix","title":"..."}], "best": 0, "why": "short Hindi reason"';
+// The style is read from the letters, not from the AI's label: a mislabelled variant still shows under the right name
+function seoTitleStyleOf(t) {
+  const s = String(t || '');
+  const dev = (s.match(/[\u0900-\u097F]/g) || []).length;
+  if (!dev) return 'hinglish';
+  return (s.match(/[A-Za-z]{3,}/g) || []).length ? 'mix' : 'hindi';
+}
+// AI reply -> { variants: [{style, title}] in Hindi / Hinglish / Hindi+EN order, best, why } or null
+function seoTitleSetFrom(p, { kind = 'long', clean = (x) => x, why = '' } = {}) {
+  if (!p || typeof p !== 'object') return null;
+  const raw = Array.isArray(p.titles) && p.titles.length ? p.titles : (p.title ? [p.title] : []);
+  const texts = raw.map(x => {
+    const txt = typeof x === 'string' ? x : (x?.title || x?.text || '');
+    return seoTrimTitle(clean(String(txt).replace(/\*+/g, '').replace(/^["'“”]+|["'“”]+$/g, '').replace(/\s+/g, ' ').trim()), 98);
+  });
+  const bestRaw = Number.isInteger(Number(p.best)) && texts[Number(p.best)] ? texts[Number(p.best)] : texts[0];
+  const seen = new Set(), list = [];
+  texts.forEach(t => {
+    if (!t || !seoTitleComplete(t, kind) || seen.has(t.toLowerCase())) return;
+    seen.add(t.toLowerCase());
+    list.push({ style: seoTitleStyleOf(t), title: t });
+  });
+  if (!list.length) return null;
+  const order = SEO_TITLE_STYLES.map(s => s.id);
+  list.sort((a, b) => order.indexOf(a.style) - order.indexOf(b.style));
+  let best = list.findIndex(x => x.title === bestRaw);
+  if (best < 0) best = Math.max(0, list.findIndex(x => x.style === 'mix'));
+  return { variants: list.slice(0, 3), best: Math.min(best, Math.min(list.length, 3) - 1), why: String(p.why || why || '').replace(/\*+/g, '').trim().slice(0, 100), at: Date.now() };
+}
+const seoTitleSetBest = (set) => (set && set.variants && set.variants[set.best]) ? set.variants[set.best].title : '';
+// The 3 variants as tap-to-use rows. target = CSS selector of the title box it fills.
+function seoTitlePickerHtml(set, current, target) {
+  if (!set || !Array.isArray(set.variants) || set.variants.length < 2) return '';
+  const cur = String(current || '').trim();
+  const esc = typeof escapeHtml === 'function' ? escapeHtml : (x) => String(x);
+  const lbl = (id) => SEO_TITLE_STYLES.find(s => s.id === id)?.en || id;
+  return `<div class="seo-tv" role="group" aria-label="Title options">${set.variants.map((x, i) => `
+    <button type="button" class="seo-tv-opt${x.title === cur ? ' is-on' : ''}${i === set.best ? ' is-best' : ''}" data-seo-tv="${esc(x.title)}" data-seo-tv-for="${esc(target)}" title="${esc(SEO_TITLE_STYLES.find(s => s.id === x.style)?.hi || '')}">
+      <span class="seo-tv-head"><span class="seo-tv-tag">${esc(lbl(x.style))}</span>${i === set.best ? '<span class="seo-tv-best" title="AI की पसंद">★ AI</span>' : ''}<span class="seo-tv-len">${x.title.length}</span></span>
+      <span class="seo-tv-txt">${esc(x.title)}</span>
+    </button>`).join('')}${set.why ? `<div class="seo-tv-why">★ ${esc(set.why)}</div>` : ''}</div>`;
+}
+// Title-only writer (Dashboard, SEO Surgeon ✨ titles): the same 3-variant rule, one small AI call
+async function seoGenTitleSet(v, tr) {
+  const short = v?.type === 'Short';
+  const t = short ? SEO_RULES.shortTitle : SEO_RULES.title;
+  const res = await runMasterAI({
+    taskType: 'seo', json: true, maxTokens: 900,
+    systemPrompt: `You write YouTube titles for a Hindi history / archaeology channel. Every title: ${t.min}-${t.max} characters, main search keyword within the first ${SEO_RULES.kwWithin} characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.
+${SEO_LANG_RULES}
+Return STRICT JSON only: {${SEO_TITLES_JSON}}`,
+    userPrompt: `Channel's best titles:\n${(typeof topChannelTitles === 'function' && topChannelTitles(v.id, 5)) || '-'}\n\nCurrent title: ${v.title}\nDescription: ${String(v.description || '').slice(0, 600)}\n\nVideo transcript (every title must say what the video really says):\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(tr, 6000) : String(tr || '').slice(0, 6000)}`,
+    demoFallbackFn: () => ''
+  });
+  if (!aiOk(res)) throw Object.assign(new Error('AI unavailable'), { code: 'ai' });
+  const set = res.cut ? null : seoTitleSetFrom(extractJsonFromAI(res.text), { kind: short ? 'short' : 'long' });
+  if (!set) throw Object.assign(new Error('Incomplete AI reply — retry'), { code: 'cut' });
+  set.by = res.providerUsed || '';
+  return set;
+}
+// One tap handler for every picker in the app: fills the title box and lets that box's own listeners save it
+if (!window.__seoTvBound) {
+  window.__seoTvBound = true;
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-seo-tv]');
+    if (!b) return;
+    e.preventDefault();
+    const t = b.getAttribute('data-seo-tv') || '';
+    let box = null;
+    try { box = document.querySelector(b.getAttribute('data-seo-tv-for') || ''); } catch (er) {}
+    if (!box || !t) return;
+    box.value = t;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    b.parentElement?.querySelectorAll('.seo-tv-opt').forEach(o => o.classList.toggle('is-on', o === b));
+  });
+}
+// ---------------------------------------------------------------------------
 // Target keyword checks, the way vidIQ (SEO scorecard) and TubeBuddy (SEO Studio) score a video:
 // one main search phrase that sits in the first SEO_RULES.kwWithin characters of the title, in the first 200 characters
 // of the description and in the tags ("triple keyword"). The app picks that phrase itself from the tags.
@@ -1275,7 +1373,8 @@ Write shorter rather than leave anything half-written.
 KEYWORD PLACEMENT (how vidIQ and TubeBuddy score SEO): pick ONE main search phrase (2-4 words people really type for this topic).
 - Put it inside the first ${SEO_RULES.kwWithin} characters of the title (search results cut the rest).
 - Put it naturally in the first ${SEO_RULES.descHook} characters (first 2 lines) of the description.
-- Make it the FIRST tag, so title + description + tags all carry it ("triple keyword"). Other tags are close variations, no unrelated or misleading tags (YouTube spam policy).`;
+- Make it the FIRST tag, so title + description + tags all carry it ("triple keyword"). Other tags are close variations, no unrelated or misleading tags (YouTube spam policy).
+${SEO_LANG_RULES}`;
 function seoTrimTitle(t, max = 100) {
   let s = String(t || '').replace(/\s+/g, ' ').trim();
   if (s.length <= max) return s.replace(/[\s|:\-–—,&\/+]+$/, '').trim();
@@ -1848,7 +1947,7 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false,
     : '• (No other channel videos synced yet — omit empty links)';
 
   const jsonKeys = [];
-  if (needTitle) jsonKeys.push('"title": string');
+  if (needTitle) jsonKeys.push(SEO_TITLES_JSON);
   if (needDesc) {
     jsonKeys.push('"description": string');
     jsonKeys.push('"hashtags": string[]');
@@ -1859,7 +1958,7 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false,
   const sections = [];
   if (needTitle) {
     sections.push(`TITLE
-- ${SEO_RULES.title.min}-${SEO_RULES.title.max} characters, Hindi (Devanagari) with English/Hinglish search words where people actually type them.
+- Write the 3 title variants (hindi, hinglish, mix) of the LANGUAGE rule below, each ${SEO_RULES.title.min}-${SEO_RULES.title.max} characters, and mark the best one.
 - The main search keyword appears in the first ${SEO_RULES.kwWithin} characters.
 - Specific and honest: promise only what the video covers. No clickbait words (सनसनीखेज, चौंकाने वाला, होश उड़ जाएंगे), no ALL CAPS, no "**", at most one emoji and usually none.
 - Prefer one concrete anchor that is really in the material (a number, date, name, place or object). Never repeat a word for effect; avoid empty words (रहस्य, पूरा सच, secret).
@@ -1867,14 +1966,14 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false,
 THUMBNAIL PAIR (the thumbnail is FINAL, write the title to go with it)
 - The thumbnail already says: "${thumb.text || '(no text)'}"${thumb.shows ? ` and shows: ${thumb.shows}` : ''}.
 - Title and thumbnail make one promise together: the title adds what the thumbnail does not say (who, where, which evidence, the question). Do not repeat the thumbnail's words, except the main search keyword if it is needed.
-- If the current title already pairs well, return it unchanged.` : ''}`);
+- If the current title already pairs well, keep it as the variant of its own style.` : ''}`);
   }
   if (needTitle || needDesc) {
     sections.push(`SEARCH TEST: silently decide the 3 exact phrases a viewer would type to find this video. The title and the first 2 description lines must contain those words naturally.`);
   }
   if (needDesc) {
     sections.push(`DESCRIPTION (STRICT 9-BLOCK YOUTUBE POLICY-COMPLIANT TEMPLATE — DO NOT DEVIATE, DO NOT CHANGE ICONS OR HEADERS, NO CONVERSATIONAL FILLER):
-1. Above-the-Fold SEO Hook (Block 1): Strictly under 200 characters (2-line hook), containing primary keywords without ANY emojis or links.
+1. Above-the-Fold SEO Hook (Block 1): Strictly under 200 characters (2-line hook), containing primary keywords (written in English letters) without ANY emojis or links.
 2. Detailed Context (Block 2): 1 detailed paragraph (60-80 words, 3-4 sentences) in scholarly Hindi explaining historical/research context, primary sources/texts referenced, and secondary SEO keywords naturally.
 3. Timestamps / Chapters (Block 3): ${chapterRule}${chaptersOk ? ' At least 3 lines, each at least 10 seconds apart. Header MUST be exactly:\n⏱️ Chapters:\n00:00 [Chapter 1 Title]\n[MM:SS] [Chapter 2 Title]' : ''}
 4. Viewer Engagement Question (Block 4): Header MUST be exactly:
@@ -1886,12 +1985,12 @@ THUMBNAIL PAIR (the thumbnail is FINAL, write the title to go with it)
 (Never label a video link as "Channel".)
 6-8. Channel links (Blocks 6, 7, 8): copy EXACTLY, once, nothing added or removed:
 ${linkBlocks.text}
-9. Disclaimer & Bottom Hashtags (Block 9): MUST end with this exact Disclaimer and exactly 3 relevant Hindi/English hashtags ONLY at the very bottom (never inside body paragraphs; YouTube shows the first 3 above the title):
+9. Disclaimer & Bottom Hashtags (Block 9): MUST end with this exact Disclaimer and exactly 3 relevant hashtags in English letters ONLY at the very bottom (never inside body paragraphs; YouTube shows the first 3 above the title):
 ${linkBlocks.disclaimer}
 
 #[Tag1] #[Tag2] #[Tag3]
 
-HASHTAGS JSON key: exactly 3 specific Hindi/English hashtags matching Block 9.
+HASHTAGS JSON key: exactly 3 specific hashtags in English letters matching Block 9.
 COMMENT JSON key: the same thought-provoking Hindi question from Block 4 (max 200 characters).`);
   }
   if (peers.length) {
@@ -1902,7 +2001,7 @@ COMMENT JSON key: the same thought-provoking Hindi question from Block 4 (max 20
   if (trAll) {
     sections.push(`TRANSCRIPT FIRST (most important rule)
 - Read the whole transcript before writing anything. Every title, description line and tag must describe what is really said in this video: its main question, the names, texts, places, inscriptions and evidence it discusses.
-- If the current title or description promises something the video does not cover, or misses its main topic, rewrite it. If it already matches the video and is strong, return it unchanged.${descOffTopic ? '\n- The current description does not talk about what the video says: rewrite it from the transcript.' : ''}`);
+- If the current title or description promises something the video does not cover, or misses its main topic, rewrite it. If it already matches the video and is strong, keep it as the variant of its own style (and pick it as best only if it really is).${descOffTopic ? '\n- The current description does not talk about what the video says: rewrite it from the transcript.' : ''}`);
   }
   if (needTags) {
     sections.push(`TAGS (always return the full final list)
@@ -1910,7 +2009,7 @@ COMMENT JSON key: the same thought-provoking Hindi question from Block 4 (max 20
 - ${SEO_RULES.tags.min}-${SEO_RULES.tags.max} tags, total under ${SEO_RULES.tagChars} characters, no "#".
 - Tag 1 is the exact main keyword. Then a few close variants, then the other people, places, texts and topics the transcript covers.
 - Keep tags varied: no single word in more than 3 tags (the same word in almost every tag is tag stuffing and gets blocked).
-- Mix Hindi (Devanagari), Hinglish (Roman Hindi) and English search phrases of 2-5 words.
+- English-letter search phrases of 2-5 words (English, plus a few Hinglish phrases people type). No Devanagari tags.
 - No single generic words like "history", "india", "video", no channel-unrelated trending terms, no duplicates.`);
   }
 
@@ -1942,7 +2041,10 @@ function normalizeSeoAiReply(parsed, { needTitle = true, needDesc = true, needTa
   const out = {};
   out.cut = [];
   // same completeness rule everywhere: a cut-off title or description is dropped, never shown as ready
-  if (needTitle && p.title) { const t = seoTrimTitle(String(p.title).replace(/\*+/g, ''), 98); if (seoTitleComplete(t)) out.title = t; else out.cut.push('Title'); }
+  if (needTitle && (p.title || (Array.isArray(p.titles) && p.titles.length))) { // v241: 3 variants, the AI's pick goes in the title box
+    const set = seoTitleSetFrom(p);
+    if (set) { out.titleSet = set; out.title = seoTitleSetBest(set); } else out.cut.push('Title');
+  }
   const descMain = needDesc && p.description ? seoMainText(String(p.description)).split('\n').map(x => x.trim()).filter(x => x && !/^\d{1,2}:\d{2}/.test(x) && !/^#/.test(x)) : [];
   if (descMain.length && (!seoLineFinished(descMain[descMain.length - 1]) || descMain.some(l => l.length >= 40 && SEO_DANGLING_RE.test(l)))) out.cut.push('Description');
   if (needDesc && p.description && !out.cut.includes('Description')) {
@@ -2018,7 +2120,9 @@ function seoLocalTags(t = '', d = '', oldTags = [], trKw = []) {
   const fromTr = [];
   for (let i = 0; i < trKw.length; i++) { fromTr.push(trKw[i]); if (trKw[i + 1]) fromTr.push(`${trKw[i]} ${trKw[i + 1]}`); }
   const extra = fromTr.filter(x => !base.some(b => b.toLowerCase() === x.toLowerCase()));
-  return trimTagsForYouTube(trKw.length ? [...base.slice(0, 9), ...extra, ...base.slice(9)] : base, 450, 15);
+  const all = trKw.length ? [...base.slice(0, 9), ...extra, ...base.slice(9)] : base;
+  const roman = all.filter(x => !/[\u0900-\u097F]/.test(x)); // v241: search tags in English letters
+  return trimTagsForYouTube(roman.length >= 5 ? roman : all, 450, 15);
 }
 function seoLocalDescription(v, t = '', d = '', missing = [], origTitle = '') {
   const tail = /(\n\s*#[^\s#]+(\s+#[^\s#]+)*\s*)+$/;
