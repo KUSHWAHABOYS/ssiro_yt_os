@@ -1571,6 +1571,8 @@ body.dark-mode .doc-act.is-primary { background: #E63946; color: #fff; }
 .plm-dot-g{background:#10B981}.plm-dot-a{background:#F59E0B}.plm-dot-r{background:#E63946}
 .plm-sync-row{display:flex;flex-wrap:wrap;gap:6px}
 .plm-chip b{font-weight:700;letter-spacing:.04em}
+.plm-mt{margin-top:10px}
+.plm-det .plm-lbl{display:block;margin-bottom:6px}
 .plm-del-list{max-height:220px;overflow-y:auto;padding-bottom:4px}
 .plm-conf-del{font-size:12px;color:#B91C1C;line-height:1.5;word-break:break-word}
 #mainContent .plm-steps,#mainContent .plm-cards,#mainContent .plm-det,#mainContent .plm-q,#mainContent .plm-filter,#mainContent .plm-row-r,#mainContent .plm-sticky{margin-top:12px}

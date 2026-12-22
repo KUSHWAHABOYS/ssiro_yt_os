@@ -2,7 +2,8 @@
 // SSIRO YT OS — PLAYLIST MANAGER v2 (v239)
 // Goal: a few clean playlists per channel, every public video in the ONE that fits it best.
 //   • Long videos → at most N topic playlists (AI designs the topics once from the channel itself).
-//   • All Shorts  → ONE Shorts playlist.   • Real live streams (YouTube's own Live list) → ONE Live playlist.
+//   • Real live streams (YouTube's own Live list) → their own topic-wise Live playlists.   • All Shorts → ONE Shorts playlist.
+//   • 24x7 (PC first): misplaced videos are moved to their best playlist, empty playlists are deleted by themselves.
 //   • Every other playlist of the channel is merged into these and removed — only after he confirms.
 // YouTube is the source of truth: every plan starts from a fresh read of the channel, existing playlists
 // are reused (by the saved id, the same title, or the most shared videos), so a second device never makes
@@ -35,7 +36,7 @@
     let c = {};
     try { c = JSON.parse(localStorage.getItem(CFG_LS) || '{}') || {}; } catch (e) {}
     c = Object.assign({ del: true, privacy: 'public', ch: '', budget: 2500, auto: true, maxPl: 12 }, c);
-    c.maxPl = [8, 10, 12].includes(Number(c.maxPl)) ? Number(c.maxPl) : 12;
+    c.maxPl = [10, 12, 15].includes(Number(c.maxPl)) ? Number(c.maxPl) : 12;
     return c;
   }
   function setCfg(patch) { const c = Object.assign(cfg(), patch); try { localStorage.setItem(CFG_LS, JSON.stringify(c)); } catch (e) {} return c; }
@@ -94,7 +95,7 @@
     if (MEM[chId]?.loaded) return MEM[chId];
     const [data, plan, queue, backups, maint] = await Promise.all([idbGet('ch:' + chId), idbGet('plan2:' + chId), idbGet('queue:' + chId), idbGet('bk:' + chId), idbGet('mt:' + chId)]);
     // v239: a queue left from the old planner (many small playlists) is stopped — the new plan replaces it
-    if (queue && !queue.goalAt && !queue.restore && queue.ops.some(o => !o.st)) { queue.ops.forEach(o => { if (!o.st) { o.st = 'skip'; o.err = 'old plan'; } }); queue.note = 'पुराना प्लान रोका — नया Plan बनाएँ'; idbPut('queue:' + chId, queue); }
+    if (queue && !queue.goalAt && !queue.restore && !queue.audit && queue.ops.some(o => !o.st)) { queue.ops.forEach(o => { if (!o.st) { o.st = 'skip'; o.err = 'old plan'; } }); queue.note = 'पुराना प्लान रोका — नया Plan बनाएँ'; idbPut('queue:' + chId, queue); }
     MEM[chId] = { data, plan, queue, backups: backups || [], maint: maint || { lastCheck: 0 }, loaded: true };
     return MEM[chId];
   }
@@ -225,7 +226,9 @@
     return n.short / all < 0.5 && n.stream / all < 0.5;
   }
   // v239: playlist names are short, sharp and English only (his rule); the keywords may also be Hindi so Hindi titles match
-  function fallbackTopics(n) {
+  function fallbackTopics(n, kind = 'video') {
+    if (kind === 'stream') return [['Live: Debates', 'Live debates and open discussions.', 'debate बहस चर्चा challenge'], ['Live: History', 'Live sessions on Indian history and archaeology.', 'history archaeology इतिहास पुरातत्व'],
+      ['Live: Religion', 'Live sessions on dharma, religion and philosophy.', 'religion dharma धर्म बौद्ध'], ['Live: Q&A', 'Live questions and answers with viewers.', 'question answer सवाल जवाब']].slice(0, Math.max(1, n)).map(([title, desc, kw]) => ({ title, desc, kw: kw.split(' ') }));
     const base = [['Archaeology', 'Excavations and archaeological finds from ancient India.', 'archaeology excavation पुरातत्व उत्खनन'], ['Inscriptions & Scripts', 'Ancient inscriptions, Brahmi, Pali, Prakrit and Sanskrit.', 'inscription brahmi pali sanskrit अभिलेख लिपि'],
       ['Ancient India', 'Ancient Indian history from the evidence.', 'ancient maurya gupta प्राचीन'], ['Mughal History', 'Mughal and medieval Indian history.', 'mughal medieval मुगल मध्यकाल'],
       ['Buddhism', 'Buddhist history, claims and evidence.', 'buddha buddhism बौद्ध'], ['Sanatan Dharma', 'Vedas, Ramayana, Puranas and Hindu dharma.', 'veda ramayan purana वेद रामायण पुराण सनातन'],
@@ -233,19 +236,20 @@
     return base.slice(0, Math.max(3, n)).map(([title, desc, kw]) => ({ title, desc, kw: kw.split(' ') }));
   }
   const enOnly = (t) => !/[\u0900-\u097F]/.test(t);
-  async function designTopics(chId, m, n) {
+  async function designTopics(chId, m, n, kind = 'video') {
     const lang = channelLang(m);
-    const longs = m.data.order.map(id => ({ id, ...m.data.videos[id] })).filter(v => v.kind === 'video' && placeable(v));
+    const live = kind === 'stream';
+    const longs = m.data.order.map(id => ({ id, ...m.data.videos[id] })).filter(v => v.kind === kind && placeable(v));
     const step = Math.max(1, Math.floor(longs.length / 140));
     const sample = longs.filter((_, i) => i % step === 0).slice(0, 140).map(v => `- ${v.t.slice(0, 90)}`).join('\n');
-    const existing = m.data.playlists.map(p => ({ p, k: kindMix(m, p) })).filter(x => x.k.all && x.k.n.video / x.k.all >= 0.5).sort((a, b) => b.k.all - a.k.all).slice(0, 40)
+    const existing = m.data.playlists.map(p => ({ p, k: kindMix(m, p) })).filter(x => x.k.all && (x.k.n[kind] || 0) / x.k.all >= 0.5).sort((a, b) => b.k.all - a.k.all).slice(0, 40)
       .map(x => `- ${x.p.title} (${x.k.all} videos)`).join('\n') || '-';
     let topics = [];
     for (let attempt = 0; attempt < 2 && !topics.length; attempt++) {
       const res = await runMasterAI({
         taskType: 'seo', json: true, maxTokens: 2600, manual: true, fresh: attempt > 0,
         systemPrompt: `You plan the playlists of the YouTube channel "${chTitle(chId)}".
-Make at most ${n} topic playlists for its normal long videos. Shorts and live streams get their own separate playlists, so make no Shorts or Live playlist.
+${live ? `Make at most ${n} topic playlists for its LIVE STREAMS only (normal videos and Shorts have their own playlists). Every title starts with "Live: " (e.g. "Live: Debates", "Live: Buddhism").` : `Make at most ${n} topic playlists for its normal long videos. Shorts and live streams get their own separate playlists, so make no Shorts or Live playlist.`}
 Topics must be broad and clear, the way a viewer browses: by subject (for example archaeology, inscriptions and scripts, ancient history, medieval or Mughal history, a religion and its claims, scriptures, philosophy, debates and rebuttals). Use only what this channel really covers, and make each topic big enough for many videos.
 Every video must fit exactly one topic. The LAST topic is a broad catch-all for the rest of the channel's subject.
 If an existing playlist title already names one of your topics well, reuse that exact title.
@@ -253,7 +257,7 @@ Titles: ENGLISH ONLY (no Hindi, no Devanagari, no mixing), SHORT and sharp: 1-3 
 Description: ENGLISH ONLY, one or two short sentences, at most 160 characters, with natural search words. No links.
 "kw": 4-8 short words that mark videos of this topic, in English AND in the channel's video language (${lang.txt}) so they match its titles.
 Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
-        userPrompt: `EXISTING PLAYLISTS (long videos):\n${existing}\n\nSAMPLE VIDEO TITLES:\n${sample}`,
+        userPrompt: `EXISTING PLAYLISTS (${live ? 'live streams' : 'long videos'}):\n${existing}\n\nSAMPLE ${live ? 'LIVE STREAM' : 'VIDEO'} TITLES:\n${sample}`,
         demoFallbackFn: () => ''
       }).catch(() => null);
       if (!aiOk(res)) continue;
@@ -270,29 +274,36 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         }).filter(t => t.title.length >= 4).filter((t, i, a) => a.findIndex(x => normT(x.title) === normT(t.title)) === i).slice(0, n);
       } catch (e) {}
     }
-    if (!topics.length) topics = fallbackTopics(n);
-    else { const fb = fallbackTopics(12); topics.forEach(t => { if (!t.desc) t.desc = (fb.find(x => normT(x.title) === normT(t.title)) || {}).desc || `${t.title} videos from ${chTitle(chId)}.`; }); }
-    return topics;
+    if (live) topics.forEach(t => { if (!/^live\b/i.test(t.title)) t.title = ('Live: ' + t.title).slice(0, 34); });
+    if (!topics.length) topics = fallbackTopics(n, kind);
+    else { const fb = [...fallbackTopics(12), ...fallbackTopics(4, 'stream')]; topics.forEach(t => { if (!t.desc) t.desc = (fb.find(x => normT(x.title) === normT(t.title)) || {}).desc || `${t.title} videos from ${chTitle(chId)}.`; }); }
+    return topics.map(t => ({ ...t, kind }));
   }
 
   // ======================= 2b. WHICH TOPIC FOR EACH LONG VIDEO =======================
-  function wordPick(b, v) {
+  function wordPick(b, v, kind = 'video') {
     const words = (t) => new Set(String(t || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N} ]/gu, ' ').split(/\s+/).filter(w => w.length > 2));
     const vw = words(`${v.t} ${(v.tags || []).join(' ')}`);
     let best = null, bs = 0;
-    b.topics.forEach(t => { const tw = words(`${t.title} ${(t.kw || []).join(' ')}`); let s = 0; vw.forEach(w => { if (tw.has(w)) s++; }); if (s > bs) { bs = s; best = t; } });
+    b.topics.filter(t => (t.kind || 'video') === kind).forEach(t => { const tw = words(`${t.title} ${(t.kw || []).join(' ')}`); let s = 0; vw.forEach(w => { if (tw.has(w)) s++; }); if (s > bs) { bs = s; best = t; } });
     return bs >= 1 ? best.k : '';
   }
-  async function classifyLong(chId, m, { manual = true, quiet = false, only = null } = {}) {
+  async function classifyLong(chId, m, opts = {}) {
+    let n = 0;
+    for (const kind of ['video', 'stream']) n += await classifyKind(chId, m, kind, opts);
+    return n;
+  }
+  async function classifyKind(chId, m, kind, { manual = true, quiet = false, only = null } = {}) {
     let b = brain(chId);
-    if (!b.topics.length) return 0;
+    const tops = b.topics.filter(t => (t.kind || 'video') === kind);
+    if (!tops.length) return 0;
     const tv = b.tv;
-    const keys = new Set(b.topics.map(t => t.k));
-    const todo = (only || m.data.order).filter(id => { const v = m.data.videos[id]; return v && v.kind === 'video' && (placeable(v) || only) && !keys.has(b.cls[id]); });
+    const keys = new Set(tops.map(t => t.k));
+    const todo = (only || m.data.order).filter(id => { const v = m.data.videos[id]; return v && v.kind === kind && (placeable(v) || only) && !keys.has(b.cls[id]); });
     if (!todo.length) return 0;
     const aiOn = typeof getActiveProviders === 'function' && getActiveProviders().length;
     const job = (window.SSIRO_Progress && !quiet && todo.length > 5) ? SSIRO_Progress.begin({ hi: 'हर वीडियो का विषय तय हो रहा है', en: 'Choosing a topic for every video' }, { expectMs: todo.length * 500 }) : null;
-    const list = b.topics.map((t, i) => `${i + 1}. ${t.title}${t.kw?.length ? ' — ' + t.kw.slice(0, 6).join(', ') : ''}`).join('\n');
+    const list = tops.map((t, i) => `${i + 1}. ${t.title}${t.kw?.length ? ' — ' + t.kw.slice(0, 6).join(', ') : ''}`).join('\n');
     const B = 40; let done = 0, fails = 0;
     for (let i = 0; i < todo.length; i += B) {
       const batch = todo.slice(i, i + B);
@@ -304,7 +315,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         for (let attempt = 0; attempt < 2 && !ok; attempt++) {
           const res = await runMasterAI({
             taskType: 'general', json: true, maxTokens: 1400, manual, fresh: attempt > 0, quiet: !manual,
-            systemPrompt: `Put every YouTube video into the ONE playlist topic that fits it best (by its main subject). The last topic is the catch-all.\nTOPICS:\n${list}\nReturn STRICT JSON only: {"v":[{"i":0,"t":1}]} (t = topic number)`,
+            systemPrompt: `Put every YouTube ${kind === 'stream' ? 'live stream' : 'video'} into the ONE playlist topic that fits it best (by its main subject). The last topic is the catch-all.\nTOPICS:\n${list}\nReturn STRICT JSON only: {"v":[{"i":0,"t":1}]} (t = topic number)`,
             userPrompt: `VIDEOS (index | title | description | tags):\n${lines}`,
             demoFallbackFn: () => ''
           }).catch(() => null);
@@ -312,13 +323,13 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
           try {
             const j = extractJsonFromAI(res.text);
             const arr = Array.isArray(j) ? j : (j.v || j.videos || []);
-            (arr || []).forEach(r => { const id = batch[Number(r.i)]; const t = b.topics[Number(r.t) - 1]; if (id && t) got[id] = t.k; });
+            (arr || []).forEach(r => { const id = batch[Number(r.i)]; const t = tops[Number(r.t) - 1]; if (id && t) got[id] = t.k; });
             ok = Object.keys(got).length > 0;
           } catch (e) {}
         }
         if (!ok) fails++;
       }
-      if (!aiOn || fails >= 3) batch.forEach(id => { if (!got[id]) { const k = wordPick(b, m.data.videos[id]); if (k) got[id] = k; } });
+      if (!aiOn || fails >= 3) batch.forEach(id => { if (!got[id]) { const k = wordPick(b, m.data.videos[id], kind); if (k) got[id] = k; } });
       if (Object.keys(got).length) {
         const stale = editBrain(chId, (bb) => { if (bb.tv !== tv) return true; Object.assign(bb.cls, got); return false; });
         if (stale) break; // topics were redesigned meanwhile (maybe on the other device)
@@ -344,14 +355,12 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
     m.data.order.forEach(id => {
       const x = v[id]; if (!placeable(x)) return;
       if (x.kind === 'short') target[id] = 'S';
-      else if (x.kind === 'stream') target[id] = 'L';
-      else if (keys.has(b.cls[id])) target[id] = b.cls[id];
+      else if (keys.has(b.cls[id])) { const t = b.topics.find(z => z.k === b.cls[id]); if (t && (t.kind || 'video') === x.kind) target[id] = b.cls[id]; }
     });
     const st = slotTitles(chId, m);
     const slots = [
-      ...b.topics.map(t => ({ key: t.k, kind: 'video', title: t.title, desc: t.desc || '', pid: t.pid || '', ids: [] })),
-      { key: 'S', kind: 'short', title: b.shorts?.title || st.S.title, desc: st.S.desc, pid: b.shorts?.pid || '', ids: [] },
-      { key: 'L', kind: 'stream', title: b.live?.title || st.L.title, desc: st.L.desc, pid: b.live?.pid || '', ids: [] }
+      ...b.topics.map(t => ({ key: t.k, kind: (t.kind || 'video'), title: t.title, desc: t.desc || '', pid: t.pid || '', ids: [] })),
+      { key: 'S', kind: 'short', title: b.shorts?.title || st.S.title, desc: st.S.desc, pid: b.shorts?.pid || '', ids: [] }
     ];
     const byKey = Object.fromEntries(slots.map(s => [s.key, s]));
     m.data.order.forEach(id => { if (target[id]) byKey[target[id]].ids.push(id); });
@@ -359,9 +368,10 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
     const byId = Object.fromEntries(pls.map(p => [p.id, p]));
     const taken = new Set();
     // 1) the playlist saved in the brain (made on this or the other device) — if it still exists on YouTube
-    slots.forEach(s => { if (s.pid && !byId[s.pid]) s.pid = ''; if (s.pid) { taken.add(s.pid); s.from = 'brain'; } });
+    // a slot with no video claims no playlist (its old playlist is then emptied/merged like any extra one)
+    slots.forEach(s => { if (s.pid && (!byId[s.pid] || !s.ids.length)) s.pid = ''; if (s.pid) { taken.add(s.pid); s.from = 'brain'; } });
     // 2) same title already on the channel (never a second playlist with one name)
-    slots.forEach(s => { if (s.pid) return; const p = pls.find(p => !taken.has(p.id) && normT(p.title) === normT(s.title)); if (p) { s.pid = p.id; taken.add(p.id); s.from = 'title'; } });
+    slots.forEach(s => { if (s.pid || !s.ids.length) return; const p = pls.find(p => !taken.has(p.id) && normT(p.title) === normT(s.title)); if (p) { s.pid = p.id; taken.add(p.id); s.from = 'title'; } });
     // 3) the playlist that already holds most of this slot's videos (fewest YouTube writes)
     const pairs = [];
     slots.forEach(s => {
@@ -377,14 +387,14 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
     pairs.sort((a, b2) => b2.score - a.score);
     pairs.forEach(({ s, p }) => { if (s.pid || taken.has(p.id)) return; s.pid = p.id; taken.add(p.id); s.from = 'overlap'; });
     // 4) Shorts / Live: any playlist named so
-    slots.filter(s => !s.pid && s.ids.length && s.kind !== 'video').forEach(s => {
-      const p = pls.find(p => !taken.has(p.id) && p.privacy !== 'private' && fitsKind(m, p, s.kind) && (s.kind === 'short' ? /short|शॉर्ट/i : /\blive\b|लाइव/i).test(p.title));
+    slots.filter(s => !s.pid && s.ids.length && s.kind === 'short').forEach(s => {
+      const p = pls.find(p => !taken.has(p.id) && p.privacy !== 'private' && fitsKind(m, p, s.kind) && /short|शॉर्ट/i.test(p.title));
       if (p) { s.pid = p.id; taken.add(p.id); s.from = 'title'; }
     });
 
     const cards = [];
     slots.forEach(s => {
-      if (!s.ids.length && !s.pid) return; // no videos, no playlist: nothing to make
+      if (!s.ids.length) return; // no videos: nothing to make
       const p = s.pid ? byId[s.pid] : null;
       if (!p) {
         cards.push({ key: s.key, slot: s.key, act: 'create', pid: '', kind: s.kind, oldT: '', oldD: '', newT: s.title, newD: s.desc, privacy: c.privacy, add: s.ids.slice(), rem: [], total: s.ids.length, on: true, skip: {}, ids: s.ids });
@@ -392,7 +402,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
       }
       // a playlist he already has keeps its own name (the brain learns it); one taken over by overlap gets the topic name
       const bad = !enOnly(p.title) || p.title.length > 34; // his rule: short English names only
-      const rename = (s.from === 'overlap' && s.kind === 'video') || (s.kind !== 'video' && s.from !== 'brain') || bad;
+      const rename = (s.from === 'overlap' && s.kind !== 'short') || (s.kind === 'short' && s.from !== 'brain') || bad;
       const newT = rename ? s.title : p.title;
       const newD = rename ? (s.desc || p.desc) : (p.desc && enOnly(p.desc) && p.desc.length <= 300 ? p.desc : (s.desc || p.desc || ''));
       const have = new Set(p.items.map(x => x.vid));
@@ -409,12 +419,14 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
       const covered = own.filter(x => target[x.vid]).length;
       const top = Object.entries(into).sort((a, b2) => b2[1] - a[1])[0];
       let act = 'keep', reason = '', on = false;
-      if (!p.items.length) { act = 'delete'; reason = 'खाली प्लेलिस्ट'; on = true; }
+      let empty = false;
+      if (!p.items.length) { act = 'delete'; reason = 'खाली प्लेलिस्ट — अपने-आप हटेगी'; on = true; empty = true; }
       else if (foreign) { act = 'delete'; reason = `${foreign} वीडियो दूसरे चैनल के हैं — आप चाहें तो टिक करें`; }
       else if (covered === own.length) { act = 'merge'; reason = 'सारे वीडियो सही प्लेलिस्ट में पहुँच जाएँगे'; on = p.privacy !== 'private'; if (p.privacy === 'private') reason += ' · Private प्लेलिस्ट है, टिक करें तो हटेगी'; }
       else { act = 'keep'; reason = `${own.length - covered} वीडियो Public नहीं या विषय तय नहीं — रखी रहेगी`; }
       if (act !== 'keep' && !c.del) { act = 'keep'; on = false; reason = 'Delete बंद है (Settings)'; }
-      cards.push({ key: 'old:' + p.id, act, pid: p.id, oldT: p.title, oldD: p.desc, newT: p.title, newD: p.desc, privacy: p.privacy, add: [], rem: [], total: p.items.length, on, skip: {}, into: top ? top[0] : '', reason, kind: '' });
+      if (empty && !c.del) { act = 'delete'; on = true; reason = 'खाली प्लेलिस्ट — अपने-आप हटेगी'; }
+      cards.push({ key: 'old:' + p.id, act, pid: p.id, oldT: p.title, oldD: p.desc, newT: p.title, newD: p.desc, privacy: p.privacy, add: [], rem: [], total: p.items.length, on, skip: {}, into: top ? top[0] : '', reason, kind: '', empty });
     });
     const order = { create: 0, edit: 1, merge: 2, delete: 3, keep: 4 };
     cards.sort((a, b2) => order[a.act] - order[b2.act] || b2.total - a.total);
@@ -432,20 +444,33 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
       const c = cfg();
       const v = m.data.videos;
       const hasS = m.data.order.some(id => v[id]?.kind === 'short' && placeable(v[id]));
-      const hasL = m.data.order.some(id => v[id]?.kind === 'stream' && placeable(v[id]));
-      const nTopics = Math.max(3, c.maxPl - (hasS ? 1 : 0) - (hasL ? 1 : 0));
+      const nV = m.data.order.filter(id => v[id]?.kind === 'video' && placeable(v[id])).length;
+      const nS = m.data.order.filter(id => v[id]?.kind === 'stream' && placeable(v[id])).length;
+      // the playlist count is shared: 1 Shorts, the rest split between video topics and live topics by how many of each
+      const free = Math.max(4, c.maxPl - (hasS ? 1 : 0));
+      let lim = { video: 0, stream: 0 };
+      if (nV && nS) { lim.stream = Math.min(free - 3, Math.max(2, Math.round(free * nS / (nV + nS)))); lim.video = free - lim.stream; }
+      else if (nV) lim.video = free; else if (nS) lim.stream = free;
       let b = brain(chId);
-      if (redesign || !b.topics.length || b.topics.length > nTopics) {
-        job?.step({ hi: 'चैनल के विषय तय हो रहे हैं', en: 'Choosing the topics' }, 5, 30);
-        const t = await designTopics(chId, m, nTopics);
-        const old = b.topics;
-        const tv = Date.now();
+      const tv = Date.now();
+      let changedT = false;
+      for (const kind of ['video', 'stream']) {
+        const have = b.topics.filter(t => (t.kind || 'video') === kind);
+        if (!lim[kind]) continue;
+        if (!redesign && have.length && have.length <= lim[kind]) continue;
+        job?.step({ hi: kind === 'stream' ? 'लाइव के विषय तय हो रहे हैं' : 'चैनल के विषय तय हो रहे हैं', en: kind === 'stream' ? 'Choosing live topics' : 'Choosing the topics' }, kind === 'stream' ? 18 : 5, 30);
+        const t = await designTopics(chId, m, lim[kind], kind);
         editBrain(chId, (bb) => {
-          bb.tv = tv; bb.cls = {};
+          const old = bb.topics.filter(z => (z.kind || 'video') === kind);
+          const other = bb.topics.filter(z => (z.kind || 'video') !== kind);
           // a topic with the same name keeps its playlist
-          bb.topics = t.map((x, i) => { const o = old.find(z => normT(z.title) === normT(x.title)); return { k: 't' + tv.toString(36) + i, title: x.title, desc: x.desc, kw: x.kw, pid: o?.pid || '', pa: o?.pa || 0 }; });
+          bb.topics = [...other, ...t.map((x, i) => { const o = old.find(z => normT(z.title) === normT(x.title)); return { k: 't' + tv.toString(36) + kind[0] + i, kind, title: x.title, desc: x.desc, kw: x.kw, pid: o?.pid || '', pa: o?.pa || 0 }; })];
+          bb.tv = tv;
         });
+        changedT = true;
+        b = brain(chId);
       }
+      if (changedT) b = brain(chId);
       job?.step({ hi: 'हर वीडियो का विषय', en: 'A topic for every video' }, 30, 85);
       await classifyLong(chId, m, { manual: true, quiet: true });
       b = brain(chId);
@@ -456,7 +481,8 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
       UI.filter = 'all';
       const n = r.cards.filter(x => x.on && x.act !== 'keep').length;
       job?.done({ hi: `${n} बदलाव का प्लान तैयार`, en: `Plan ready: ${n} changes` });
-      const left = m.data.order.filter(id => v[id]?.kind === 'video' && placeable(v[id]) && !b.cls[id]).length;
+      const tkeys = new Set(b.topics.map(t => t.k));
+      const left = m.data.order.filter(id => (v[id]?.kind === 'video' || v[id]?.kind === 'stream') && placeable(v[id]) && !tkeys.has(b.cls[id])).length;
       if (left) UI.msg[chId] = `⚠ ${left} वीडियो का विषय अभी तय नहीं हुआ (AI व्यस्त) — Remake दबाएँ`;
       log(`${chTitle(chId)}: plan ready (${r.cards.length} playlists)`);
     } catch (e) {
@@ -479,7 +505,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
       rems.forEach(x => ops.push({ op: 'remove', pid: card.pid, iid: x.iid, vid: x.vid }));
     } else if (card.act === 'merge' || card.act === 'delete') {
       const tc = card.act === 'merge' && card.into ? cards.find(x => x.key === card.into) : null;
-      ops.push({ op: 'delete', pid: card.pid, title: card.oldT, ...(tc ? { into: tc.key, intoPid: tc.pid || '' } : {}) });
+      ops.push({ op: 'delete', pid: card.pid, title: card.oldT, ...(card.empty ? { empty: true } : {}), ...(tc ? { into: tc.key, intoPid: tc.pid || '' } : {}) });
     }
     return ops;
   }
@@ -547,7 +573,6 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         (plan.cards || []).forEach(c => {
           if (!c.slot || !c.pid) return;
           if (c.slot === 'S') b.shorts = { pid: c.pid, title: c.adopt || c.newT, pa: Date.now() };
-          else if (c.slot === 'L') b.live = { pid: c.pid, title: c.adopt || c.newT, pa: Date.now() };
           else { const t = b.topics.find(x => x.k === c.slot); if (t) { t.pid = c.pid; t.title = c.adopt || t.title; t.pa = Date.now(); } }
         });
         b.goal = { at, dels, done: 0, by: devId(), run: { dev: devId(), at: Date.now() } };
@@ -564,7 +589,6 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
   function setSlotPid(chId, slot, pid, title) {
     editBrain(chId, (b) => {
       if (slot === 'S') b.shorts = { pid, title, pa: Date.now() };
-      else if (slot === 'L') b.live = { pid, title, pa: Date.now() };
       else { const t = b.topics.find(x => x.k === slot); if (t) { t.pid = pid; t.pa = Date.now(); } }
     });
   }
@@ -601,6 +625,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         const items = await pageAll(chId, 'playlistItems', { part: 'contentDetails', playlistId: o.pid }, 5000);
         const b = m.backups.find(x => x.pid === o.pid);
         const vids = items.map(x => x.contentDetails?.videoId).filter(Boolean);
+        if (o.empty && vids.length) { o.st = 'skip'; o.err = 'not empty any more'; return; } // an automatic delete only ever removes an empty playlist
         if (b) { b.vids = vids; b.at = Date.now(); b.why = 'delete'; } else m.backups.unshift({ at: Date.now(), pid: o.pid, title: o.title, desc: '', privacy: 'public', vids, why: 'delete' });
         await persist(chId, 'backups');
       } catch (e) { if (e.status === 404) { o.st = 'skip'; o.err = 'already gone'; return; } throw e; }
@@ -682,11 +707,36 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
     const b = brain(chId);
     const r = computePlan(chId, m, b, cfg());
     const dels = new Set(g.dels || []);
-    r.cards.forEach(c => { c.on = c.act === 'create' || c.act === 'edit' ? true : (c.act === 'merge' || c.act === 'delete') ? dels.has(c.pid) : false; });
+    r.cards.forEach(c => { c.on = c.act === 'create' || c.act === 'edit' ? true : c.empty ? true : (c.act === 'merge' || c.act === 'delete') ? dels.has(c.pid) : false; });
     const ops = buildQueue(r.cards);
     if (!ops.length) { editBrain(chId, (bb) => { if (bb.goal && bb.goal.at === g.at) bb.goal.done = Date.now(); }); return 'सब प्लेलिस्ट ठीक ✓'; }
     editBrain(chId, (bb) => { if (bb.goal && bb.goal.at === g.at) bb.goal.run = { dev: devId(), at: Date.now() }; });
     return startQueue(chId, ops, { goalAt: g.at, auto: true });
+  }
+
+  // 24x7 check after the plan is done (PC first): misplaced videos go to their best playlist, empty playlists are deleted.
+  // Only inside the structure he approved: nothing that still holds videos is deleted without his confirm.
+  const AUDIT_EVERY = 6 * 3600000;
+  async function auditTick(chId, { force = false } = {}) {
+    const b = brain(chId);
+    if (!b.goal || !b.goal.done) return '';
+    if (!force && Date.now() - (b.auditAt || 0) < AUDIT_EVERY) return '';
+    const m = await mem(chId);
+    if (m.queue && pending(m.queue)) return '';
+    if (budgetLeft() < UNIT_WRITE * 2) return '';
+    editBrain(chId, (bb) => { bb.auditAt = Date.now(); }); // travels to the other device: it doesn't check again
+    await scan(chId, { quiet: true });
+    if (!m.data || Date.now() - m.data.at > 600000) return '⚠ चैनल पढ़ा नहीं गया';
+    await classifyLong(chId, m, { manual: false, quiet: true });
+    const r = computePlan(chId, m, brain(chId), cfg());
+    r.cards.forEach(c => { c.on = c.act === 'create' || c.act === 'edit' || Boolean(c.empty); });
+    const ops = buildQueue(r.cards);
+    if (!ops.length) return 'सब प्लेलिस्ट ठीक ✓';
+    await backupTouched(chId, m, ops);
+    m.queue = { at: Date.now(), goalAt: 0, audit: true, ops, map: {}, paused: false, note: '' };
+    await persist(chId, 'queue');
+    log(`${chTitle(chId)}: 24x7 check — ${ops.length} playlist fixes`);
+    return runQueue(chId, { auto: true });
   }
 
   // ---------- restore from a backup (queued like everything else, after a confirm) ----------
@@ -744,7 +794,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
   }
   async function ensureSlotPlaylist(chId, m, slot, auto) {
     const b = brain(chId);
-    const cur = slot === 'S' ? b.shorts : b.live;
+    const cur = b.shorts;
     if (cur?.pid) return cur.pid;
     // one already on the channel?
     const want = slot === 'S' ? 'short' : 'stream';
@@ -807,15 +857,14 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         }
         if (ready.length) {
           await persist(chId, 'data');
-          const longs = ready.filter(id => m.data.videos[id].kind === 'video');
+          const longs = ready.filter(id => m.data.videos[id].kind === 'video' || m.data.videos[id].kind === 'stream');
           if (b.topics.length && longs.length) { editBrain(chId, (bb) => { longs.forEach(id => { delete bb.cls[id]; }); }); await classifyLong(chId, m, { manual: !auto, quiet: true, only: longs }); } // judge the final title
           b = brain(chId);
           for (const id of ready) {
             const v = m.data.videos[id];
             let pid = '', how = 'plan', pt = '';
             if (v.kind === 'short') pid = await ensureSlotPlaylist(chId, m, 'S', auto);
-            else if (v.kind === 'stream') pid = await ensureSlotPlaylist(chId, m, 'L', auto);
-            else if (b.topics.length) { const t = b.topics.find(t => t.k === b.cls[id]); if (!t) continue; pid = t.pid || ''; pt = t.title; if (!pid) { editBrain(chId, (bb) => { bb.seen[id] = 1; bb.log.unshift({ at: Date.now(), vid: id, t: v.t.slice(0, 90), pid: '', pt: '', note: 'विषय की प्लेलिस्ट अभी नहीं बनी — Plan Apply होने पर जुड़ेगा' }); bb.log = bb.log.slice(0, 40); }); continue; } }
+            else if (b.topics.some(t => (t.kind || 'video') === v.kind)) { const t = b.topics.find(t => t.k === b.cls[id]); if (!t) continue; pid = t.pid || ''; pt = t.title; if (!pid) { editBrain(chId, (bb) => { bb.seen[id] = 1; bb.log.unshift({ at: Date.now(), vid: id, t: v.t.slice(0, 90), pid: '', pt: '', note: 'विषय की प्लेलिस्ट अभी नहीं बनी — Plan Apply होने पर जुड़ेगा' }); bb.log = bb.log.slice(0, 40); }); continue; } }
             else { const r2 = await pickExisting(m, v); pid = r2.pid; how = r2.how; }
             const pl = m.data.playlists.find(p => p.id === pid);
             if (!pid) { editBrain(chId, (bb) => { bb.seen[id] = 1; bb.log.unshift({ at: Date.now(), vid: id, t: v.t.slice(0, 90), pid: '', pt: '', note: 'कोई मिलती प्लेलिस्ट नहीं — Plan बनाएँ' }); bb.log = bb.log.slice(0, 40); }); continue; }
@@ -833,7 +882,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
             } catch (e) {
               if (e.status === 404) {
                 editBrain(chId, (bb) => { // that playlist was deleted on YouTube: forget it, the next plan makes a new one
-                  if (bb.shorts?.pid === pid) bb.shorts = null; if (bb.live?.pid === pid) bb.live = null;
+                  if (bb.shorts?.pid === pid) bb.shorts = null;
                   bb.topics.forEach(t => { if (t.pid === pid) t.pid = ''; });
                 });
               } else throw e;
@@ -900,16 +949,18 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
   function topicsCard(chId, m, b) {
     if (!b.topics.length) return '';
     const v = m.data?.videos || {};
-    const cnt = {}; Object.entries(b.cls).forEach(([id, k]) => { if (placeable(v[id]) && v[id].kind === 'video') cnt[k] = (cnt[k] || 0) + 1; });
+    const cnt = {}; Object.entries(b.cls).forEach(([id, k]) => { if (placeable(v[id])) cnt[k] = (cnt[k] || 0) + 1; });
     const ns = m.data ? m.data.order.filter(id => v[id]?.kind === 'short' && placeable(v[id])).length : 0;
-    const nl = m.data ? m.data.order.filter(id => v[id]?.kind === 'stream' && placeable(v[id])).length : 0;
     const row = (title, n, pid) => `<div class="plm-bk-row"><div><b>${esc(title)}</b><span>${nf(n)} videos · ${pid ? 'Playlist ✓' : 'New'}</span></div></div>`;
-    const st = m.data ? slotTitles(chId, m) : { S: { title: 'Shorts' }, L: { title: 'Live' } };
-    return `<details class="plm-det" ${UI.topicsOpen ? 'open' : ''} data-plm-topics><summary>Playlists <span class="plm-muted">${b.topics.length + (ns ? 1 : 0) + (nl ? 1 : 0)} / ${cfg().maxPl}</span></summary>
-      <div class="plm-bk">${b.topics.map(t => row(t.title, cnt[t.k] || 0, t.pid)).join('')}
-        ${ns ? row(b.shorts?.title || st.S.title, ns, b.shorts?.pid) : ''}${nl ? row(b.live?.title || st.L.title, nl, b.live?.pid) : ''}</div>
+    const grp = (kind) => b.topics.filter(t => (t.kind || 'video') === kind && cnt[t.k]); // only playlists that really hold videos
+    const vt = grp('video'), lt = grp('stream');
+    const total = vt.length + lt.length + (ns ? 1 : 0);
+    return `<details class="plm-det" ${UI.topicsOpen ? 'open' : ''} data-plm-topics><summary>Playlists <span class="plm-muted">${total} / ${cfg().maxPl}</span></summary>
+      ${vt.length ? `<div class="plm-lbl">Videos</div><div class="plm-bk">${vt.map(t => row(t.title, cnt[t.k], t.pid)).join('')}</div>` : ''}
+      ${lt.length ? `<div class="plm-lbl plm-mt">Live</div><div class="plm-bk">${lt.map(t => row(t.title, cnt[t.k], t.pid)).join('')}</div>` : ''}
+      ${ns ? `<div class="plm-lbl plm-mt">Shorts</div><div class="plm-bk">${row(b.shorts?.title || 'Shorts', ns, b.shorts?.pid)}</div>` : ''}
       <div class="plm-row plm-row-r"><button type="button" class="plm-btn plm-btn-xs" data-plm-act="redesign"><i data-lucide="wand-2" class="plm-ic"></i>Redesign</button></div>
-      ${hiList(['ये विषय एक बार तय होते हैं और फ़ोन-PC दोनों पर एक ही रहते हैं।', 'Redesign से AI विषय दोबारा तय करता है (फिर Plan → Apply)।'])}
+      ${hiList(['वीडियो और लाइव की प्लेलिस्ट अलग-अलग विषय पर; Shorts की एक ही।', 'ये विषय फ़ोन-PC दोनों पर एक ही रहते हैं। Redesign से AI नए सिरे से तय करता है (फिर Plan → Apply)।'])}
     </details>`;
   }
   function vidStrip(m, card, list, mode) {
@@ -934,7 +985,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         ${card.act !== 'keep' ? `<label class="plm-tick" data-m-card><input type="checkbox" data-plm-on="${esc(card.key)}" ${card.on ? 'checked' : ''}><span></span></label>` : '<span class="plm-tick-ph"></span>'}
         ${lead ? `<img class="plm-card-img" loading="lazy" src="${thumb(lead)}" alt="">` : '<div class="plm-card-img"></div>'}
         <div class="plm-card-main">
-          <div class="plm-badges"><span class="plm-act">${ACTS[card.act]}</span>${card.kind ? `<span class="plm-kind">${card.kind === 'video' ? 'Topic' : KINDS[card.kind]}</span>` : ''}${card.privacy === 'private' ? '<span class="plm-kind">Private</span>' : ''}</div>
+          <div class="plm-badges"><span class="plm-act">${ACTS[card.act]}</span>${card.kind ? `<span class="plm-kind">${KINDS[card.kind]}</span>` : ''}${card.privacy === 'private' ? '<span class="plm-kind">Private</span>' : ''}</div>
           ${tChanged ? `<div class="plm-old">${esc(card.oldT)}</div>` : ''}
           <div class="plm-title ${tChanged || card.act === 'create' ? 'plm-new' : ''} ${card.act === 'delete' || card.act === 'merge' ? 'plm-strike' : ''}">${esc(card.newT)}</div>
           <div class="plm-meta">${card.total} videos${adds ? ` · <b class="plm-g">+${adds}</b>` : ''}${rems ? ` · <b class="plm-r">−${rems}</b>` : ''}${dChanged ? ' · new description' : ''}${into ? ` → ${esc(into.newT)}` : ''}${card.reason ? ` · ${esc(card.reason)}` : ''}</div>
@@ -984,7 +1035,8 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
     const lg = b.log.slice(0, 10);
     return `<div class="bento-card plm-q">
       <div class="plm-q-h"><b>Auto-add new uploads</b><span>${c.auto ? 'On' : 'Off'}</span></div>
-      <div class="plm-muted">${m.maint.lastCheck ? `last check ${when(m.maint.lastCheck)}` : 'not checked yet'} · every 20 min · phone or PC</div>
+      <div class="plm-muted">${m.maint.lastCheck ? `last check ${when(m.maint.lastCheck)}` : 'not checked yet'} · every 20 min · PC first</div>
+      ${b.goal && b.goal.done ? `<div class="plm-muted">24x7 check: ${b.auditAt ? when(b.auditAt) : 'soon'} · every 6 h · misplaced videos moved, empty playlists deleted</div>` : ''}
       ${m.maint.err ? `<div class="plm-muted">⚠ ${esc(m.maint.err)}</div>` : ''}
       ${lg.length ? `<div class="plm-bk">${lg.map((e, i) => `<div class="plm-bk-row"><div><b>${esc(String(e.t).slice(0, 80))}</b><span>${e.pid ? `→ ${esc(e.pt || 'playlist')}` : esc(e.note || '')} · ${when(e.at)}</span></div>${e.iid ? (e.undone ? '<span class="plm-muted">Undone</span>' : `<button type="button" class="plm-btn plm-btn-xs" data-plm-undo="${i}" title="Undo" aria-label="Undo"><i data-lucide="undo-2" class="plm-ic"></i></button>`) : ''}</div>`).join('')}</div>` : ''}
       <div class="plm-row"><button type="button" class="plm-btn" data-plm-act="maintnow" ${c.auto ? '' : 'disabled'}><i data-lucide="refresh-cw" class="plm-ic"></i>Check now</button></div>
@@ -1018,7 +1070,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
     const steps = `<div class="plm-steps">
       ${stepCard(1, 'Scan channel', busy === 'scan' ? 'Scanning…' : scanStat,
         `<button type="button" class="plm-btn ${d ? '' : 'plm-btn-main'}" data-plm-act="scan" ${busy || !login ? 'disabled' : ''} title="${d ? 'Rescan' : 'Scan'}" aria-label="${d ? 'Rescan' : 'Scan'}"><i data-lucide="scan-search" class="plm-ic"></i></button>`, d ? 'plm-done' : 'plm-now')}
-      ${stepCard(2, 'Make plan', busy === 'plan' ? 'AI is choosing topics and placing videos…' : plan ? `${onCards.length} changes · ${when(plan.at)}` : `Max ${c.maxPl} playlists · 1 Shorts · 1 Live`,
+      ${stepCard(2, 'Make plan', busy === 'plan' ? 'AI is choosing topics and placing videos…' : plan ? `${onCards.length} changes · ${when(plan.at)}` : `Max ${c.maxPl} playlists · videos · live · 1 Shorts`,
         `<button type="button" class="plm-btn ${d && !plan ? 'plm-btn-main' : ''}" data-plm-act="plan" ${busy || !d || qPending ? 'disabled' : ''} title="${plan ? 'Remake' : 'Plan'}" aria-label="${plan ? 'Remake' : 'Plan'}"><i data-lucide="sparkles" class="plm-ic"></i></button>`, plan ? 'plm-done' : d ? 'plm-now' : '')}
       ${stepCard(3, 'Approve & apply', qPending ? 'Running — see below' : plan ? `${ops.length} YouTube changes · about ${est.days} day${est.days > 1 ? 's' : ''}` : 'Nothing changes until you approve',
         `<button type="button" class="plm-btn ${plan && ops.length ? 'plm-btn-main' : ''}" data-plm-act="apply" ${busy || !plan || !ops.length || qPending || !login ? 'disabled' : ''} title="Apply" aria-label="Apply"><i data-lucide="upload" class="plm-ic"></i></button>`, plan && !qPending ? 'plm-now' : '')}
@@ -1026,19 +1078,21 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
 
     const settings = `<details class="plm-det"><summary>Settings</summary>
       <div class="plm-set">
-        <label class="plm-sel"><span>Max playlists</span><select data-plm-cfg="maxPl">${[8, 10, 12].map(n => `<option value="${n}" ${c.maxPl === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label class="plm-sel"><span>Max playlists</span><select data-plm-cfg="maxPl">${[10, 12, 15].map(n => `<option value="${n}" ${c.maxPl === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <label class="plm-sw"><input type="checkbox" data-plm-cfg="del" ${c.del ? 'checked' : ''}><span>Delete extra playlists</span></label>
         <label class="plm-sw"><input type="checkbox" data-plm-cfg="auto" ${c.auto ? 'checked' : ''}><span>Auto-add new uploads</span></label>
         <label class="plm-sel"><span>New playlists</span><select data-plm-cfg="privacy"><option value="public" ${c.privacy === 'public' ? 'selected' : ''}>Public</option><option value="unlisted" ${c.privacy === 'unlisted' ? 'selected' : ''}>Unlisted</option><option value="private" ${c.privacy === 'private' ? 'selected' : ''}>Private</option></select></label>
         <label class="plm-sel"><span>Daily budget</span><select data-plm-cfg="budget">${[1000, 2500, 4000, 6000].map(n => `<option value="${n}" ${c.budget === n ? 'selected' : ''}>${nf(n)}/day</option>`).join('')}</select></label>
       </div>
-      ${hiList(['Max playlists में 1 Shorts और 1 Live प्लेलिस्ट भी गिनी जाती है; बाकी विषय वाली।', 'Daily budget: एक बदलाव = 50 units। ज़्यादा budget = जल्दी पूरा, पर लाइव/कमेंट के लिए कोटा कम।', 'बदलाव के बाद Remake दबाएँ।'])}
+      ${hiList(['Max playlists में वीडियो, लाइव और 1 Shorts — सब गिने जाते हैं।', 'Daily budget: एक बदलाव = 50 units। ज़्यादा budget = जल्दी पूरा, पर लाइव/कमेंट के लिए कोटा कम।', 'बदलाव के बाद Remake दबाएँ।'])}
     </details>`;
     const help = `<details class="plm-det"><summary>How it works</summary>${hiList([
-      'हर लंबा वीडियो एक ही विषय वाली प्लेलिस्ट में; सारे Shorts एक Shorts प्लेलिस्ट में; सिर्फ़ असली लाइव स्ट्रीम Live प्लेलिस्ट में।',
+      'हर वीडियो अपने विषय की एक प्लेलिस्ट में; असली लाइव स्ट्रीम अलग Live विषय-प्लेलिस्ट में; सारे Shorts एक Shorts प्लेलिस्ट में।',
+      'Apply के बाद हर 6 घंटे ऐप चैनल दोबारा जाँचता है: गलत जगह पड़ा वीडियो सही प्लेलिस्ट में, खाली प्लेलिस्ट अपने-आप हटती है।',
+      'बैकअप अपने-आप बनता है — आपको कुछ नहीं करना।',
       'आपकी मौजूदा प्लेलिस्ट पहले इस्तेमाल होती हैं — एक नाम की दूसरी प्लेलिस्ट कभी नहीं बनती।',
       'बाकी फ़ालतू प्लेलिस्ट के वीडियो सही जगह पहुँचने के बाद वह हटती है — आपकी मंज़ूरी और बैकअप के साथ।',
-      'Apply के बाद नया वीडियो 20 मिनट में अपने-आप सही प्लेलिस्ट में जाता है (फ़ोन या PC, जहाँ ऐप खुला हो)।',
+      'नया वीडियो 20 मिनट में अपने-आप सही प्लेलिस्ट में जाता है। PC पर ऐप खुला हो तो काम PC पर चलता है (डेस्कटॉप ऐप बंद करने पर भी ट्रे में चलता है)।',
       'फ़ोन और PC एक-दूसरे का काम जानते हैं; जो काम एक पर हुआ वह दूसरे पर दोबारा नहीं होता।'
     ])}</details>`;
 
@@ -1124,7 +1178,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
     root.querySelectorAll('[data-plm-restore]').forEach(b => b.addEventListener('click', () => restore(chId, Number(b.getAttribute('data-plm-restore')))));
   };
 
-  window.SSIRO_PLM = { scan, makePlan, runQueue, buildQueue, startQueue, goalTick, maintTick, undoAdd, mem, MEM, UI, spentToday, brain, brainChanged, computePlan, _test: { fitsKind, kindMix, placeable, normT } };
+  window.SSIRO_PLM = { scan, makePlan, runQueue, buildQueue, startQueue, goalTick, auditTick, maintTick, undoAdd, mem, MEM, UI, spentToday, brain, brainChanged, computePlan, _test: { fitsKind, kindMix, placeable, normT } };
 
   // ---------- 24x7: approved work goes on after the daily quota reset, on whichever device runs the jobs ----------
   if (window.SSIRO_24x7 && !window.__plmJob) {
@@ -1137,7 +1191,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         return chans().some(ch => {
           const mm = MEM[ch.id]; if (!mm || !hasLogin(ch.id)) return false;
           const g = brain(ch.id).goal;
-          return (g && !g.done) || (mm.queue && pending(mm.queue) && !mm.queue.paused) || (cfg().auto && Date.now() - (mm.maint?.lastCheck || 0) >= MAINT_EVERY);
+          return (g && !g.done) || (mm.queue && pending(mm.queue) && !mm.queue.paused) || (cfg().auto && Date.now() - (mm.maint?.lastCheck || 0) >= MAINT_EVERY) || (g && g.done && Date.now() - (brain(ch.id).auditAt || 0) >= AUDIT_EVERY);
         }) || 'कोई काम बाकी नहीं';
       },
       run: async () => {
@@ -1151,6 +1205,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
             if (g && !g.done) { out.push(await goalTick(ch.id)); continue; }
             if (mm.queue && pending(mm.queue)) { if (!mm.queue.paused) out.push(await runQueue(ch.id, { auto: true })); continue; }
             out.push(await maintTick(ch.id, { auto: true }));
+            out.push(await auditTick(ch.id));
           }
         } finally { PLM_BG = Math.max(0, PLM_BG - 1); }
         return out.filter(Boolean).join(' · ') || 'कुछ नहीं';
