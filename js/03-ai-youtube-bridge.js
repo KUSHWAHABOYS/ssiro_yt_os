@@ -369,8 +369,9 @@ async function runMasterAI(o = {}) {
   return p;
 }
 
-async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto', systemPrompt = '', userPrompt = '', history = [], images = [], demoFallbackFn, json = false, maxTokens = 0, timeoutMs = 0, temperature, deadlineMs = 0, retry = true, quiet = false, progressLabel = '', progressStep = '' }) {
+async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto', systemPrompt = '', userPrompt = '', history = [], images = [], demoFallbackFn, json = false, maxTokens = 0, timeoutMs = 0, temperature, deadlineMs = 0, retry = true, quiet = false, progressLabel = '', progressStep = '', avoid = [] }) {
   let chain = pickProviderChain(taskType, preferredProvider);
+  if (Array.isArray(avoid) && avoid.length) { const kept = chain.filter(p => !avoid.includes(p.id)); if (kept.length) chain = kept; } // v239: a job can skip providers that write badly for it (only if another one is left)
   const needsVision = (Array.isArray(images) ? images : []).some(im => im && (im.dataUrl || im.url));
   if (needsVision) chain = chain.filter(p => VISION_CAPABLE_PROVIDERS.has(p.id));
   const demoText = () => { try { return typeof demoFallbackFn === 'function' ? demoFallbackFn() : ''; } catch (e) { return ''; } };

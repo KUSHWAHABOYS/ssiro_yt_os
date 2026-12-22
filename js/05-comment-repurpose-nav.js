@@ -882,6 +882,31 @@ function normalizeRepurposeResult(rep, v, mode = 'video_promo', tone = 'heartfel
   return buildDailyRepurposeFallback(v, mode, tone, focusNote);
 }
 
+// v239: a post is only accepted when it reads like him: Hindi, not the title copied, no AI phrases
+const SX_AI_PHRASES = /आइए जानते|क्या आप जानते|इस वीडियो में हम|दोस्तों|रहस्य|अनकही|अनसुनी|धड़कन|यात्रा|सफ़र|गहराई से|रोचक|दिलचस्प|पिरोया|संवेदनशीलता|अद्भुत|अविश्वसनीय|विस्तार से|व्याख्या की|व्याख्या किया|प्रकाश डाला|महत्वपूर्ण विषय|in today'?s video|share your thoughts|what do you think/i;
+function sxLatinHeavy(line) {
+  const l = String(line || '').replace(/https?:\/\/\S+/g, '');
+  const lat = (l.match(/[A-Za-z]/g) || []).length, dev = (l.match(/[\u0900-\u097F]/g) || []).length;
+  return lat > 14 && lat > dev;
+}
+function sxPostIssues(core, title) {
+  const post = String(core && core.post || '').trim();
+  const out = [];
+  if (post.length < 80) out.push('too short');
+  const lines = post.split('\n').map(s => s.trim()).filter(Boolean);
+  if (lines.some(sxLatinHeavy)) out.push('English lines');
+  if (lines.length < 3) out.push('not split into short lines');
+  const t = String(title || '').replace(/[^\u0900-\u097FA-Za-z0-9]/g, '').slice(0, 24);
+  if (t.length > 10 && String(lines[0] || '').replace(/[^\u0900-\u097FA-Za-z0-9]/g, '').startsWith(t)) out.push('starts with the title');
+  if (SX_AI_PHRASES.test(post)) out.push('AI phrases');
+  return out;
+}
+// last resort when every AI wrote badly: keep his language, drop English lines
+function sxRepairCore(core) {
+  const keep = String(core.post || '').split('\n').filter(l => !sxLatinHeavy(l)).join('\n');
+  return { ...core, post: keep.trim().length > 60 ? keep : core.post };
+}
+
 async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKey = false, opts = {}) {
   if (!v) return null;
   if (silentIfNoKey && getActiveProviders().length === 0) return null;
@@ -906,12 +931,14 @@ async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKe
   state.repurposeLoading = true;
   if (state.activeTab === 'repurpose') renderAll();
 
-  let res = { text: '', providerUsed: 'Daily Smart Template' };
-  try { res = await runMasterAI({
+  const ask = async (extra = {}) => {
+    try {
+      return await runMasterAI({
     taskType: 'seo',
     json: true,
     manual: true,
-    fresh: !!opts.fresh,
+    avoid: extra.avoid || [],
+    fresh: !!opts.fresh || !!extra.fresh,
     maxTokens: 1000,
     temperature: 0.85,
     progressLabel: 'Writing posts',
@@ -924,7 +951,8 @@ His voice:
 - Real feeling said simply (pride, surprise, a little anger at wrong claims). No poetry, no metaphors, no heavy words.
 - End with a natural nudge to watch and to comment, like a person, not a marketer.
 - At most 2 emojis in the whole post. No hashtags, no links, no long dashes, no markdown.
-Never use: आइए जानते हैं, क्या आप जानते हैं, इस वीडियो में हम, दोस्तों, रहस्य, अनकही, अनसुनी, धड़कन, यात्रा, सफ़र, गहराई से, रोचक, दिलचस्प, पिरोया, संवेदनशीलता, अद्भुत, अविश्वसनीय, "In today's video".
+- Every line in Hindi. Never write an English sentence. Active voice (मैंने दिखाया), never passive report language (किया गया है).
+Never use: आइए जानते हैं, क्या आप जानते हैं, इस वीडियो में हम, दोस्तों, विस्तार से, व्याख्या, प्रकाश डाला, महत्वपूर्ण विषय, रहस्य, अनकही, अनसुनी, धड़कन, यात्रा, सफ़र, गहराई से, रोचक, दिलचस्प, पिरोया, संवेदनशीलता, अद्भुत, अविश्वसनीय, "In today's video".
 His style (example only, never copy its topic or words):
 """लोग कहते हैं रामायण बाद में लिखी गई और जातक पहले।
 पर क्या किसी ने दोनों की तारीख़ एक साथ रखकर देखी?
@@ -935,19 +963,33 @@ ${modeRule}
 ${toneRule}
 Return JSON only:
 {"post":"the main post, 60-110 words, 5-9 short lines","short":"2-3 lines, max 230 characters: the strongest hook plus why to watch","poll_q":"YouTube poll question, max 100 characters","poll_o":["2 to 4 short options, each max 60 characters"],"tags":["4-5 hashtag words without #, Hindi and English mixed"]}`,
-    userPrompt: `Video title: ${title}${focusNote ? `\nAngle he wants: ${focusNote}` : ''}${desc ? `\nDescription: ${desc}` : ''}${tr ? `\nFrom the video (transcript): ${tr}` : ''}`,
+    userPrompt: `Video title: ${title}${focusNote ? `\nAngle he wants: ${focusNote}` : ''}${desc ? `\nDescription: ${desc}` : ''}${tr ? `\nFrom the video (transcript): ${tr}` : ''}${extra.fix ? `\nYour last draft was rejected (${extra.fix}). Write it again in Hindi only, in his voice, short lines.` : ''}`,
     demoFallbackFn: () => ''
-  }); } catch (e) { console.warn('Shorts & Social AI failed', e); }
+  });
+    } catch (e) { console.warn('Shorts & Social AI failed', e); return { text: '', providerUsed: 'Daily Smart Template' }; }
+  };
+  const parseCore = (r) => {
+    try {
+      const parsed = extractJsonFromAI(r.text);
+      if (parsed && typeof parsed === 'object' && String(parsed.post || '').trim().length > 30) return parsed;
+    } catch (e) {}
+    if (aiOk(r) && String(r.text || '').trim().length > 60 && !/^\s*[{[]/.test(r.text)) return { post: r.text, short: '' };
+    return null;
+  };
+  // small local models (Ollama 7B) ignore the voice rules, so they write only when nothing else is set up
+  const hasCloud = getActiveProviders().some(p => p.id !== 'ollama');
+  let res = await ask({ avoid: hasCloud ? ['ollama'] : [] });
+  let core = parseCore(res);
+  const issues = core ? sxPostIssues(core, title) : ['no post'];
+  if (issues.length && aiOk(res)) {
+    const usedId = (getActiveProviders().find(p => String(res.providerUsed || '').startsWith(p.name)) || {}).id;
+    const res2 = await ask({ fresh: true, fix: issues.join(', '), avoid: [...(hasCloud ? ['ollama'] : []), ...(usedId ? [usedId] : [])] });
+    const core2 = parseCore(res2);
+    if (core2 && (!core || sxPostIssues(core2, title).length < issues.length)) { core = core2; res = res2; }
+  }
+  if (core && sxPostIssues(core, title).includes('English lines')) core = sxRepairCore(core);
 
   state.repurposeLoading = false;
-  let core = null;
-  try {
-    const parsed = extractJsonFromAI(res.text);
-    if (parsed && typeof parsed === 'object' && String(parsed.post || '').trim().length > 30) core = parsed;
-  } catch (e) {}
-  if (!core && aiOk(res) && String(res.text || '').trim().length > 60 && !/^\s*[{[]/.test(res.text)) {
-    core = { post: res.text, short: '' }; // the AI wrote plain text instead of JSON: still use it
-  }
   state.repurposeResult = core
     ? sxMakeResult(core, v, mode, tone, aiOk(res) ? res.providerUsed : 'Daily Smart Template')
     : { ...buildDailyRepurposeFallback(v, mode, tone, focusNote), aiFailed: getActiveProviders().length > 0 };

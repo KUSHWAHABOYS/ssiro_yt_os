@@ -2570,6 +2570,7 @@ function renderRepurposeView() {
     ${moduleHeader('repurpose')}
 
     <div class="sx-wrap">
+     <div class="sx-main">
       <div class="bento-card sx-video">
         ${realId ? `<img class="sx-thumb" src="https://i.ytimg.com/vi/${escapeHtml(realId)}/mqdefault.jpg" alt="" loading="lazy" />` : `<div class="sx-thumb sx-thumb-empty">${icon('youtube')}</div>`}
         <div class="sx-vmeta">
@@ -2634,6 +2635,25 @@ function renderRepurposeView() {
           <div class="sx-actions-r">${loading ? '' : goBtns}</div>
         </div>
       </div>
+     </div>
+      <aside class="sx-side bento-card" aria-label="Today">
+        <div class="sx-side-hd"><b>Today</b><span class="sx-count">${doneN}/${SX_PLATFORMS.length} posted</span></div>
+        <div class="sx-prog"><i style="width:${Math.round(doneN / SX_PLATFORMS.length * 100)}%"></i></div>
+        ${SX_PLATFORMS.map(p => {
+          const first = String(posts[p.k] || '').split('\n').find(l => l.trim()) || '';
+          return `
+          <div class="sx-row ${p.k === tab ? 'on' : ''} ${done[p.k] ? 'is-done' : ''}" style="--c:${p.color}">
+            <button type="button" class="sx-row-main" data-sx-tab="${p.k}" title="Show ${p.name}">
+              <span class="sx-row-ic">${icon(p.icon)}</span>
+              <span class="sx-row-txt"><b>${p.name}</b><span>${loading ? '…' : escapeHtml(first)}</span></span>
+            </button>
+            <button type="button" class="sx-ibtn sx-ibtn-s ${done[p.k] ? 'sx-done' : ''}" data-sx-done="${p.k}" title="${done[p.k] ? 'Posted today' : 'Mark as posted'}" aria-label="Posted">${BRAND_SVG.check}</button>
+            ${loading ? '' : `<button type="button" class="sx-go sx-go-s" data-sx-go="${p.k}" style="--c:${p.color}" title="Copy & open ${p.name}" aria-label="${p.name}">${icon(p.icon)}</button>`}
+          </div>`;
+        }).join('')}
+        ${rep.poll && !loading ? `<div class="sx-side-poll"><div class="sx-sub"><span>Poll</span>${miniCopy('poll', 'Copy poll')}</div><div class="sx-poll-q">${escapeHtml(rep.poll.q)}</div><div class="sx-side-opts">${rep.poll.o.map(o => `<span>${escapeHtml(o)}</span>`).join('')}</div></div>` : ''}
+        <div class="sx-side-ft">${escapeHtml(String(rep.providerUsed || '').replace(/\s*\(.*\)$/, ''))}</div>
+      </aside>
     </div>
   `;
 }

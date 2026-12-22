@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v238';
+const APP_VERSION = 'v239';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -2877,11 +2877,14 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     const autoKey = `${todayK}|${v.id}|${state.repurposeMode || 'video_promo'}|${state.repurposeTone || 'heartfelt'}`;
     // a day's template (AI was busy) is tried again with AI after 30 minutes
     const repTpl = repCur && (repCur.aiFailed || /Template/i.test(String(repCur.providerUsed || '')));
+    // v239: today's set that reads machine-written (English lines, title copied, AI phrases) and he hasn't edited is written again once
+    const repBad = repCur && !repCur.edited && repCur.core && repCur.dateKey === todayK && repCur.videoId === v.id && sxPostIssues(repCur.core, v.optimizedTitle || v.title).length > 0 && !(window.__sxBadTried || {})[autoKey];
+    if (repBad) window.__sxBadTried = { ...(window.__sxBadTried || {}), [autoKey]: 1 };
     const retryTpl = repTpl && Date.now() - (window.__autoRepTriedAt?.[autoKey] || 0) > 30 * 60000;
-    if ((!repCur || repCur.dateKey !== todayK || repCur.videoId !== v.id || (repCur.mode || 'video_promo') !== (state.repurposeMode || 'video_promo') || retryTpl) && !state.repurposeLoading && (window.__autoRepDoneKey !== autoKey || retryTpl) && getActiveProviders().length > 0) {
+    if ((!repCur || repCur.dateKey !== todayK || repCur.videoId !== v.id || (repCur.mode || 'video_promo') !== (state.repurposeMode || 'video_promo') || retryTpl || repBad) && !state.repurposeLoading && (window.__autoRepDoneKey !== autoKey || retryTpl || repBad) && getActiveProviders().length > 0) {
       window.__autoRepDoneKey = autoKey;
       window.__autoRepTriedAt = { ...(window.__autoRepTriedAt || {}), [autoKey]: Date.now() };
-      setTimeout(() => runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', true, { tone: state.repurposeTone || 'heartfelt', focusNote: state.repurposeFocus || '' }).then(() => { if (state.activeTab === 'repurpose') renderAll(); }), 40);
+      setTimeout(() => runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', true, { tone: state.repurposeTone || 'heartfelt', focusNote: state.repurposeFocus || '', fresh: !!repBad }).then(() => { if (state.activeTab === 'repurpose') renderAll(); }), 40);
     }
   }
   // switching Promo/Debate/Fact or the tone keeps each version (AI-written or edited by him) for today
@@ -2962,7 +2965,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     if (state.sxEdit) setTimeout(() => document.querySelector(`[data-sx-field="${k}"]`)?.focus(), 30);
   }));
   document.querySelectorAll('[data-sx-field]').forEach(ta => ta.addEventListener('input', () => {
-    ensureMutableRep().posts[ta.getAttribute('data-sx-field')] = ta.value;
+    const r = ensureMutableRep(); r.posts[ta.getAttribute('data-sx-field')] = ta.value; r.edited = true;
     autoGrowRepBoxes();
     saveState();
   }));
@@ -2970,7 +2973,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     const r = ensureMutableRep();
     if (!r.poll) return;
     const k = inp.getAttribute('data-sx-poll');
-    if (k === 'q') r.poll.q = inp.value; else r.poll.o[Number(k)] = inp.value;
+    if (k === 'q') r.poll.q = inp.value; else r.poll.o[Number(k)] = inp.value; r.edited = true;
     saveState();
   }));
   const sxText = (what) => {
@@ -2990,12 +2993,14 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     const o = r.poll?.o?.[Number(btn.getAttribute('data-sx-opt'))];
     if (o) copyText(o, 'Option copied');
   }));
-  document.querySelectorAll('[data-sx-done]').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('[data-sx-done]').forEach(btn => btn.addEventListener('click', (e) => {
+    e.stopPropagation();
     const k = btn.getAttribute('data-sx-done');
     setRepPosted(k, !state.repurposePosted?.[ssiroLocalYmd()]?.[k]);
     renderAll();
   }));
-  document.querySelectorAll('[data-sx-go]').forEach(btn => btn.addEventListener('click', async () => {
+  document.querySelectorAll('[data-sx-go]').forEach(btn => btn.addEventListener('click', async (e) => {
+    e.stopPropagation();
     const target = btn.getAttribute('data-sx-go');
     const vidUrl = getRepurposeVideoUrl(v);
     const open = (u) => window.open(u, '_blank', 'noopener,noreferrer');
