@@ -2246,6 +2246,7 @@ function openVideoStatusModal(video) {
           <button id="modalGoSeoBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-crimson text-white hover:bg-red-600">🪄 Fix in SEO Surgeon</button>
           <button id="modalGoThumbBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">🖼️ Send to Thumbnail Lab</button>
           <button id="modalGoClipBtn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-ink">✂️ Live Clipper</button>
+          ${ytLink && typeof metaPartsRowHtml === 'function' ? metaPartsRowHtml(video.id, { help: false }) : ''}
           ${ytLink ? `<a href="${escapeHtml(ytOpenUrl(video.id, video.type))}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">↗ Open in ${ytOpenLabel(video.id)}</a>` : ''}
         </div>
       </div>

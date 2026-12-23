@@ -551,6 +551,7 @@ function openAutoFixQueueModal() {
               <div class="flex items-center gap-1.5 shrink-0">
                 <button type="button" data-modal-fix-id="${escapeHtml(qv.id)}" class="modal-fix-now-btn px-3 py-1.5 rounded-xl bg-crimson text-white text-[11px] font-bold hover:bg-red-600">Fix Now</button>
                 <button type="button" data-modal-go-seo="${escapeHtml(qv.id)}" class="modal-go-seo-btn px-2.5 py-1.5 rounded-xl bg-ink text-white text-[11px] font-bold">SEO Surgeon</button>
+                ${typeof metaPartsRowHtml === 'function' ? metaPartsRowHtml(qv.id, { compact: true }) : ''}
               </div>
             </div>
           `).join('')}
@@ -820,6 +821,7 @@ function renderImpactView() {
                 ${((st.judged?.reasons || iv.reasons) || []).length && !st.inCooldown ? `<div class="text-[11px] text-ink">${escapeHtml((st.judged?.reasons || iv.reasons).join(' · '))}${iv.approx ? ' <span class="text-muted">(approx)</span>' : ''}</div>` : ''}
                 ${rec.aiAnalysis ? `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-ink leading-relaxed">${escapeHtml(rec.aiAnalysis)}</div>` : ''}
                 <div class="text-[10px] ${rec.impactError ? 'text-crimson' : 'text-muted'}">${rec.impactError ? `Check failed: ${escapeHtml(rec.impactError)}` : checked ? `Analytics check: ${fmtImpactWhen(checked)}` : im?.source === 'analytics' ? '' : 'No Analytics data yet — estimated from view count'}</div>
+                ${liveVid && typeof metaPartsRowHtml === 'function' ? metaPartsRowHtml(rec.videoId, { help: false }) : ''}
                 <div class="grid ${st.verdict === 'needs_recheck' && liveVid ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5">
                   ${ytUrl ? `<a href="${escapeHtml(ytUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-1.5 rounded-lg bg-white border border-warmborder hover:border-ink text-[11px] font-bold text-ink inline-flex items-center justify-center gap-1"><i data-lucide="external-link" class="w-3 h-3"></i>Studio</a>` : '<span></span>'}
                   ${st.verdict === 'needs_recheck' && liveVid ? `<button type="button" data-impact-recheck="${escapeHtml(rec.videoId)}" class="impact-recheck-btn px-2 py-1.5 rounded-lg bg-crimson text-white text-[11px] font-bold">Fix again</button>` : ''}
@@ -1136,6 +1138,7 @@ function openDoctorVideoModal(v) {
           ${realId ? `<a href="${escapeHtml(ytOpenUrl(v.id, vType))}" target="_blank" rel="noopener noreferrer" class="doc-act"><i data-lucide="external-link"></i><span>${ytOpenLabel(v.id)}</span></a>` : ''}
           <button type="button" id="docFullStatusBtn" class="doc-act" title="Thumbnail scan"><i data-lucide="image"></i><span>Thumbnail</span></button>
         </div>
+        ${realId && typeof metaPartsRowHtml === 'function' ? metaPartsRowHtml(v.id) : ''}
       </div>
       <div class="doc-detail-main">
         <div id="doctorAiOutput" class="space-y-3">${renderDoctorDiagnosisHtml(v, ctx)}</div>
@@ -1518,6 +1521,7 @@ function renderSeoView() {
           <button id="seoBridgeGemini" title="Send to my Gemini" aria-label="Send to my Gemini" class="w-10 h-9 flex items-center justify-center rounded-xl bg-stone-100 hover:bg-stone-200 text-ink">${AI_ICONS.gemini}</button>
           <button id="seoBridgeChatGPT" title="Send to my ChatGPT" aria-label="Send to my ChatGPT" class="w-10 h-9 flex items-center justify-center rounded-xl bg-stone-100 hover:bg-stone-200 text-ink">${AI_ICONS.chatgpt}</button>
         </div>
+        ${(state.videos || []).some(x => x.id === v.id) && typeof metaPartsRowHtml === 'function' ? metaPartsRowHtml(v.id) : ''}
 
         <details class="pt-1">
           <summary class="cursor-pointer text-[11px] font-semibold text-muted hover:text-ink select-none">⚙️ Channel Kit</summary>

@@ -684,10 +684,10 @@ async function uapUndo(chId, idx) {
   const c = uapCh(chId);
   const e = c.log[idx];
   if (!e) return;
-  if (e.kind === 'meta' && e.before) {
+  if ((e.kind === 'meta' || e.kind === 'part') && e.before) { // 'part' = Tags only / Related only
     const snip = { ...e.before }; if (!snip.defaultLanguage) delete snip.defaultLanguage; if (!snip.defaultAudioLanguage) delete snip.defaultAudioLanguage;
     await uapApi(chId, 'PUT', 'videos', { params: { part: 'snippet' }, body: { id: e.videoId, snippet: snip }, cost: UAP_COST.update });
-    const it = c.items[e.videoId] || c.fixItems[e.videoId]; if (it) { it.title = snip.title; it.description = snip.description; it.tags = snip.tags || []; it.st.applied = ''; if (it.isFix) it.fixState = 'undone'; }
+    const it = c.items[e.videoId] || c.fixItems[e.videoId]; if (it) { it.title = snip.title; it.description = snip.description; it.tags = snip.tags || []; if (e.kind === 'meta') { it.st.applied = ''; if (it.isFix) it.fixState = 'undone'; } }
     [state.videos, uapChannel(chId)?.videos].filter(Array.isArray).forEach(list => { const v = list.find(x => x.id === e.videoId); if (v) { v.title = snip.title; v.description = snip.description; v.tags = [...(snip.tags || [])]; v.optimizedTitle = v.title; v.optimizedDescription = v.description; v.optimizedTags = [...v.tags]; } });
   } else if (e.kind === 'schedule') {
     const v = await uapLiveVideo(chId, e.videoId, false);
@@ -834,22 +834,8 @@ function uapCreatorWeakText(chId, n = 5) {
 window.uapCreatorWeakText = uapCreatorWeakText;
 // ---------- related videos: 3-5 videos of the SAME channel on the same topic ----------
 const UAP_REL_HEAD = '🎬 Related Videos:';
-function uapTok(x) {
-  const stop = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'ka', 'ki', 'ke', 'hai', 'aur', 'mein', 'kya', 'kyon', 'kaise', 'video', 'full', 'part', 'live', 'shorts', 'short', 'debate', 'का', 'की', 'के', 'है', 'और', 'में', 'क्या', 'क्यों', 'कैसे', 'से', 'को', 'पर', 'भी', 'नहीं', 'था', 'थी', 'थे', 'एक', 'ये', 'यह', 'वो', 'वह']);
-  return String(x || '').toLowerCase().replace(/[^\wऀ-ॿ\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !stop.has(w));
-}
-function uapRelatedVideos(chId, it, max = 5) {
-  const pool = uapAllVideos(chId).filter(x => x.id !== it.id && x.title && x.health?.code !== 'new' && (!x.privacy || x.privacy === 'public') && (!x.privacyStatus || x.privacyStatus === 'public'));
-  const want = new Set([...uapTok(it.title), ...uapTok((it.tags || []).join(' ')), ...uapTok(it.draft?.topic || '')]);
-  const isShort = (x) => x.type === 'Short';
-  const scored = pool.map(x => {
-    let hits = 0; new Set(uapTok(`${x.title} ${(x.tags || []).slice(0, 12).join(' ')}`)).forEach(w => { if (want.has(w)) hits++; });
-    return { x, hits, score: hits * 100 + Math.log10((Number(x.views) || 0) + 1) * 8 - (isShort(x) && it.kind !== 'short' ? 40 : 0) };
-  }).sort((a, b) => b.score - a.score);
-  let pick = scored.filter(s => s.hits >= 2).slice(0, max);
-  if (pick.length < 3) pick = [...pick, ...scored.filter(s => s.hits === 1 && !pick.includes(s))].slice(0, max);
-  if (pick.length < 3) pick = [...pick, ...scored.filter(s => !pick.includes(s) && !isShort(s.x))].slice(0, 3); // at least 3: fill with the channel's strongest videos
-  return pick.map(s => ({ id: s.x.id, title: String(s.x.title).replace(/\s+/g, ' ').trim().slice(0, 90) }));
+function uapRelatedVideos(chId, it, max = 5) { // v244: the one shared picker (also used by the "Related only" button)
+  return seoRelatedPick({ id: it.id, title: it.title, tags: it.tags || [], topic: it.draft?.topic || '', kind: it.kind }, uapAllVideos(chId), { max });
 }
 function uapRelatedBlock(chId, it) {
   const r = uapRelatedVideos(chId, it);
@@ -858,8 +844,8 @@ function uapRelatedBlock(chId, it) {
 function uapStripRelated(desc) {
   const out = []; let skip = false;
   String(desc || '').split('\n').forEach(l => {
-    if (/^\s*🎬\s*Related Videos:/i.test(l)) { skip = true; return; }
-    if (skip) { if (!l.trim()) skip = false; return; }
+    if (MP_REL_HEAD_RE.test(l)) { skip = true; return; } // v244: any related header (🎬 Related Videos, 🎥 Watch More Videos…), so one section, never two
+    if (skip) { if (l.trim() && mpIdsIn(l).length) return; skip = false; if (!l.trim()) return; } // only the link lines under it go
     out.push(l);
   });
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -873,7 +859,7 @@ function uapInsertBeforeTail(desc, block) {
   if (i < 0) i = lines.length;
   return [...lines.slice(0, i), ...(lines[i - 1]?.trim() ? [''] : []), block, '', ...lines.slice(i)].join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
-const uapHasRelated = (d) => (String(d || '').match(/(youtu\.be\/|youtube\.com\/watch\?v=)[\w-]{11}/g) || []).length >= 3 || /🎬\s*Related Videos:/i.test(String(d || ''));
+const uapHasRelated = (d) => (String(d || '').match(/(youtu\.be\/|youtube\.com\/watch\?v=)[\w-]{11}/g) || []).length >= 3 || String(d || '').split('\n').some(l => MP_REL_HEAD_RE.test(l));
 const uapHashLine = (d) => { const ls = String(d || '').trim().split('\n'); const last = (ls[ls.length - 1] || '').trim(); return /^(#[^\s#]+\s*){1,}$/.test(last) ? last.split(/\s+/).slice(0, 3) : []; };
 const uapChapCount = (d) => (String(d || '').match(/(^|\n)\s*\d{1,2}:\d{2}(:\d{2})?\s+\S/g) || []).length;
 
@@ -1410,6 +1396,7 @@ function uapFixCard(chId, it) {
       : it.fixState === 'ok' ? '<div class="text-[10px] font-bold text-emerald-700">✓ Already good — no change</div>'
       : it.fixState === 'run' ? '<div class="text-[10px] text-amber-800 animate-pulse">⏳ AI is fixing…</div>' : ''}
     ${it.policy?.length && it.fixState === 'review' ? `<div class="text-[10px] text-crimson">⛔ Policy check: ${it.policy.map(escapeHtml).join(' · ')}</div>` : ''}
+    ${it.fixState !== 'run' && typeof metaPartsRowHtml === 'function' ? metaPartsRowHtml(it.id, { ch: chId, help: false }) : ''}
   </div>`;
 }
 const fmtViewsUap = (n) => { n = Number(n) || 0; return n >= 100000 ? (n / 100000).toFixed(1) + 'L' : n >= 1000 ? (n / 1000).toFixed(1) + 'K' : String(n); };
@@ -1598,9 +1585,9 @@ function renderUploadAutopilotView() {
       <div class="mt-2 space-y-1">${c.log.length ? c.log.slice(0, 40).map((e, i) => `
         <div class="flex items-center gap-2 text-[11px] p-1.5 rounded-lg ${e.undone ? 'opacity-50' : ''}">
           <span class="shrink-0 text-muted">${new Date(e.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>
-          <span class="shrink-0 font-bold ${e.auto ? 'text-emerald-700' : 'text-ink'}">${({ meta: e.fix ? 'Fix' : 'Title/Tags', thumb: 'Thumbnail', schedule: 'Schedule', publish: 'Public', undo: 'Undo' })[e.kind] || e.kind}${e.auto ? ' (auto)' : ''}</span>
+          <span class="shrink-0 font-bold ${e.auto ? 'text-emerald-700' : 'text-ink'}">${({ meta: e.fix ? 'Fix' : 'Title/Tags', part: e.part === 'tags' ? 'Tags only' : 'Related only', thumb: 'Thumbnail', schedule: 'Schedule', publish: 'Public', undo: 'Undo' })[e.kind] || e.kind}${e.auto ? ' (auto)' : ''}</span>
           <span class="flex-1 min-w-0 truncate">${escapeHtml(e.title || e.videoId)}${e.at && e.kind === 'schedule' && e.at ? '' : ''}</span>
-          ${!e.undone && ((e.kind === 'meta' && e.before) || e.kind === 'schedule') ? `<button data-uap-act="undo" data-i="${i}" class="shrink-0 px-2 py-0.5 rounded-md bg-white border border-warmborder font-bold">↶ Undo</button>` : ''}
+          ${!e.undone && (((e.kind === 'meta' || e.kind === 'part') && e.before) || e.kind === 'schedule') ? `<button data-uap-act="undo" data-i="${i}" class="shrink-0 px-2 py-0.5 rounded-md bg-white border border-warmborder font-bold">↶ Undo</button>` : ''}
         </div>`).join('') : '<div class="text-[11px] text-muted">No changes yet</div>'}</div>
     </details>
   </div>`;

@@ -1380,6 +1380,7 @@ async function openFixReviewModal(videoId) {
         <span id="revAiStatusText" class="text-[11px] font-semibold text-ink">${needGenerate ? (hasAiKeys ? '⏳ Generating drafts…' : '⚠️ No AI key — edit manually') : stageLeft === 'thumb' ? '✅ SEO done — attach the thumbnail' : '✨ Review changes below'}</span>
         <button type="button" id="revRegenFixBtn" class="px-2.5 py-1 rounded-lg bg-ink text-white text-[10px] font-bold shrink-0">✨ AI Generate Fix</button>
       </div>
+      ${isOAuthLive && typeof metaPartsRowHtml === 'function' ? metaPartsRowHtml(v.id) : ''}
 
       <div id="revTrNeed" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
         <div class="flex items-center justify-between gap-2">

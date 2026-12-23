@@ -1919,10 +1919,10 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false,
   const weakTitle = curAud.titleScore < 80 || Boolean(thumb);
   const weakDesc = !curAud.descPassed || descOffTopic;
   const weakTags = curAud.tagsScore < 80 || curAud.tagCount < SEO_RULES.tags.checkMin;
-  const full = surgicalOnly === 'full', weakOnly = surgicalOnly === true;
-  const needTitle = full || (weakOnly ? weakTitle : (Boolean(trAll) || weakTitle));
-  const needDesc = full || weakDesc;
-  const needTags = full || (weakOnly ? weakTags : (Boolean(trAll) || weakTags));
+  const full = surgicalOnly === 'full', weakOnly = surgicalOnly === true, tagsOnly = surgicalOnly === 'tags'; // v244: 'tags' = "Tags only" button
+  const needTitle = !tagsOnly && (full || (weakOnly ? weakTitle : (Boolean(trAll) || weakTitle)));
+  const needDesc = !tagsOnly && (full || weakDesc);
+  const needTags = tagsOnly || full || (weakOnly ? weakTags : (Boolean(trAll) || weakTags));
   const allGood = !needTitle && !needDesc && !needTags;
 
   if (allGood) {

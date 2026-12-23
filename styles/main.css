@@ -2094,3 +2094,16 @@ body.dark-mode .seo-tv-opt.is-on { border-color: #F4F4F5; }
 .seo-tv-gen { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 9px; background: #E63946; color: #fff; border: 0; cursor: pointer; flex: none; font-size: 11px; font-weight: 800; }
 .seo-tv-gen:hover { background: #dc2626; }
 .seo-tv-gen:disabled { opacity: .7; cursor: wait; }
+/* v244: "Only" row — change just tags or just the related-videos section */
+.mp-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; margin-top: 6px; }
+.mp-row.is-compact { margin-top: 0; gap: 4px; }
+.mp-lbl { font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; flex: none; }
+.mp-btn { height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 11px; border-radius: 10px; font-size: 11.5px; font-weight: 700; white-space: nowrap; flex: none; background: var(--bg-surface); color: var(--text-ink); border: 1px solid var(--border-warm); cursor: pointer; transition: border-color .15s ease, transform .1s ease; }
+.mp-btn:hover { border-color: var(--text-ink); }
+.mp-btn:active { transform: scale(.97); }
+.mp-btn svg, .mp-btn i { width: 14px; height: 14px; flex: none; }
+.mp-btn.is-icon { width: 32px; padding: 0; }
+.mp-btn:disabled { cursor: wait; opacity: .75; }
+.mp-btn.is-busy svg { animation: mpSpin .9s linear infinite; }
+@keyframes mpSpin { to { transform: rotate(360deg); } }
+.doc-detail-side .mp-row .mp-btn { flex: 1 1 0; height: 36px; }
