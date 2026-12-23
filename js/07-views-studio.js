@@ -2857,10 +2857,11 @@ function renderAkGoogleCard() {
       <div class="mt-2.5 space-y-2">
         <input id="oauthClientIdInput" type="password" value="${escapeHtml(o.clientId)}" placeholder="Google OAuth Client ID" class="ak-input" />
         <input id="oauthSecretInput" type="password" value="${escapeHtml(o.clientSecret || '')}" placeholder="Client Secret" class="ak-input" />
-        <div class="ak-btn-row is-4">
+        <div class="ak-btn-row is-5">
           <button id="saveOauthBtn" class="ak-btn ak-btn-dark">${akT('सेव', 'Save')}</button>
-          <button type="button" data-copy-cid class="ak-btn">${akT('ID कॉपी', 'Copy ID')}</button>
-          <button type="button" data-copy-cid-link class="ak-btn" title="${akT('नए फ़ोन/ब्राउज़र के लिए एक बार वाला लिंक', 'One-time link for a new phone or browser')}">🔗 ${akT('लिंक', 'Link')}</button>
+          <button type="button" data-copy-cid class="ak-btn" title="${akT('Client ID कॉपी', 'Copy Client ID')}" aria-label="Copy Client ID">📋</button>
+          <button type="button" data-copy-cid-link class="ak-btn" title="${akT('नए फ़ोन/ब्राउज़र के लिए एक बार वाला लिंक', 'One-time link for a new phone or browser')}" aria-label="Setup link">🔗</button>
+          <button type="button" data-cid-qr class="ak-btn" title="${akT('Phone के camera से scan करें', 'Scan with the phone camera')}" aria-label="Phone setup QR"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg></button>
           <button id="oauthGuideBtn" class="ak-btn">${akT('गाइड', 'Guide')}</button>
         </div>
         <div class="ak-sub">${akT('Client Secret डालने पर बार-बार लॉगिन नहीं करना पड़ता।', 'With the Client Secret you stay signed in.')}</div>

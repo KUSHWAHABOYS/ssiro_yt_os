@@ -2073,11 +2073,34 @@ function openChannelConnectModal() {
   });
 }
 
+// v245: phone setup without typing. The PC shows a QR of the one-time setup link; the phone camera opens it in Chrome,
+// which saves the Client ID for the installed app too (same site, same storage). The QR is drawn on this device only.
+function ssiroLoadQrLib() {
+  if (window.qrcode) return Promise.resolve(true);
+  return new Promise((res) => { const s = document.createElement('script'); s.src = './vendor/qrcode.js?v=245'; s.onload = () => res(Boolean(window.qrcode)); s.onerror = () => res(false); document.head.appendChild(s); });
+}
+async function ssiroShowCidQr() {
+  const cid = String(state?.oauth?.clientId || DEFAULT_OAUTH_CLIENT_ID || (window.ssiroPubCid ? window.ssiroPubCid() : '')).trim();
+  if (!cid) { showToast('Client ID अभी सेव नहीं है', 'info'); return; }
+  if (!(await ssiroLoadQrLib())) { showToast('QR नहीं बन सका, फिर दबाएँ', 'error'); return; }
+  const link = `${location.origin}${location.pathname}#cid=${encodeURIComponent(cid)}`;
+  const q = qrcode(0, 'M'); q.addData(link); q.make();
+  openModal('Phone setup QR', `<div class="space-y-3">
+    <div class="ssiro-qr mx-auto" style="max-width:280px;background:#fff;padding:10px;border-radius:14px">${q.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div>
+    <details class="ak-fold" open><summary>कैसे करें</summary><ul class="ak-sub list-disc pl-5 space-y-1 mt-2">
+      <li>Phone का camera खोलें और यह QR scan करें</li>
+      <li>Link Chrome में खुलेगा, Client ID अपने-आप सेव हो जाएगी</li>
+      <li>फिर SSIRO YT OS खोलें और Continue with Google दबाएँ</li>
+      <li>यह QR किसी और को न दिखाएँ</li>
+    </ul></details></div>`);
+}
+
 // One copy button for the public Client ID, wherever it shows (channel sheet, AI Pool).
 if (!window.__ssiroCopyCidBound) {
   window.__ssiroCopyCidBound = true;
   document.addEventListener('click', (e) => {
     if (e.target.closest && e.target.closest('[data-open-ch-sheet]')) { openChannelConnectModal(); return; }
+    if (e.target.closest && e.target.closest('[data-cid-qr]')) { ssiroShowCidQr(); return; }
     const b = e.target.closest && (e.target.closest('[data-copy-cid]') || e.target.closest('[data-copy-cid-link]'));
     if (!b) return;
     const cid = String(state?.oauth?.clientId || DEFAULT_OAUTH_CLIENT_ID || (window.ssiroPubCid ? window.ssiroPubCid() : '')).trim();

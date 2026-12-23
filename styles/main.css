@@ -1075,6 +1075,8 @@ body.dark-mode .divide-warmborder > :not([hidden]) ~ :not([hidden]) { border-col
 body.dark-mode .ak-line.is-on { border-color: #34D399; }
 .ak-btn-row.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ak-btn-row.is-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ak-btn-row.is-5 { grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr)) 1.4fr; }
+.ssiro-qr svg { width: 100%; height: auto; display: block; }
 
 /* ===== Smart Clip Studio: clip cards, start/end editor (light + dark) ===== */
 .cs-grid2, .cs-grid3, .cs-grid4, .cs-seg5 { display: grid; gap: 6px; }

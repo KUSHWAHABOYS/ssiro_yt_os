@@ -286,8 +286,9 @@
 
         <div id="gateOnce" class="sg-once" ${hasClientId ? 'hidden' : ''}>
           <div class="sg-once-h">Set up Google sign-in</div>
-          <ul class="sg-steps"><li>पहली बार अपनी Google Client ID डालें</li><li>फिर यह इस डिवाइस पर हमेशा सेव रहेगी</li></ul>
-          <input id="gateOauthClientId" type="text" inputmode="url" autocomplete="off" spellcheck="false" value="" placeholder="…apps.googleusercontent.com" class="sg-in" />
+          <ul class="sg-steps"><li>PC वाले app में Autopilot → Google → QR दबाएँ और phone के camera से scan करें, टाइप नहीं करना पड़ेगा</li><li>या Client ID / setup link कॉपी करके 📋 दबाएँ</li><li>फिर यह इस डिवाइस पर हमेशा सेव रहेगी</li></ul>
+          <div style="display:flex;gap:8px"><input id="gateOauthClientId" type="text" inputmode="url" autocomplete="off" spellcheck="false" value="" placeholder="…apps.googleusercontent.com" class="sg-in" style="flex:1;min-width:0" />
+          <button id="gatePasteCidBtn" type="button" class="sg-in" style="width:46px;flex:none;cursor:pointer;font-size:18px;padding:0" title="Paste" aria-label="Paste">📋</button></div>
           <button id="gateSaveOauthBtn" type="button" class="sg-btn sg-btn-red">Save &amp; Continue with Google</button>
           <details class="sg-how"><summary>How to get a Client ID</summary>
             <ul class="sg-steps">
@@ -310,6 +311,9 @@
     const submitBtn = gate.querySelector('#gateCredSubmitBtn');
     const cidIn = gate.querySelector('#gateOauthClientId');
     const isCid = (v) => /^[\w-]+\.apps\.googleusercontent\.com$/.test(String(v || '').trim());
+    // a pasted setup link (…#cid=…) or any text holding the Client ID works too
+    const pickCid = (t) => { const raw = String(t || ''); let v = raw; try { const m = raw.match(/[#&?]cid=([^&\s]+)/); if (m) v = decodeURIComponent(m[1]); } catch (e) {} const f = String(v).match(/[\w-]+\.apps\.googleusercontent\.com/); return f ? f[0] : raw.trim(); };
+    cidIn?.addEventListener('input', () => { const v = pickCid(cidIn.value); if (isCid(v) && v !== cidIn.value) cidIn.value = v; });
 
     gate.querySelector('#gatePwEyeBtn')?.addEventListener('click', () => {
       pwIn.type = pwIn.type === 'password' ? 'text' : 'password';
@@ -347,6 +351,13 @@
 
     gate.querySelector('#gateGoogleSignInBtn')?.addEventListener('click', startGoogle);
     gate.querySelector('#gateSaveOauthBtn')?.addEventListener('click', startGoogle);
+    gate.querySelector('#gatePasteCidBtn')?.addEventListener('click', async () => {
+      let t = '';
+      try { t = await navigator.clipboard.readText(); } catch (e) {}
+      const v = pickCid(t);
+      if (isCid(v)) { cidIn.value = v; startGoogle(); }
+      else { errBox.textContent = T('Clipboard में Client ID नहीं मिली। PC से QR scan करें।', 'No Client ID in the clipboard. Scan the QR from the PC.'); }
+    });
     cidIn?.addEventListener('keydown', (e) => { if (e.key === 'Enter') startGoogle(); });
 
     const handleCredSubmit = async () => {
