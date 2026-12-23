@@ -1838,6 +1838,21 @@ function logoutYouTubeAccount() {
   renderAll();
 }
 
+// v243: the app was signed in (Google tokens still saved, Log out never pressed) but the browser lost the sign-in mark:
+// open straight away and renew the token quietly, instead of showing the sign-in screen.
+function ssiroResumeSession() {
+  const o = state.oauth || {};
+  if (!window.SSIRO_AUTH || window.SSIRO_AUTH.isAuthenticated()) return false;
+  if (!o.loggedIn || !String(o.clientId || '').trim() || !(o.refreshToken || o.accessToken || o.tokenExpiresAt)) return false;
+  try { if (window.ssiroRememberCid) window.ssiroRememberCid(o.clientId); } catch (e) {}
+  window.SSIRO_AUTH.onAuthenticated('google', o.userEmail || o.channelTitle || '');
+  if (!window.SSIRO_AUTH.isAuthenticated()) return false;
+  setTimeout(() => { try { attemptSilentOAuthRefresh(); } catch (e) {} }, 800);
+  addLog('Security', 'Sign-in kept: the browser had lost the sign-in mark, Google login was still saved.', 'emerald');
+  return true;
+}
+window.ssiroResumeSession = ssiroResumeSession;
+
 function confirmLogout() {
   const en = (typeof SSIRO_Progress !== 'undefined' && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en');
   return confirm(en ? 'Log out on this device? Other devices stay signed in. Next time just tap Continue with Google.' : 'इस डिवाइस से लॉगआउट करें? दूसरे डिवाइस लॉगिन रहेंगे। अगली बार बस Continue with Google दबाना होगा।');

@@ -48,6 +48,7 @@
     remove() { localStorage.removeItem(K); localStorage.removeItem(KA); },
     wipeAndReset() { // forgot PIN: erase this device's local data (restorable from Drive sync), then reload
       Object.keys(localStorage).filter(k => k.startsWith('ssiro')).forEach(k => localStorage.removeItem(k));
+      try { window.__ssiroClearSession?.(); } catch (e) {}
       try { indexedDB.deleteDatabase('ssiro_yt_os_db'); indexedDB.deleteDatabase('ssiro_vault_keys'); } catch (e) {}
       setTimeout(() => location.reload(), 500);
     },

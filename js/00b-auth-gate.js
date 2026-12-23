@@ -150,17 +150,48 @@
     return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: unb64(saltB64), iterations: 150000, hash: 'SHA-256' }, km, 256));
   }
 
+  // v243: the signed-in mark also lives in a cookie and in IndexedDB, so a browser that clears only part of the
+  // site's storage (or an update) never signs him out. Only Log out (or a device wipe) removes all three copies.
+  const SES_COOKIE = 'ssiro_ses';
+  const cookieDir = () => location.pathname.replace(/[^/]*$/, '') || '/';
+  function sesCookie() { try { const m = document.cookie.match(/(?:^|;\s*)ssiro_ses=([^;]+)/); return m ? decodeURIComponent(m[1]) : ''; } catch (e) { return ''; } }
+  function writeSesCookie(v) {
+    try { document.cookie = `${SES_COOKIE}=${v ? encodeURIComponent(v) : ''};max-age=${v ? 315360000 : 0};path=${cookieDir()};SameSite=Lax${location.protocol === 'https:' ? ';Secure' : ''}`; } catch (e) {}
+  }
   function getSession() {
-    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { return null; }
+    try { const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); if (s && s.active) return s; } catch (e) {}
+    const c = sesCookie(); // localStorage was cleared but the cookie stayed: put the mark back
+    if (c && c !== '0') {
+      const s = { method: c, id: '', active: true, at: Date.now() };
+      try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (e) {}
+      return s;
+    }
+    return null;
   }
 
   function setSession(data) {
-    try { localStorage.setItem(SESSION_KEY, JSON.stringify({ ...data, active: true, at: Date.now() })); } catch (e) {}
+    const s = { ...data, active: true, at: Date.now() };
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (e) {}
+    writeSesCookie(String(data.method || 'google').replace(/[^a-z]/g, '') || 'google'); // no email in the cookie
+    cidDb('readwrite', (st) => st.put({ method: s.method, active: true, at: s.at }, 'sess'));
   }
 
   function clearSession() {
     try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+    writeSesCookie('');
+    cidDb('readwrite', (st) => st.delete('sess'));
   }
+  window.__ssiroClearSession = clearSession;
+  // Last copy: IndexedDB (async). If the fast copies are gone but this one stayed, sign back in quietly.
+  if (!getSession()) {
+    cidDb('readonly', (st) => st.get('sess')).then((v) => {
+      if (!v || !v.active || getSession()) return;
+      setSession({ method: v.method || 'google', id: '' });
+      try { applyGateVisibility(); } catch (e) {}
+      try { if (typeof renderAll === 'function') renderAll(); } catch (e) {}
+    });
+  }
+  try { if (navigator.storage?.persist) navigator.storage.persist().catch(() => {}); } catch (e) {} // ask the browser not to clear this app's storage
 
   function getCreds() {
     try { return JSON.parse(localStorage.getItem(CRED_KEY) || 'null'); } catch (e) { return null; }
