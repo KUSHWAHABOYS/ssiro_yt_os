@@ -9,7 +9,19 @@
   // The Google OAuth Client ID is public (it ships inside every web app that uses Google sign-in), so it lives in plain storage:
   // logout, a lost vault key or a slow-loading state never make the app ask for it again.
   const LEGACY_CID_KEY = 'ssiro_glogin_cid'; // where the Dec 10 sign-in kept it; still read so a Client ID saved back then is found again
-  const okCid = (v) => /^[\w-]+\.apps\.googleusercontent\.com$/.test(String(v || '').trim());
+  // v246: accept a Client ID however it was pasted: with spaces or line breaks (also inside), quotes, hidden characters,
+  // a capital letter, inside a setup link or a JSON file, or without the .apps.googleusercontent.com ending.
+  const cleanCid = (t) => {
+    let raw = String(t || '');
+    try { const m = raw.match(/[#&?]cid=([^&\s]+)/); if (m) raw = decodeURIComponent(m[1]); } catch (e) {}
+    raw = raw.replace(/[\u200B-\u200D\u2060\uFEFF\u00A0]/g, '').replace(/\s+/g, '').replace(/["'`“”‘’<>]/g, '');
+    const f = raw.match(/([A-Za-z0-9][\w-]*)\.apps\.googleusercontent\.com/i);
+    if (f) return `${f[1]}.apps.googleusercontent.com`;
+    const bare = raw.match(/^(\d{5,}-[A-Za-z0-9_]{8,})(\.apps.*)?$/);
+    return bare ? `${bare[1]}.apps.googleusercontent.com` : raw;
+  };
+  window.ssiroCleanCid = cleanCid;
+  const okCid = (v) => /^[\w-]+\.apps\.googleusercontent\.com$/.test(cleanCid(v));
   window.ssiroPubCid = () => {
     try {
       const a = (localStorage.getItem(PUB_CID_KEY) || '').trim();
@@ -38,7 +50,7 @@
     });
   }
   window.ssiroRememberCid = (cid) => {
-    const v = String(cid || '').trim();
+    const v = cleanCid(cid);
     if (!okCid(v)) return;
     try { if (localStorage.getItem(PUB_CID_KEY) !== v) localStorage.setItem(PUB_CID_KEY, v); } catch (e) {}
     try {
@@ -53,7 +65,7 @@
   try {
     const m = String(location.hash || '').match(/[#&]cid=([^&]+)/);
     if (m) {
-      const v = decodeURIComponent(m[1]).trim();
+      const v = cleanCid(decodeURIComponent(m[1]));
       if (okCid(v)) window.ssiroRememberCid(v);
       history.replaceState(null, '', location.pathname + location.search);
     }
@@ -287,7 +299,7 @@
         <div id="gateOnce" class="sg-once" ${hasClientId ? 'hidden' : ''}>
           <div class="sg-once-h">Set up Google sign-in</div>
           <ul class="sg-steps"><li>PC वाले app में Autopilot → Google → QR दबाएँ और phone के camera से scan करें, टाइप नहीं करना पड़ेगा</li><li>या Client ID / setup link कॉपी करके 📋 दबाएँ</li><li>फिर यह इस डिवाइस पर हमेशा सेव रहेगी</li></ul>
-          <div style="display:flex;gap:8px"><input id="gateOauthClientId" type="text" inputmode="url" autocomplete="off" spellcheck="false" value="" placeholder="…apps.googleusercontent.com" class="sg-in" style="flex:1;min-width:0" />
+          <div style="display:flex;gap:8px"><input id="gateOauthClientId" type="text" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="" placeholder="…apps.googleusercontent.com" class="sg-in" style="flex:1;min-width:0" />
           <button id="gatePasteCidBtn" type="button" class="sg-in" style="width:46px;flex:none;cursor:pointer;font-size:18px;padding:0" title="Paste" aria-label="Paste">📋</button></div>
           <button id="gateSaveOauthBtn" type="button" class="sg-btn sg-btn-red">Save &amp; Continue with Google</button>
           <details class="sg-how"><summary>How to get a Client ID</summary>
@@ -310,9 +322,9 @@
     const idIn = gate.querySelector('#gateUserIdIn');
     const submitBtn = gate.querySelector('#gateCredSubmitBtn');
     const cidIn = gate.querySelector('#gateOauthClientId');
-    const isCid = (v) => /^[\w-]+\.apps\.googleusercontent\.com$/.test(String(v || '').trim());
+    const isCid = (v) => /^[\w-]+\.apps\.googleusercontent\.com$/.test(String(v || ''));
     // a pasted setup link (…#cid=…) or any text holding the Client ID works too
-    const pickCid = (t) => { const raw = String(t || ''); let v = raw; try { const m = raw.match(/[#&?]cid=([^&\s]+)/); if (m) v = decodeURIComponent(m[1]); } catch (e) {} const f = String(v).match(/[\w-]+\.apps\.googleusercontent\.com/); return f ? f[0] : raw.trim(); };
+    const pickCid = (t) => cleanCid(t);
     cidIn?.addEventListener('input', () => { const v = pickCid(cidIn.value); if (isCid(v) && v !== cidIn.value) cidIn.value = v; });
 
     gate.querySelector('#gatePwEyeBtn')?.addEventListener('click', () => {
@@ -321,7 +333,7 @@
 
     // The Client ID is read fresh at tap time: the app's saved state may finish loading after this screen was drawn.
     const currentCid = () => {
-      const typed = (cidIn?.value || '').trim();
+      const typed = pickCid(cidIn?.value || '');
       if (isCid(typed)) return typed;
       return (getSavedOauthConfig().clientId || '').trim();
     };
@@ -336,6 +348,9 @@
       if (!cid) {
         const once = gate.querySelector('#gateOnce');
         if (once) once.hidden = false;
+        const tv = pickCid(cidIn?.value || '');
+        if (/^GOCSPX/i.test(tv)) { errBox.textContent = T('यह Client Secret है। Client ID डालें, जो …apps.googleusercontent.com पर खत्म होती है।', 'That is the Client Secret. Paste the Client ID, which ends in …apps.googleusercontent.com.'); return; }
+        if (/^AIza/.test(tv)) { errBox.textContent = T('यह API key है। Client ID डालें, जो …apps.googleusercontent.com पर खत्म होती है।', 'That is an API key. Paste the Client ID, which ends in …apps.googleusercontent.com.'); return; }
         errBox.textContent = (cidIn?.value || '').trim() ? T('यह Client ID सही नहीं लगती। वह …apps.googleusercontent.com पर खत्म होती है।', 'That doesn’t look like a Client ID. It ends in …apps.googleusercontent.com.') : T('पहले Google Client ID डालें, बस एक बार।', 'Add the Google Client ID first, just once.');
         setTimeout(() => cidIn?.focus(), 50);
         return;

@@ -2008,7 +2008,7 @@ function openChannelConnectModal() {
   `);
 
   const startLogin = (opts) => {
-    const cid = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
+    const cid = (window.ssiroCleanCid ? window.ssiroCleanCid : (x) => String(x || '').trim())(document.getElementById('modalOauthClientIdIn')?.value || '');
     triggerGoogleOAuthConnect({ autoSync: true, ...opts, clientIdOverride: cid });
   };
   document.getElementById('modalOauthGuideBtn')?.addEventListener('click', showOAuthSetupGuideModal);
@@ -2029,7 +2029,7 @@ function openChannelConnectModal() {
     startLogin({ fastReconnect: Boolean(chans.length), keepCurrentTab: Boolean(chans.length) });
   });
   document.getElementById('modalSaveOauthBtn')?.addEventListener('click', () => {
-    const cid = (document.getElementById('modalOauthClientIdIn')?.value || '').trim();
+    const cid = (window.ssiroCleanCid ? window.ssiroCleanCid : (x) => String(x || '').trim())(document.getElementById('modalOauthClientIdIn')?.value || '');
     if (cid) state.oauth.clientId = cid;
     state.oauth.clientSecret = (document.getElementById('modalOauthSecretIn')?.value || '').trim();
     saveState();

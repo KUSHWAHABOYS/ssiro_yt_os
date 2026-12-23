@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v245';
+const APP_VERSION = 'v246';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -3155,7 +3155,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   if (syncNow) { paintSyncBtn(); syncNow.addEventListener('click', async () => { syncNow.textContent = 'Syncing…'; syncNow.className = 'px-3 py-1 rounded-full text-[10px] font-bold text-white bg-amber-500'; SYNC.warned = false; SYNC.authBad = false; SYNC.blocked = false; SYNC.err = ''; MEDIA_SYNC.err = ''; try { await cloudSyncPull({ silent: false }); const m = syncMeta(); setSyncMeta({ pushedAt: 0 }); if (!m.at) setSyncMeta({ at: Date.now() }); await cloudSyncPush(); const mm = mMeta(); setMMeta({ pushedAt: 0 }); if (!mm.at) setMMeta({ at: Date.now() }); await cloudMediaPush(); } catch (e) { SYNC.err = SYNC.err || String(e.message || 'Failed'); } if (!(SYNC.err || MEDIA_SYNC.err)) SYNC.okAt = Date.now(); paintSyncBtn(); showToast(SYNC.err || MEDIA_SYNC.err ? '⚠ ' + (SYNC.err || MEDIA_SYNC.err) : `☁ Synced · photos ${(state.thumbLab.hostBank || []).length}/${MEDIA_SYNC.cloud ?? '?'}`, SYNC.err || MEDIA_SYNC.err ? 'error' : undefined); }); }
   const saveOauth = document.getElementById('saveOauthBtn');
   if (saveOauth) saveOauth.addEventListener('click', () => {
-    state.oauth.clientId = document.getElementById('oauthClientIdInput').value.trim();
+    state.oauth.clientId = (window.ssiroCleanCid ? window.ssiroCleanCid : (x) => String(x || '').trim())(document.getElementById('oauthClientIdInput').value);
     state.oauth.clientSecret = (document.getElementById('oauthSecretInput')?.value || '').trim();
     state.oauth.accessToken = document.getElementById('oauthTokenInput').value.trim();
     state.oauth.connected = Boolean(state.oauth.accessToken);
@@ -3179,7 +3179,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
 
   const gsiBtn = document.getElementById('googleSignInBtn');
   if (gsiBtn) gsiBtn.addEventListener('click', () => {
-    const cid = (document.getElementById('oauthClientIdInput')?.value || state.oauth.clientId || '').trim();
+    const cid = (window.ssiroCleanCid ? window.ssiroCleanCid : (x) => String(x || '').trim())(document.getElementById('oauthClientIdInput')?.value || state.oauth.clientId || '');
     state.oauth.clientSecret = (document.getElementById('oauthSecretInput')?.value || state.oauth.clientSecret || '').trim();
     triggerGoogleOAuthConnect({ fastReconnect: false, autoSync: true, clientIdOverride: cid });
   });
