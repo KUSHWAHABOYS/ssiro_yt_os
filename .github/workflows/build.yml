@@ -1,0 +1,84 @@
+name: Build EXE & APK
+
+# Run manually from the GitHub "Actions" tab (Run workflow), or on a version tag.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  # ---------- Windows desktop installer + portable .exe ----------
+  build-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install dependencies
+        run: npm install
+      - name: Build Windows .exe
+        run: npm run build:exe
+      - name: Upload EXE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SSIRO-YT-OS-Windows
+          path: |
+            dist/*.exe
+
+  # ---------- Android debug .apk ----------
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install dependencies
+        run: npm install
+      - name: Prepare web assets
+        run: npm run build:www
+      - name: Add Android platform
+        run: npx cap add android
+      - name: Sync Capacitor
+        run: npx cap sync android
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk SSIRO-YT-OS.apk
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SSIRO-YT-OS-Android
+          path: SSIRO-YT-OS.apk
+
+  # ---------- Publish both to a downloadable Release ----------
+  release:
+    needs: [build-exe, build-apk]
+    runs-on: ubuntu-latest
+    if: always() && (needs.build-exe.result == 'success' || needs.build-apk.result == 'success')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: SSIRO YT OS build ${{ github.run_number }}
+          files: |
+            artifacts/**/*.exe
+            artifacts/**/*.apk

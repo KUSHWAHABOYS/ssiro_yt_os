@@ -15,6 +15,8 @@ async function getClientId() {
     const m = fs.readFileSync(ENV_FILE, 'utf8').match(/^SSIRO_OAUTH_CLIENT_ID=(.+)$/m);
     if (m && m[1].trim()) return m[1].trim();
   }
+  // Non-interactive build (GitHub Actions / CI): don't prompt — the app asks once on first login instead.
+  if (process.env.CI || !process.stdin.isTTY) return '';
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const ans = await new Promise((res) => rl.question('Paste your Google OAuth Client ID (saved locally in .env.local, gitignored): ', res));
   rl.close();
