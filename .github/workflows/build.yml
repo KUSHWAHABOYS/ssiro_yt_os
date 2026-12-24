@@ -42,8 +42,8 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses (use runner's preinstalled SDK)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
       - name: Use stable signing key (so new APKs install over the old one)
         run: |
           mkdir -p ~/.android

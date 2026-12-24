@@ -7,7 +7,7 @@
     "start": "electron .",
     "seal:config": "node scripts/seal-config.js",
     "build:www": "node scripts/prepare-www.js && node scripts/seal-config.js",
-    "build:exe": "npm run build:www && electron-builder --win",
+    "build:exe": "npm run build:www && electron-builder --win --publish never",
     "build:apk:sync": "npm run build:www && npx cap sync android",
     "build:apk": "npm run build:apk:sync && cd android && gradlew assembleDebug"
   },
