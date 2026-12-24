@@ -4,10 +4,14 @@
   "webDir": "www",
   "server": {
     "androidScheme": "https",
-    "hostname": "localhost",
+    "url": "https://kushwahaboys.github.io/ssiro_yt_os/",
     "allowNavigation": [
+      "kushwahaboys.github.io",
       "accounts.google.com",
       "*.googleapis.com",
+      "*.gstatic.com",
+      "*.firebaseapp.com",
+      "*.firebaseio.com",
       "*.youtube.com"
     ]
   }

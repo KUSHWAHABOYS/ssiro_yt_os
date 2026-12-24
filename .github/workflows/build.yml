@@ -44,6 +44,10 @@ jobs:
           java-version: '17'
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+      - name: Use stable signing key (so new APKs install over the old one)
+        run: |
+          mkdir -p ~/.android
+          cp ci/debug.keystore ~/.android/debug.keystore
       - name: Install dependencies
         run: npm install
       - name: Prepare web assets
