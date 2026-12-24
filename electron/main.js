@@ -291,14 +291,11 @@ async function createMainWindow() {
   // GitHub in the background and reload ONLY if it's actually newer (no jarring reload otherwise).
   setTimeout(() => {
     try {
-      let beforeVer = '';
-      try {
-        const cur = fs.readFileSync(path.join(getActiveServeDir(), 'js', '08-app-init.js'), 'utf8');
-        const vm = cur.match(/const APP_VERSION = '([^']+)';/);
-        if (vm) beforeVer = vm[1];
-      } catch (e) {}
-      const r = applyUpdate();
-      if (r && r.ok && r.version && beforeVer && r.version !== beforeVer) {
+      const readCacheName = (dir) => { try { const m = fs.readFileSync(path.join(dir, 'sw.js'), 'utf8').match(/CACHE_NAME\s*=\s*'([^']+)'/); return m ? m[1] : ''; } catch (e) { return ''; } };
+      const before = readCacheName(getActiveServeDir());
+      applyUpdate();
+      const after = readCacheName(getLiveDir());
+      if (after && after !== before) {
         try { mainWindow && mainWindow.webContents.reloadIgnoringCache(); } catch (e) {}
       }
     } catch (e) {}
