@@ -54,6 +54,8 @@ jobs:
         run: npm run build:www
       - name: Add Android platform
         run: npx cap add android
+      - name: Generate app icon & splash (SSIRO logo)
+        run: npx @capacitor/assets generate --android --iconBackgroundColor '#0b0b0b' --iconBackgroundColorDark '#0b0b0b' --splashBackgroundColor '#0b0b0b' --splashBackgroundColorDark '#0b0b0b'
       - name: Sync Capacitor
         run: npx cap sync android
       - name: Build debug APK
