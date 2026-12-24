@@ -3149,6 +3149,46 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   document.querySelectorAll('[data-prov-status]').forEach(el => el.addEventListener('click', () => { const p = state.providers.find(x => x.id === el.getAttribute('data-prov-status')); if (p?.status === 'warn') showProviderFix(p, p.err || {}); }));
   document.getElementById('syncConnectBtn')?.addEventListener('click', connectSyncAccount);
   document.getElementById('syncOffBtn')?.addEventListener('click', () => { if (confirm('Remove Sync account from this device?')) disconnectSyncAccount(); });
+  window.ssiroPaintFbBtn = function () {
+    const b = document.getElementById('fbSyncBtn'); if (!b) return;
+    const FB = window.SSIRO_FB;
+    const on = FB && FB.enabled && FB.enabled();
+    const signed = FB && FB.user;
+    b.textContent = !on ? akT('चालू करें', 'Turn on') : (signed ? akT('चालू ✓', 'On ✓') : akT('साइन इन', 'Sign in'));
+    b.className = 'ak-btn ak-btn-sm shrink-0' + (on && signed ? ' ak-btn-dark' : '');
+  };
+  (function () {
+    const b = document.getElementById('fbSyncBtn'); if (!b) return;
+    ssiroPaintFbBtn();
+    b.addEventListener('click', async () => {
+      const FB = window.SSIRO_FB;
+      if (!FB) { showToast('Firebase not loaded — check connection', 'error'); return; }
+      const on = FB.enabled && FB.enabled();
+      if (on && FB.user) { // already on → offer to turn off (stays on Drive)
+        if (confirm(akT('Firebase सिंक बंद करें? (Drive पर वापस)', 'Turn off Firebase sync? (back to Drive)'))) {
+          FB.setEnabled(false); ssiroPaintFbBtn(); try { paintSyncBtn(); } catch (e) {}
+          showToast(akT('Firebase सिंक बंद — अब Drive से', 'Firebase sync off — using Drive'));
+        }
+        return;
+      }
+      b.textContent = '…';
+      try {
+        FB.setEnabled(true);
+        const u = await FB.signIn();
+        if (!u) { showToast(akT('रीडायरेक्ट से साइन इन हो रहा है…', 'Signing in via redirect…')); return; }
+        ssiroPaintFbBtn();
+        // push this device's current data up to Firebase as the first copy
+        setSyncMeta({ pushedAt: 0 }); if (!syncMeta().at) setSyncMeta({ at: Date.now() });
+        await cloudSyncPull({ silent: false });
+        setSyncMeta({ pushedAt: 0 }); await cloudSyncPush();
+        try { paintSyncBtn(); renderAll(); } catch (e) {}
+        showToast(akT('🔥 Firebase सिंक चालू', '🔥 Firebase sync on'));
+      } catch (e) {
+        FB.setEnabled(false); ssiroPaintFbBtn();
+        showToast('Firebase: ' + (e && e.message || 'sign-in failed'), 'error');
+      }
+    });
+  })();
   document.getElementById('appLockBtn')?.addEventListener('click', openLockSettings);
   document.getElementById('googleLoginBtn')?.addEventListener('click', () => window.SSIRO_LOGIN?.settings());
   const syncNow = document.getElementById('syncNowBtn');

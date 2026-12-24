@@ -2851,6 +2851,9 @@ function renderAkGoogleCard() {
         <button id="syncNowBtn" class="px-3 py-1 rounded-full text-[10px] font-bold text-white bg-slate-500 shrink-0">Sync now</button>
         ${syncOn ? `<button id="syncOffBtn" class="ak-btn ak-btn-sm shrink-0">${akT('हटाएँ', 'Remove')}</button>` : `<button id="syncConnectBtn" class="ak-btn ak-btn-sm shrink-0">${akT('जोड़ें', 'Connect')}</button>`}
       </span></div>
+      <div class="ak-li"><span>🔥 ${akT('Firebase सिंक', 'Firebase sync')}</span><span class="ak-li-acts">
+        <button id="fbSyncBtn" class="ak-btn ak-btn-sm shrink-0">…</button>
+      </span></div>
       <div class="ak-li"><span>🔒 ${akT('स्क्रीन लॉक', 'Screen lock')}</span><button id="appLockBtn" class="ak-btn ak-btn-sm shrink-0">${lockOn ? akT('चालू', 'On') : akT('बंद', 'Off')}</button></div>
     </div>
     <details class="ak-fold" ${!(state.oauth.clientId || (window.ssiroPubCid && window.ssiroPubCid())) ? 'open' : ''}><summary>⚙️ ${akT('OAuth सेटिंग', 'OAuth settings')}</summary>
