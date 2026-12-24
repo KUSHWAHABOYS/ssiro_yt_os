@@ -2851,6 +2851,7 @@ function renderAkGoogleCard() {
         <button id="syncNowBtn" class="px-3 py-1 rounded-full text-[10px] font-bold text-white bg-slate-500 shrink-0">Sync now</button>
         ${syncOn ? `<button id="syncOffBtn" class="ak-btn ak-btn-sm shrink-0">${akT('हटाएँ', 'Remove')}</button>` : `<button id="syncConnectBtn" class="ak-btn ak-btn-sm shrink-0">${akT('जोड़ें', 'Connect')}</button>`}
       </span></div>
+      <div class="ak-li"><span>🔄 ${akT('ऐप अपडेट करें', 'Update app')}</span><button id="appUpdateBtn" class="ak-btn ak-btn-sm shrink-0">${akT('नया लाएँ', 'Get latest')}</button></div>
       <div class="ak-li"><span>🔥 ${akT('Firebase सिंक', 'Firebase sync')}</span><span class="ak-li-acts">
         <button id="fbSyncBtn" class="ak-btn ak-btn-sm shrink-0">…</button>
       </span></div>

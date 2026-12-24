@@ -3149,6 +3149,23 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   document.querySelectorAll('[data-prov-status]').forEach(el => el.addEventListener('click', () => { const p = state.providers.find(x => x.id === el.getAttribute('data-prov-status')); if (p?.status === 'warn') showProviderFix(p, p.err || {}); }));
   document.getElementById('syncConnectBtn')?.addEventListener('click', connectSyncAccount);
   document.getElementById('syncOffBtn')?.addEventListener('click', () => { if (confirm('Remove Sync account from this device?')) disconnectSyncAccount(); });
+  // One-tap "get latest": refresh service worker, clear caches, pull native (EXE) code, then reload.
+  window.ssiroForceUpdate = async function () {
+    try { showToast(akT('🔄 नया वर्ज़न लाया जा रहा है…', '🔄 Getting the latest…')); } catch (e) {}
+    // EXE: ask the desktop shell to pull latest code from GitHub (ignored/harmless on web & APK)
+    try { await fetch('/__ssiro_desktop/update', { method: 'POST' }); } catch (e) {}
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(r => r.update().catch(() => {})));
+      }
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k)));
+    } catch (e) {}
+    setTimeout(() => { try { location.reload(true); } catch (e) { location.reload(); } }, 500);
+  };
+  document.getElementById('appUpdateBtn')?.addEventListener('click', () => ssiroForceUpdate());
+
   window.ssiroPaintFbBtn = function () {
     const b = document.getElementById('fbSyncBtn'); if (!b) return;
     const FB = window.SSIRO_FB;

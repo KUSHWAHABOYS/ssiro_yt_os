@@ -86,6 +86,28 @@ function applyLocalCodeUpdate(sourceDirOverride = '') {
   return { ok: true, sourceDir: srcRoot, version: newVer };
 }
 
+// Download the latest code straight from the public GitHub repo (no local folder needed).
+// Uses Windows' built-in curl + tar; returns the extracted source folder, or '' on any failure.
+const GITHUB_ZIP_URL = 'https://codeload.github.com/KUSHWAHABOYS/ssiro_yt_os/zip/refs/heads/main';
+function fetchGithubSource() {
+  try {
+    const tmp = path.join(app.getPath('temp'), 'ssiro_update_' + Date.now());
+    fs.mkdirSync(tmp, { recursive: true });
+    const zip = path.join(tmp, 'src.zip');
+    execSync(`curl -L --fail -o "${zip}" "${GITHUB_ZIP_URL}"`, { timeout: 45000, stdio: 'ignore' });
+    execSync(`tar -xf "${zip}" -C "${tmp}"`, { timeout: 45000, stdio: 'ignore' });
+    const dirs = fs.readdirSync(tmp).map(n => path.join(tmp, n));
+    return dirs.find(d => { try { return fs.statSync(d).isDirectory() && fs.existsSync(path.join(d, 'index.html')) && fs.existsSync(path.join(d, 'js')); } catch (e) { return false; } }) || '';
+  } catch (e) { return ''; }
+}
+
+// Pull latest from GitHub and refresh the live code folder. Falls back to the saved local folder.
+function applyUpdate() {
+  let ghSrc = '';
+  try { ghSrc = fetchGithubSource(); } catch (e) {}
+  return applyLocalCodeUpdate(ghSrc); // ghSrc (if any) is used first; else saved local folder / bundled
+}
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -138,7 +160,7 @@ function startStaticServer() {
         req.on('end', () => {
           try {
             const parsed = body ? JSON.parse(body) : {};
-            const result = applyLocalCodeUpdate(''); // source folder comes only from the saved config, never from the request
+            const result = applyUpdate(); // latest from public GitHub, else saved local folder
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify(result));
             setTimeout(() => { try { mainWindow?.webContents.reloadIgnoringCache(); } catch (e) {} }, 400);
@@ -264,6 +286,23 @@ async function createMainWindow() {
 
   mainWindow = win;
   win.loadURL(appUrl);
+
+  // Auto-update on launch: a few seconds after the window opens, pull the latest code from
+  // GitHub in the background and reload ONLY if it's actually newer (no jarring reload otherwise).
+  setTimeout(() => {
+    try {
+      let beforeVer = '';
+      try {
+        const cur = fs.readFileSync(path.join(getActiveServeDir(), 'js', '08-app-init.js'), 'utf8');
+        const vm = cur.match(/const APP_VERSION = '([^']+)';/);
+        if (vm) beforeVer = vm[1];
+      } catch (e) {}
+      const r = applyUpdate();
+      if (r && r.ok && r.version && beforeVer && r.version !== beforeVer) {
+        try { mainWindow && mainWindow.webContents.reloadIgnoringCache(); } catch (e) {}
+      }
+    } catch (e) {}
+  }, 4000);
 }
 
 // ---------------- Tray: SSIRO keeps working 24x7 in the background ----------------
