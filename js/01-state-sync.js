@@ -2,7 +2,7 @@
 // CHANNEL OS — STATE, DEMO DATASET & PERSISTENCE
 // ============================================================================
 // Public Google OAuth Client ID (not a secret). Set here once and no device ever asks for it; otherwise the one typed on a device is remembered for good.
-const DEFAULT_OAUTH_CLIENT_ID = ''; // never put a real Client ID here: the repo is public. Each device saves its own (typed once or via a setup link).
+const DEFAULT_OAUTH_CLIENT_ID = '863279005714-45ep9dq62ap1isqhls6e99c52t9qh1kr.apps.googleusercontent.com'; // owner's client ID, baked in so login never asks for it (a Client ID is public, not a secret; the Client Secret is never here).
 
 const STORAGE_KEY = 'ssiro_yt_os_v1_state';
 const CORE_STORAGE_KEY = 'ssiro_yt_os_v1_core';
