@@ -14,9 +14,22 @@ function getLiveDir() {
   return path.join(app.getPath('userData'), 'app_live');
 }
 
+// Read the sw.js cache version (e.g. ssiro-yt-os-v249 -> 249) from a serve dir; 0 if absent.
+function serveDirVersion(dir) {
+  try {
+    const m = fs.readFileSync(path.join(dir, 'sw.js'), 'utf8').match(/CACHE_NAME\s*=\s*'[^']*?v(\d+)'/);
+    return m ? parseInt(m[1], 10) : 0;
+  } catch (e) { return 0; }
+}
+
 function getActiveServeDir() {
   const live = getLiveDir();
-  return fs.existsSync(path.join(live, 'index.html')) ? live : DEFAULT_SERVE_DIR;
+  // Serve the live overlay only when it exists AND is at least as new as the bundled code.
+  // (A fresh install ships a newer bundle; a stale overlay from an older install must not shadow it.)
+  if (fs.existsSync(path.join(live, 'index.html')) && serveDirVersion(live) >= serveDirVersion(DEFAULT_SERVE_DIR)) {
+    return live;
+  }
+  return DEFAULT_SERVE_DIR;
 }
 
 function copyDirRecursive(src, dest) {
