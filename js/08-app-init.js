@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v254';
+const APP_VERSION = 'v255';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -3150,20 +3150,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   document.getElementById('syncConnectBtn')?.addEventListener('click', connectSyncAccount);
   document.getElementById('syncOffBtn')?.addEventListener('click', () => { if (confirm('Remove Sync account from this device?')) disconnectSyncAccount(); });
   // One-tap "get latest": refresh service worker, clear caches, pull native (EXE) code, then reload.
-  window.ssiroForceUpdate = async function () {
-    try { showToast(akT('🔄 नया वर्ज़न लाया जा रहा है…', '🔄 Getting the latest…')); } catch (e) {}
-    // EXE: ask the desktop shell to pull latest code from GitHub (ignored/harmless on web & APK)
-    try { await fetch('/__ssiro_desktop/update', { method: 'POST' }); } catch (e) {}
-    try {
-      if ('serviceWorker' in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map(r => r.update().catch(() => {})));
-      }
-      const keys = await caches.keys();
-      await Promise.all(keys.map(k => caches.delete(k)));
-    } catch (e) {}
-    setTimeout(() => { try { location.reload(true); } catch (e) { location.reload(); } }, 500);
-  };
+  window.ssiroForceUpdate = () => ssiroUpdateNow();
   document.getElementById('appUpdateBtn')?.addEventListener('click', () => ssiroForceUpdate());
 
   window.ssiroPaintFbBtn = function () {
@@ -3519,35 +3506,57 @@ function openQuickJumpModal() {
   });
 }
 
-document.getElementById('desktopUpdateBtn')?.addEventListener('click', async () => {
+// v255: one update path for every place the app runs (EXE, PC Engine, web). It never says "updated" unless the version really changed.
+const SSIRO_SETUP_URL = 'https://github.com/KUSHWAHABOYS/ssiro_yt_os/releases/latest';
+const ssiroSwVersion = async (url) => {
+  try { const m = (await (await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(12000) })).text()).match(/CACHE_NAME\s*=\s*'[^']*?v(\d+)'/); return m ? Number(m[1]) : 0; } catch (e) { return 0; }
+};
+const ssiroLatestVersion = () => ssiroSwVersion('https://raw.githubusercontent.com/KUSHWAHABOYS/ssiro_yt_os/main/sw.js?t=' + Date.now());
+async function ssiroUpdateNow() {
   const btn = document.getElementById('desktopUpdateBtn');
+  if (window.__ssiroUpdating) return; window.__ssiroUpdating = true;
+  const cur = Number(String(APP_VERSION).replace(/\D/g, '')) || 0;
+  const done = () => { window.__ssiroUpdating = false; ssiroPaintUpdate(); };
   if (btn) btn.textContent = 'Updating…';
   try {
-    const infoRes = await fetch('/__ssiro_desktop/info').catch(() => null);
-    if (infoRes && infoRes.ok) {
-      const upRes = await fetch('/__ssiro_desktop/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-      const data = await upRes.json().catch(() => ({}));
-      if (data.ok) {
-        showToast(`✅ Updated locally (${data.version}) — reloading…`);
-        return;
-      }
-      throw new Error(data.error || 'Local update failed');
+    const latest = await ssiroLatestVersion();
+    if (latest && latest <= cur) { showToast(akT(`✅ सबसे नया वर्ज़न चल रहा है (v${cur})`, `✅ Already the latest (v${cur})`)); return done(); }
+    if (!latest) { showToast(akT('इंटरनेट से नया वर्ज़न नहीं देख पाया। नेट देखकर फिर दबाएँ।', 'Could not reach the internet to check. Try again.'), 'error'); return done(); }
+    // 1) the EXE's own updater, 2) PC Engine, when it is the one serving this page
+    const info = await fetch('/__ssiro_desktop/info').then(r => r.ok ? r.json() : null).catch(() => null);
+    if (info?.isElectron) await fetch('/__ssiro_desktop/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+    else if (location.port === '5050') await fetch('/api/app-update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+    const served = await ssiroSwVersion('./sw.js?t=' + Date.now());
+    if (served > cur) {
+      showToast(akT(`✅ v${served} आ गया, ऐप खुल रहा है…`, `✅ v${served} is here, reloading…`));
+      try {
+        const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+        await Promise.all(regs.map(r => r.update().catch(() => {})));
+        const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k)));
+      } catch (e) {}
+      setTimeout(() => location.reload(), 500);
+      return;
     }
-    if ('serviceWorker' in navigator) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map(r => r.update().catch(() => {})));
-      if (window.caches) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map(k => caches.delete(k)));
-      }
-    }
-    showToast('✅ Refreshing latest version…');
-    setTimeout(() => location.reload(), 400);
-  } catch (e) {
-    if (btn) btn.textContent = '↻ Update Software';
-    showToast(`Update error: ${e.message}`, 'error');
-  }
-});
+    done();
+    openModal(akT('अपडेट नहीं हुआ', 'Not updated'), `<div class="space-y-3 text-sm">
+      <p>${akT(`आपके पास <b>v${cur}</b> है, नया <b>v${latest}</b> है।`, `You have <b>v${cur}</b>, the latest is <b>v${latest}</b>.`)}</p>
+      <p>${akT('PC एक बार Restart करें। फिर भी न बदले तो नीचे से नया सेटअप इंस्टॉल करें, डेटा वैसा ही रहेगा।', 'Restart the PC once. If it still does not change, install the new setup below; your data stays.')}</p>
+      <a class="ak-btn ak-btn-dark" href="${SSIRO_SETUP_URL}" target="_blank" rel="noopener">${akT('नया सेटअप', 'New setup')}</a></div>`);
+  } catch (e) { done(); showToast(`Update error: ${e.message}`, 'error'); }
+}
+// the button itself tells when something newer is out (looked up every 30 min)
+let ssiroNewer = 0;
+function ssiroPaintUpdate() {
+  const btn = document.getElementById('desktopUpdateBtn'); if (!btn || window.__ssiroUpdating) return;
+  btn.textContent = ssiroNewer ? `↻ Update to v${ssiroNewer}` : '↻ Update Software';
+  btn.style.background = ssiroNewer ? '#E63946' : '';
+}
+async function ssiroLookForUpdate() {
+  if (!navigator.onLine) return;
+  const v = await ssiroLatestVersion(); ssiroNewer = v > Number(String(APP_VERSION).replace(/\D/g, '')) ? v : 0; ssiroPaintUpdate();
+}
+setTimeout(ssiroLookForUpdate, 20000); setInterval(ssiroLookForUpdate, 30 * 60000);
+document.getElementById('desktopUpdateBtn')?.addEventListener('click', ssiroUpdateNow);
 
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {

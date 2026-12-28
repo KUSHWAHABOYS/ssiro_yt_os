@@ -945,21 +945,53 @@ threading.Thread(target=scout_loop, daemon=True).start()
 UPDATE_STATE = {"at": 0.0, "changed": 0, "ext_dir": ""}
 
 
+def app_version():
+    """Version of the app files this engine serves (from sw.js), e.g. 255; 0 if unknown."""
+    try:
+        m = re.search(r"CACHE_NAME\s*=\s*'[^']*?v(\d+)'", (ROOT_DIR / "sw.js").read_text(encoding="utf-8"))
+        return int(m.group(1)) if m else 0
+    except Exception:
+        return 0
+
+
+def github_version():
+    try:
+        rq = urllib.request.Request("https://raw.githubusercontent.com/KUSHWAHABOYS/ssiro_yt_os/main/sw.js", headers={"User-Agent": "ssiro-engine"})
+        m = re.search(rb"CACHE_NAME\s*=\s*'[^']*?v(\d+)'", urllib.request.urlopen(rq, timeout=15).read(20000))
+        return int(m.group(1)) if m else 0
+    except Exception:
+        return 0
+
+
+UPDATE_LOCK = threading.Lock()
+
+
+def update_now():
+    import engine_launcher
+    with UPDATE_LOCK:
+        n = engine_launcher.update_from_github()
+        UPDATE_STATE.update(at=time.time(), changed=int(n or 0))
+        return n
+
+
 def self_update_loop():
     try:
         import engine_launcher
         UPDATE_STATE["ext_dir"] = str(engine_launcher.extension_dir())
     except Exception:
         return
-    time.sleep(15 * 60)
+    last = 0.0
     while True:
-        if CFG.get("auto_update", True) is not False:
-            try:
-                n = engine_launcher.update_from_github()
-                UPDATE_STATE.update(at=time.time(), changed=int(n or 0))
-            except Exception:
-                pass
-        time.sleep(3 * 3600)
+        time.sleep(10 * 60)
+        if CFG.get("auto_update", True) is False:
+            continue
+        try:
+            # v255: a tiny version check every 10 min; the full download only when there is something new (or every 3 h)
+            if github_version() > app_version() or time.time() - last >= 3 * 3600:
+                last = time.time()
+                update_now()
+        except Exception:
+            pass
 
 
 threading.Thread(target=self_update_loop, daemon=True).start()
@@ -1147,7 +1179,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json({"error": "Unauthorized (send valid X-SSIRO-PIN header)"}, 401)
             return
 
-        if parsed.path == "/api/status":
+        if parsed.path == "/api/app-version":
+            self._json({"version": app_version(), "latest": github_version()})
+        elif parsed.path == "/api/status":
             self._json({
                 "yt_dlp": bool(shutil.which("yt-dlp")),
                 "ffmpeg": bool(shutil.which("ffmpeg")),
@@ -1287,6 +1321,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if not ok:
             self._json({"error": "Unauthorized (send valid X-SSIRO-PIN header)"}, 401)
+            return
+
+        if parsed.path == "/api/app-update":  # the app's Update button when the page is served by this engine
+            if not self._local_trusted():
+                self._json({"error": "Only from this PC"}, 403)
+                return
+            before = app_version()
+            try:
+                n = update_now()
+            except Exception:
+                n = None
+            self._json({"ok": n is not None, "before": before, "version": app_version(), "changed": int(n or 0)})
             return
 
         if parsed.path == "/api/ollama/install":

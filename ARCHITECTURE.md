@@ -46,3 +46,8 @@
 - Slow start: 5 videos a day for 3 days, 15 until day 7, then the chosen pace.
 - Background work reads videos only through the captions API or Gemini; PC Engine (yt-dlp) runs only on his own click.
 - The live assistant never answers "are you a bot / AI?"; the question goes to him.
+
+## 9. Updates (v255)
+- `ssiroUpdateNow()` is the only update path: EXE → `/__ssiro_desktop/update`; page served by PC Engine → `POST /api/app-update`; then it compares the served `sw.js` version. It reports success only when the version rose.
+- PC Engine looks at the version on GitHub every 10 min and downloads only when it is newer. Changes in `server.py` itself start working at the next engine start.
+- EXE older than 4.7 shows whatever PC Engine serves on port 5050; from 4.7 on it serves its own code.
