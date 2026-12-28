@@ -11,18 +11,17 @@
 //   4. Counts only what YouTube confirmed, says how many days are left, and speaks a briefing when he
 //      is back at the PC. Nothing to do = it sleeps, nothing to tell = it stays silent.
 // Limits: YouTube publishes no "edits per day" number. The real ceiling is the API quota (10,000 units a
-// day, 50 per edit, 250 to read captions). The day's target is the smaller of his choice and what the quota allows.
+// day, 50 per edit, 250 to read captions). Videos up to 40 min are read by Gemini from their link, without that quota. The day's target is the smaller of his choice and what the quota allows.
 // Off until he presses Start on a channel. Old text of every changed video is kept for Undo.
 // ============================================================================
 (function () {
   'use strict';
   if (window.SSIRO_Worker) return;
   const LS = 'ssiro_worker_v1';
-  const COST = 302;                 // read video 1 + captions list 50 + download 200 + write 50 + spare
-  const GAP_MS = 20 * 60000;        // time between two videos
+  const WRITE = 52, CAPS = 250;     // units: read + write one video · YouTube captions, only when Gemini cannot read the video
   const INV_MS = 24 * 3600000;      // fresh list of the channel once a day
   const PLAN_MS = 11 * 3600000;     // an unapproved playlist plan is renewed before it gets too old to apply
-  const SPEEDS = [5, 10, 15];
+  const SPEEDS = [5, 10, 15, 30, 50];
   const AWAY_MS = 20 * 60000;       // away this long = "he is back" when he returns
   const BRIEF_GAP = 30 * 60000;
   const REGULAR_MS = 2 * 3600000;   // while he works at the PC: a short update every 2 hours, only if something was done
@@ -73,8 +72,8 @@
   const title = (chId) => chans().find(c => c.id === chId)?.title || 'Channel';
   function cfg(chId) {
     const c = uapCh(chId);
-    if (!c.worker || typeof c.worker !== 'object') c.worker = { on: false, perDay: 15 };
-    if (!SPEEDS.includes(Number(c.worker.perDay))) c.worker.perDay = 15;
+    if (!c.worker || typeof c.worker !== 'object') c.worker = { on: false, perDay: 30 };
+    if (!SPEEDS.includes(Number(c.worker.perDay)) || (!c.worker.set && c.worker.perDay === 15)) c.worker.perDay = 30; // 15 was the old default
     return c.worker;
   }
   const isOn = (chId) => { const c = state.uploadPilot?.channels?.[chId]; return Boolean(c && c.worker && c.worker.on && !c.paused); };
@@ -141,6 +140,11 @@
   }
 
   // ---------- limits ----------
+  const needsText = (r) => r.g.desc || r.g.tags || (r.g.parts || []).some(p => ['hook', 'detail', 'chapters'].includes(p));
+  const VT = () => window.SSIRO_VideoTime;
+  const costOf = (r, room) => WRITE + (needsText(r) && !(VT() && VT().fits(r.dur, room)) ? CAPS : 0);
+  // time between two videos: the day's number fits into about 5 hours of PC time
+  const gapMs = () => Math.min(20, Math.max(5, Math.round(300 / Math.max(1, ...active().map(id => cfg(id).perDay))))) * 60000;
   const plCfg = () => { let c = {}; try { c = JSON.parse(localStorage.getItem('ssiro_plm_cfg') || '{}') || {}; } catch (e) {} return Number(c.budget) || 2500; };
   function playlistState(chId) {
     const P = window.SSIRO_PLM; if (!P) return { s: 'none' };
@@ -157,11 +161,21 @@
     const Q = window.SSIRO_Quota; if (!Q) return 5300;
     return Math.max(0, Q.capFor('background') - (Q.usage().lanes.live || 0));
   }
-  function quotaCap(playlistsBusy) { return Math.max(0, Math.floor((dayUnits() - (playlistsBusy ? plCfg() : 300)) / COST)); }
+  // how many of the next videos fit into one day's units (and Gemini's free video hours)
+  function quotaCap(playlistsBusy, chIds) {
+    let units = dayUnits() - (playlistsBusy ? plCfg() : 300), room = VT() ? VT().left() + VT().used() : 0, n = 0;
+    const max = SPEEDS[SPEEDS.length - 1], list = chIds.flatMap(id => dueList(id).slice(0, 60));
+    for (let i = 0; i < max; i++) {
+      const r = list.length ? list[i % list.length] : null, c = r ? costOf(r, room) : WRITE + CAPS;
+      if (units < c) break;
+      units -= c; n++; if (r && c === WRITE && needsText(r)) room -= r.dur / 60;
+    }
+    return n;
+  }
   function target(chIds = active()) {
     const want = Math.max(0, ...chIds.map(id => cfg(id).perDay));
     const busy = chIds.some(id => playlistState(id).s === 'run');
-    return { n: Math.min(want, quotaCap(busy)), later: Math.min(want, quotaCap(false)), want, busy };
+    return { n: Math.min(want, quotaCap(busy, chIds)), later: Math.min(want, quotaCap(false, chIds)), want, busy };
   }
   const doneToday = (k = 'seo', chId = '') => S.events.filter(e => e.k === k && (!chId || e.ch === chId) && istDay(e.at) === istDay()).reduce((a, e) => a + (e.n || 1), 0);
   // honest estimate: slower while playlists share the quota, then full speed
@@ -264,8 +278,8 @@
     if (!inn.some(id => dueList(id).length)) return inn.some(id => openList(id).length) ? 'बाकी वीडियो बाद में दोबारा जाँचे जाएँगे' : 'सब पूरा, आराम';
     const T = target(ids), d = doneToday();
     if (d >= T.n) return `आज का काम पूरा (${d}/${T.n})`;
-    if (Date.now() - S.lastWrite < GAP_MS) return `अगला वीडियो ${hm(S.lastWrite + GAP_MS)}`;
-    if (window.SSIRO_Quota && !SSIRO_Quota.canSpend(COST, 'background')) return `YouTube कोटा ${SSIRO_Quota.resetText()} के बाद`;
+    if (Date.now() - S.lastWrite < gapMs() - 20000) return `अगला वीडियो ${hm(S.lastWrite + gapMs())}`;
+    if (window.SSIRO_Quota && !inn.some(id => dueList(id).some(r => SSIRO_Quota.canSpend(costOf(r), 'background')))) return `YouTube कोटा ${SSIRO_Quota.resetText()} के बाद`;
     return '';
   }
   const planTried = {};
@@ -299,7 +313,8 @@
         turn = (turn + k + 1) % ids.length;
         let tried = 0;
         for (const rec of list) {
-          if (tried >= 4 || (window.SSIRO_Quota && !SSIRO_Quota.canSpend(COST, 'background'))) break;
+          if (tried >= 4) break;
+          if (window.SSIRO_Quota && !SSIRO_Quota.canSpend(costOf(rec), 'background')) continue; // a cheaper video may still fit today
           try {
             const r = await fillOne(chId, rec);
             await putInv(chId); setNote(chId, ''); paint();
@@ -468,8 +483,9 @@
       </div>` : ''}
       ${isExe() && DESK.asked && DESK.auto === null ? '<div class="wk-need"><span>Install the new PC app: it starts with Windows by itself</span></div>' : ''}
       ${S.lastBrief ? `<div class="wk-brief"><span>${hm(S.lastBrief.at)}</span>${esc(S.lastBrief.text)}</div>` : ''}
+      ${auditHtml(pick)}
       ${recent.length ? `<details class="ak-fold"><summary>Recent work</summary><ul class="wk-rec">${recent.map(e => `<li class="${e.undone ? 'is-off' : ''}"><span>${esc(e.t)}</span>${e.undone ? '' : `<button type="button" class="ak-btn ak-btn-sm wk-ic" data-wk="undo" data-id="${esc(e.id)}" title="Undo" aria-label="Undo">${ic('undo-2')}</button>`}</li>`).join('')}</ul></details>` : ''}
-      ${typeof helpToggle === 'function' ? helpToggle('worker', '<ul class="fa-bullets"><li>आपका लिखा हुआ, सोर्स और लाइसेंस नहीं हटाता, सिर्फ़ जो नहीं है वह जोड़ता है</li><li>कीवर्ड वाली शुरुआत, टाइमस्टैम्प, Related Videos, टैग और हैशटैग वीडियो की ट्रांसक्रिप्ट से</li><li>टाइटल और थंबनेल नहीं बदलता</li><li>ट्रांसक्रिप्ट न मिले तो नई बात नहीं लिखता</li><li>प्लेलिस्ट का प्लान बनाकर आपसे एक बार मंज़ूरी लेता है</li><li>दो वीडियो के बीच कम से कम 20 मिनट; दिन की गिनती YouTube कोटे से तय होती है</li><li>लाइव के समय आवाज़ नहीं करता</li><li>यह चालू रहे तब तक Daily Fix रुका रहता है</li></ul>', 'How it works') : ''}
+      ${typeof helpToggle === 'function' ? helpToggle('worker', '<ul class="fa-bullets"><li>आपका लिखा हुआ, सोर्स और लाइसेंस नहीं हटाता, सिर्फ़ जो नहीं है वह जोड़ता है</li><li>कीवर्ड वाली शुरुआत, टाइमस्टैम्प, Related Videos, टैग और हैशटैग वीडियो की ट्रांसक्रिप्ट से</li><li>टाइटल और थंबनेल नहीं बदलता</li><li>ट्रांसक्रिप्ट न मिले तो नई बात नहीं लिखता</li><li>प्लेलिस्ट का प्लान बनाकर आपसे एक बार मंज़ूरी लेता है</li><li>40 मिनट तक के वीडियो Gemini सुनकर पढ़ता है, उसमें YouTube कोटा नहीं लगता; लंबी लाइव कैप्शन से</li><li>दिन की गिनती YouTube कोटे से तय होती है, बचा काम अगले दिन अपने-आप</li><li>लाइव के समय आवाज़ नहीं करता</li><li>यह चालू रहे तब तक Daily Fix रुका रहता है</li></ul>', 'How it works') : ''}
     </div>`;
   }
   let paintT = null;
@@ -485,11 +501,23 @@
       try { window.lucide && lucide.createIcons(); } catch (e) {}
     }, 150);
   }
+  // background AI calls a day must cover the chosen number (about 4 per video)
+  function aiRoom() { try { const need = Math.max(0, ...active().map(id => cfg(id).perDay)) * 4 + 40; if (SSIRO_24x7.aiUsage().budget < need) SSIRO_24x7.setAiBudget(need); } catch (e) {} }
+  // daily record: what was really done each day (kept 45 days)
+  function auditHtml(chId) {
+    const d = {};
+    S.events.filter(e => e.ch === chId && !e.undone).forEach(e => { const k = istDay(e.at), x = d[k] = d[k] || { v: 0, p: 0 }; if (e.k === 'seo') x.v++; else x.p += e.n || 1; });
+    const days = Object.keys(d).sort().reverse(); if (!days.length) return '';
+    const sum = days.reduce((a, k) => ({ v: a.v + d[k].v, p: a.p + d[k].p }), { v: 0, p: 0 });
+    const lbl = (k) => new Date(k + 'T12:00:00+05:30').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
+    return `<details class="ak-fold"><summary>Work record <span>${nf(sum.v)} videos · ${nf(sum.p)} playlist changes</span></summary><ul class="wk-rec">${days.slice(0, 30).map(k => `<li><span>${lbl(k)}</span><b>${nf(d[k].v)} videos · ${nf(d[k].p)} playlist</b></li>`).join('')}</ul></details>`;
+  }
   function start(chId) {
     if (!login(chId)) { toast('पहले इस चैनल पर Google लॉगिन करें', 'error'); return; }
     if (!confirm(`${title(chId)}\n\nजिन पब्लिक वीडियो के डिस्क्रिप्शन या टैग अधूरे हैं, उन्हें रोज़ थोड़ा-थोड़ा अपने-आप पूरा करे?\n\n• आपका लिखा हुआ, सोर्स और लाइसेंस नहीं हटेगा\n• टाइटल और थंबनेल नहीं बदलेंगे\n• हर बदलाव Undo हो सकता है\n• प्लेलिस्ट आपकी मंज़ूरी के बाद ही बदलेंगी`)) return;
     const c = cfg(chId); c.on = true; c.startAt = c.startAt || Date.now(); uapCh(chId).paused = false;
     if (!S.briefAt) S.briefAt = Date.now();
+    aiRoom();
     save(); saveState(); paint();
     if (window.SSIRO_24x7) { if (SSIRO_24x7.paused()) SSIRO_24x7.setPaused(false); SSIRO_24x7.runNow('worker'); }
   }
@@ -515,7 +543,7 @@
   });
   document.addEventListener('change', (e) => {
     const k = e.target?.getAttribute?.('data-wk-set'); if (!k) return;
-    if (k === 'perDay') { cfg(pick).perDay = Number(e.target.value); saveState(); } else if (k === 'voice') { S.voice = e.target.value; save(); } else if (k === 'auto') desk(e.target.value === '1');
+    if (k === 'perDay') { const c = cfg(pick); c.perDay = Number(e.target.value); c.set = 1; aiRoom(); saveState(); } else if (k === 'voice') { S.voice = e.target.value; save(); } else if (k === 'auto') desk(e.target.value === '1');
     e.target.blur(); paint();
   });
   window.addEventListener('ssiro24x7', paint);
@@ -526,7 +554,7 @@
     everyMin: 5, firstDelayMin: 0.5, ai: true, when: () => nextWhy() || true, run
   });
   // after a restart: read the saved lists first, then greet with what was done since the last briefing
-  const boot = () => { if (!window.__tabReady || (typeof VAULT_READY !== 'undefined' && !VAULT_READY)) return setTimeout(boot, 2000); Promise.all(active().map(id => inv(id).catch(() => {}))).then(() => { paint(); setTimeout(() => brief(), 12000); }); };
+  const boot = () => { if (!window.__tabReady || (typeof VAULT_READY !== 'undefined' && !VAULT_READY)) return setTimeout(boot, 2000); Promise.all(active().map(id => inv(id).catch(() => {}))).then(() => { if (active().length) aiRoom(); paint(); setTimeout(() => brief(), 12000); }); };
   setTimeout(boot, 3000);
 
   window.SSIRO_Worker = {

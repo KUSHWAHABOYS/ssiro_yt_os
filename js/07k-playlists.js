@@ -96,7 +96,8 @@
     const [data, plan, queue, backups, maint] = await Promise.all([idbGet('ch:' + chId), idbGet('plan2:' + chId), idbGet('queue:' + chId), idbGet('bk:' + chId), idbGet('mt:' + chId)]);
     // v239: a queue left from the old planner (many small playlists) is stopped — the new plan replaces it
     if (queue && !queue.goalAt && !queue.restore && !queue.audit && queue.ops.some(o => !o.st)) { queue.ops.forEach(o => { if (!o.st) { o.st = 'skip'; o.err = 'old plan'; } }); queue.note = 'पुराना प्लान रोका — नया Plan बनाएँ'; idbPut('queue:' + chId, queue); }
-    MEM[chId] = { data, plan, queue, backups: backups || [], maint: maint || { lastCheck: 0 }, loaded: true };
+    MEM[chId] = { data, plan, queue, backups: (backups || []).filter(x => Date.now() - (x.at || 0) < 30 * 86400000), // v253: old backups go by themselves after 30 days
+      maint: maint || { lastCheck: 0 }, loaded: true };
     return MEM[chId];
   }
   const persist = (chId, part) => { const m = MEM[chId]; if (!m) return; const keyOf = { data: 'ch:', plan: 'plan2:', queue: 'queue:', backups: 'bk:', maint: 'mt:' }; return idbPut(keyOf[part] + chId, m[part]); };
@@ -236,6 +237,38 @@
     return base.slice(0, Math.max(3, n)).map(([title, desc, kw]) => ({ title, desc, kw: kw.split(' ') }));
   }
   const enOnly = (t) => !/[\u0900-\u097F]/.test(t);
+  // v253: his rule for every channel: no playlist is ever called mythology / myth / legend
+  const banned = (t) => NO_MYTH_RE.test(String(t || ''));
+  function goodName(t, used = [], live = false) {
+    if (!banned(t)) return t;
+    const have = new Set(used.map(normT)), pre = live || /^live\b/i.test(t) ? 'Live: ' : '';
+    return ['Sanatan Culture', 'Sanatan Dharma', 'Itihasa & Scriptures', 'Dharma & Traditions', 'Sanatan Heritage'].map(x => pre + x).find(x => !have.has(normT(x))) || `${pre}Sanatan Studies`;
+  }
+  const goodDesc = (d) => banned(d) ? 'Sanatan culture, scriptures and traditions, explained with evidence.' : d;
+  // topics, a waiting plan and unfinished work made before this rule are corrected; the name on YouTube follows by itself
+  async function healNames(chId) {
+    const m = await mem(chId), b = brain(chId);
+    const wasBad = new Set(b.topics.filter(t => banned(t.title)).map(t => t.k));
+    const bad = b.topics.some(t => banned(t.title) || banned(t.desc) || (t.kw || []).some(banned));
+    if (bad) editBrain(chId, (bb) => {
+      bb.topics.forEach(t => {
+        t.title = goodName(t.title, bb.topics.filter(x => x !== t).map(x => x.title), t.kind === 'stream'); t.desc = goodDesc(t.desc);
+        t.kw = (t.kw || []).filter(k => !banned(k));
+      });
+      if (bb.goal && bb.goal.done) bb.auditAt = 0; // look again now: renames the playlist on YouTube
+    });
+    const names = brain(chId).topics.map(t => t.title);
+    let ch = false;
+    (m.plan?.cards || []).forEach(c => { if (c.slot && (banned(c.newT) || banned(c.newD))) { const t = brain(chId).topics.find(x => x.k === c.slot); c.newT = t ? t.title : goodName(c.newT, names); c.adopt = c.adopt ? c.newT : c.adopt; c.newD = goodDesc(c.newD); ch = true; } });
+    if (ch) await persist(chId, 'plan');
+    let q = false;
+    (m.queue && !m.queue.restore ? m.queue.ops : []).forEach(o => { if (!o.st && ['create', 'update'].includes(o.op) && (banned(o.title) || banned(o.desc))) { const t = brain(chId).topics.find(x => x.k === o.slot); o.title = t ? t.title : goodName(o.title, names); o.desc = goodDesc(o.desc); q = true; } });
+    if (bad && m.queue && !m.queue.restore && pending(m.queue)) { // work is still running: the playlists already made get their new name first
+      brain(chId).topics.filter(t => t.pid && !m.queue.ops.some(o => !o.st && o.op === 'update' && o.pid === t.pid) && wasBad.has(t.k)).forEach(t => { m.queue.ops.unshift({ op: 'update', pid: t.pid, title: t.title, desc: t.desc }); q = true; });
+    }
+    if (q) await persist(chId, 'queue');
+    return bad || ch || q;
+  }
   async function designTopics(chId, m, n, kind = 'video') {
     const lang = channelLang(m);
     const live = kind === 'stream';
@@ -249,6 +282,7 @@
       const res = await runMasterAI({
         taskType: 'seo', json: true, maxTokens: 2600, manual: true, fresh: attempt > 0,
         systemPrompt: `You plan the playlists of the YouTube channel "${chTitle(chId)}".
+${SSIRO_IDENTITY} No playlist title, description or keyword may use those words, even if an existing playlist does.
 ${live ? `Make at most ${n} topic playlists for its LIVE STREAMS only (normal videos and Shorts have their own playlists). Every title starts with "Live: " (e.g. "Live: Debates", "Live: Buddhism").` : `Make at most ${n} topic playlists for its normal long videos. Shorts and live streams get their own separate playlists, so make no Shorts or Live playlist.`}
 Topics must be broad and clear, the way a viewer browses: by subject (for example archaeology, inscriptions and scripts, ancient history, medieval or Mughal history, a religion and its claims, scriptures, philosophy, debates and rebuttals). Use only what this channel really covers, and make each topic big enough for many videos.
 Every video must fit exactly one topic. The LAST topic is a broad catch-all for the rest of the channel's subject.
@@ -275,6 +309,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
       } catch (e) {}
     }
     if (live) topics.forEach(t => { if (!/^live\b/i.test(t.title)) t.title = ('Live: ' + t.title).slice(0, 34); });
+    topics.forEach(t => { t.title = goodName(t.title, topics.filter(x => x !== t).map(x => x.title), live); t.desc = goodDesc(t.desc); t.kw = t.kw.filter(k => !banned(k)); });
     if (!topics.length) topics = fallbackTopics(n, kind);
     else { const fb = [...fallbackTopics(12), ...fallbackTopics(4, 'stream')]; topics.forEach(t => { if (!t.desc) t.desc = (fb.find(x => normT(x.title) === normT(t.title)) || {}).desc || `${t.title} videos from ${chTitle(chId)}.`; }); }
     return topics.map(t => ({ ...t, kind }));
@@ -401,10 +436,10 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         return;
       }
       // a playlist he already has keeps its own name (the brain learns it); one taken over by overlap gets the topic name
-      const bad = !enOnly(p.title) || p.title.length > 34; // his rule: short English names only
+      const bad = !enOnly(p.title) || p.title.length > 34 || banned(p.title); // his rule: short English names only, never mythology
       const rename = (s.from === 'overlap' && s.kind !== 'short') || (s.kind === 'short' && s.from !== 'brain') || bad;
       const newT = rename ? s.title : p.title;
-      const newD = rename ? (s.desc || p.desc) : (p.desc && enOnly(p.desc) && p.desc.length <= 300 ? p.desc : (s.desc || p.desc || ''));
+      const newD = rename ? (s.desc || p.desc) : (p.desc && enOnly(p.desc) && p.desc.length <= 300 && !banned(p.desc) ? p.desc : (s.desc || p.desc || ''));
       const have = new Set(p.items.map(x => x.vid));
       const add = s.ids.filter(id => !have.has(id));
       const rem = p.items.filter(x => x.own && target[x.vid] && target[x.vid] !== s.key).map(x => ({ iid: x.iid, vid: x.vid }));
@@ -435,6 +470,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
 
   async function makePlan(chId, { redesign = false } = {}) {
     if (UI.busy[chId]) return;
+    await healNames(chId);
     const m = await mem(chId);
     if (m.queue && m.queue.ops.some(o => !o.st)) { toast('पिछला काम अभी चल रहा है — पहले उसे पूरा या रद्द करें', 'info'); return; }
     if (!m.data || Date.now() - m.data.at > 3 * 3600000) { await scan(chId); if (!m.data || Date.now() - m.data.at > 3 * 3600000) return; } // plan only from a fresh read of YouTube
@@ -516,7 +552,8 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
     const ops = [];
     on.slice().sort((a, b) => rank(a) - rank(b)).forEach(c => ops.push(...opsFor(c, cards)));
     // "remove" (move-outs) after every add, so a video is never out of all playlists for a day
-    return [...ops.filter(o => o.op !== 'remove' && o.op !== 'delete'), ...ops.filter(o => o.op === 'remove'), ...ops.filter(o => o.op === 'delete')];
+    // names first (v253): a corrected playlist name shows at once, not after hundreds of videos
+    return [...ops.filter(o => o.op === 'update'), ...ops.filter(o => !['update', 'remove', 'delete'].includes(o.op)), ...ops.filter(o => o.op === 'remove'), ...ops.filter(o => o.op === 'delete')];
   }
   function unitsText(units) { const perDay = Math.max(UNIT_WRITE, cfg().budget); return { units, days: Math.max(1, Math.ceil(units / perDay)) }; }
   function confirmApply(chId) {
@@ -594,6 +631,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
   }
 
   async function runOp(chId, q, o, auto) {
+    if (!q.restore && ['create', 'update'].includes(o.op)) { o.title = goodName(o.title, brain(chId).topics.map(t => t.title)); o.desc = goodDesc(o.desc); } // last check before YouTube
     const pidOf = () => o.pid || q.map[o.key] || '';
     if (o.op === 'create') {
       // the other device may have made it already: same title on the channel → use it (no duplicate)
@@ -774,6 +812,40 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
     document.getElementById('plmConfirmRestore')?.addEventListener('click', async () => {
       closeModal();
       m.queue = { at: Date.now(), ops, map: {}, paused: false, note: '', restore: true };
+      await persist(chId, 'queue');
+      runQueue(chId, { auto: false });
+    });
+  }
+
+  // ---------- one click: backups out, old playlists out ----------
+  async function dropBackups(chId, idx = -1) {
+    const m = await mem(chId);
+    m.backups = idx >= 0 ? m.backups.filter((_, i) => i !== idx) : [];
+    await persist(chId, 'backups'); rerender();
+  }
+  // old playlists that are no longer needed: every one of their videos already sits in one of the new playlists (read fresh from YouTube)
+  function oldOnes(chId, m) {
+    const b = brain(chId);
+    if (!m?.data || !b.goal || !b.goal.done || (m.queue && pending(m.queue))) return [];
+    const mine = new Set([...b.topics.map(t => t.pid), b.shorts?.pid].filter(Boolean));
+    const inNew = new Set(m.data.playlists.filter(p => mine.has(p.id)).flatMap(p => p.items.map(x => x.vid)));
+    return m.data.playlists.filter(p => !mine.has(p.id) && p.items.every(x => x.own && inNew.has(x.vid)));
+  }
+  async function dropOld(chId) {
+    toast('YouTube से ताज़ा जाँच…', 'info');
+    await scan(chId, { quiet: true });
+    const m = await mem(chId), list = oldOnes(chId, m);
+    if (!m.data || Date.now() - m.data.at > 120000) { toast('चैनल पढ़ा नहीं गया, थोड़ी देर बाद करें', 'error'); return; }
+    if (!list.length) { toast('हटाने लायक पुरानी प्लेलिस्ट नहीं है', 'info'); rerender(); return; }
+    openModal('Delete old playlists?', `<div class="plm-confirm">
+      <div class="plm-pre plm-del-list">${list.map(p => `• ${esc(p.title)} (${p.items.length})`).join('\n')}</div>
+      <ul class="plm-hi"><li>इनके सारे वीडियो नई प्लेलिस्ट में मौजूद हैं, वीडियो नहीं हटेंगे।</li><li>प्लेलिस्ट YouTube से हमेशा के लिए हटेगी, उसका पुराना लिंक बंद हो जाएगा।</li></ul>
+      <div class="plm-row"><button type="button" class="plm-btn" onclick="closeModal()">Cancel</button><button type="button" class="plm-btn plm-btn-main" id="plmOldGo">Delete ${list.length}</button></div></div>`);
+    document.getElementById('plmOldGo')?.addEventListener('click', async () => {
+      closeModal();
+      const ops = list.map(p => ({ op: 'delete', pid: p.id, title: p.title, empty: !p.items.length }));
+      await backupTouched(chId, m, ops);
+      m.queue = { at: Date.now(), goalAt: 0, audit: true, ops, map: {}, paused: false, note: '' };
       await persist(chId, 'queue');
       runQueue(chId, { auto: false });
     });
@@ -1109,9 +1181,12 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         <div class="plm-cards">${shown.map(x => cardHtml(m, x)).join('')}</div>
         ${ops.length && !qPending ? `<div class="plm-sticky"><span>${onCards.length} playlists · ${ops.length} changes</span><button type="button" class="plm-btn plm-btn-main" data-plm-act="apply" ${busy || !login ? 'disabled' : ''}><i data-lucide="upload" class="plm-ic"></i>Apply</button></div>` : ''}`;
     }
-    const bk = m.backups.length ? `<details class="plm-det"><summary>Backups <span class="plm-muted">${m.backups.length}</span></summary>
-      <div class="plm-bk">${m.backups.slice(0, 40).map((x, i) => `<div class="plm-bk-row"><div><b>${esc(x.title)}</b><span>${x.vids.length} videos · ${x.why === 'delete' ? 'before delete' : 'before edit'} · ${when(x.at)}</span></div><button type="button" class="plm-btn plm-btn-xs" data-plm-restore="${i}" ${qPending || !login ? 'disabled' : ''} title="Restore" aria-label="Restore"><i data-lucide="rotate-ccw" class="plm-ic"></i></button></div>`).join('')}</div>
-      ${hiList(['Restore से प्लेलिस्ट बैकअप जैसी वापस हो जाती है; हटाई गई प्लेलिस्ट नए लिंक से बनती है।'])}</details>` : '';
+    const old = oldOnes(chId, m);
+    const oldCard = old.length ? `<div class="bento-card plm-bk-all"><span>${old.length} old playlist${old.length > 1 ? 's' : ''} no longer needed</span><button type="button" class="plm-btn plm-del" data-plm-act="dropold" ${busy || !login ? 'disabled' : ''} title="Delete old playlists" aria-label="Delete old playlists"><i data-lucide="trash-2" class="plm-ic"></i></button></div>` : '';
+    const bk = m.backups.length ? `<details class="plm-det" ${UI.bkOpen ? 'open' : ''} data-plm-bkbox><summary>Backups <span class="plm-muted">${m.backups.length}</span></summary>
+      <div class="plm-bk-all"><span>Kept 30 days</span><button type="button" class="plm-btn plm-btn-xs plm-del" data-plm-act="bkall" title="Delete all backups" aria-label="Delete all backups"><i data-lucide="trash-2" class="plm-ic"></i>All</button></div>
+      <div class="plm-bk">${m.backups.slice(0, 40).map((x, i) => `<div class="plm-bk-row"><div><b>${esc(x.title)}</b><span>${x.vids.length} videos · ${x.why === 'delete' ? 'before delete' : 'before edit'} · ${when(x.at)}</span></div><div class="plm-bk-acts"><button type="button" class="plm-btn plm-btn-xs" data-plm-restore="${i}" ${qPending || !login ? 'disabled' : ''} title="Restore" aria-label="Restore"><i data-lucide="rotate-ccw" class="plm-ic"></i></button><button type="button" class="plm-btn plm-btn-xs plm-del" data-plm-bkdel="${i}" title="Delete backup" aria-label="Delete backup"><i data-lucide="trash-2" class="plm-ic"></i></button></div></div>`).join('')}</div>
+      ${hiList(['Restore से प्लेलिस्ट बैकअप जैसी वापस हो जाती है; हटाई गई प्लेलिस्ट नए लिंक से बनती है।', 'Delete सिर्फ़ बैकअप हटाता है, YouTube की प्लेलिस्ट नहीं।'])}</details>` : '';
 
     return `${head}
       ${pills}
@@ -1120,6 +1195,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
       ${syncCard()}
       ${steps}
       ${queueCard(chId, m, b)}
+      ${oldCard}
       ${topicsCard(chId, m, b)}
       ${planHtml}
       ${maintCard(chId, m, b)}
@@ -1153,6 +1229,8 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
       }
       else if (a === 'goalnow') { b.disabled = true; const r = await goalTick(chId); toast(r || 'कुछ नहीं', 'info'); rerender(); }
       else if (a === 'maintnow') { b.disabled = true; const r = await maintTick(chId, { force: true, auto: false }); toast(r || 'कुछ नहीं', 'info'); }
+      else if (a === 'dropold') { b.disabled = true; await dropOld(chId); rerender(); }
+      else if (a === 'bkall') { if (confirm(`${m.backups.length} बैकअप हटाएँ?\n\nYouTube की प्लेलिस्ट पर कोई असर नहीं होगा, पर इन बैकअप से वापस लाना संभव नहीं रहेगा।`)) await dropBackups(chId); }
       else if (a === 'clearq') { m.queue = null; await persist(chId, 'queue'); rerender(); }
     }));
     root.querySelectorAll('[data-plm-filter]').forEach(b => b.addEventListener('click', () => { UI.filter = b.getAttribute('data-plm-filter'); rerender(); }));
@@ -1176,10 +1254,12 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
       rerender();
     }));
     root.querySelectorAll('[data-plm-undo]').forEach(b => b.addEventListener('click', () => undoAdd(chId, Number(b.getAttribute('data-plm-undo')))));
+    root.querySelectorAll('[data-plm-bkbox]').forEach(d => d.addEventListener('toggle', () => { UI.bkOpen = d.open; }));
+    root.querySelectorAll('[data-plm-bkdel]').forEach(b => b.addEventListener('click', () => dropBackups(chId, Number(b.getAttribute('data-plm-bkdel')))));
     root.querySelectorAll('[data-plm-restore]').forEach(b => b.addEventListener('click', () => restore(chId, Number(b.getAttribute('data-plm-restore')))));
   };
 
-  window.SSIRO_PLM = { scan, makePlan, runQueue, buildQueue, startQueue, goalTick, auditTick, maintTick, undoAdd, mem, MEM, UI, spentToday, brain, brainChanged, computePlan, _test: { fitsKind, kindMix, placeable, normT } };
+  window.SSIRO_PLM = { healNames, goodName, oldOnes, dropOld, dropBackups, scan, makePlan, runQueue, buildQueue, startQueue, goalTick, auditTick, maintTick, undoAdd, mem, MEM, UI, spentToday, brain, brainChanged, computePlan, _test: { fitsKind, kindMix, placeable, normT } };
 
   // ---------- 24x7: approved work goes on after the daily quota reset, on whichever device runs the jobs ----------
   if (window.SSIRO_24x7 && !window.__plmJob) {
@@ -1200,6 +1280,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         PLM_BG++;
         try {
           for (const ch of chans()) {
+            await healNames(ch.id);
             const mm = await mem(ch.id);
             if (!hasLogin(ch.id)) continue;
             const g = brain(ch.id).goal;
@@ -1212,6 +1293,6 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         return out.filter(Boolean).join(' · ') || 'कुछ नहीं';
       }
     });
-    setTimeout(() => { chans().forEach(ch => { mem(ch.id).catch(() => {}); }); }, 15000);
+    setTimeout(() => { chans().forEach(ch => { mem(ch.id).then(() => healNames(ch.id)).catch(() => {}); }); }, 15000);
   }
 })();

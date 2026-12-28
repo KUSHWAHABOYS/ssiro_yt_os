@@ -235,6 +235,15 @@ async function uapScan(chId) {
 // ---------- 2. transcript ----------
 async function uapTranscript(chId, it, { auto = false } = {}) {
   let txt = '';
+  // v253: a background job first lets Gemini read the public video from its link: that costs no YouTube quota.
+  // It is only used inside its free daily hours; long live streams go through YouTube's captions (250 units).
+  if (auto && it.privacy !== 'private' && window.SSIRO_VideoTime?.fits(it.durationSec)) {
+    try {
+      const w = await SSIRO_VideoTime.read(it.id, it.durationSec);
+      if (w) return w;
+    } catch (e) {}
+  }
+  if (!uapCanSpend(250, auto)) throw Object.assign(new Error('आज का YouTube कोटा कैप्शन पढ़ने के लिए कम है'), { code: 'quota' });
   try {
     const list = await uapApi(chId, 'GET', 'captions', { params: { part: 'snippet', videoId: it.id }, cost: UAP_COST.captionsList, auto });
     const tracks = list.items || [];
@@ -255,6 +264,35 @@ async function uapTranscript(chId, it, { auto = false } = {}) {
   }
   return txt.length >= 150 ? txt : '';
 }
+
+// Gemini's own reading of public YouTube videos (official Gemini API feature): minutes used per day on this device
+window.SSIRO_VideoTime = (() => {
+  const LS = 'ssiro_gem_video_v1', DAY_MIN = 420, MAX_MIN = 40; // free tier: 8 hours a day; 1 hour stays for Live Clipper and Thumbnail Lab
+  const day = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+  const get = () => { let o = null; try { o = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) {} return o && o.day === day() ? o : { day: day(), min: 0, stop: 0, fails: 0 }; };
+  const put = (o) => { try { localStorage.setItem(LS, JSON.stringify(o)); } catch (e) {} };
+  const key = () => { try { return Boolean(state.providers.find(p => p.id === 'gemini')?.apiKey); } catch (e) { return false; } };
+  const left = () => { const o = get(); return !key() || Date.now() < (o.stop || 0) ? 0 : Math.max(0, DAY_MIN - o.min); };
+  const fits = (sec, room = left()) => sec > 0 && sec / 60 <= MAX_MIN && room >= sec / 60 && typeof window.SSIRO_geminiVideoJson === 'function';
+  async function read(id, sec) {
+    const o = get();
+    try {
+      const w = await window.SSIRO_geminiVideoJson(`https://www.youtube.com/watch?v=${id}`, 'Listen to the whole video and write down what is said. Return STRICT JSON: {"lines":[{"t":"mm:ss","say":"what is said from this moment, close to the spoken words, in the language spoken (Hindi in Devanagari)"}]}. One line for about every 20-30 seconds, at most 90 lines, times in order from 00:00. Names, places, dates, texts and numbers exactly as spoken. Only what is really said: nothing invented, no opinion, no summary.');
+      const n = get(); n.min += Math.ceil(sec / 60); n.fails = 0; put(n);
+      const ts = (t) => { const p = String(t || '').split(':').map(Number); return p.length >= 2 && p.length <= 3 && p.every(Number.isFinite) ? p.reduce((a, b) => a * 60 + b, 0) : -1; };
+      let last = -1;
+      const rows = (Array.isArray(w?.lines) ? w.lines : []).map(x => ({ s: ts(x?.t), say: String(x?.say || '').replace(/\s+/g, ' ').trim() }))
+        .filter(x => { if (!x.say || x.s < 0 || x.s > sec + 5 || x.s <= last) return false; last = x.s; return true; });
+      const txt = rows.map(x => `[${secToTs(x.s)}] ${x.say}`).join('\n');
+      return txt.length >= 150 ? txt : '';
+    } catch (e) {
+      // its free limit is reached or the service is busy: captions take over, Gemini is asked again later
+      o.fails = (o.fails || 0) + 1; o.stop = Date.now() + (o.fails >= 3 ? 6 : 1) * 3600000; if (!e.videoBlocked) put(o);
+      throw e;
+    }
+  }
+  return { left, fits, read, used: () => get().min };
+})();
 
 // ---------- 3. title / description / tags / hashtags ----------
 function uapStyleTitles(chId) {
@@ -341,7 +379,7 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
   hashtags = [...new Set(hashtags.map(h => h.toLowerCase()))].map(l => hashtags.find(h => h.toLowerCase() === l)).slice(0, 3); // YouTube shows 3; more than 15 = all ignored
   const seenT = new Set();
   const rawTags = (p.tags || []).map(t => uapNoAngle(String(t).replace(/^#/, '').replace(/[,"]/g, ' ').replace(/\s+/g, ' ').trim())).filter(t => t && t.length <= 60 && !seenT.has(t.toLowerCase()) && seenT.add(t.toLowerCase()));
-  const tags = typeof trimTagsForYouTube === 'function' ? trimTagsForYouTube(rawTags, SEO_RULES.tagChars, (short ? SEO_RULES.shortTags : SEO_RULES.tags).max) : rawTags.slice(0, 15); // YouTube limit 500 chars incl. quotes
+  const tags = typeof trimTagsForYouTube === 'function' ? trimTagsForYouTube(rawTags.filter(t => !NO_MYTH_RE.test(t)), SEO_RULES.tagChars, (short ? SEO_RULES.shortTags : SEO_RULES.tags).max) : rawTags.slice(0, 15); // YouTube limit 500 chars incl. quotes
   // the 3 variants stay as they are (Hindi, Hinglish, Hindi+EN) so he can switch with one tap; ★ = AI pick
   const variants = titles.map(t => ({ style: typeof seoTitleStyleOf === 'function' ? seoTitleStyleOf(t) : '', title: t }));
   it.draft = {
@@ -602,7 +640,7 @@ function uapKeepTags(own, add) {
   let total = out.reduce((a, t) => a + cost(t), 0);
   out.forEach(t => wordsOf(t).forEach(w => wc.set(w, (wc.get(w) || 0) + 1)));
   trimTagsForYouTube(add || [], SEO_RULES.tagChars, 18).forEach(t => {
-    if (seen.has(low(t)) || out.length >= 18 || total + cost(t) > SEO_RULES.tagChars || wordsOf(t).some(w => (wc.get(w) || 0) >= 3)) return;
+    if (NO_MYTH_RE.test(t) || seen.has(low(t)) || out.length >= 18 || total + cost(t) > SEO_RULES.tagChars || wordsOf(t).some(w => (wc.get(w) || 0) >= 3)) return;
     out.push(t); seen.add(low(t)); total += cost(t); wordsOf(t).forEach(w => wc.set(w, (wc.get(w) || 0) + 1));
   });
   return out;
@@ -959,7 +997,7 @@ async function uapPatchParts(chId, it, parts, { diagnose = false } = {}) {
   if (!fields.length) return {};
   const res = await runMasterAI({
     taskType: 'seo', json: true, maxTokens: 1600, temperature: 0.5,
-    systemPrompt: `You add ONLY the missing parts to the YouTube description of the Hindi channel "${ch?.title || ''}". His current text stays above or below yours: read it first, continue in the same tone, do not repeat or contradict anything it says, no links, no sources of your own. ${SSIRO_DescKeep.HUMAN} Never mention other channels. No < or > characters. Every word true to the transcript. Return STRICT JSON only: {${fields.join(',')}}`,
+    systemPrompt: `You add ONLY the missing parts to the YouTube description of the Hindi channel "${ch?.title || ''}". His current text stays above or below yours: read it first, continue in the same tone, do not repeat or contradict anything it says, no links, no sources of your own. ${SSIRO_DescKeep.HUMAN} ${SSIRO_IDENTITY} Never mention other channels. No < or > characters. Every word true to the transcript. Return STRICT JSON only: {${fields.join(',')}}`,
     userPrompt: `Title: ${it.title}\nCurrent description (keep it, we only add parts):\n${String(it.description || '').slice(0, 1500)}\nLength: ${secToTs(it.durationSec || 0)}\n\nTRANSCRIPT:\n${uapFitTranscript(it.transcript || '', 12000)}`
   });
   if (!aiOk(res)) throw new Error('AI उपलब्ध नहीं — 24/7 Kit में AI key जोड़ें');
@@ -1025,7 +1063,7 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
     // 2. read the video first (always): no transcript, nothing is written
     job?.step({ hi: 'AI वीडियो की बातें (ट्रांसक्रिप्ट) पढ़ रहा है', en: 'AI is reading the transcript' }, 35, 50);
     let trA = '';
-    if (!uapCanSpend(260, auto)) throw Object.assign(new Error('आज का YouTube कोटा ट्रांसक्रिप्ट के लिए कम है — कोटा रीसेट के बाद फिर'), { code: 'quota' }); // stop the run, not "no transcript"
+    if (!uapCanSpend(52, auto)) throw Object.assign(new Error('आज का YouTube कोटा कम है — कोटा रीसेट के बाद फिर'), { code: 'quota' }); // the captions check is inside uapTranscript
     try { trA = await uapTranscript(chId, it, { auto }); } catch (e) { if (e.code === 'nologin' || e.code === 'quota') throw e; }
     if (!trA) throw Object.assign(new Error('Transcript needed — no captions found, nothing written'), { code: 'notr' });
     it.trSnippet = String(trA).slice(0, 8000);

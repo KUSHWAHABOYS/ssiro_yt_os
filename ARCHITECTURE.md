@@ -35,3 +35,8 @@
 ## 6. Desktop shell ports (v4.8.0)
 - The page address stays `http://localhost:5050` (saved data belongs to it), but the shell maps it to its own server on 127.0.0.1:47505. PC Engine owns 5050; `/api/*` on the page's address is passed to it. Start order no longer matters.
 - Starts hidden with Windows (`--hidden`); switch: tray menu or Channel Worker settings (`/__ssiro_desktop/autostart`).
+
+## 7. v253
+- `SSIRO_IDENTITY` / `NO_MYTH_RE` (02-utils): no playlist, title, tag or description calls the subject mythology / myth / legend. `healNames()` in 07k corrects saved topics, waiting plans and running queues; renames go first in every queue.
+- Transcripts for background work: Gemini reads the public video from its link (≤ 40 min, 7 h a day of the free 8 h, `SSIRO_VideoTime`), YouTube captions (250 units) are the fallback. No use of extra Cloud projects and no Studio automation: both are against YouTube's terms.
+- Playlists: one-click delete for backups (auto-removed after 30 days) and for old playlists whose videos all sit in the new ones.

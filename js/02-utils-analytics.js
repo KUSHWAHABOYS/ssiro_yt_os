@@ -1016,7 +1016,12 @@ const SEO_TITLE_STYLES = [
   { id: 'hinglish', en: 'Hinglish', hi: 'रोमन अक्षरों में हिंदी-English' },
   { id: 'mix', en: 'Hindi + EN', hi: 'हिंदी वाक्य, सर्च कीवर्ड English में' }
 ];
-const SEO_LANG_RULES = `LANGUAGE (one rule for the whole app):
+// v253: what every channel of his is about. Used by the playlist planner and by every title/description/tag writer.
+const SSIRO_IDENTITY = 'CHANNEL IDENTITY (hard rule): the work is history, archaeology and authentic Sanatan culture, from evidence. Ramayana, Mahabharata, Vedas, Puranas, deities and temples are never called mythology, mythological, myth, legend, folklore or मिथक / पौराणिक कथा; say Itihasa, scripture, tradition, history or Sanatan culture. Only when the video itself answers someone who calls it a myth may that claim be mentioned, as his claim.';
+const NO_MYTH_RE = /\bmyth(?:s|ic|ical|olog(?:y|ies|ical))?\b|\blegends?\b|\bfolk ?lore\b|\bfolk ?tales?\b|\bfairy ?tales?\b|मिथक|मिथ(?:्या)? ?कथा|माइथ|मायथ|पौराणिक (?:कथा|कहानी)|दंतकथा|काल्पनिक कथा/i;
+window.NO_MYTH_RE = NO_MYTH_RE; window.SSIRO_IDENTITY = SSIRO_IDENTITY;
+const SEO_LANG_RULES = `${SSIRO_IDENTITY}
+LANGUAGE (one rule for the whole app):
 - TITLES: whenever a title is asked, write exactly 3 variants of the same title (same facts, same main search keyword), one in each style:
   1. "hindi": natural Hindi in Devanagari only.
   2. "hinglish": Hindi written in Roman (English) letters, with the English words people really type.
