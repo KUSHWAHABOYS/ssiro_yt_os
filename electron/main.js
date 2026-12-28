@@ -8,6 +8,11 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const WWW_DIR = path.join(ROOT_DIR, 'www');
 const DEFAULT_SERVE_DIR = fs.existsSync(path.join(WWW_DIR, 'index.html')) ? WWW_DIR : ROOT_DIR;
 const PREFERRED_PORT = 5050;
+// v252: the app's page always comes from this app itself, on its own port. The PC Engine keeps 5050 for its work.
+// Before, whoever started first took 5050: the engine then showed its older copy of the app, or could not start at all.
+// The page address stays http://localhost:5050 (saved data and logins belong to it); only the connection goes to UI_PORT.
+const UI_PORT = Number((process.argv.find(a => a.startsWith('--ui-port=')) || '').split('=')[1]) || 47505;
+app.commandLine.appendSwitch('host-resolver-rules', `MAP localhost:${PREFERRED_PORT} 127.0.0.1:${UI_PORT}`);
 const UPDATE_ITEMS = ['index.html', 'manifest.json', 'sw.js', 'icon-192.png', 'icon-512.png', 'icons', 'styles', 'js', 'vendor', 'fonts'];
 
 function getLiveDir() {
@@ -138,31 +143,28 @@ const MIME_TYPES = {
 let serverInstance = null;
 let mainWindow = null;
 
-function isPortListening(port) {
-  return new Promise((resolve) => {
-    const req = http.get(`http://127.0.0.1:${port}/index.html`, (res) => {
-      res.resume();
-      resolve(res.statusCode >= 200 && res.statusCode < 500);
-    });
-    req.on('error', () => resolve(false));
-    req.setTimeout(600, () => { req.destroy(); resolve(false); });
-  });
-}
-
 function startStaticServer() {
-  return new Promise(async (resolve, reject) => {
-    // If pc-engine/server.py is already running on 5050, reuse it directly
-    if (await isPortListening(PREFERRED_PORT)) {
-      return resolve(`http://localhost:${PREFERRED_PORT}`);
-    }
-
+  return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       const urlPath = (req.url || '/').split('?')[0];
+      if (!/^(localhost|127\.0\.0\.1):\d+$/.test(req.headers.host || '')) { res.writeHead(403); return res.end(); }
+      if (urlPath.startsWith('/api/')) return toEngine(req, res);
+      if (urlPath === '/__ssiro_desktop/autostart' && req.method === 'POST') {
+        const org = req.headers.origin || '';
+        if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(org)) { res.writeHead(403); return res.end(); }
+        let b = ''; req.on('data', c => { if (b.length < 200) b += c; });
+        req.on('end', () => {
+          let on = null; try { on = JSON.parse(b).on; } catch (e) {}
+          if (typeof on === 'boolean') setAutostart(on);
+          res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ autostart: startsWithWindows() }));
+        });
+        return;
+      }
       if (urlPath === '/__ssiro_desktop/info') {
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         let sys = {};
         try { const os = require('os'); sys = { platform: process.platform, arch: process.arch, totalmem: os.totalmem(), cpus: (os.cpus() || []).length }; } catch (e) {}
-        return res.end(JSON.stringify({ isElectron: true, exeVersion: app.getVersion(), liveOverlay: fs.existsSync(path.join(getLiveDir(), 'index.html')), sys }));
+        return res.end(JSON.stringify({ isElectron: true, exeVersion: app.getVersion(), autostart: startsWithWindows(), liveOverlay: fs.existsSync(path.join(getLiveDir(), 'index.html')), sys }));
       }
       if (urlPath === '/__ssiro_desktop/update' && req.method === 'POST') {
         // Only the app itself may trigger a code update (blocks other web pages / local network)
@@ -215,18 +217,22 @@ function startStaticServer() {
     });
 
     server.on('error', () => {
-      // Fallback to any free localhost port if 5050 is occupied by another process
-      server.listen(0, '127.0.0.1', () => {
-        serverInstance = server;
-        resolve(`http://localhost:${server.address().port}`);
-      });
+      if (UI_PORT >= 47515) return reject(new Error('No free port for the app'));
+      app.relaunch({ args: process.argv.slice(1).filter(a => !a.startsWith('--ui-port=')).concat(`--ui-port=${UI_PORT + 1}`) });
+      app.exit(0);
     });
-
-    server.listen(PREFERRED_PORT, '127.0.0.1', () => {
+    server.listen(UI_PORT, '127.0.0.1', () => {
       serverInstance = server;
       resolve(`http://localhost:${PREFERRED_PORT}`);
     });
   });
+}
+
+// Calls the page makes to its own address for the PC Engine go to the real engine
+function toEngine(req, res) {
+  const p = http.request({ host: '127.0.0.1', port: PREFERRED_PORT, method: req.method, path: req.url, headers: { ...req.headers, host: `127.0.0.1:${PREFERRED_PORT}` } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+  p.on('error', () => { if (!res.headersSent) res.writeHead(503, { 'Content-Type': 'application/json' }); res.end('{"error":"PC Engine is not running"}'); });
+  req.pipe(p);
 }
 
 async function createMainWindow() {
@@ -328,17 +334,24 @@ function showMainWindow() {
   mainWindow.focus();
 }
 
+// Windows matches a start entry by its path AND arguments: both calls must use the same ones, or it always reads "off".
+// The portable .exe unpacks to a temporary folder, so its real file is used.
+const LOGIN_ITEM = { path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: ['--hidden'] };
 function startsWithWindows() {
-  try { return !!app.getLoginItemSettings().openAtLogin; } catch (e) { return false; }
+  try { const s = app.getLoginItemSettings(LOGIN_ITEM); return process.platform === 'win32' ? Boolean(s.openAtLogin && s.executableWillLaunchAtLogin !== false) : Boolean(s.openAtLogin); } catch (e) { return false; }
+}
+function setAutostart(on) {
+  try { app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: Boolean(on), enabled: Boolean(on) }); } catch (e) {}
+  if (tray) tray.setContextMenu(buildTrayMenu());
 }
 
 // v251: 24x7 work starts with the PC. Switched on once, on the first run; the tray switch turns it off for good.
 function enableStartOnce() {
   if (process.platform !== 'win32' || !app.isPackaged) return;
-  const flag = path.join(app.getPath('userData'), 'start_with_windows.set');
+  const flag = path.join(app.getPath('userData'), 'start_with_windows_2.set');
   if (fs.existsSync(flag)) return;
   try {
-    app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--hidden'] });
+    setAutostart(true);
     fs.writeFileSync(flag, new Date().toISOString());
   } catch (e) {}
 }
@@ -346,7 +359,9 @@ function enableStartOnce() {
 // v251: tells the app he is back at the PC (unlock, wake-up, first touch after 20 min), also while it sits in the tray,
 // so the spoken briefing comes at the right moment.
 function watchUserBack() {
-  const back = () => { try { mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.executeJavaScript("window.dispatchEvent(new Event('ssiro-user-back'))", true).catch(() => {}); } catch (e) {} };
+  const tell = (ev) => { try { mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.executeJavaScript(`window.dispatchEvent(new Event('${ev}'))`, true).catch(() => {}); } catch (e) {} };
+  const back = () => tell('ssiro-user-back');
+  setInterval(() => { try { if (powerMonitor.getSystemIdleTime() < 120) tell('ssiro-user-here'); } catch (e) {} }, 5 * 60000);
   let away = false;
   powerMonitor.on('unlock-screen', () => { away = false; setTimeout(back, 2500); });
   powerMonitor.on('resume', () => { away = true; });
@@ -366,8 +381,7 @@ function buildTrayMenu() {
       type: 'checkbox',
       checked: startsWithWindows(),
       click: (item) => {
-        try { app.setLoginItemSettings({ openAtLogin: item.checked, openAsHidden: true, args: ['--hidden'] }); } catch (e) {}
-        if (tray) tray.setContextMenu(buildTrayMenu());
+        setAutostart(item.checked);
       }
     },
     { type: 'separator' },

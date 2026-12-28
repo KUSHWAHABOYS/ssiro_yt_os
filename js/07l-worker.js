@@ -1,9 +1,11 @@
 // ============================================================================
-// SSIRO YT OS — CHANNEL WORKER (v251)
+// SSIRO YT OS — CHANNEL WORKER (v252)
 // Finishes the whole channel by itself, a little every day, for as long as the app is running:
 //   1. Reads EVERY public video of the channel once a day (no 1,000 limit) and lists the ones whose
-//      description or tags are empty / too short.
-//   2. Fills them one by one from the video's own transcript. No transcript = nothing is written.
+//      description or tags are empty, too short, or miss a part of the channel's format
+//      (keyword opening, timestamps, related videos, disclaimer, hashtags).
+//   2. Completes them one by one from the video's own transcript. What he wrote stays word for word
+//      (02j-desc-keep.js). No transcript = no new text, only the parts that need none.
 //      His title stays. Every write passes the same completeness and YouTube-policy checks as Daily Fix.
 //   3. Prepares the playlist plan. He approves it once; Playlist Manager then works it off daily.
 //   4. Counts only what YouTube confirmed, says how many days are left, and speaks a briefing when he
@@ -23,6 +25,7 @@
   const SPEEDS = [5, 10, 15];
   const AWAY_MS = 20 * 60000;       // away this long = "he is back" when he returns
   const BRIEF_GAP = 30 * 60000;
+  const REGULAR_MS = 2 * 3600000;   // while he works at the PC: a short update every 2 hours, only if something was done
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nf = (n) => Math.round(Number(n) || 0).toLocaleString('en-IN');
@@ -37,7 +40,8 @@
     try { s = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) {}
     s = s && typeof s === 'object' ? s : {};
     s.events = Array.isArray(s.events) ? s.events : [];   // only things YouTube confirmed
-    s.voice = ['back', 'each', 'off'].includes(s.voice) ? s.voice : 'back';
+    s.voice = ['regular', 'back', 'each', 'off'].includes(s.voice) ? s.voice : 'regular';
+    if (!s.v252) { s.v252 = 1; if (s.voice === 'back') s.voice = 'regular'; }
     s.lastWrite = Number(s.lastWrite) || 0;
     s.briefAt = Number(s.briefAt) || 0;
     s.needsSaid = s.needsSaid || {};
@@ -59,7 +63,7 @@
   async function inv(chId) {
     if (INV[chId]) return INV[chId];
     let x = null; try { x = await tx('inv', 'readonly', s => s.get(chId)); } catch (e) {}
-    INV[chId] = x && x.v ? x : { at: 0, total: 0, v: {} };
+    INV[chId] = x && x.v && x.fmt === 2 ? x : { at: 0, total: 0, v: x?.v || {}, fmt: 2 };
     return INV[chId];
   }
   const putInv = (chId) => tx('inv', 'readwrite', s => s.put(INV[chId], chId)).catch(() => {});
@@ -80,14 +84,16 @@
   const loginLasts = (chId) => { const ch = chans().find(c => c.id === chId); return Boolean((ch?.refreshToken || (chId === state.selectedChannel && state.oauth?.refreshToken)) && state.oauth?.clientId && state.oauth?.clientSecret); };
 
   // ---------- what is missing on one video ----------
-  function gapsOf({ title: t, description, tags, kind }) {
+  function gapsOf({ title: t, description, tags, kind, dur = 0 }) {
     const chk = seoCompleteness({ title: t, description, tags, kind, prev: description });
     const has = (re) => chk.missing.some(m => re.test(m));
-    return { desc: has(/डिस्क्रिप्शन बहुत छोटा/), tags: has(/टैग कम/) };
+    return { desc: has(/डिस्क्रिप्शन बहुत छोटा/), tags: has(/टैग कम/), parts: SSIRO_DescKeep.gaps({ title: t, description, tags, kind, dur }) };
   }
   // most urgent first: empty description, short description, no tags, few tags; then the most watched video
-  const rank = (r) => (r.g.desc ? (r.dl < 40 ? 0 : 1) : r.tn === 0 ? 2 : 3);
-  const isOpen = (r) => r.pub && (r.g.desc || r.g.tags) && !r.done && !r.no; // no = he undid it: his choice stays
+  const rank = (r) => (r.g.desc ? (r.dl < 40 ? 0 : 1) : r.tn === 0 ? 2 : r.g.tags ? 3 : 4);
+  const lacks = (g) => Boolean(g.desc || g.tags || (g.parts || []).length);
+  // fin = completed once: a part YouTube or the captions could not give (e.g. no timestamps) is not tried for ever
+  const isOpen = (r) => r.pub && !r.done && !r.no && (r.fin ? r.g.desc && r.g.tags : lacks(r.g)); // no = he undid it: his choice stays
   const isDue = (r) => isOpen(r) && !(r.hold > Date.now());
   const openList = (chId) => Object.values(INV[chId]?.v || {}).filter(isOpen);
   const dueList = (chId) => Object.values(INV[chId]?.v || {}).filter(isDue).sort((a, b) => rank(a) - rank(b) || (b.vw - a.vw));
@@ -116,19 +122,19 @@
         const sn = x.snippet || {}, dur = parseIsoDurSec(x.contentDetails?.duration);
         const kind = (shorts ? shorts.has(x.id) : (dur > 0 && dur <= 60)) ? 'short' : 'long';
         const p = old.v[x.id] || {};
-        const g = gapsOf({ title: sn.title || '', description: sn.description || '', tags: sn.tags || [], kind });
+        const g = gapsOf({ title: sn.title || '', description: sn.description || '', tags: sn.tags || [], kind, dur });
         const lbc = sn.liveBroadcastContent;
         v[x.id] = {
           id: x.id, t: String(sn.title || '').slice(0, 100), kind, live: Boolean(x.liveStreamingDetails?.actualStartTime), dur,
           pub: x.status?.privacyStatus === 'public' && lbc !== 'live' && lbc !== 'upcoming',
           vw: Number(x.statistics?.viewCount) || 0, dl: String(sn.description || '').trim().length, tn: (sn.tags || []).length, g,
-          no: p.no || 0, hold: p.hold || 0, tries: p.tries || 0, why: p.why || '', noTr: p.noTr || 0
+          no: p.no || 0, fin: p.fin || 0, hold: p.hold || 0, tries: p.tries || 0, why: p.why || '', noTr: p.noTr || 0
         };
       });
     }
     // a batch that did not come back must not look like deleted videos
     if (Object.keys(v).length < ids.length * 0.9) throw new Error('YouTube से पूरी लिस्ट नहीं आई');
-    INV[chId] = { at: Date.now(), total: Object.values(v).filter(r => r.pub).length, v };
+    INV[chId] = { fmt: 2, at: Date.now(), total: Object.values(v).filter(r => r.pub).length, v };
     await putInv(chId);
     paint();
     return openList(chId).length;
@@ -184,8 +190,8 @@
     const live = await uapLiveVideo(chId, rec.id, true);
     const sn = live.snippet || {};
     if (live.status?.privacyStatus !== 'public') { rec.pub = false; return { skip: true }; }
-    const g = gapsOf({ title: sn.title || '', description: sn.description || '', tags: sn.tags || [], kind: rec.kind });
-    if (!g.desc && !g.tags) { rec.g = g; rec.done = Date.now(); return { skip: true }; } // he (or Daily Fix) did it meanwhile
+    const g = gapsOf({ title: sn.title || '', description: sn.description || '', tags: sn.tags || [], kind: rec.kind, dur: rec.dur });
+    if (!lacks(g)) { rec.g = g; rec.done = Date.now(); return { skip: true }; } // he (or Daily Fix) did it meanwhile
     const it = {
       id: rec.id, isFix: true, addedAt: Date.now(), st: {}, privacy: 'public', kind: rec.kind, durationSec: rec.dur, views: rec.vw,
       title: sn.title || '', description: sn.description || '', tags: sn.tags || [], categoryId: sn.categoryId || '27',
@@ -194,36 +200,43 @@
     const PG = window.SSIRO_Progress;
     const job = PG ? PG.begin({ hi: `वीडियो पूरा कर रहा है: ${it.title.slice(0, 34)}`, en: `Completing video: ${it.title.slice(0, 34)}` }) : null;
     try {
-      job?.step({ hi: 'ट्रांसक्रिप्ट पढ़ रहा है', en: 'Reading the transcript' }, 5, 35);
-      const tr = await uapTranscript(chId, it, { auto: true });
-      if (!tr) throw Object.assign(new Error('ट्रांसक्रिप्ट नहीं मिली'), { code: 'notr' });
-      it.transcript = tr; it.trSnippet = String(tr).slice(0, 8000);
       const ownText = String(sn.description || '').trim();
+      const text = g.desc || g.tags || g.parts.some(p => ['hook', 'detail', 'chapters'].includes(p)); // needs the transcript and AI
+      let tr = '';
+      if (text) {
+        job?.step({ hi: 'ट्रांसक्रिप्ट पढ़ रहा है', en: 'Reading the transcript' }, 5, 35);
+        tr = await uapTranscript(chId, it, { auto: true });
+        // no captions: a description that is already there still gets its related videos, disclaimer and hashtags
+        if (!tr && (g.desc || g.tags || !g.parts.some(p => ['related', 'hashtags', 'disclaimer'].includes(p)))) throw Object.assign(new Error('ट्रांसक्रिप्ट नहीं मिली'), { code: 'notr' });
+      }
+      if (tr) { it.transcript = tr; it.trSnippet = String(tr).slice(0, 8000); }
       for (let k = 0; ; k++) {
-        job?.step({ hi: 'वीडियो की बातों से लिख रहा है', en: 'Writing from what the video says' }, 35, 80);
-        await uapWriteSeo(chId, it, { fix: true });
-        if (seoTitleComplete(sn.title || '', rec.kind)) { it.draft.title = sn.title; it.draft.keepTitle = true; } // his title stays
-        if (!it.draft.tags?.length) it.draft.tags = [...(sn.tags || [])];
-        if (!g.desc) { // his description is fine: only tags are filled
-          it.draft.body = uapPatchedBody(chId, it, { parts: [], local: [] }, {});
-          it.draft.hashtags = uapAutoHashtags(it);
-          break;
+        if (tr) job?.step({ hi: 'वीडियो की बातों से लिख रहा है', en: 'Writing from what the video says' }, 35, 80);
+        if (tr && (g.desc || g.tags || !ownText)) {
+          await uapWriteSeo(chId, it, { fix: true }); // what he wrote (text, sources, licence, tags) is kept inside this call
+          if (seoTitleComplete(sn.title || '', rec.kind)) { it.draft.title = sn.title; it.draft.keepTitle = true; } // his title stays
+          
+        } else {
+          const want = tr ? g.parts.filter(p => ['hook', 'detail', 'chapters'].includes(p)) : [];
+          const add = want.length ? await uapPatchParts(chId, it, want) : {};
+          it.draft = { title: sn.title, keepTitle: true, alts: [], tags: [...(sn.tags || [])], hashtags: uapAutoHashtags(it), body: '', by: want.length ? 'AI (parts only)' : 'No AI', at: Date.now() };
+          SSIRO_DescKeep.apply(it, add, { only: want });
+          it.st.seo = 'done';
         }
-        // the few words he wrote himself stay, after the opening paragraph
-        const own = seoMainText(ownText).trim();
-        if (own.length >= 25 && own !== String(sn.title || '').trim() && !it.draft.body.includes(own)) {
-          const i = it.draft.body.indexOf('\n\n');
-          it.draft.body = i > 0 ? `${it.draft.body.slice(0, i)}\n\n${own}${it.draft.body.slice(i)}` : `${it.draft.body}\n\n${own}`;
-        }
-        if (!tooAlike(it.draft.body)) break;
+        const fresh = it.draft.keep ? [it.draft.keep.add.hook, it.draft.keep.add.detail].filter(Boolean).join('\n') : it.draft.body;
+        if (!tooAlike(fresh)) { it._fresh = fresh; break; }
         if (k >= 1) throw Object.assign(new Error('लिखा हुआ दूसरे वीडियो जैसा था, इसलिए नहीं लगाया'), { code: 'incomplete' });
       }
-      it.draft.weak = [...(g.desc ? ['Description'] : []), ...(g.tags ? ['Tags'] : [])];
+      it.draft.weak = [...(g.desc ? ['Description'] : []), ...(g.tags ? ['Tags'] : []), ...g.parts];
+      const same = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+      if (same(uapFullDescription(chId, it)) === same(sn.description) && same(it.draft.tags.join()) === same((sn.tags || []).join())) { // nothing could be added: no empty update
+        rec.fin = Date.now(); rec.g = { desc: false, tags: false, parts: [] }; job?.done({ hi: 'जोड़ने लायक कुछ नहीं', en: 'Nothing to add' }); return { skip: true };
+      }
       job?.step({ hi: 'पॉलिसी जाँच और YouTube पर अपडेट', en: 'Policy check, then YouTube' }, 80, 98);
       await tx('old', 'readwrite', s => s.put({ at: Date.now(), ch: chId, id: rec.id, snippet: { title: sn.title, description: sn.description || '', tags: sn.tags || [], categoryId: sn.categoryId || '27', defaultLanguage: sn.defaultLanguage || '', defaultAudioLanguage: sn.defaultAudioLanguage || '' } }, rec.id));
       await uapApplyMeta(chId, it, { auto: true, allowPublic: true }); // throws unless YouTube accepted the update
-      if (g.desc) S.recent = [String(it.draft.body).slice(0, 900), ...(S.recent || [])].slice(0, 25);
-      rec.done = Date.now(); rec.hold = 0; rec.why = ''; rec.g = { desc: false, tags: false };
+      if (it._fresh) S.recent = [String(it._fresh).slice(0, 900), ...(S.recent || [])].slice(0, 25);
+      rec.done = rec.fin = Date.now(); rec.hold = 0; rec.why = ''; rec.g = { desc: false, tags: false, parts: [] };
       note('seo', { ch: chId, id: rec.id, t: it.title, d: g.desc, tg: g.tags });
       S.lastWrite = Date.now(); save();
       job?.done({ hi: 'YouTube पर अपडेट हुआ', en: 'Updated on YouTube' });
@@ -344,7 +357,7 @@
     const parts = [];
     Object.entries(by).forEach(([id, b]) => {
       const w = [];
-      if (b.seo) w.push(`${b.seo} वीडियो में डिस्क्रिप्शन और टैग पूरे किए`);
+      if (b.seo) w.push(`${b.seo} वीडियो के डिस्क्रिप्शन और टैग पूरे किए`);
       if (b.pl_add) w.push(`${b.pl_add} वीडियो सही प्लेलिस्ट में रखे`);
       if (b.pl_remove) w.push(`${b.pl_remove} वीडियो गलत प्लेलिस्ट से हटाए`);
       if (b.pl_create) w.push(`${b.pl_create} नई प्लेलिस्ट बनाई`);
@@ -376,7 +389,7 @@
     if (!isExe() && navigator.userActivation && !navigator.userActivation.hasBeenActive) return false; // browsers stay silent until the first tap
     M.speak(text); return true;
   }
-  function brief({ force = false, each = false } = {}) {
+  function brief({ force = false, each = false, short = false } = {}) {
     if (!active().length && !force) return false;
     if (!force && (S.voice === 'off' || onAir())) return false;
     if (!force && !each && Date.now() - S.briefAt < BRIEF_GAP) return false;
@@ -384,7 +397,7 @@
     const b = briefText({ all: force });
     if (!b.has && !force) return false; // nothing happened, nothing needed: silence
     const h = new Date(Date.now() + 5.5 * 3600000).getUTCHours();
-    const text = each ? b.text : `${h < 12 ? 'सुप्रभात' : 'नमस्ते'}। ${b.text}`;
+    const text = each || short ? b.text : `${h < 12 ? 'सुप्रभात' : 'नमस्ते'}। ${b.text}`;
     if (!say(text)) {
       if (!waitTap) { waitTap = true; const go = () => { waitTap = false; document.removeEventListener('pointerdown', go, true); document.removeEventListener('keydown', go, true); setTimeout(() => brief({ force, each }), 300); }; document.addEventListener('pointerdown', go, true); document.addEventListener('keydown', go, true); }
       return false;
@@ -400,6 +413,22 @@
   ['pointerdown', 'keydown', 'pointermove', 'wheel'].forEach(t => document.addEventListener(t, touch, { passive: true, capture: true }));
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); return; } if (hiddenAt && Date.now() - hiddenAt > 10 * 60000) back(); hiddenAt = 0; seen = Date.now(); });
   window.addEventListener('ssiro-user-back', () => { seen = Date.now(); back(); });
+  // regular updates: he is at the PC (desktop app tells it, also from the tray; in a browser: touched the app in the last 5 min)
+  const regular = () => { if (S.voice === 'regular' && active().length && Date.now() - S.briefAt > REGULAR_MS && S.events.some(e => e.at > S.briefAt && !e.undone)) brief({ short: true }); };
+  window.addEventListener('ssiro-user-here', regular);
+  setInterval(() => { if (Date.now() - seen < 5 * 60000 && !document.hidden) regular(); }, 5 * 60000);
+
+  // ---------- desktop app: does it start with Windows? ----------
+  const DESK = { auto: null, asked: false };
+  async function desk(set) {
+    if (!isExe()) return;
+    try {
+      const r = await fetch('/__ssiro_desktop/' + (set === undefined ? 'info' : 'autostart'), set === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: set }) });
+      const j = r.ok ? await r.json() : {}; DESK.auto = typeof j.autostart === 'boolean' ? j.autostart : null;
+    } catch (e) { DESK.auto = null; }
+    DESK.asked = true; paint();
+  }
+  setTimeout(() => desk(), 4000);
 
   // ---------- card ----------
   const ic = (n) => `<i data-lucide="${n}" class="w-4 h-4"></i>`;
@@ -434,11 +463,13 @@
       ${on && !loginLasts(pick) && login(pick) ? '<div class="wk-need"><span>This Google sign-in may end after an hour</span></div>' : ''}
       ${openSet ? `<div class="wk-set">
         <label><span>Videos per day</span><select data-wk-set="perDay" class="ak-sel">${SPEEDS.map(n => `<option value="${n}" ${cfg(pick).perDay === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-        <label><span>Voice</span><select data-wk-set="voice" class="ak-sel">${[['back', 'When I return'], ['each', 'After each job'], ['off', 'Off']].map(([v, l]) => `<option value="${v}" ${S.voice === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label><span>Voice</span><select data-wk-set="voice" class="ak-sel">${[['regular', 'Regular updates'], ['back', 'When I return'], ['each', 'After each job'], ['off', 'Off']].map(([v, l]) => `<option value="${v}" ${S.voice === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        ${DESK.auto !== null ? `<label><span>Start with PC</span><select data-wk-set="auto" class="ak-sel"><option value="1" ${DESK.auto ? 'selected' : ''}>On</option><option value="0" ${DESK.auto ? '' : 'selected'}>Off</option></select></label>` : ''}
       </div>` : ''}
+      ${isExe() && DESK.asked && DESK.auto === null ? '<div class="wk-need"><span>Install the new PC app: it starts with Windows by itself</span></div>' : ''}
       ${S.lastBrief ? `<div class="wk-brief"><span>${hm(S.lastBrief.at)}</span>${esc(S.lastBrief.text)}</div>` : ''}
       ${recent.length ? `<details class="ak-fold"><summary>Recent work</summary><ul class="wk-rec">${recent.map(e => `<li class="${e.undone ? 'is-off' : ''}"><span>${esc(e.t)}</span>${e.undone ? '' : `<button type="button" class="ak-btn ak-btn-sm wk-ic" data-wk="undo" data-id="${esc(e.id)}" title="Undo" aria-label="Undo">${ic('undo-2')}</button>`}</li>`).join('')}</ul></details>` : ''}
-      ${typeof helpToggle === 'function' ? helpToggle('worker', '<ul class="fa-bullets"><li>जिन वीडियो में डिस्क्रिप्शन या टैग खाली या कम हैं, उन्हें ट्रांसक्रिप्ट से पूरा करता है</li><li>टाइटल और थंबनेल नहीं बदलता</li><li>ट्रांसक्रिप्ट न मिले तो कुछ नहीं लिखता</li><li>प्लेलिस्ट का प्लान बनाकर आपसे एक बार मंज़ूरी लेता है</li><li>दो वीडियो के बीच कम से कम 20 मिनट; दिन की गिनती YouTube कोटे से तय होती है</li><li>लाइव के समय आवाज़ नहीं करता</li><li>यह चालू रहे तब तक Daily Fix रुका रहता है</li></ul>', 'How it works') : ''}
+      ${typeof helpToggle === 'function' ? helpToggle('worker', '<ul class="fa-bullets"><li>आपका लिखा हुआ, सोर्स और लाइसेंस नहीं हटाता, सिर्फ़ जो नहीं है वह जोड़ता है</li><li>कीवर्ड वाली शुरुआत, टाइमस्टैम्प, Related Videos, टैग और हैशटैग वीडियो की ट्रांसक्रिप्ट से</li><li>टाइटल और थंबनेल नहीं बदलता</li><li>ट्रांसक्रिप्ट न मिले तो नई बात नहीं लिखता</li><li>प्लेलिस्ट का प्लान बनाकर आपसे एक बार मंज़ूरी लेता है</li><li>दो वीडियो के बीच कम से कम 20 मिनट; दिन की गिनती YouTube कोटे से तय होती है</li><li>लाइव के समय आवाज़ नहीं करता</li><li>यह चालू रहे तब तक Daily Fix रुका रहता है</li></ul>', 'How it works') : ''}
     </div>`;
   }
   let paintT = null;
@@ -456,7 +487,7 @@
   }
   function start(chId) {
     if (!login(chId)) { toast('पहले इस चैनल पर Google लॉगिन करें', 'error'); return; }
-    if (!confirm(`${title(chId)}\n\nजिन पब्लिक वीडियो में डिस्क्रिप्शन या टैग खाली या कम हैं, उन्हें रोज़ थोड़ा-थोड़ा अपने-आप पूरा करे?\n\n• टाइटल और थंबनेल नहीं बदलेंगे\n• हर बदलाव Undo हो सकता है\n• प्लेलिस्ट आपकी मंज़ूरी के बाद ही बदलेंगी`)) return;
+    if (!confirm(`${title(chId)}\n\nजिन पब्लिक वीडियो के डिस्क्रिप्शन या टैग अधूरे हैं, उन्हें रोज़ थोड़ा-थोड़ा अपने-आप पूरा करे?\n\n• आपका लिखा हुआ, सोर्स और लाइसेंस नहीं हटेगा\n• टाइटल और थंबनेल नहीं बदलेंगे\n• हर बदलाव Undo हो सकता है\n• प्लेलिस्ट आपकी मंज़ूरी के बाद ही बदलेंगी`)) return;
     const c = cfg(chId); c.on = true; c.startAt = c.startAt || Date.now(); uapCh(chId).paused = false;
     if (!S.briefAt) S.briefAt = Date.now();
     save(); saveState(); paint();
@@ -484,14 +515,14 @@
   });
   document.addEventListener('change', (e) => {
     const k = e.target?.getAttribute?.('data-wk-set'); if (!k) return;
-    if (k === 'perDay') { cfg(pick).perDay = Number(e.target.value); saveState(); } else if (k === 'voice') { S.voice = e.target.value; save(); }
+    if (k === 'perDay') { cfg(pick).perDay = Number(e.target.value); saveState(); } else if (k === 'voice') { S.voice = e.target.value; save(); } else if (k === 'auto') desk(e.target.value === '1');
     e.target.blur(); paint();
   });
   window.addEventListener('ssiro24x7', paint);
   setInterval(paint, 60000);
 
   if (window.SSIRO_24x7) SSIRO_24x7.register('worker', {
-    label: { hi: 'Channel Worker (खाली डिस्क्रिप्शन और टैग)', en: 'Channel Worker (missing descriptions and tags)' },
+    label: { hi: 'Channel Worker (अधूरे डिस्क्रिप्शन और टैग)', en: 'Channel Worker (incomplete descriptions and tags)' },
     everyMin: 5, firstDelayMin: 0.5, ai: true, when: () => nextWhy() || true, run
   });
   // after a restart: read the saved lists first, then greet with what was done since the last briefing
@@ -502,6 +533,7 @@
     cardHtml, paint, note, brief, start, undo, run, on: isOn, active, inventory: inv, takeStock, target, daysLeft, needs, briefText, nextWhy, onAir, fillOne,
     // Daily Fix waits while this channel still has unfinished videos, so one channel never gets two lines of edits
     holdsFix: (chId) => isOn(chId) && (!INV[chId]?.at || dueList(chId).length > 0),
+    pool: (chId) => Object.values(INV[chId]?.v || {}).filter(r => r.pub).map(r => ({ id: r.id, title: r.t, views: r.vw, type: r.kind === 'short' ? 'Short' : 'Video', tags: [] })),
     _test: { tooAlike, gapsOf, S: () => S, INV, dueList, openList }
   };
 })();

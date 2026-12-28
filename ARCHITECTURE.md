@@ -26,3 +26,12 @@
 - Daily Fix waits while a channel's worker still has due videos. Playlist Manager reports confirmed changes through `SSIRO_Worker.note()`.
 - Briefing is built only from recorded events (`briefText`), spoken through `SSIRO_MANAGER.speak`; silent during live time. The desktop shell fires `ssiro-user-back` on unlock / wake / first touch after 20 min.
 - Quota table in `02c-yt-quota.js` follows Google's Dec 2026 table (search and upload have their own 100-a-day buckets).
+
+## 5. Description Keeper (`js/02j-desc-keep.js`, v252)
+- Rule for every writer: text already in a description (words, sources, licence, credits, links, disclaimer) and the video's own tags stay; only missing parts are added in the channel's format. `apply()` puts a draft in keep mode, `build()` composes, `lost()` is the guard in `uapApplyMetaInner`: one missing line of his = nothing is sent.
+- Full rewrites (SEO Surgeon) go through `mergeChannelKitIntoDescription`, which now carries sources / licence blocks over word for word.
+- If YouTube answers "invalid description", only the added parts are shortened (limit counted in bytes) and sent once more.
+
+## 6. Desktop shell ports (v4.8.0)
+- The page address stays `http://localhost:5050` (saved data belongs to it), but the shell maps it to its own server on 127.0.0.1:47505. PC Engine owns 5050; `/api/*` on the page's address is passed to it. Start order no longer matters.
+- Starts hidden with Windows (`--hidden`); switch: tray menu or Channel Worker settings (`/__ssiro_desktop/autostart`).

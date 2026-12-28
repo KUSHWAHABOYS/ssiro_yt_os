@@ -1812,6 +1812,9 @@ function mergeChannelKitIntoDescription(aiDesc, origDesc = '', chId = state.sele
   out = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   // 2. source links from the old description that the new one lost (not videos, channels, socials)
   const have = new Set((out.match(/https?:\/\/[^\s)>\]]+/gi) || []).map(u => canonicalizeUrlKey(u.replace(/[.,;!?]+$/, ''))));
+  // v252: sources, licence and credits he wrote stay word for word, not only their links
+  const prot = window.SSIRO_DescKeep ? SSIRO_DescKeep.protectedLost(origDesc, out) : '';
+  (prot.match(/https?:\/\/[^\s)>\]]+/gi) || []).forEach(u => have.add(canonicalizeUrlKey(u.replace(/[.,;!?]+$/, ''))));
   const refs = [];
   (String(origDesc || '').match(/https?:\/\/[^\s)>\]]+/gi) || []).forEach(u => {
     const clean = u.replace(/[.,;!?]+$/, '');
@@ -1833,8 +1836,8 @@ function mergeChannelKitIntoDescription(aiDesc, origDesc = '', chId = state.sele
   let disc = '';
   const dIdx = body.search(/(^|\n)(⚖️\s*)?(Disclaimer|Copyright Disclaimer|अस्वीकरण)/i);
   if (dIdx >= 0) { disc = body.slice(dIdx).trim(); body = body.slice(0, dIdx).trim(); }
-  if (!disc) disc = kb.disclaimer;
-  const parts = [body, refs.length && `📌 Referenced Links:\n${refs.slice(0, 6).map(u => `• ${u}`).join('\n')}`, kb.text, disc, tagLine].filter(Boolean);
+  if (!disc) disc = (window.SSIRO_DescKeep && SSIRO_DescKeep.ownDisclaimer(origDesc)) || kb.disclaimer;
+  const parts = [body, prot, refs.length && `📌 Referenced Links:\n${refs.slice(0, 6).map(u => `• ${u}`).join('\n')}`, kb.text, disc, tagLine].filter(Boolean);
   return parts.join('\n\n').trim();
 }
 

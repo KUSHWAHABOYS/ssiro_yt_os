@@ -277,7 +277,7 @@ async function uapWriteSeo(chId, it, { fix = false } = {}) {
   const seen = it.thumbRead || (it.thumbCheck?.designed && it.thumbCheck.text ? { text: it.thumbCheck.text, shows: '' } : null); // his own thumbnail, if there is one
   const sys = `You write YouTube metadata for the Hindi YouTube channel "${ch?.title || ''}" (Indian history, archaeology, inscriptions, live debates).
 CHANNEL SEPARATION: write only as "${ch?.title || ''}". Never mention, name or link any other YouTube channel, website or social page (this channel's own links are added later).
-VOICE: a sharp human YouTuber talking to his audience — NOT a professor, NOT a press release. Simple spoken Hindi in Devanagari, with the English words people really search (e.g. Debate, Buddhism, Ashoka, Ramayana, Proof). Punchy, a little spicy, curiosity-driven, click-worthy — but every word must be TRUE to the transcript. No fake promises, no invented facts, no "100% सच", no ALL CAPS, no "shocking" unless something really is. Title: at most one emoji, usually none.
+${window.SSIRO_DescKeep ? SSIRO_DescKeep.HUMAN + '\n' : ''}VOICE: a sharp human YouTuber talking to his audience — NOT a professor, NOT a press release. Simple spoken Hindi in Devanagari, with the English words people really search (e.g. Debate, Buddhism, Ashoka, Ramayana, Proof). Punchy, a little spicy, curiosity-driven, click-worthy — but every word must be TRUE to the transcript. No fake promises, no invented facts, no "100% सच", no ALL CAPS, no "shocking" unless something really is. Title: at most one emoji, usually none.
 DEBATES: if people argue (host vs caller/guest), make the clash visible: who claimed what, who countered. Use names only if spoken in the video. Match the channel's own debate style, e.g. "<Topic> Debate | <Hindi hook>".
 ${short ? 'This is a YouTube SHORT: one hook line, description 2-4 lines, include #shorts.' : 'This is a long video.'} ${seoRuleText(short ? 'short' : 'long')}
 Follow YouTube's own metadata guidance and its spam / deceptive-practices policy:
@@ -359,6 +359,12 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
     };
   }
   it.st.seo = 'done';
+  // v252: his own tags stay, the new ones fill the free places
+  if ((it.tags || []).length && (fix || !uapTouchedByUs(chId, it.id))) {
+    it.draft.tags = uapKeepTags(it.tags, it.draft.tags);
+  }
+  // v252: the description already has text → his words, sources and licence stay, only the missing parts of the AI text are added
+  if (window.SSIRO_DescKeep && String(it.description || '').trim() && (fix || !uapTouchedByUs(chId, it.id))) SSIRO_DescKeep.apply(it, SSIRO_DescKeep.fromAi(it.draft.body));
 }
 // He attached the final thumbnail: read it once and write the title to go with it (the old title stays one tap away)
 async function uapPairTitle(chId, it, src) {
@@ -399,6 +405,12 @@ function uapCleanChapters(body, dur = 0) {
 }
 function uapFullDescription(chId, it) {
   const d = it.draft || {};
+  if (d.keep && window.SSIRO_DescKeep) {
+    return uapNoAngle(SSIRO_DescKeep.build({
+      old: d.edited ? d.body : it.description, add: d.edited ? {} : d.keep.add, hashtags: d.hashtags || [], kind: it.kind, chId,
+      related: it.kind === 'short' ? [] : uapRelatedVideos(chId, it), promo: it.promo, bytes: Boolean(d.bytes), dur: it.durationSec
+    }));
+  }
   const tagsLine = (d.hashtags || []).slice(0, 3).join(' ');
   const raw = [d.body, tagsLine].filter(x => String(x || '').trim()).join('\n\n');
   let out = '';
@@ -582,6 +594,19 @@ async function uapLiveVideo(chId, id, auto) {
   if (!v) throw new Error('वीडियो YouTube पर नहीं मिला');
   return v;
 }
+// v252: his own tags are never dropped or reordered; new ones only fill the room that is left (no word more than 3 times through new tags)
+function uapKeepTags(own, add) {
+  const out = (own || []).map(t => String(t).trim()).filter(Boolean), low = (t) => t.toLowerCase();
+  const seen = new Set(out.map(low)), wc = new Map(), wordsOf = (t) => [...new Set(low(t).split(/[^\p{L}\p{M}\p{N}]+/u).filter(w => w.length >= 3))];
+  const cost = (t) => t.length + (/\s/.test(t) ? 2 : 0) + 1;
+  let total = out.reduce((a, t) => a + cost(t), 0);
+  out.forEach(t => wordsOf(t).forEach(w => wc.set(w, (wc.get(w) || 0) + 1)));
+  trimTagsForYouTube(add || [], SEO_RULES.tagChars, 18).forEach(t => {
+    if (seen.has(low(t)) || out.length >= 18 || total + cost(t) > SEO_RULES.tagChars || wordsOf(t).some(w => (wc.get(w) || 0) >= 3)) return;
+    out.push(t); seen.add(low(t)); total += cost(t); wordsOf(t).forEach(w => wc.set(w, (wc.get(w) || 0) + 1));
+  });
+  return out;
+}
 async function uapApplyMeta(chId, it, { auto = false, allowPublic = false } = {}) {
   const c = uapCh(chId);
   const d = it.draft;
@@ -596,7 +621,14 @@ async function uapApplyMetaInner(chId, it, { auto = false, allowPublic = false }
   const v = await uapLiveVideo(chId, it.id, auto);
   if (v.status?.privacyStatus === 'public' && auto && !(allowPublic && it.isFix)) throw new Error('पब्लिक वीडियो — अपने-आप नहीं बदलेंगे');
   const before = { title: v.snippet.title, description: v.snippet.description || '', tags: v.snippet.tags || [], categoryId: v.snippet.categoryId, defaultLanguage: v.snippet.defaultLanguage || '', defaultAudioLanguage: v.snippet.defaultAudioLanguage || '' };
-  const snip = { title: seoTrimTitle(uapNoAngle(d.title)), description: uapFullDescription(chId, it), tags: typeof trimTagsForYouTube === 'function' ? trimTagsForYouTube(d.tags || [], SEO_RULES.tagChars, 18) : (d.tags || []), categoryId: v.snippet.categoryId || '27' };
+  // v252: his live text is the base; a draft made before this rule is turned into "add only what is missing"
+  const hadText = Boolean(before.description.trim()), keepIt = hadText && !d.edited && window.SSIRO_DescKeep && (it.isFix || !uapTouchedByUs(chId, it.id));
+  if (keepIt) { it.description = before.description; if (!d.keep) SSIRO_DescKeep.apply(it, SSIRO_DescKeep.fromAi(d.body)); }
+  const snip = { title: seoTrimTitle(uapNoAngle(d.title)), description: uapFullDescription(chId, it), tags: before.tags.length && !d.tagsEdited && (it.isFix || !uapTouchedByUs(chId, it.id)) ? uapKeepTags(before.tags, d.tags) : trimTagsForYouTube(d.tags || [], SEO_RULES.tagChars, 18), categoryId: v.snippet.categoryId || '27' };
+  if (keepIt) {
+    const gone = SSIRO_DescKeep.lost(before.description, snip.description, chId);
+    if (gone.length) { if (it.isFix) it.fixState = 'review'; throw Object.assign(new Error(`आपकी लिखी लाइन छूट रही थी, इसलिए नहीं लगाया: ${gone[0].slice(0, 60)}`), { code: 'incomplete' }); }
+  }
   // one completeness rule for every push: a half title, a cut description, too few tags or no 3 hashtags never go live
   const prevOwn = uapTouchedByUs(chId, it.id) ? '' : before.description;
   it._prevOwn = prevOwn;
@@ -606,12 +638,24 @@ async function uapApplyMetaInner(chId, it, { auto = false, allowPublic = false }
   if (typeof metaPolicyCheck === 'function') {
     const ch = uapChannel(chId);
     const pc = metaPolicyCheck({ title: snip.title, description: snip.description, tags: snip.tags, oldTitle: before.title, oldDesc: before.description, transcript: it.transcript || it.trSnippet || '', otherTitles: (ch?.videos || []).filter(x => x.id !== it.id).map(x => x.title), chId });
+    if (keepIt) { // what was already in his own text is not the new text's fault
+      const was = new Set(metaPolicyCheck({ title: before.title, description: before.description, tags: before.tags, oldTitle: before.title, oldDesc: before.description, chId }).issues);
+      pc.issues = pc.issues.filter(x => !was.has(x)); pc.ok = !pc.issues.length;
+    }
     it.policy = pc.issues;
     if (!pc.ok) { if (it.isFix) it.fixState = 'review'; throw Object.assign(new Error(`YouTube पॉलिसी जाँच में रुका: ${pc.issues.join(' · ')}`), { code: 'policy' }); }
   }
   snip.defaultLanguage = v.snippet.defaultLanguage || 'hi';
   snip.defaultAudioLanguage = v.snippet.defaultAudioLanguage || 'hi';
-  const res = await uapApi(chId, 'PUT', 'videos', { params: { part: 'snippet' }, body: { id: it.id, snippet: snip }, cost: UAP_COST.update, auto });
+  let res;
+  const send = () => uapApi(chId, 'PUT', 'videos', { params: { part: 'snippet' }, body: { id: it.id, snippet: snip }, cost: UAP_COST.update, auto });
+  try { res = await send(); } catch (e) {
+    // YouTube counts the limit in bytes (a Hindi letter = 3): added parts are shortened once, his text is not
+    if (!(e.status === 400 && d.keep && !d.bytes && /description/i.test(`${e.reason} ${e.message}`))) throw e;
+    d.bytes = true; snip.description = uapFullDescription(chId, it);
+    if (keepIt && SSIRO_DescKeep.lost(before.description, snip.description, chId).length) throw e;
+    res = await send();
+  }
   it.title = res?.snippet?.title || snip.title; it.description = snip.description; it.tags = snip.tags;
   it.st.applied = 'done';
   uapLog(c, { kind: 'meta', videoId: it.id, title: snip.title, auto, before, fix: Boolean(it.isFix) });
@@ -729,7 +773,7 @@ async function uapProcessItem(chId, it, { manual = false } = {}) {
   // Fully automatic: only on his own placeholder titles / empty descriptions; his own metadata stays.
   const own = !uapPlaceholderTitle(it.title) && String(it.description || '').trim().length > 40;
   if (!uapKitOk(chId)) { it.err = 'ऑटो रुका: पहले नीचे "डिस्क्रिप्शन के लिंक" जाँचकर सेव करें'; return; }
-  if (!it.st.applied && !own) await uapApplyMeta(chId, it, { auto: true });
+  if (!it.st.applied) { if (own && it.draft?.title) { it.draft.title = it.title; it.draft.keepTitle = true; } await uapApplyMeta(chId, it, { auto: true }); }
   if (it.st.thumb === 'ready' && c.verified !== false) { try { await uapSetThumb(chId, it, { auto: true }); } catch (e) { it.err = e.message; } }
   // v231: a long video is scheduled as soon as its title/description are on (it used to wait for a thumbnail forever).
   // If no designed thumbnail is on it 3 hours before going public, the publish time moves one day later (up to 3 times).
@@ -835,7 +879,9 @@ window.uapCreatorWeakText = uapCreatorWeakText;
 // ---------- related videos: 3-5 videos of the SAME channel on the same topic ----------
 const UAP_REL_HEAD = '🎬 Related Videos:';
 function uapRelatedVideos(chId, it, max = 5) { // v244: the one shared picker (also used by the "Related only" button)
-  return seoRelatedPick({ id: it.id, title: it.title, tags: it.tags || [], topic: it.draft?.topic || '', kind: it.kind }, uapAllVideos(chId), { max });
+  // v252: pick from the whole channel when Channel Worker has read it (the open list may hold only part of it)
+  const all = uapAllVideos(chId), whole = window.SSIRO_Worker?.pool ? SSIRO_Worker.pool(chId) : [];
+  return seoRelatedPick({ id: it.id, title: it.title, tags: it.tags || [], topic: it.draft?.topic || '', kind: it.kind }, whole.length > all.length ? whole : all, { max });
 }
 function uapRelatedBlock(chId, it) {
   const r = uapRelatedVideos(chId, it);
@@ -913,26 +959,13 @@ async function uapPatchParts(chId, it, parts, { diagnose = false } = {}) {
   if (!fields.length) return {};
   const res = await runMasterAI({
     taskType: 'seo', json: true, maxTokens: 1600, temperature: 0.5,
-    systemPrompt: `You add ONLY the missing parts to the YouTube description of the Hindi channel "${ch?.title || ''}". Never mention other channels. No < or > characters. Every word true to the transcript. Return STRICT JSON only: {${fields.join(',')}}`,
+    systemPrompt: `You add ONLY the missing parts to the YouTube description of the Hindi channel "${ch?.title || ''}". His current text stays above or below yours: read it first, continue in the same tone, do not repeat or contradict anything it says, no links, no sources of your own. ${SSIRO_DescKeep.HUMAN} Never mention other channels. No < or > characters. Every word true to the transcript. Return STRICT JSON only: {${fields.join(',')}}`,
     userPrompt: `Title: ${it.title}\nCurrent description (keep it, we only add parts):\n${String(it.description || '').slice(0, 1500)}\nLength: ${secToTs(it.durationSec || 0)}\n\nTRANSCRIPT:\n${uapFitTranscript(it.transcript || '', 12000)}`
   });
   if (!aiOk(res)) throw new Error('AI उपलब्ध नहीं — 24/7 Kit में AI key जोड़ें');
-  return uapParseJson(res.text) || {};
-}
-// Builds the new description from his own text: adds only what was missing
-function uapPatchedBody(chId, it, plan, add = {}) {
-  let body = uapStripRelated(String(it.description || '').replace(/\r\n/g, '\n')).replace(/(\n\s*#[^\s#]+(\s+#[^\s#]+)*\s*)+$/, '').trim();
-  const clean = (x) => uapNoAngle(String(x || '').replace(/\*{2,}/g, '').trim());
-  if (plan.parts.includes('detail') && add.detail) {
-    const k = body.indexOf('\n\n');
-    body = k > 0 ? `${body.slice(0, k)}\n\n${clean(add.detail)}${body.slice(k)}` : `${body}\n\n${clean(add.detail)}`;
-  }
-  if (plan.parts.includes('hook') && add.hook) body = `${clean(add.hook)}\n\n${body}`;
-  if (plan.parts.includes('chapters') && add.chapters) {
-    const ch = uapCleanChapters(`⏱️ Chapters:\n${clean(add.chapters).replace(/^(?:⏱️?\s*)?Chapters:\s*/i, '')}`, it.durationSec);
-    if (uapChapCount(ch) >= 3) body = uapInsertBeforeTail(body, ch.trim());
-  }
-  return body;
+  const out = uapParseJson(res.text);
+  if (!out || res.cut || uapParseJson.cut) throw Object.assign(new Error('AI का जवाब बीच में कटा — कुछ नहीं लगाया'), { code: 'incomplete' });
+  return out;
 }
 function uapAutoHashtags(it) {
   const have = uapHashLine(it.description);
@@ -1023,21 +1056,14 @@ async function uapFixOne(chId, v, { auto = false } = {}) {
         // tags: the AI kept the current tags that fit the transcript and replaced the rest; never left empty
         if (!it.draft.tags?.length) it.draft.tags = [...(it.tags || [])];
         else if (it.draft.tags.join(',').toLowerCase() !== (it.tags || []).join(',').toLowerCase() && !gaps.includes('Tags')) gaps.push('Tags');
-        if (plan.desc !== 'full') {
-          const fromAi = {};
-          if (plan.parts.includes('chapters')) { const m = String(it.draft.body || '').match(/(?:⏱️?\s*)?Chapters:[\s\S]*?(?=\n\s*\n|$)/i); if (m) fromAi.chapters = m[0]; }
-          const paras = String(it.draft.body || '').split(/\n\s*\n/).map(x => x.trim()).filter(x => x && !/Chapters:|^\s*📚/i.test(x));
-          if (plan.parts.includes('hook')) fromAi.hook = String(paras[0] || '').split('\n').slice(0, 2).join('\n');
-          if (plan.parts.includes('detail') && paras[1]) fromAi.detail = paras[1];
-          it.draft.body = uapPatchedBody(chId, it, plan, fromAi);
-          it.draft.hashtags = uapAutoHashtags(it);
-        }
+        if (it.draft.keep && plan.desc !== 'full') SSIRO_DescKeep.apply(it, it.draft.keep.add, { only: plan.parts });
       }
     } else {
       let add = {};
       if (plan.parts.length) add = await uapPatchParts(chId, it, plan.parts, { diagnose: v.health?.code === 'dead' || v.health?.code === 'slowing' });
       if (add.diagnosis && typeof add.diagnosis === 'object') it.diagnosis = { why: String(add.diagnosis.why || '').slice(0, 200), creator: (Array.isArray(add.diagnosis.creator) ? add.diagnosis.creator : []).slice(0, 3).map(x => ({ area: String(x?.area || 'other').toLowerCase().slice(0, 20), note: String(x?.note || '').slice(0, 140) })).filter(x => x.note) };
-      it.draft = { title: it.title.slice(0, 100), keepTitle: true, alts: [], tags: [...(it.tags || [])], hashtags: uapAutoHashtags(it), body: uapPatchedBody(chId, it, plan, add), by: needAi ? 'AI (parts only)' : 'No AI', at: Date.now() };
+      it.draft = { title: it.title.slice(0, 100), keepTitle: true, alts: [], tags: [...(it.tags || [])], hashtags: uapAutoHashtags(it), body: '', by: needAi ? 'AI (parts only)' : 'No AI', at: Date.now() };
+      SSIRO_DescKeep.apply(it, add, { only: plan.parts });
       it.__noAdd = plan.parts.filter(x => !add[x]).map(x => ({ hook: 'Hook', detail: 'Detail', chapters: 'Timestamps' }[x]));
       it.st.seo = 'done';
     }
@@ -1707,8 +1733,8 @@ if (!window.__uapBound) {
       const k = f.getAttribute('data-uap-field'), v = f.value;
       if (k === 'promo') { it.promo = Boolean(f.checked); it.st.applied = ''; saveState(); return; }
       if (k === 'title') it.draft.title = uapNoAngle(v).trim().slice(0, 100);
-      else if (k === 'body') it.draft.body = uapNoAngle(v).slice(0, 4000);
-      else if (k === 'tags') it.draft.tags = v.split(',').map(x => uapNoAngle(x).trim()).filter(Boolean).slice(0, 30);
+      else if (k === 'body') { it.draft.body = uapNoAngle(v).slice(0, 4900); it.draft.edited = true; }
+      else if (k === 'tags') it.draft.tagsEdited = true, it.draft.tags = v.split(',').map(x => uapNoAngle(x).trim()).filter(Boolean).slice(0, 30);
       else if (k === 'hashtags') it.draft.hashtags = v.split(/\s+/).map(x => x.trim()).filter(x => x.length > 1).map(x => '#' + x.replace(/^#+/, '')).slice(0, 5);
       else if (k === 'when') { it._when = uapFromLocalInput(v); return; }
       if (k !== 'when') it.st.applied = '';
