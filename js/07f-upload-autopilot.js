@@ -253,7 +253,8 @@ async function uapTranscript(chId, it, { auto = false } = {}) {
       txt = uapSrtToText(srt);
     }
   } catch (e) { if (e.code === 'quota' || e.code === 'nologin') throw e; }
-  if (txt.length < 150 && it.privacy !== 'private' && typeof fetchLinkTranscriptViaPc === 'function' && state.pcEngine?.pin) {
+  // v254: background work uses only official ways (captions API, Gemini). The PC Engine way runs only when he presses a button himself.
+  if (!auto && txt.length < 150 && it.privacy !== 'private' && typeof fetchLinkTranscriptViaPc === 'function' && state.pcEngine?.pin) {
     try { txt = await fetchLinkTranscriptViaPc(`https://www.youtube.com/watch?v=${it.id}`); } catch (e) {}
   }
   if (txt.length < 150 && it.privacy !== 'private' && typeof window.SSIRO_geminiVideoJson === 'function') {

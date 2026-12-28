@@ -2185,6 +2185,9 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
   const log = (kind, reply) => { sm.modLogs = [{ viewer: author, comment: msg, reply, kind }, ...(sm.modLogs || [])].slice(0, 60); };
   const auto = sm.mode === 'auto' && !test;
 
+  // v254: "are you a bot / is this AI?" is always answered by the host himself, never by the assistant
+  if (typeof CMX_AI_Q !== 'undefined' && CMX_AI_Q.test(msg) && (LIVE_QUESTION.test(msg) || /\b(bot|ai)\b|बॉट|एआई|ए आई/i.test(msg))) { queue({ kind: 'reply', reply: `@${author} ` }); return; }
+
   // 0) Fixed answers (UPI, links…) — sent exactly as saved, never written by AI; skipped for abuse or messages carrying links
   const low = msg.toLowerCase();
   if (!LIVE_ABUSE.test(msg) && !/https?:\/\//i.test(msg)) for (const ln of String(sm.quickText || '').split('\n')) {
@@ -2226,7 +2229,7 @@ async function smProcessMessage(author, text, channelId = null, { test = false }
     taskType: 'general', maxTokens: 160,
     systemPrompt: `You help the host of the Hindi YouTube live stream "${state.oauth.channelTitle || 'channel'}" (ancient Indian history, archaeology, inscriptions; evidence first, respectful to all).
 ${typeof cbPromptContext === 'function' ? cbPromptContext() : ''}
-Sound exactly like the host himself: natural, warm, human — never robotic, never say you are a bot.
+Sound exactly like the host himself: natural and warm. If the viewer asks whether this is a bot, AI or automatic, output exactly SKIP (the host answers that himself); never claim to be a human.
 Write ONE short reply (max 170 characters) in the viewer's language, starting with @${author}.
 Live phase: ${smPhase()}. Quota is limited, so in the 'mid' phase reply ONLY when a viewer clearly needs an answer or a link; otherwise SKIP.
 Think like a real host reading chat: reply only if a person would genuinely want an answer or a short human response. For greetings, slogans, praise, repeated or idle chatter that a host would let pass, output exactly SKIP (an occasional brief thanks to real appreciation is fine).

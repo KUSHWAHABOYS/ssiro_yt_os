@@ -40,3 +40,9 @@
 - `SSIRO_IDENTITY` / `NO_MYTH_RE` (02-utils): no playlist, title, tag or description calls the subject mythology / myth / legend. `healNames()` in 07k corrects saved topics, waiting plans and running queues; renames go first in every queue.
 - Transcripts for background work: Gemini reads the public video from its link (≤ 40 min, 7 h a day of the free 8 h, `SSIRO_VideoTime`), YouTube captions (250 units) are the fallback. No use of extra Cloud projects and no Studio automation: both are against YouTube's terms.
 - Playlists: one-click delete for backups (auto-removed after 30 days) and for old playlists whose videos all sit in the new ones.
+
+## 8. Channel safety (v254)
+- Brake: a 403 that is not about quota (or five refusals in a row) stops Channel Worker and pauses playlist work until he resumes it.
+- Slow start: 5 videos a day for 3 days, 15 until day 7, then the chosen pace.
+- Background work reads videos only through the captions API or Gemini; PC Engine (yt-dlp) runs only on his own click.
+- The live assistant never answers "are you a bot / AI?"; the question goes to him.

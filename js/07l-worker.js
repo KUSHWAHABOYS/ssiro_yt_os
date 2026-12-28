@@ -173,9 +173,9 @@
     return n;
   }
   function target(chIds = active()) {
-    const want = Math.max(0, ...chIds.map(id => cfg(id).perDay));
+    const want = Math.max(0, ...chIds.map(ramp)), full = Math.max(0, ...chIds.map(id => cfg(id).perDay));
     const busy = chIds.some(id => playlistState(id).s === 'run');
-    return { n: Math.min(want, quotaCap(busy, chIds)), later: Math.min(want, quotaCap(false, chIds)), want, busy };
+    return { n: Math.min(want, quotaCap(busy, chIds)), later: Math.min(full, quotaCap(false, chIds)), want, busy };
   }
   const doneToday = (k = 'seo', chId = '') => S.events.filter(e => e.k === k && (!chId || e.ch === chId) && istDay(e.at) === istDay()).reduce((a, e) => a + (e.n || 1), 0);
   // honest estimate: slower while playlists share the quota, then full speed
@@ -266,11 +266,30 @@
     const e = S.events.find(x => x.k === 'seo' && x.id === id); if (e) e.undone = true; save();
   }
 
+  // ---------- safety brake: YouTube says no → stop, never push on ----------
+  // 403 without a quota reason = no permission, blocked or restricted. One is enough. Other refusals: five in a row.
+  function refused(chId, e) {
+    const r = `${e.reason || ''} ${e.message || ''}`;
+    if (/quota|rateLimit|userRateLimit/i.test(r)) return false;
+    const hard = e.status === 403 || /suspend|terminated|forbidden|closed|blocked/i.test(e.reason || '');
+    S.bad = e.status >= 400 ? (S.bad || 0) + 1 : 0;
+    if (!hard && S.bad < 5) { save(); return false; }
+    S.brake = { ch: chId, at: Date.now(), why: String(e.message || e.reason || e.status).slice(0, 160) }; S.bad = 0; save(); paint();
+    return true;
+  }
+  // first days go slowly, so he can read the first results: 5 a day for 3 days, 15 until day 7 (his own choice of speed goes first)
+  function ramp(chId) {
+    const c = cfg(chId); if (c.set) return c.perDay;
+    const d = (Date.now() - (c.startAt || Date.now())) / 86400000;
+    return Math.min(c.perDay, d < 3 ? 5 : d < 7 ? 15 : 50);
+  }
+
   // ---------- 3. the 24x7 job ----------
   let turn = 0;
   function nextWhy() { // '' = there is work now, else why it rests
     const ids = active();
     if (!ids.length) return 'बंद है';
+    if (S.brake) return '⚠ YouTube ने मना किया, काम रोका';
     const inn = ids.filter(login);
     if (!inn.length) return '⚠ Google लॉगिन चाहिए';
     if (inn.some(id => !INV[id] || Date.now() - (INV[id].at || 0) > INV_MS)) return '';
@@ -292,6 +311,7 @@
   async function run() {
     const ids = active().filter(login);
     if (!ids.length) return { ok: false, msg: 'Google लॉगिन चाहिए' };
+    if (S.brake) return { ok: false, msg: 'YouTube ने मना किया, काम रोका' };
     UAP_BG++; // counts on the background share of the quota, live streams stay safe
     try {
       for (const id of ids) {
@@ -316,7 +336,7 @@
           if (tried >= 4) break;
           if (window.SSIRO_Quota && !SSIRO_Quota.canSpend(costOf(rec), 'background')) continue; // a cheaper video may still fit today
           try {
-            const r = await fillOne(chId, rec);
+            const r = await fillOne(chId, rec); S.bad = 0;
             await putInv(chId); setNote(chId, ''); paint();
             if (r.skip) continue;
             saveState();
@@ -325,6 +345,7 @@
             const m = String(e.message || e);
             if (e.code === 'quota') return m;
             if (e.code === 'nologin' || e.status === 401) { setNote(chId, 'login'); return { ok: false, msg: 'Google लॉगिन चाहिए' }; }
+            if (e.status && refused(chId, e)) return { ok: false, msg: `YouTube ने मना किया, काम रोका: ${m.slice(0, 80)}` };
             if (/AI उपलब्ध नहीं/.test(m)) { setNote(chId, 'ai'); return { ok: false, msg: m }; }
             tried++;
             if (e.code === 'notr') { rec.noTr = (rec.noTr || 0) + 1; hold(rec, rec.noTr > 1 ? 30 : 7, m); }
@@ -353,6 +374,7 @@
   // ---------- 4. briefing: built from the recorded events only, never written by AI ----------
   function needs() {
     const o = [];
+    if (S.brake) o.push({ k: 'brake', go: 'resume', en: `Stopped: YouTube refused a change (${S.brake.why}). Check YouTube Studio first`, hi: 'यूट्यूब ने एक बदलाव मना किया, इसलिए मैंने सारा काम रोक दिया है। पहले यूट्यूब स्टूडियो में देख लें' });
     active().forEach(id => {
       const nm = title(id);
       if (!login(id) || S.note[id] === 'login') o.push({ k: 'login:' + id, go: 'login', en: `${nm}: sign in to Google again`, hi: `${nm} का गूगल लॉगिन दोबारा करना है, उसके बिना काम रुका है` });
@@ -457,7 +479,7 @@
     const open = openList(pick), total = x?.total || 0, full = Math.max(0, total - open.length);
     const why = on ? nextWhy() : '';
     const R = window.SSIRO_24x7, runs = R && R.running() === 'worker';
-    const nd = needs().filter(n => on || !n.ch), hard = nd.some(n => n.go === 'login' || n.go === 'autopilot');
+    const nd = needs().filter(n => on || !n.ch), hard = nd.some(n => ['login', 'autopilot', 'resume'].includes(n.go));
     const paused = R && R.paused();
     const other = on && R && !R.bgAllowed() && !paused;
     const pill = !on ? ['none', 'Off'] : hard ? ['bad', 'Needs you'] : paused ? ['warn', 'Paused'] : other ? ['none', navigator.onLine ? 'Other device' : 'Offline'] : runs ? ['ok', 'Working'] : why ? ['none', 'Sleeping'] : ['ok', 'On'];
@@ -474,7 +496,7 @@
       ${total ? `<div><div class="wk-line"><span>Videos complete</span><b>${nf(full)} / ${nf(total)}</b></div><div class="ak-meter-bar wk-bar"><div class="bg-emerald-500" style="width:${(full / total * 100).toFixed(1)}%"></div></div></div>` : `<div class="ak-sub">${on ? 'Reading the channel…' : 'Start करते ही पूरा चैनल जाँचेगा'}</div>`}
       <div class="wk-stats">${stat(`${doneToday()} / ${T.n}`, 'Today')}${stat(x?.at ? nf(open.length) : '—', 'Left')}${stat(D && D.total != null && x?.at ? `~${nf(D.total)}` : '—', 'Days')}${stat(esc(plTxt), 'Playlists')}</div>
       ${on && why && !hard ? `<div class="ak-sub">${esc(why)}</div>` : ''}
-      ${nd.map(n => `<div class="wk-need"><span>${esc(n.en)}</span>${n.go ? `<button type="button" class="ak-btn ak-btn-sm wk-ic" data-wk="go" data-go="${n.go}" data-ch="${esc(n.ch || '')}" title="Open" aria-label="Open">${ic('arrow-right')}</button>` : ''}</div>`).join('')}
+      ${nd.map(n => `<div class="wk-need"><span>${esc(n.en)}</span>${n.go ? `<button type="button" class="ak-btn ak-btn-sm wk-ic" data-wk="go" data-go="${n.go}" data-ch="${esc(n.ch || '')}" title="${n.go === 'resume' ? 'Resume' : 'Open'}" aria-label="${n.go === 'resume' ? 'Resume' : 'Open'}">${ic(n.go === 'resume' ? 'play' : 'arrow-right')}</button>` : ''}</div>`).join('')}
       ${on && !loginLasts(pick) && login(pick) ? '<div class="wk-need"><span>This Google sign-in may end after an hour</span></div>' : ''}
       ${openSet ? `<div class="wk-set">
         <label><span>Videos per day</span><select data-wk-set="perDay" class="ak-sel">${SPEEDS.map(n => `<option value="${n}" ${cfg(pick).perDay === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -485,7 +507,7 @@
       ${S.lastBrief ? `<div class="wk-brief"><span>${hm(S.lastBrief.at)}</span>${esc(S.lastBrief.text)}</div>` : ''}
       ${auditHtml(pick)}
       ${recent.length ? `<details class="ak-fold"><summary>Recent work</summary><ul class="wk-rec">${recent.map(e => `<li class="${e.undone ? 'is-off' : ''}"><span>${esc(e.t)}</span>${e.undone ? '' : `<button type="button" class="ak-btn ak-btn-sm wk-ic" data-wk="undo" data-id="${esc(e.id)}" title="Undo" aria-label="Undo">${ic('undo-2')}</button>`}</li>`).join('')}</ul></details>` : ''}
-      ${typeof helpToggle === 'function' ? helpToggle('worker', '<ul class="fa-bullets"><li>आपका लिखा हुआ, सोर्स और लाइसेंस नहीं हटाता, सिर्फ़ जो नहीं है वह जोड़ता है</li><li>कीवर्ड वाली शुरुआत, टाइमस्टैम्प, Related Videos, टैग और हैशटैग वीडियो की ट्रांसक्रिप्ट से</li><li>टाइटल और थंबनेल नहीं बदलता</li><li>ट्रांसक्रिप्ट न मिले तो नई बात नहीं लिखता</li><li>प्लेलिस्ट का प्लान बनाकर आपसे एक बार मंज़ूरी लेता है</li><li>40 मिनट तक के वीडियो Gemini सुनकर पढ़ता है, उसमें YouTube कोटा नहीं लगता; लंबी लाइव कैप्शन से</li><li>दिन की गिनती YouTube कोटे से तय होती है, बचा काम अगले दिन अपने-आप</li><li>लाइव के समय आवाज़ नहीं करता</li><li>यह चालू रहे तब तक Daily Fix रुका रहता है</li></ul>', 'How it works') : ''}
+      ${typeof helpToggle === 'function' ? helpToggle('worker', '<ul class="fa-bullets"><li>आपका लिखा हुआ, सोर्स और लाइसेंस नहीं हटाता, सिर्फ़ जो नहीं है वह जोड़ता है</li><li>कीवर्ड वाली शुरुआत, टाइमस्टैम्प, Related Videos, टैग और हैशटैग वीडियो की ट्रांसक्रिप्ट से</li><li>टाइटल और थंबनेल नहीं बदलता</li><li>ट्रांसक्रिप्ट न मिले तो नई बात नहीं लिखता</li><li>प्लेलिस्ट का प्लान बनाकर आपसे एक बार मंज़ूरी लेता है</li><li>40 मिनट तक के वीडियो Gemini सुनकर पढ़ता है, उसमें YouTube कोटा नहीं लगता; लंबी लाइव कैप्शन से</li><li>दिन की गिनती YouTube कोटे से तय होती है, बचा काम अगले दिन अपने-आप</li><li>पहले 3 दिन रोज़ 5, फिर हफ़्ते तक 15 वीडियो, ताकि आप नतीजे पढ़ सकें</li><li>YouTube मना करे तो सारा काम तुरंत रुकता है</li><li>लाइव के समय आवाज़ नहीं करता</li><li>यह चालू रहे तब तक Daily Fix रुका रहता है</li></ul>', 'How it works') : ''}
     </div>`;
   }
   let paintT = null;
@@ -531,6 +553,7 @@
     else if (a === 'say') brief({ force: true });
     else if (a === 'go') {
       const go = b.getAttribute('data-go');
+      if (go === 'resume') { if (confirm('YouTube Studio में कोई चेतावनी नहीं है, यह देख लिया?\n\nOK दबाने पर काम फिर शुरू होगा।')) { S.brake = null; S.bad = 0; save(); paint(); } return; }
       if (go === 'login') { try { openChannelConnectModal(); } catch (er) {} return; }
       if (go === 'playlists') { try { const c = JSON.parse(localStorage.getItem('ssiro_plm_cfg') || '{}'); c.ch = b.getAttribute('data-ch'); localStorage.setItem('ssiro_plm_cfg', JSON.stringify(c)); } catch (er) {} }
       state.activeTab = go; renderAll();

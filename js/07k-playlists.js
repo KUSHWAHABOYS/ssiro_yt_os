@@ -706,6 +706,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         } catch (e) {
           if (e.code === 'quota' || /quota/i.test(e.reason || '') || /quota/i.test(e.message || '')) { q.note = `YouTube कोटा पूरा — ${resetTxt()} के बाद आगे चलेगा`; break; }
           if (e.code === 'nologin' || e.status === 401 || e.code === 'owner') { q.note = '⚠ ' + e.message; break; }
+          if (e.status === 403) { q.note = '⚠ YouTube ने मना किया, काम रोका: ' + String(e.message || '').slice(0, 100); q.paused = true; break; } // never push on against a refusal
           if (e.status === 404 || /notFound|videoNotFound|playlistItemNotFound/i.test(e.reason || '')) { o.st = 'skip'; o.err = 'not found'; }
           else { o.st = 'fail'; o.err = String(e.message || e).slice(0, 120); fails++; }
           if (fails >= 5) { q.note = '⚠ लगातार 5 गलतियाँ — काम रोका: ' + o.err; break; }
