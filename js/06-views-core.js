@@ -7,6 +7,7 @@ function renderDashboardView() {
   if (!v) {
     return `
       ${moduleHeader('dashboard')}
+      ${window.SSIRO_Worker ? SSIRO_Worker.cardHtml() : ''}
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Channel Avg CTR</div><div class="mt-1 text-2xl font-extrabold text-ink">—</div></div>
         <div class="bento-card p-4"><div class="text-[11px] font-medium text-muted">Avg Retention</div><div class="mt-1 text-2xl font-extrabold text-ink">—</div></div>
@@ -105,6 +106,8 @@ function renderDashboardView() {
         </div>
       </div>
     </div>
+
+    <!--ssl:worker-->${window.SSIRO_Worker ? SSIRO_Worker.cardHtml() : ''}
 
     <!--ssl:google--><!-- 2. GOOGLE ECOSYSTEM BAR (~40px) -->
     ${(() => {

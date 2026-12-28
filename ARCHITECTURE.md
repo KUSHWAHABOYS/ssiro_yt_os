@@ -18,3 +18,11 @@
 - **No third-party CDN scripts:** Tailwind (prebuilt CSS), Chart.js, Lucide, PDF.js, Mammoth are self-hosted in `vendor/`. Only Google Identity Services loads remotely. A Content-Security-Policy meta tag restricts script sources.
 - **PC Engine:** binds to `127.0.0.1` by default. Set `"lan_mode": true` in `pc-engine/studio_config.json` to allow phones on home Wi-Fi (plain HTTP — trusted networks only).
 - **Chrome Bridge v3.1:** content script runs only on the real app pages (`/ssiro_yt_os/`, `/yt-seo/`, `127.0.0.1:5050`).
+
+## 4. Channel Worker (`js/07l-worker.js`, v251)
+- 24x7 job `worker` in `02e-runner.js`: once a day lists every public video (about 80 units for 1,300 videos), then completes missing descriptions/tags one video at a time (min. 20 min apart). Off until Start is pressed on a channel.
+- Day target = smaller of the chosen 5/10/15 and `(background quota − playlist share) / 302 units`. Background quota = 10,000 − live reserve − 1,700.
+- Reuses Upload Autopilot's writer and checks (`uapWriteSeo`, `seoCompleteness`, `metaPolicyCheck`, `uapApplyMeta`); no transcript = no write; near-identical text is rejected; old text of each video is kept in IndexedDB `ssiro_worker/old` for Undo.
+- Daily Fix waits while a channel's worker still has due videos. Playlist Manager reports confirmed changes through `SSIRO_Worker.note()`.
+- Briefing is built only from recorded events (`briefText`), spoken through `SSIRO_MANAGER.speak`; silent during live time. The desktop shell fires `ssiro-user-back` on unlock / wake / first touch after 20 min.
+- Quota table in `02c-yt-quota.js` follows Google's Dec 2026 table (search and upload have their own 100-a-day buckets).

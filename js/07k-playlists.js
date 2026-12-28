@@ -664,6 +664,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         try {
           await runOp(chId, q, o, true);
           did++; fails = 0;
+          if (o.st === 'done' && !o.err && !q.restore) { try { window.SSIRO_Worker?.note('pl_' + o.op, { ch: chId, t: o.title || '' }); } catch (e) {} }
         } catch (e) {
           if (e.code === 'quota' || /quota/i.test(e.reason || '') || /quota/i.test(e.message || '')) { q.note = `YouTube कोटा पूरा — ${resetTxt()} के बाद आगे चलेगा`; break; }
           if (e.code === 'nologin' || e.status === 401 || e.code === 'owner') { q.note = '⚠ ' + e.message; break; }

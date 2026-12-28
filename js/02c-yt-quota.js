@@ -25,21 +25,24 @@
   const en0 = () => L() === 'en';
   const nf = (n) => Math.round(n).toLocaleString('en-IN');
 
-  // ---------- units per call (YouTube Data API v3 quota table) ----------
+  // ---------- units per call (YouTube Data API v3 quota table, as published Dec 2026) ----------
+  const SEARCH_DAY = 100;
   function costOf(method, path) {
     const p = path.replace(/^\/+/, '').split('?')[0];
     const res = p.split('/')[0] === 'liveChat' ? 'liveChat/' + (p.split('/')[1] || '') : p.split('/')[0];
     const m = (method || 'GET').toUpperCase();
     if (m === 'GET') {
-      if (res === 'search') return 100;
+      if (res === 'search') return 1;                            // own bucket: 100 searches a day (SEARCH_DAY)
       if (res === 'captions') return p.includes('/') ? 200 : 50; // download : list
-      if (res === 'liveChat/messages' || res === 'liveBroadcasts' || res === 'liveStreams' || res === 'liveChat/moderators') return 5;
+      if (res === 'liveChat/messages') return 5;
+      if (res === 'liveChat/moderators') return 50;
       return 1;
     }
-    if (res === 'videos' && m === 'POST') return 1600;           // upload
+    if (res === 'videos' && m === 'POST') return 1;              // upload: own bucket, 100 a day
     if (res === 'captions') return m === 'DELETE' ? 50 : 400;
-    if (res === 'liveChat/bans') return 200;
-    if (res === 'liveBroadcasts' && m === 'POST') return 50;
+    if (res === 'liveChat/bans' || res === 'liveChat/moderators') return 200;
+    if (res === 'liveChat/messages') return 20;
+    if (res === 'liveBroadcasts' || res === 'liveStreams') return 1;
     return 50; // update / insert / delete / rate / thumbnails.set / setModerationStatus
   }
 
@@ -188,6 +191,11 @@
         if (c && Date.now() - c.at < CACHE_MS) return new Response(c.body, { status: 200, headers: { 'Content-Type': 'application/json' } });
         if (inflight.has(key)) { const b = await inflight.get(key).catch(() => null); if (b !== null) return new Response(b, { status: 200, headers: { 'Content-Type': 'application/json' } }); }
       } else if (method !== 'GET') cache.clear(); // a write makes cached reads stale
+      const isSearch = method === 'GET' && path.split('/')[0] === 'search';
+      if (isSearch && ((proj(pid).search || 0) >= SEARCH_DAY || (proj(pid).searchUntil || 0) > Date.now())) {
+        const msg = L() === 'en' ? `Today's 100 YouTube searches are used up (resets ${resetText()})` : `आज की 100 YouTube सर्च पूरी (${resetText()} पर रीसेट)`;
+        warn(msg); return fakeError(msg, 'ssiroQuotaBudget');
+      }
       if (!canSpend(units, lane, pid)) {
         proj(pid).blocked++; save(); notify();
         const msg = blockMsg(lane, pid); warn(msg);
@@ -205,10 +213,12 @@
         const t = await res.clone().text().catch(() => '');
         if (/quotaExceeded|dailyLimitExceeded/.test(t)) {
           quotaHit = true;
-          proj(pid).exhaustedUntil = Date.now() + msToReset(); save(); notify();
-          warn(blockMsg(lane, pid));
+          // search has its own daily limit: running out of searches must not stop everything else
+          if (isSearch) { proj(pid).searchUntil = Date.now() + msToReset(); save(); notify(); }
+          else { proj(pid).exhaustedUntil = Date.now() + msToReset(); save(); notify(); warn(blockMsg(lane, pid)); }
         }
       }
+      if (isSearch && !quotaHit) proj(pid).search = (proj(pid).search || 0) + 1;
       if (!quotaHit) record(pid, lane, channelOf(auth), units); // Google does not charge a quotaExceeded reply
       if (key) {
         if (res.ok) { const b = await res.clone().text().catch(() => null); if (b !== null) { cache.set(key, { at: Date.now(), body: b }); if (cache.size > 300) cache.delete(cache.keys().next().value); } done(b); }

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, shell, Tray, Menu, nativeImage, powerMonitor } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -247,7 +247,8 @@ async function createMainWindow() {
       contextIsolation: true,
       sandbox: true,
       // 24x7 runner: keep timers running while the window is hidden in the tray
-      backgroundThrottling: false
+      backgroundThrottling: false,
+      autoplayPolicy: 'no-user-gesture-required' // the spoken briefing works before the first click
     }
   });
 
@@ -331,6 +332,31 @@ function startsWithWindows() {
   try { return !!app.getLoginItemSettings().openAtLogin; } catch (e) { return false; }
 }
 
+// v251: 24x7 work starts with the PC. Switched on once, on the first run; the tray switch turns it off for good.
+function enableStartOnce() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const flag = path.join(app.getPath('userData'), 'start_with_windows.set');
+  if (fs.existsSync(flag)) return;
+  try {
+    app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--hidden'] });
+    fs.writeFileSync(flag, new Date().toISOString());
+  } catch (e) {}
+}
+
+// v251: tells the app he is back at the PC (unlock, wake-up, first touch after 20 min), also while it sits in the tray,
+// so the spoken briefing comes at the right moment.
+function watchUserBack() {
+  const back = () => { try { mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.executeJavaScript("window.dispatchEvent(new Event('ssiro-user-back'))", true).catch(() => {}); } catch (e) {} };
+  let away = false;
+  powerMonitor.on('unlock-screen', () => { away = false; setTimeout(back, 2500); });
+  powerMonitor.on('resume', () => { away = true; });
+  setInterval(() => {
+    let idle = 0; try { idle = powerMonitor.getSystemIdleTime(); } catch (e) { return; }
+    if (idle >= 1200) away = true;
+    else if (away && idle < 15) { away = false; back(); }
+  }, 10000);
+}
+
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
     { label: 'SSIRO खोलें', click: showMainWindow },
@@ -378,10 +404,12 @@ if (!gotLock) {
   app.on('second-instance', () => showMainWindow());
 
   app.whenReady().then(async () => {
+    enableStartOnce();
     createTray();
     const startHidden = process.argv.includes('--hidden') || (app.getLoginItemSettings && app.getLoginItemSettings().wasOpenedAsHidden);
     await createMainWindow();
     if (startHidden && mainWindow) mainWindow.hide();
+    watchUserBack();
     app.on('activate', showMainWindow);
   });
 }

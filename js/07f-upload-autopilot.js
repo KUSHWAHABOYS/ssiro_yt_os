@@ -1171,7 +1171,9 @@ async function uapFixStep(chId, { manual = false } = {}) {
     }
   }
   // 2. new candidates: audit, skip the ones already fine, fix only real gaps
-  for (const v of uapFixCandidates(chId)) {
+  // v251: while Channel Worker is still completing this channel's empty descriptions/tags, Daily Fix waits (one line of edits per channel)
+  const workerFirst = !manual && Boolean(window.SSIRO_Worker?.holdsFix(chId));
+  for (const v of workerFirst ? [] : uapFixCandidates(chId)) {
     if (done >= budget || audited >= 8 || (auto && writesLeft() <= 0)) break;
     audited++;
     uapMsg(chId, `जाँच: ${String(v.title || '').slice(0, 40)}…`);
@@ -1420,6 +1422,7 @@ function uapFixSection(chId) {
     <div class="text-xs font-bold ${fixedToday.length ? 'text-emerald-700' : 'text-ink'}">${fixedToday.length ? `✅ ${fixedToday.length} fixed today` : 'No video fixed today'}${review.length ? ` · <span class="text-crimson">${review.length} waiting for you</span>` : ''}${running.length ? ` · ${running.length} running` : ''}</div>
     <div class="text-[10px] text-muted">${c.fixPerDay || 0}/day · ${c.mode === 'auto' && c.fixAuto === true ? 'Auto apply' : 'Asks first'} · ${cands} in queue${Object.keys(c.recheck || {}).length ? ` · ${Object.keys(c.recheck).length} re-check` : ''} · Last run ${c.fixLastRun ? hm(c.fixLastRun) + (isToday(c.fixLastRun) ? '' : ' (' + new Date(c.fixLastRun).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) + ')') : '—'}</div>
     ${!c.fixPerDay ? '<div class="text-[11px] font-bold text-crimson">⚠ Daily Fix is off (0/day)</div>' : ''}
+    ${window.SSIRO_Worker?.holdsFix(chId) ? '<div class="text-[11px] font-bold text-amber-800">Waiting: Channel Worker is completing this channel first</div>' : ''}
     ${uapFixLogHtml(c)}
     ${uapWatchStrip(chId)}
     ${helpToggle('uap_fix', '<ul class="fa-bullets"><li>रोज़ 2-3 वीडियो, अच्छी तरह जाँचकर</li><li>Title, description, tags और 3 hashtags पूरे हों तभी YouTube पर लगते हैं, तभी Impact Fix में जाते हैं</li><li>AI का जवाब कटा तो दोबारा लिखवाता है, आधा कभी नहीं लगाता</li><li>Impact Fix वाले (14 दिन) वीडियो का title नहीं बदलता, बाकी सुधरता है</li><li>14 दिन बाद watch time से फ़ैसला: घटा तो पुराना title वापस, बढ़ा तो 90 दिन नहीं छेड़ते</li><li>चैनल के सभी वीडियो पर नज़र, चाहे 1000 हों या 10,000</li><li>सबसे कमज़ोर वीडियो पहले, फिर बाकी सब बारी-बारी</li><li>ट्रांसक्रिप्ट पढ़कर बताता है कि वीडियो क्यों नहीं चल रहा</li><li>पहले पूरा ट्रांसक्रिप्ट, फिर टाइटल, डिस्क्रिप्शन, टैग</li><li>ट्रांसक्रिप्ट नहीं मिला तो कुछ नहीं लिखता, अगले दिन फिर</li><li>थंबनेल नहीं छेड़ता</li><li>Auto apply चालू: रोज़ 3 तक वीडियो सीधे YouTube पर</li><li>पुराने फिक्स (14 दिन वाले भी) एक बार ट्रांसक्रिप्ट से दोबारा जाँचे जाते हैं</li><li>ऐप खुला रहना ज़रूरी, PC पर खुला रखना सबसे अच्छा</li><li>हर डिस्क्रिप्शन में चैनल के 3-5 Related Videos</li><li>सोशल लिंक तभी, जब इस चैनल के लिए सेव हों</li><li>ठीक हुआ वीडियो दोबारा तभी, जब फिर कमज़ोर हो</li><li>Growing और नए वीडियो को छेड़ा नहीं जाता</li><li>हर बदलाव से पहले YouTube पॉलिसी जाँच</li><li>एक वीडियो 45 दिन में एक बार, बदलाव 1-3 घंटे के फ़ासले पर</li></ul>', 'How does it work?')}
