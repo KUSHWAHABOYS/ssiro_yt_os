@@ -676,13 +676,15 @@ const BRIDGE_OLD_TEXT = 'Bridge 5.0 आया है: Chrome में एक्
 const IS_EXE = /Electron\//.test(navigator.userAgent);
 const SEND_PAGE = 'https://kushwahaboys.github.io/ssiro_yt_os/pc-engine/send.html';
 const bridgeTabUrl = (target) => target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/';
-// The desktop app (EXE) cannot hold a Chrome extension. The package goes to the normal Chrome, where he is signed in:
+// EXE 4.9 and newer: ChatGPT / Gemini open inside the app (03b-exe-ai-panel.js). Older EXE, or when Google refuses the
+// sign-in there: the package goes to the normal Chrome, where he is signed in:
 // 1) through the PC Engine on this PC (nothing to press), 2) without the engine through the clipboard (one press in Chrome).
 async function exeBridgeSend(target, prompt, images = [], opts = {}) {
   images = (images || []).filter(d => typeof d === 'string' && d.startsWith('data:image/')).slice(0, 10);
   const pack = { target, prompt, images, code: opts.code || '', returnImages: Boolean(opts.returnImages) };
   rememberSentRefs(images).catch(() => {});
   if (opts.returnImages) { try { const tl = state.thumbLab; tl.sentFor = thumbTopicKey(tl); tl.sentAt = Date.now(); saveState(); } catch (e) {} }
+  if (EXE_AI && !opts.viaChrome) { const r = await exePanelSend(target, prompt, images, opts); if (r.ok) return r; } // v259: inside the app
   const open = (hash) => window.open(`${SEND_PAGE}#${hash}&t=${target}`, '_blank', 'noopener,noreferrer');
   try {
     // the EXE passes /api/ calls on to the engine; an engine that is off or older answers with an error
@@ -730,7 +732,8 @@ async function aiBridgeSend(target, prompt, images = [], opts = {}) {
 }
 function bridgeSendToast(target, r, n) {
   const label = target === 'gemini' ? 'Gemini' : 'ChatGPT';
-  if (r.via === 'clip') showToast(`Chrome में खुले पेज पर "${label} में भेजें" दबाएँ${n ? ` · ${n} फ़ोटो + prompt` : ''}`);
+  if (r.via === 'panel') showToast(`${n ? `${n} फ़ोटो + ` : ''}पूरा prompt ${label} में भर रहा है`);
+  else if (r.via === 'clip') showToast(`Chrome में खुले पेज पर "${label} में भेजें" दबाएँ${n ? ` · ${n} फ़ोटो + prompt` : ''}`);
   else if (r.via === 'engine') showToast(`${n ? `${n} फ़ोटो + ` : ''}पूरा prompt Chrome को दिया, वहाँ ${label} खुल रहा है`);
 }
 

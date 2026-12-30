@@ -2149,3 +2149,26 @@ body.dark-mode .wk-need { color: #FDE68A; }
 .plm-bk-all { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; font-size: 12px; color: var(--text-muted); }
 .plm-btn.plm-del { color: #DC2626; border-color: rgba(239, 68, 68, .35); }
 body.dark-mode .plm-btn.plm-del { color: #FCA5A5; }
+/* v259: ChatGPT / Gemini panel inside the desktop app (EXE) */
+html.ai-dock-open{--aid-w:clamp(400px,45vw,820px)}
+#aiDock{display:none;position:fixed;right:0;width:var(--aid-w,45vw);z-index:35;flex-direction:column;background:var(--bg-surface);border-left:1px solid var(--border-warm)}
+.ai-dock-open #aiDock{display:flex}
+.aid-bar{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--border-warm)}
+.aid-tabs{width:132px}.aid-tabs > button{min-height:30px!important}.aid-tabs svg,.aid-tabs img{width:18px;height:18px}
+.aid-gap{flex:1}
+.aid-ic{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:0;border-radius:10px;background:transparent;color:var(--text-muted);cursor:pointer}
+.aid-ic:hover{background:var(--bg-hover);color:var(--text-ink)}.aid-ic svg{width:17px;height:17px}
+.aid-note{display:flex;align-items:center;gap:10px;padding:8px 12px;font-size:13px;font-weight:600;line-height:1.55;background:var(--bg-subtle);color:var(--text-ink);border-bottom:1px solid var(--border-warm)}
+.aid-note[hidden],.aid-note button[hidden]{display:none}.aid-note span{flex:1}
+.aid-note button{flex:none;height:32px;padding:0 12px;border:0;border-radius:10px;background:var(--text-ink);color:var(--bg-surface);font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}
+#aiDockSlot{flex:1;min-height:0}
+button.tlx-pill{cursor:pointer}button.tlx-pill svg{width:13px;height:13px}
+.ai-dock-open .ssiro-workspace-shell{margin-left:0;margin-right:0;max-width:none;width:calc(100% - var(--aid-w));padding-right:12px}
+.ai-dock-open .tlx-fb{grid-template-columns:minmax(0,1fr)}
+/* the menu is only put aside: display:none would also take the Gemini icon's colours, which are defined inside it */
+.ai-dock-open #leftSidebarAside{position:absolute;visibility:hidden;width:0;height:0;overflow:hidden}
+.ai-dock-open .tlx-grid,.ai-dock-open .tlx-arena-bot{grid-template-columns:minmax(0,1fr)}
+.ai-dock-open .tlx-arena-bot{grid-template-areas:"ctl" "feed" "push"}
+.ai-dock-open .tlx-side{position:static;max-height:none}
+.ai-dock-open #modalBackdrop,.ai-dock-open .ssiro-toast-wrap,.ai-dock-open .mgr-fab{right:calc(var(--aid-w) + 12px)}
+.ai-dock-open #modalBackdrop{right:var(--aid-w)}.ai-dock-open .ssiro-mgr{right:calc(var(--aid-w) + 20px)}

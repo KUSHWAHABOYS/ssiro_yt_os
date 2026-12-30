@@ -1,6 +1,6 @@
 {
   "name": "ssiro-yt-os",
-  "version": "4.8.1",
+  "version": "4.9.0",
   "description": "SSIRO YT OS — AI YouTube Studio, Thumbnail Lab, Live Clipper & Unified Google Ecosystem",
   "main": "electron/main.js",
   "scripts": {

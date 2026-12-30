@@ -3,6 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
+const setupAiPanel = require('./ai-panel');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const WWW_DIR = path.join(ROOT_DIR, 'www');
@@ -13,7 +14,7 @@ const PREFERRED_PORT = 5050;
 // The page address stays http://localhost:5050 (saved data and logins belong to it); only the connection goes to UI_PORT.
 const UI_PORT = Number((process.argv.find(a => a.startsWith('--ui-port=')) || '').split('=')[1]) || 47505;
 app.commandLine.appendSwitch('host-resolver-rules', `MAP localhost:${PREFERRED_PORT} 127.0.0.1:${UI_PORT}`);
-const UPDATE_ITEMS = ['index.html', 'manifest.json', 'sw.js', 'icon-192.png', 'icon-512.png', 'icons', 'styles', 'js', 'vendor', 'fonts'];
+const UPDATE_ITEMS = ['index.html', 'manifest.json', 'sw.js', 'icon-192.png', 'icon-512.png', 'icons', 'styles', 'js', 'vendor', 'fonts', 'chrome-bridge-extension'];
 
 function getLiveDir() {
   return path.join(app.getPath('userData'), 'app_live');
@@ -142,6 +143,7 @@ const MIME_TYPES = {
 
 let serverInstance = null;
 let mainWindow = null;
+let aiPanel = null; // ChatGPT / Gemini inside the app
 
 function startStaticServer() {
   return new Promise((resolve, reject) => {
@@ -252,6 +254,7 @@ async function createMainWindow() {
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      preload: path.join(__dirname, 'preload.js'), // only the ChatGPT / Gemini panel (v4.9)
       // 24x7 runner: keep timers running while the window is hidden in the tray
       backgroundThrottling: false,
       autoplayPolicy: 'no-user-gesture-required' // the spoken briefing works before the first click
@@ -285,6 +288,7 @@ async function createMainWindow() {
           autoHideMenuBar: true,
           parent: win,
           webPreferences: {
+            preload: undefined,
             nodeIntegration: false,
             contextIsolation: true
           }
@@ -305,6 +309,12 @@ async function createMainWindow() {
   });
 
   mainWindow = win;
+  if (!aiPanel) aiPanel = setupAiPanel({
+    getWin: () => mainWindow,
+    getScriptsDirs: () => [getActiveServeDir(), DEFAULT_SERVE_DIR, ROOT_DIR],
+    isAppUrl: (u) => { const a = parseUrl(appUrl), p = parseUrl(u); return Boolean(a && p && a.origin === p.origin); }
+  });
+  win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) aiPanel.reset(); });
   win.loadURL(appUrl);
 
   // Auto-update on launch: a few seconds after the window opens, pull the latest code from

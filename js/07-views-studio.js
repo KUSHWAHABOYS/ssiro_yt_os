@@ -937,7 +937,7 @@ function renderThumbnailView() {
       <section id="thumbStudioSection" class="tlx-card">
         <div class="tlx-head">
           <h3>${tlxIco('wand-sparkles')}Final Prompt</h3>
-          <span class="tlx-pill ${extActive || IS_EXE ? 'ok' : ''}"${IS_EXE ? ' title="ChatGPT / Gemini open in your Chrome"' : ''}>${IS_EXE ? 'Via Chrome' : extActive ? 'Bridge on' : 'Bridge off'}</span>
+          ${EXE_AI ? `<button type="button" class="tlx-pill ok" data-ai-dock title="Show / hide ChatGPT and Gemini" aria-label="Show / hide ChatGPT and Gemini">${tlxIco('panel-right')}In app</button>` : `<span class="tlx-pill ${extActive || IS_EXE ? 'ok' : ''}"${IS_EXE ? ' title="ChatGPT / Gemini open in your Chrome"' : ''}>${IS_EXE ? 'Via Chrome' : extActive ? 'Bridge on' : 'Bridge off'}</span>`}
         </div>
         <div class="tlx-seg tlx-vtabs">
           ${tl.variants.map(x => `<button type="button" data-var="${x.id}" class="tl-var-tab ${seg(x.id === vr.id)}">${x.id}${tl.generatedImages?.[x.id] ? ' ✓' : ''}</button>`).join('')}
