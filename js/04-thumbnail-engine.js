@@ -1041,25 +1041,36 @@ function thumbAutoBadge(tl) {
   if (m) return `भाग ${m[1]}`;
   return /\blive\b|लाइव/i.test(tl.manualTitle || '') ? 'LIVE' : '';
 }
-// Every change to a slot keeps the version before it (up to 8, this session), so nothing is lost
+// Every change to a slot keeps the version before it (the last 15), so nothing is lost; Undo / Redo walk through them (v261)
+const THUMB_VERSIONS = 15;
 function pushSlotHistory(idx) {
   const tl = state.thumbLab, cur = sanitizeImageUrl((tl.slots || [])[idx]);
   if (!cur) return;
-  tl.slotHistory = tl.slotHistory || {};
+  tl.slotHistory = tl.slotHistory || {}; tl.slotFuture = tl.slotFuture || {};
   const h = tl.slotHistory[idx] = tl.slotHistory[idx] || [];
-  if (h[h.length - 1]?.src === cur) return;
-  h.push({ src: cur, raw: (tl.slotsRaw || [])[idx] || null, composed: (tl.slotsComposed || [])[idx] === cur, score: thumbQcRow(tl, idx)?.score ?? null, at: Date.now() });
-  if (h.length > 8) h.shift();
+  if (h[h.length - 1]?.src !== cur) h.push(slotVersion(idx));
+  // versions he had stepped back from stay too: they go before the new picture
+  const f = tl.slotFuture[idx] || []; while (f.length) h.push(f.pop());
+  while (h.length > THUMB_VERSIONS) h.shift();
 }
-function undoSlot(idx) {
-  const tl = state.thumbLab, h = tl.slotHistory?.[idx];
-  if (!h || !h.length) return false;
-  const v = h.pop();
+function slotVersion(idx) {
+  const tl = state.thumbLab, cur = sanitizeImageUrl((tl.slots || [])[idx]);
+  return { src: cur, raw: (tl.slotsRaw || [])[idx] || null, composed: (tl.slotsComposed || [])[idx] === cur, score: thumbQcRow(tl, idx)?.score ?? null, from: tl.slotFrom?.[idx] || '', at: Date.now() };
+}
+function stepSlot(idx, a, b) {
+  const tl = state.thumbLab; tl[a] = tl[a] || {}; tl[b] = tl[b] || {};
+  const v = (tl[a][idx] = tl[a][idx] || []).pop();
+  if (!v) return false;
+  if (sanitizeImageUrl((tl.slots || [])[idx])) (tl[b][idx] = tl[b][idx] || []).push(slotVersion(idx));
   tl.slots[idx] = v.src;
   tl.slotsRaw = tl.slotsRaw || []; tl.slotsComposed = tl.slotsComposed || [];
   tl.slotsRaw[idx] = v.raw; tl.slotsComposed[idx] = v.composed ? v.src : null;
+  tl.slotFrom = { ...(tl.slotFrom || {}), [idx]: v.from || '' };
+  tl.arenaReview = null;
   return true;
 }
+const undoSlot = (idx) => stepSlot(idx, 'slotHistory', 'slotFuture');
+const redoSlot = (idx) => stepSlot(idx, 'slotFuture', 'slotHistory');
 // A new picture into a slot: the old one goes into the slot's history first
 function thumbPutSlot(idx, url) {
   const tl = state.thumbLab;
@@ -1068,6 +1079,7 @@ function thumbPutSlot(idx, url) {
   if (!Array.isArray(tl.slots)) tl.slots = [null, null, null];
   pushSlotHistory(idx);
   tl.slots[idx] = safe;
+  if (tl.slotFrom) tl.slotFrom[idx] = '';
   if (tl.slotsRaw) tl.slotsRaw[idx] = null;
   if (tl.slotsComposed) tl.slotsComposed[idx] = null;
   if (tl.sideTried) delete tl.sideTried[idx];

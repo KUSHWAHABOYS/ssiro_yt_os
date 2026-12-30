@@ -975,6 +975,10 @@ function renderThumbnailView() {
           <span title="Images going" class="ok">${tlxIco('images')}<b>${thumbSendImages(tl, vr).length}</b></span>
           ${(tl.photoMissing || []).some(m => m.ai === true) ? `<span title="AI reconstruction">${tlxIco('sparkles')}<b>${Math.min(2, (tl.photoMissing || []).filter(m => m.ai === true).length)}</b></span>` : ''}
         </div>
+        ${EXE_AI ? `<div class="tlx-run3" role="group" aria-label="Send all designs">
+          ${['chatgpt', 'gemini'].map(t => `<button type="button" data-run-all="${t}" class="tlx-btn tlx-brand ${t === 'chatgpt' ? 'tlx-gpt' : ''}" title="Send all ${tl.variants.length} designs to ${aiDockName(t)}" aria-label="Send all ${tl.variants.length} designs to ${aiDockName(t)}">${t === 'chatgpt' ? TLX_GPT_SVG : TLX_GEMINI_SVG('all')}<b>${tl.variants.map(x => x.id).join(' ')}</b></button>`).join('')}
+        </div>
+        ${infoToggle('<ul><li>एक क्लिक में तीनों डिज़ाइन जाते हैं: हर एक अपनी अलग चैट में, अपने prompt, फ़ोटो और ब्लूप्रिंट के साथ</li><li>एक तस्वीर बनने के बाद ही अगली भेजी जाती है, इसलिए वे मिलती नहीं</li><li>पैनल बंद करने पर अगली रुक जाती है, खोलने पर चलती है</li></ul>', 'Send all कैसे चलता है')}` : ''}
         <button type="button" data-final-var="${vr.id}" class="final-prompt-btn tlx-btn ${ready ? '' : 'pri tlx-cta'} tlx-full">${tlxIco(ready ? 'check' : 'wand-sparkles')}<span>${ready ? 'Final ready · Rebuild' : tl.finals?.[vr.id] ? 'Update Final Prompt' : 'Final Prompt'}</span></button>
         ${ready ? `<div class="tlx-acts tlx-ico-acts" style="--n:4">
           <button type="button" data-copy-var="${vr.id}" class="copy-var-btn tlx-btn" title="Copy prompt" aria-label="Copy prompt">${tlxIco('copy')}</button>
@@ -994,7 +998,8 @@ function renderThumbnailView() {
   const slotsHtml = L.map((ltr, idx) => {
     const src = sanitizeImageUrl((tl.slots || [])[idx]);
     const isWin = winner === idx && !!src;
-    const role = idx === 0 && (tl.handoffVideoId || src) ? 'Current' : 'New';
+    const role = tl.slotFrom?.[idx] ? aiDockName(tl.slotFrom[idx]) : idx === 0 && (tl.handoffVideoId || src) ? 'Current' : 'New';
+    const ahead = ((tl.slotFuture || {})[idx] || []).length;
     const hist = ((tl.slotHistory || {})[idx] || []).length;
     return `
       <div class="tlx-slot ${isWin ? 'win' : ''}">
@@ -1004,9 +1009,10 @@ function renderThumbnailView() {
                 : `<span class="tlx-slot-empty">${tlxIco('image-plus')}<span>Add ${ltr}</span></span>`}
           <input data-slot-upload="${idx}" type="file" accept="image/*" class="slot-upload-input hidden" />
         </label>
-        <div class="tlx-acts tlx-ico-acts" style="--n:${hist ? 3 : 2}">
+        <div class="tlx-acts tlx-ico-acts" style="--n:${2 + (hist ? 1 : 0) + (ahead ? 1 : 0)}">
           <button type="button" data-pick-winner="${idx}" class="pick-winner-btn tlx-btn ${isWin ? 'ok' : ''}" title="Pick as winner" aria-label="Pick slot ${ltr} as winner">${tlxIco('trophy')}</button>
-          ${hist ? `<button type="button" data-undo-slot="${idx}" class="undo-slot-btn tlx-btn" title="Previous version (${hist})" aria-label="Previous version of slot ${ltr}">${tlxIco('history')}</button>` : ''}
+          ${hist ? `<button type="button" data-undo-slot="${idx}" class="undo-slot-btn tlx-btn" title="Undo: previous version (${hist})" aria-label="Previous version of slot ${ltr}">${tlxIco('undo-2')}</button>` : ''}
+          ${ahead ? `<button type="button" data-redo-slot="${idx}" class="undo-slot-btn tlx-btn" title="Redo: next version (${ahead})" aria-label="Next version of slot ${ltr}">${tlxIco('redo-2')}</button>` : ''}
           <button type="button" data-paste-slot="${idx}" class="paste-slot-btn tlx-btn" title="Paste image" aria-label="Paste image">${tlxIco('clipboard-paste')}</button>
         </div>
         ${src ? (() => { const fbt = thumbSlotFeedback(src)?.tags || []; return `<details class="tlx-mini"${fbt.length ? ' open' : ''}><summary>Feedback${fbt.length ? ` · ${fbt.length}` : ''}</summary><div class="tlx-fb">${THUMB_FB_TAGS.map(([k, l]) => `<button type="button" data-fb-slot="${idx}" data-fb-tag="${k}" class="thumb-fb-btn ${fbt.includes(k) ? 'on' : ''}">${l}</button>`).join('')}</div></details>`; })() : ''}

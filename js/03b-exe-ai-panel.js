@@ -2,7 +2,7 @@
 // The sites themselves are drawn by the EXE over #aiDockSlot (electron/ai-panel.js); this file is the bar around them.
 // In a browser, on the phone and in an older EXE window.ssiroDesk is missing and nothing here runs.
 const EXE_AI = (IS_EXE && window.ssiroDesk?.ai) || null;
-const AI_DOCK = { open: false, target: 'chatgpt', last: null, box: '', timer: 0, page: {}, asked: {}, shown: {}, tab: '', auto: false };
+const AI_DOCK = { open: false, target: 'chatgpt', last: null, box: '', timer: 0, page: {}, asked: {}, shown: {}, tab: '', full: false, drag: false };
 if (IS_EXE) document.documentElement.classList.add('is-exe');
 const aiDockName = (t) => t === 'gemini' ? 'Gemini' : 'ChatGPT';
 
@@ -17,22 +17,56 @@ function aiDockEl() {
       <div class="tlx-seg aid-tabs" role="tablist">
         ${['chatgpt', 'gemini'].map(t => `<button type="button" role="tab" data-aid="${t}" title="${aiDockName(t)}" aria-label="${aiDockName(t)}">${t === 'chatgpt' ? TLX_GPT_SVG : String(AI_ICONS.gemini).replace(/aiGemG/g, 'aidGemG')}</button>`).join('')}
       </div>
+      <span class="aid-run" hidden></span>
       <span class="aid-gap"></span>
+      <button type="button" class="aid-ic" data-aid="full" title="Full view" aria-label="Full view"><i data-lucide="maximize-2"></i></button>
       <button type="button" class="aid-ic" data-aid="reload" title="New chat" aria-label="New chat"><i data-lucide="square-pen"></i></button>
       <button type="button" class="aid-ic" data-aid="close" title="Close" aria-label="Close"><i data-lucide="x"></i></button>
     </div>
     <div class="aid-note" hidden><i class="aid-spin" hidden></i><span></span><button type="button" data-aid="act"></button></div>
-    <div id="aiDockSlot"></div>`;
+    <div class="aid-main"><div id="aiBoard"></div><div id="aiDockSlot"></div></div>
+    <div class="aid-grip" role="separator" aria-orientation="vertical" title="Drag to resize" tabindex="0"></div>`;
   el.addEventListener('click', (e) => {
     const k = e.target.closest('[data-aid]')?.getAttribute('data-aid');
     if (k === 'chatgpt' || k === 'gemini') aiDockOpen(k);
     else if (k === 'close') { aiDockWant(false); aiDockClose(); }
+    else if (k === 'full') { aiDockFull(!AI_DOCK.full); }
     else if (k === 'reload') aiDockReload();
     else if (k === 'act') { const f = aiDockNote.act; aiDockNote(''); f?.(); }
   });
+  el.addEventListener('click', aiBoardClick);
+  el.addEventListener('submit', (e) => { const f = e.target.closest('.aib-own'); if (!f) return; e.preventDefault(); const v = f.querySelector('input').value.trim(); if (!v) return; f.querySelector('input').value = ''; document.activeElement?.blur?.(); aiRunFix(f.dataset.code, 'own', v); });
+  el.addEventListener('change', (e) => { if (e.target.matches('[data-run-auto]')) { try { localStorage.setItem('ssiro_run_take', e.target.checked ? 'auto' : 'click'); } catch (x) {} } });
+  aiDockGrip(el.querySelector('.aid-grip'));
   document.body.appendChild(el);
   if (window.lucide) lucide.createIcons();
   return el;
+}
+// Split view: he drags the edge, the place is remembered. While he drags, the page is put aside (it would swallow the mouse).
+function aiDockGrip(g) {
+  const set = (x) => { const w = Math.min(innerWidth - 480, Math.max(400, innerWidth - x)); document.documentElement.style.setProperty('--aid-w', `${Math.round(w)}px`); return w; };
+  const keep = (w) => { try { localStorage.setItem('ssiro_ai_dock_w', String((w / innerWidth).toFixed(3))); } catch (e) {} window.dispatchEvent(new Event('resize')); };
+  let w = 0;
+  g.addEventListener('pointerdown', (e) => { if (AI_DOCK.full) return; AI_DOCK.drag = true; aiDockPlace(); g.setPointerCapture(e.pointerId); e.preventDefault(); });
+  g.addEventListener('pointermove', (e) => { if (AI_DOCK.drag) w = set(e.clientX); });
+  const end = () => { if (!AI_DOCK.drag) return; AI_DOCK.drag = false; if (w) keep(w); aiDockPlace(); };
+  g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+  g.addEventListener('dblclick', () => { try { localStorage.removeItem('ssiro_ai_dock_w'); } catch (e) {} aiDockWidth(); window.dispatchEvent(new Event('resize')); });
+  g.addEventListener('keydown', (e) => { const d = e.key === 'ArrowLeft' ? -40 : e.key === 'ArrowRight' ? 40 : 0; if (d) { e.preventDefault(); keep(set(g.getBoundingClientRect().left + d)); } });
+}
+function aiDockWidth() {
+  let f = 0; try { f = Number(localStorage.getItem('ssiro_ai_dock_w')) || 0; } catch (e) {}
+  const s = document.documentElement.style;
+  if (AI_DOCK.full || !f) s.removeProperty('--aid-w'); else s.setProperty('--aid-w', `${Math.round(Math.min(innerWidth - 480, Math.max(400, f * innerWidth)))}px`);
+}
+// Full view: only the icon menu, the board with the three designs, and the page. Send opens it; the button switches it.
+function aiDockFull(on) {
+  AI_DOCK.full = Boolean(on); AI_BOARD.sig = '';
+  document.documentElement.classList.toggle('ai-dock-full', AI_DOCK.full);
+  const b = aiDockEl().querySelector('[data-aid="full"]'), l = on ? 'Split view' : 'Full view';
+  b.title = l; b.setAttribute('aria-label', l); b.innerHTML = `<i data-lucide="${on ? 'minimize-2' : 'maximize-2'}"></i>`;
+  if (window.lucide) lucide.createIcons();
+  aiDockWidth(); window.dispatchEvent(new Event('resize')); aiBoardDraw(); aiDockPlace();
 }
 // one line above the page: what it waits for, with at most one button
 function aiDockNote(text, label = '', act = null, busy = false) {
@@ -55,7 +89,7 @@ function aiDockPlace() {
   const b = { x: r.left, y: r.top, width: r.width, height: r.height };
   // v260: only a real window of ours (dialog, menu, lock screen) takes the page away. The floating AI button, messages and
   // progress cards never do: before, that button lying over one test point left the panel white for good.
-  const free = [[.5, .5], [.1, .1], [.9, .1], [.1, .9], [.9, .9]].every(([x, y]) => {
+  const free = !AI_DOCK.drag && [[.5, .5], [.1, .1], [.9, .1], [.1, .9], [.9, .9]].every(([x, y]) => {
     const hit = document.elementsFromPoint(r.left + r.width * x, r.top + r.height * y).find(h => !h.closest('.mgr-fab, .ssiro-toast-wrap, #ssiroAiProgress'));
     return !hit || el.contains(hit);
   });
@@ -96,7 +130,7 @@ function aiDockFollowTab() {
   if (!EXE_AI || AI_DOCK.tab === state.activeTab) return;
   if (document.documentElement.classList.contains('ssiro-auth-locked')) return;
   AI_DOCK.tab = state.activeTab;
-  if (state.activeTab === 'thumbnail') { if (aiDockWant() && !AI_DOCK.open && innerWidth >= 1024) aiDockOpen(state.thumbLab?.lastSendTarget === 'gemini' ? 'gemini' : AI_DOCK.target); }
+  if (state.activeTab === 'thumbnail') { if (aiDockWant() && !AI_DOCK.open && innerWidth >= 1024) { aiDockOpen(state.thumbLab?.lastSendTarget === 'gemini' ? 'gemini' : AI_DOCK.target); } }
   else if (AI_DOCK.open) aiDockClose(); // other sections keep the full width; their own Send opens it again
 }
 function aiDockOpen(target = AI_DOCK.target) {
@@ -105,14 +139,16 @@ function aiDockOpen(target = AI_DOCK.target) {
   AI_DOCK.target = target; AI_DOCK.open = true; AI_DOCK.box = '';
   const el = aiDockEl();
   el.querySelectorAll('.aid-tabs button').forEach(b => { const on = b.getAttribute('data-aid') === target; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+  aiDockWidth();
   document.documentElement.classList.add('ai-dock-open');
   window.dispatchEvent(new Event('resize')); // the floating button and its window step aside
-  aiDockWatch(); aiDockPlace();
+  aiBoardDraw(); aiDockWatch(); aiDockPlace();
+  ['chatgpt', 'gemini'].forEach(aiRunPump); // a run waits while the panel is closed
   clearInterval(AI_DOCK.timer); AI_DOCK.timer = setInterval(() => { aiDockWatch(); aiDockPlace(); }, 250);
 }
 function aiDockClose() {
   AI_DOCK.open = false; AI_DOCK.box = ''; clearInterval(AI_DOCK.timer);
-  document.documentElement.classList.remove('ai-dock-open');
+  document.documentElement.classList.remove('ai-dock-open', 'ai-dock-full'); AI_DOCK.full = false;
   EXE_AI?.hide();
   window.dispatchEvent(new Event('resize'));
 }
@@ -139,9 +175,12 @@ function aiDockEvent(ev) {
   if (ev?.kind === 'result' && ev.r?.page) {
     const old = AI_DOCK.page[ev.target];
     AI_DOCK.page[ev.target] = { st: ev.r.page, since: old?.st === ev.r.page ? old.since : Date.now() };
+    aiRunBeat(ev.target, ev.r);
     if (here && AI_DOCK.open) aiDockWatch();
     return;
   }
+  if (ev?.kind === 'result' && ev.r?.st) { aiRunEvent(ev.target, ev.r); return; }
+  if (ev?.kind === 'thumbs' && (ev.images || []).some(x => /^RUN~/.test(x.label || ''))) { aiRunLand(ev.target, ev.images); return; }
   if (ev?.kind === 'result' && ev.r) { if (here) aiDockNote(''); bridgeSendReport({ ...ev.r, target: ev.target }); }
   else if (ev?.kind === 'thumbs') receiveReturnedThumbs(ev.images || []);
   else if (!here) return;

@@ -271,6 +271,7 @@
   }
 
   function injectReturnButtons() {
+    if (globalThis.chrome?.runtime?.id === 'ssiro-exe') return; // the desktop panel has its own button on the board
     getGeneratedImages().forEach((im) => {
       if (im.dataset.ssiroBtnBound) return;
       im.dataset.ssiroBtnBound = '1';
@@ -387,6 +388,13 @@
     });
   }
 
+  // v261: the desktop panel (exe_shim.js) runs its own careful send with these tools; Chrome does not use them
+  globalThis.ssiroSite = {
+    editor: findGeminiEditor, insert: insertTextClean, attach: attachFilesToGemini, file: dataUrlToFile, bare: ssiroBare, boxLen: ssiroBoxLen,
+    images: getGeneratedImages, grab: captureImgToDataUrl, badge: showBridgeBadge, attachCount: ssiroAttachCount, sendBtn: findGeminiSendBtn,
+    stopBtn: () => document.querySelector('button[aria-label*="Stop"], button.stop'),
+    bots: () => document.querySelectorAll('model-response, response-container'), users: () => document.querySelectorAll('user-query')
+  };
   setInterval(injectReturnButtons, 2500);
   window.addEventListener('focus', checkStorage);
   setTimeout(checkStorage, 1000);

@@ -839,12 +839,15 @@ function thumbPhotoPersistSoon() {
 // v232: the ideas, designs, returned thumbnails and the brief survive a reload too (phone PWA is often closed while he is in ChatGPT).
 // Kept on this device only, next to the photos, for the same topic; a new topic still starts clean.
 const THUMB_KEEP_FIELDS = ['aiSummary', 'sense', 'finals', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'hookLocked', 'lockedHookIdx', 'concepts', 'selectedConceptIdx', 'regenCount', 'variants', 'activeVar', 'slots', 'slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'refine', 'sideTried', 'lastSide', 'slotCodes', 'winnerSlot', 'arenaReview', 'autoSetupDone', 'autoSetupKey', 'intentAuto', 'personSceneContext', 'facePick', 'bpPick', 'bpLocks', 'colorPair', 'topicCard', 'resultsFor', 'resultsAt', 'docText', 'docGarbled', 'handoffVideoId', 'handoffBanner'];
-const THUMB_BIG_FIELDS = ['slots', 'slotsRaw', 'slotsComposed', 'slotHistory'];
+const THUMB_BIG_FIELDS = ['slots', 'slotsRaw', 'slotsComposed', 'slotHistory', 'slotFuture'];
+THUMB_KEEP_FIELDS.push('slotFuture', 'slotFrom', 'aiRuns'); // v261: versions and the three-design run (this device only, never synced)
+// size of the pictures without writing them all out as text each time
+const thumbBigSize = (x) => typeof x === 'string' ? x.length : x && typeof x === 'object' ? Object.values(x).reduce((n, y) => n + thumbBigSize(y), 0) : 0;
 let __thumbWorkSig = '', __thumbWorkTimer = 0;
 function thumbWorkSig(tl) {
   try {
     const small = THUMB_KEEP_FIELDS.filter(f => !THUMB_BIG_FIELDS.includes(f)).map(f => tl[f]);
-    const big = THUMB_BIG_FIELDS.map(f => JSON.stringify(tl[f] ?? null).length);
+    const big = THUMB_BIG_FIELDS.map(f => thumbBigSize(tl[f]));
     return `${thumbTopicKey(tl)}|${JSON.stringify(small).length}|${JSON.stringify(small).slice(-200)}|${big.join(',')}`;
   } catch (e) { return String(Date.now()); }
 }
@@ -859,7 +862,11 @@ function thumbWorkPersistSoon() {
       const t = state.thumbLab || {};
       const rec = { topic: thumbTopicKey(t), at: Date.now(), f: {} };
       THUMB_KEEP_FIELDS.forEach(f => { if (t[f] !== undefined) rec.f[f] = t[f]; });
-      try { if (JSON.stringify(rec).length > 30e6) delete rec.f.slotHistory; } catch (e) { return; }
+      // very many versions: the oldest ones stay out of the saved copy, never all of them
+      try {
+        rec.f.slotHistory = Object.fromEntries(Object.entries(rec.f.slotHistory || {}).map(([k, v]) => [k, (v || []).slice()]));
+        for (let i = 0; i < 60 && thumbBigSize(rec.f) > 60e6; i++) { const k = Object.keys(rec.f.slotHistory).sort((p, q) => rec.f.slotHistory[q].length - rec.f.slotHistory[p].length)[0]; if (!rec.f.slotHistory[k]?.length) break; rec.f.slotHistory[k].shift(); }
+      } catch (e) { return; }
       const db = await thumbPhotoDb(); if (!db) return;
       try { const tx = db.transaction('p', 'readwrite'); tx.objectStore('p').put(rec, 'work'); tx.oncomplete = () => { __thumbWorkSig = sig; try { db.close(); } catch (e) {} }; tx.onerror = () => { try { db.close(); } catch (e) {} }; } catch (e) { try { db.close(); } catch (e2) {} }
     }, 1500);

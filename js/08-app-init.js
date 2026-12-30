@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v260';
+const APP_VERSION = 'v261';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -2258,15 +2258,29 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     });
   });
 
+  // v261: everything one design needs, ready to send: final plan, photos, prompt, lettering card, blueprint. Or the reason why not.
+  window.thumbRunPack = async (vid) => {
+    const ctx = getActiveThumbContext(), tl = ctx.tl, find = () => (tl.variants || []).find(x => x.id === vid);
+    if (!find()) return { why: 'डिज़ाइन नहीं मिला' };
+    if (!thumbFinalReady(find(), ctx.topicTitle, tl)) {
+      await ensureThumbPhotoData(tl).catch(() => {});
+      for (let i = 0; i < 2; i++) { const r = await buildThumbFinal(find(), ctx.topicTitle, ctx.sourceFacts, tl).catch(() => ({})); if (!r.changed) break; }
+      rebuildThumbVariantsIfReady(); saveState();
+    }
+    await Promise.all([ensureThumbPhotoData(tl).catch(() => {}), thumbFontsReady()]);
+    const vr = find(), why = thumbSendBlocked(vr, true);
+    if (why) return { why };
+    const text = buildStrictPrompt(vr);
+    return { text, images: thumbSendDataUrls(tl, vr).map(x => x.d).slice(0, 10) };
+  };
   window.thumbAutoResend = async (idx) => {
     const tl = state.thumbLab;
     if (THUMB_RUN.busy) return false;
     const vr = (tl.variants || []).find(x => x.id === thumbSlotVariantId(tl, idx));
     if (!vr || thumbSendBlocked(vr)) return false;
-    if (EXE_AI ? !AI_DOCK.last : (await bridgeAlive()) !== true) return false;
+    if (EXE_AI || (await bridgeAlive()) !== true) return false; // v261: in the EXE every send is his own click (AI check on the board)
     const fullP = buildStrictPrompt(vr);
     const imgs = await collectAttachedThumbImages(vr);
-    if (EXE_AI) return (await exePanelSend(tl.lastSendTarget || 'chatgpt', fullP, imgs.slice(0, 10), { returnImages: true, code: vr.id, sameChat: true })).ok;
     sendToChromeBridgeExtension(tl.lastSendTarget || 'chatgpt', fullP, imgs.slice(0, 10), { returnImages: true, code: vr.id, sameChat: true });
     return true;
   };
@@ -2275,6 +2289,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       const [target, vid] = btn.getAttribute('data-bridge-var').split(':');
       const vr = state.thumbLab.variants.find(x => x.id === vid);
       if (!vr) return;
+      if (EXE_AI) { aiRunStart(target, [vr.id]); return; } // v261: one design into its own chat in the panel
       const label = target === 'gemini' ? 'Gemini' : 'ChatGPT';
       const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.matchMedia?.('(pointer: coarse)').matches && window.innerWidth < 900);
       const extOn = document.documentElement.dataset.ssiroBridge === '1';
@@ -2412,8 +2427,8 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   });
   document.querySelectorAll('.undo-slot-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      const idx = Number(btn.getAttribute('data-undo-slot'));
-      if (undoSlot(idx)) { state.thumbLab.arenaReview = null; saveState(); const y = window.scrollY; renderAll(); window.scrollTo(0, y); showToast(`Slot ${['A', 'B', 'C'][idx]}: previous version`); }
+      const redo = btn.hasAttribute('data-redo-slot'), idx = Number(btn.getAttribute(redo ? 'data-redo-slot' : 'data-undo-slot'));
+      if (redo ? redoSlot(idx) : undoSlot(idx)) { saveState(); const y = window.scrollY; renderAll(); window.scrollTo(0, y); showToast(`Slot ${['A', 'B', 'C'][idx]}: ${redo ? 'next' : 'previous'} version`); }
     });
   });
   document.querySelectorAll('.paste-slot-btn').forEach(btn => {
@@ -3523,7 +3538,7 @@ document.addEventListener('keydown', (e) => {
 initVaultKey().then(() => { loadState(); try { purgeClipperStubs(); } catch (e) {} try { state.googleServices.lastSyncAt = Math.max(Number(state.googleServices.lastSyncAt) || 0, Number(localStorage.getItem('ssiro_full_sync_at')) || 0); } catch (e) {} ssiroRestoreTab(); saveState(); if (new URLSearchParams(location.search).get('preview') === '1' && typeof DEFAULT_VIDEOS !== 'undefined' && !state.videos.length) { state.videos = DEFAULT_VIDEOS.map(x => ({ ...x })); if (typeof applyVideoStatsAndHealth === 'function') applyVideoStatsAndHealth(state.videos); state.selectedVideoId = state.videos[0].id; state.theme = 'dark'; } try { window.SSIRO_AUTH?.refreshGate?.(); } catch (e) {} try { detectOllamaOnStartup().then(() => renderDesktopStatusBar()); } catch (e) {} try { renderAll(); renderDesktopStatusBar(); } catch (e) {} (async () => { const phone = window.SSIRO_Device && SSIRO_Device.needsPc && SSIRO_Device.needsPc('clip') && pcIsLocal(state.pcEngine.url); for (let i = 0; i < (phone ? 0 : 6) && !state.pcEngine.connected; i++) { if (await pcQuickConnect()) { try { await detectOllamaOnStartup(); renderAll(); renderDesktopStatusBar(); } catch (e) {} break; } await new Promise(r => setTimeout(r, i ? 15000 : 1500)); } })(); try { const sy = JSON.parse(sessionStorage.getItem('ssiro_scroll') || 'null'); if (sy && sy.tab === state.activeTab) setTimeout(() => window.scrollTo(0, sy.y), 250); } catch (e) {} })
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => { try { ssiroResumeSession(); } catch (e) {} })
-  .then(() => (typeof thumbPhotoRestore === 'function' ? thumbPhotoRestore() : false).then(ok => { if (ok && state.activeTab === 'thumbnail') { try { renderAll(); } catch (e) {} } }).catch(() => {}))
+  .then(() => (typeof thumbPhotoRestore === 'function' ? thumbPhotoRestore() : false).then(ok => { try { aiRunWake(); } catch (e) {} if (ok && state.activeTab === 'thumbnail') { try { renderAll(); } catch (e) {} } }).catch(() => {}))
   .then(() => thumbTakeShared().catch(() => {}))
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
   .then(() => { setTimeout(() => { try { if (typeof testAllProviders === 'function' && (Date.now() - Number(localStorage.getItem('ssiro_keys_tested_at') || 0) > 6 * 3600000 || state.providers.some(p => p.apiKey && p.status !== 'ok'))) testAllProviders({ silent: true }); } catch (e) {} }, 2500); setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); registerWeeklyAuditJob(); if (window.SSIRO_24x7) SSIRO_24x7.register('tracking', { label: { hi: 'वीडियो हेल्थ + फ़िक्स का असर (Analytics)', en: 'Video health + fix impact (Analytics)' }, everyMin: 360, firstDelayMin: 60, when: () => (state.oauth.connected || state.oauth.refreshToken) && state.videos?.length ? true : 'YouTube लॉगिन नहीं', run: async () => { await runBackgroundTracking(); return 'हेल्थ और असर अपडेट'; } }); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });

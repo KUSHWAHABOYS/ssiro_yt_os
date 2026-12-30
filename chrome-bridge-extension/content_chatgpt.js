@@ -269,6 +269,7 @@
   }
 
   function injectReturnButtons() {
+    if (globalThis.chrome?.runtime?.id === 'ssiro-exe') return; // the desktop panel has its own button on the board
     getGeneratedImages().forEach((im) => {
       if (im.dataset.ssiroBtnBound) return;
       im.dataset.ssiroBtnBound = '1';
@@ -388,6 +389,14 @@
     });
   }
 
+  // v261: the desktop panel (exe_shim.js) runs its own careful send with these tools; Chrome does not use them
+  globalThis.ssiroSite = {
+    editor: findChatGptEditor, insert: insertTextProseMirror, attach: attachFilesToChatGPT, file: dataUrlToFile, bare: ssiroBare, boxLen: ssiroBoxLen,
+    images: getGeneratedImages, grab: captureImgToDataUrl, badge: showBridgeBadge, attachCount: ssiroAttachCount,
+    sendBtn: () => document.querySelector('button[data-testid="send-button"]') || document.querySelector('#composer-submit-button') || document.querySelector('button[aria-label*="Send"]'),
+    stopBtn: () => document.querySelector('button[data-testid="stop-button"], button[aria-label*="Stop"]'),
+    bots: () => document.querySelectorAll(BOT_TURN), users: () => document.querySelectorAll('[data-message-author-role="user"], [data-turn="user"]')
+  };
   setInterval(injectReturnButtons, 2500);
   window.addEventListener('focus', checkStorage);
   setTimeout(checkStorage, 900);
