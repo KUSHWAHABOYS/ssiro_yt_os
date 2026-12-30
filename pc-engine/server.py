@@ -997,6 +997,65 @@ def self_update_loop():
 threading.Thread(target=self_update_loop, daemon=True).start()
 
 
+# v258: the desktop app (EXE) has no Chrome extension. It leaves the prompt + pictures here for a moment; send.html, open in
+# the normal Chrome where the SSIRO Bridge extension lives, picks them up with a one-time secret id and hands them over.
+# Kept in memory only, never on disk, gone after 15 minutes.
+BRIDGE = {}
+BRIDGE_LOCK = threading.Lock()
+BRIDGE_MAX_BODY = 40 * 1024 * 1024
+BRIDGE_KEEP_SEC = 15 * 60
+
+
+def _bridge_prune_locked():
+    now = time.time()
+    for k in [k for k, v in BRIDGE.items() if now - v["at"] > BRIDGE_KEEP_SEC]:
+        BRIDGE.pop(k, None)
+    for k in sorted(BRIDGE, key=lambda k: BRIDGE[k]["at"])[:-4]:
+        BRIDGE.pop(k, None)
+
+
+def bridge_put(d):
+    """Checks a package from the app and keeps it. Returns its secret id, or '' when it is not usable."""
+    if not isinstance(d, dict) or not isinstance(d.get("prompt"), str) or not d["prompt"].strip() or len(d["prompt"]) > 200_000:
+        return ""
+    imgs = [x for x in (d.get("images") or []) if isinstance(x, str) and x.startswith("data:image/")][:10]
+    bid = secrets.token_urlsafe(24)
+    with BRIDGE_LOCK:
+        BRIDGE[bid] = {"at": time.time(), "back": [], "pkg": {
+            "target": "gemini" if d.get("target") == "gemini" else "chatgpt", "prompt": d["prompt"], "images": imgs,
+            "code": re.sub(r"[^\w-]", "", str(d.get("code") or ""))[:12], "returnImages": d.get("returnImages") is True}}
+        _bridge_prune_locked()
+    return bid
+
+
+def bridge_item(bid):
+    with BRIDGE_LOCK:
+        _bridge_prune_locked()
+        return BRIDGE.get(str(bid or ""))
+
+
+def find_chrome():
+    """chrome.exe on this PC ('' if Chrome is not installed)."""
+    if os.name == "nt":
+        try:
+            import winreg
+            for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+                try:
+                    with winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe") as k:
+                        f = winreg.QueryValue(k, None)
+                        if f and os.path.isfile(f):
+                            return f
+                except OSError:
+                    pass
+        except ImportError:
+            pass
+        for base in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+            f = os.path.join(os.environ.get(base, ""), "Google", "Chrome", "Application", "chrome.exe")
+            if os.path.isfile(f):
+                return f
+    return shutil.which("google-chrome") or ""
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *a):
         pass
@@ -1167,6 +1226,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
 
+        if parsed.path == "/send.html":
+            f = ENGINE_DIR / "send.html"
+            if not f.is_file():
+                self.send_error(404)
+                return
+            b = f.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
         if parsed.path.startswith("/pv/"):
             _q = urllib.parse.parse_qs(parsed.query or "")
             clipstudio.serve_preview(self, parsed.path.split("/")[-1].split(".")[0], download=(_q.get("dl", [""])[0] == "1"), name=_q.get("name", [""])[0])
@@ -1179,7 +1253,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json({"error": "Unauthorized (send valid X-SSIRO-PIN header)"}, 401)
             return
 
-        if parsed.path == "/api/app-version":
+        if parsed.path == "/api/bridge/get" or parsed.path == "/api/bridge/back":
+            it = bridge_item(urllib.parse.parse_qs(parsed.query).get("id", [""])[0]) if self._local_trusted() else None
+            if not it:
+                self._json({"error": "expired"}, 404)
+            elif parsed.path == "/api/bridge/get":
+                it["seen"] = True
+                self._json({"ok": True, **it["pkg"]})
+            else:
+                with BRIDGE_LOCK:
+                    items, it["back"] = it["back"], []
+                    it["at"] = time.time()  # the app is still waiting for the picture
+                self._json({"ok": True, "seen": bool(it.get("seen")), "items": items})
+        elif parsed.path == "/api/app-version":
             self._json({"version": app_version(), "latest": github_version()})
         elif parsed.path == "/api/status":
             self._json({
@@ -1321,6 +1407,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if not ok:
             self._json({"error": "Unauthorized (send valid X-SSIRO-PIN header)"}, 401)
+            return
+
+        if parsed.path in ("/api/bridge/put", "/api/bridge/back", "/api/bridge/chrome"):
+            if not self._local_trusted():
+                self._json({"error": "Only from this PC"}, 403)
+                return
+            d = self._read_json(BRIDGE_MAX_BODY)
+            if parsed.path == "/api/bridge/put":
+                bid = bridge_put(d)
+                self._json({"ok": True, "id": bid} if bid else {"error": "Nothing to send"}, 200 if bid else 400)
+                return
+            bid = str((d or {}).get("id") or "") if isinstance(d, dict) else ""
+            it = bridge_item(bid)
+            if not it:
+                self._json({"error": "expired"}, 404)
+                return
+            if parsed.path == "/api/bridge/back":
+                with BRIDGE_LOCK:
+                    it["back"] = (it["back"] + [d.get("item")])[-8:]
+                self._json({"ok": True})
+                return
+            chrome = find_chrome()
+            if chrome:
+                subprocess.Popen([chrome, f"http://127.0.0.1:{PORT}/send.html#id={bid}&x=1"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._json({"ok": bool(chrome)})
             return
 
         if parsed.path == "/api/app-update":  # the app's Update button when the page is served by this engine

@@ -169,6 +169,40 @@ ${people}`;
 const THUMB_PHOTO_MAX = 7;
 function thumbPhotoMax(tl) { return THUMB_PHOTO_MAX - (tl?.opponentPhoto ? 1 : 0); }
 function thumbPhotoUrls(tl) { return (tl.selectedWikiUrls || []).slice(0, THUMB_PHOTO_MAX); }
+// v258: how many photos one thumbnail needs is decided per design. His own photos (uploaded, or picked by hand)
+// always go; of the photos the app found, only those that are really shown in this layout go, and the rest stay in the Lab.
+const THUMB_AUTO_MAX = 4;
+// pictures the app itself ticked in his file count as found ones, until he taps one in the grid
+function thumbMustGo(tl, u) { const w = (tl.wikiImages || []).find(x => x.url === u); return w?.fromDoc ? Boolean(w.hand) : thumbIsUserPhoto(tl, u); }
+function thumbAutoUrls(tl) { return thumbPhotoUrls(tl).filter(u => !thumbMustGo(tl, u) && thumbPhotoRole(tl, u) === 'topic'); }
+const thumbAutoSig = (tl, vr) => `${vr?.layoutId || ''}|${thumbAutoUrls(tl).join('|')}`;
+function thumbPhotosFor(tl, vr) {
+  const all = thumbPhotoUrls(tl), auto = thumbAutoUrls(tl);
+  if (!vr || !auto.length) return all;
+  const f = tl.finals?.[vr.id];
+  const keep = new Set(f?.photos && f.photoSig === thumbAutoSig(tl, vr) ? f.photos : thumbAutoGuess(tl, vr, auto));
+  return all.filter(u => !auto.includes(u) || keep.has(u));
+}
+// Without the AI's word: one photo for each place of this design that a real photo should fill
+function thumbAutoGuess(tl, vr, auto) {
+  const c = (tl.concepts || []).find(x => x.layoutId && x.layoutId === vr.layoutId) || {};
+  const own = thumbPhotoUrls(tl).filter(u => !auto.includes(u));
+  const host = Boolean(getThumbHostPick(tl, null, vr).photo || own.some(u => thumbPhotoRole(tl, u) === 'me'));
+  const other = Boolean(tl.opponentPhoto || own.some(u => thumbPhotoRole(tl, u) === 'target') || findThumbConcept(vr.layoutId)?.people === 'two');
+  const ownTopic = own.filter(u => thumbPhotoRole(tl, u) === 'topic').length;
+  const words = (t) => new Set((String(t || '').toLowerCase().match(/[a-z\u0900-\u097f]{4,}/g) || []).map(w => w.slice(0, 6)));
+  const hits = (u, t) => { const w = words(t); return [...words(thumbPhotoKindText(tl, u))].filter(x => w.has(x)).length; };
+  const isPlace = (u) => { const t = thumbPhotoKindText(tl, u); return !THUMB_FG_RX.test(t) && THUMB_BG_RX.test(t); };
+  // two places in front (main, second); a face fills one, his own photos fill theirs; two faces leave one small place between them
+  let front = Math.max(0, (host && other ? 1 : 2 - (host || other ? 1 : 0)) - ownTopic);
+  const rank = auto.map((u, i) => ({ u, i, s: hits(u, `${c.main || ''} ${c.second || ''}`) * 3 - (isPlace(u) ? 2 : 0) })).sort((a, b) => b.s - a.s || a.i - b.i);
+  const out = rank.filter(x => !isPlace(x.u) || x.s > 0).slice(0, front).map(x => x.u);
+  if (host && other && out.length) return out; // two faces: one thing between them is enough
+  const place = out.some(isPlace) ? '' : auto.filter(u => !out.includes(u) && isPlace(u)).sort((a, b) => hits(b, c.background) - hits(a, c.background))[0];
+  if (place) out.push(place);
+  if (!out.length && !ownTopic) out.push(rank[0].u);
+  return out;
+}
 function thumbPhotoRoom(tl) { return Math.max(0, thumbPhotoMax(tl) - (tl.selectedWikiUrls || []).length); }
 // own upload, a photo from his file, or a photo he picked by hand (auto-found photos are not his)
 function thumbIsUserPhoto(tl, u) {
@@ -254,30 +288,33 @@ function thumbPhotoProblem(tl, vr, promptText, needData = true) {
   const urls = tl.selectedWikiUrls || [];
   if (urls.length > thumbPhotoMax(tl)) return `${urls.length} फ़ोटो हैं, ${thumbPhotoMax(tl)} तक जाती हैं — कुछ हटाएँ`;
   if (!urls.length) return '';
+  const need = thumbPhotosFor(tl, vr);
   const sent = thumbSendImages(tl, vr).filter(x => x.kind === 'photo');
+  if (!need.length) return '';
   if (needData) {
     const miss = sent.filter(x => !String(x.d || '').startsWith('data:image/')).length;
     if (miss) return `${miss} फ़ोटो डाउनलोड नहीं हुई — फिर दबाएँ या उसे बदलें`;
   }
-  if (sent.length !== urls.length) return 'सारी फ़ोटो अटैच नहीं हुईं — फिर दबाएँ';
-  if (!String(promptText || '').includes(`Use ALL ${urls.length} attached photo`)) return 'प्रॉम्प्ट में सारी फ़ोटो का निर्देश नहीं है — ✨ Create फिर दबाएँ';
+  if (sent.length !== need.length) return 'सारी फ़ोटो अटैच नहीं हुईं — फिर दबाएँ';
+  if (!String(promptText || '').includes(`Use ALL ${need.length} attached photo`)) return 'प्रॉम्प्ट में सारी फ़ोटो का निर्देश नहीं है — ✨ Create फिर दबाएँ';
   return '';
 }
 
 // ---------- Images that really go to ChatGPT / Gemini: one list for the prompt and for every send button ----------
-function thumbSendImages(tl, vr, intentId = null) {
+// all = also the found photos that this design leaves out (only for the AI that chooses among them)
+function thumbSendImages(tl, vr, intentId = null, all = false) {
+  const pics = all ? thumbPhotoUrls(tl) : thumbPhotosFor(tl, vr);
   const hp = getThumbHostPick(tl, intentId, vr);
   const list = [];
-  // a concept without people stays without the creator, unless he pinned a photo himself
-  const noPeople = findThumbConcept(vr?.layoutId)?.people === 'none' && !hp.pinned;
   // a photo he marked as himself is his face for this thumbnail: no second copy from the face bank
-  const meGiven = thumbPhotoUrls(tl).some(u => thumbPhotoRole(tl, u) === 'me');
-  if (noPeople || meGiven) { /* no bank face */ }
+  const meGiven = pics.some(u => thumbPhotoRole(tl, u) === 'me');
+  if (meGiven) { /* no bank face */ }
   else if (hp.photo) list.push({ kind: 'host', d: hp.photo, name: 'ssiro_1_my_face' });
   else if (hp.chart) list.push({ kind: 'chart', d: hp.chart, name: 'ssiro_2_expression_chart' });
   if (tl.opponentPhoto) list.push({ kind: 'opponent', d: tl.opponentPhoto, name: 'ssiro_4_opponent' });
-  // every photo he gave is listed, downloaded or not, so the prompt counts all of them
-  thumbPhotoUrls(tl).forEach((u, i) => list.push({ kind: 'photo', role: thumbPhotoRole(tl, u), url: u, d: tl.wikiDataUrlCache?.[u] || (String(u).startsWith('data:image/') ? u : ''), name: `ssiro_${5 + i}_photo` }));
+  // the creator's own face always goes (v258), whatever the concept
+  // every photo of this design is listed, downloaded or not, so the prompt counts all of them
+  pics.forEach((u, i) => list.push({ kind: 'photo', role: thumbPhotoRole(tl, u), url: u, d: tl.wikiDataUrlCache?.[u] || (String(u).startsWith('data:image/') ? u : ''), name: `ssiro_${5 + i}_photo` }));
   if (thumbTextMode(tl) === 'ai') list.push({ kind: 'font', name: 'ssiro_20_typography', hook: `${vr?.hook1 || ''} | ${vr?.hook2 || ''}` });
   // always last, so the numbers of the other pictures never change
   if (vr && thumbLayoutPick(tl, vr.id) !== 'off') list.push({ kind: 'blueprint', name: 'ssiro_21_layout_blueprint' });
@@ -345,12 +382,12 @@ function thumbMakeForLayers(make = [], text = '') {
     return !names.length && kindWord[m.kind]?.test(t); // a nameless item ("ancient stone inscription") goes by its kind
   }).slice(0, 3);
 }
-function thumbPickedParts(vr, title, facts, tl) {
+function thumbPickedParts(vr, title, facts, tl, all = false) {
   const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
   const intent = getEffectiveThumbIntent(title, facts, tl);
   const concept = (tl.concepts || []).find(c => c.layoutId && c.layoutId === vr.layoutId) || tl.concepts?.[tl.selectedConceptIdx || 0] || null;
   const lay = findThumbConcept(vr.layoutId || concept?.layoutId);
-  const imgs = thumbSendImages(tl, vr, intent.id);
+  const imgs = thumbSendImages(tl, vr, intent.id, all);
   const host = imgs.some(x => x.kind === 'host' || x.kind === 'chart' || x.role === 'me');
   const targets = imgs.filter(x => x.role === 'target');
   const twoSided = fmtObj.id === 'debate' || intent.id === 'debate' || lay?.people === 'two' || tl.personSceneContext?.mode === 'reply_two_person';
@@ -370,23 +407,24 @@ function thumbFinalSig(vr, title, tl) {
 const thumbFinalReady = (vr, title, tl) => Boolean(vr && tl.finals?.[vr.id] && tl.finals[vr.id].sig === thumbFinalSig(vr, title, tl));
 async function buildThumbFinal(vr, title, facts, tl) {
   const sig = thumbFinalSig(vr, title, tl);
-  const p = thumbPickedParts(vr, title, facts, tl);
+  const p = thumbPickedParts(vr, title, facts, tl, true);
+  const autoU = thumbAutoUrls(tl), autoN = p.imgs.map((x, i) => x.kind === 'photo' && autoU.includes(x.url) ? i + 1 : 0).filter(Boolean);
   const sense = thumbSense(tl, title);
   const emo = thumbEmotion(tl);
   const extras = Math.max(0, p.imgs.filter(x => !['font', 'blueprint'].includes(x.kind)).length - 2);
   const [fw, fh] = thumbFrame(tl);
   const seen = [...bpRecent(tl).slice(-6), ...['A', 'B', 'C'].filter(id => id < vr.id).map(id => tl.bpLocks?.[id]?.layout).filter(Boolean)].map(o => `headline ${bpZone(o.text)}; hero ${bpZone(o.hero)}${o.second ? `; second ${bpZone(o.second)}` : ''}`);
-  const imgTxt = p.imgs.filter(x => x.kind !== 'blueprint').map((x, i) => `IMAGE ${i + 1}: ${x.kind === 'host' || x.kind === 'chart' ? 'the creator' : x.kind === 'opponent' ? 'the second person' : x.kind === 'font' ? 'lettering sample (not part of the scene)' : x.role === 'me' ? "the creator (his own photo)" : x.role === 'target' ? `TARGET: ${thumbTargetLabel(tl, x.url)}` : thumbPhotoName(tl, x.url)}`).join('\n');
+  const imgTxt = p.imgs.filter(x => x.kind !== 'blueprint').map((x, i) => `IMAGE ${i + 1}: ${x.kind === 'host' || x.kind === 'chart' ? 'the creator' : x.kind === 'opponent' ? 'the second person' : x.kind === 'font' ? 'lettering sample (not part of the scene)' : x.role === 'me' ? "the creator (his own photo)" : x.role === 'target' ? `TARGET: ${thumbTargetLabel(tl, x.url)}` : thumbPhotoName(tl, x.url)}${autoN.includes(i + 1) ? ' (FOUND by the app: use it only if this design shows it)' : ''}`).join('\n');
   const tgtN = p.imgs.map((x, i) => x.role === 'target' ? `IMAGE ${i + 1}` : '').filter(Boolean);
-  let art = null, by = '';
+  let art = null, by = '', photos = null;
   const res = await runMasterAI({
     taskType: 'reasoning', json: true, maxTokens: 1200, temperature: 0.6, deadlineMs: 45000,
     systemPrompt: `You are the art director who locks the final plan of ONE YouTube thumbnail. Everything is already chosen; fit it into three layers and keep it simple enough to read in one second on a phone.
 Return STRICT JSON only, plain English, each value at most 35 words:
-{"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood","textZone":"left | right | top | bottom: the calm area for the headline","depth":"which element is sharp in front, which is a framed inset, which is blurred, darkened or blended into the background, and how strongly","boxes":{"headline":[x,y,w,h],"hero":[x,y,w,h],"second":[x,y,w,h]${extras ? ',"extras":[x,y,w,h]' : ''}}}
+{"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood","textZone":"left | right | top | bottom: the calm area for the headline","depth":"which element is sharp in front, which is a framed inset, which is blurred, darkened or blended into the background, and how strongly","boxes":{"headline":[x,y,w,h],"hero":[x,y,w,h],"second":[x,y,w,h]${extras ? ',"extras":[x,y,w,h]' : ''}}${autoN.length ? ',"photos":[image numbers]' : ''}}
 "boxes" = numbers in percent of a ${fw}x${fh} canvas (x,y = top left corner; w,h = size). Draw the layout that fits THIS idea best: a clash gets two big equal sides, one great proof gets most of the frame, a person beside a proof gets both large. No box overlaps another; 4% margin; nothing but the hero in the bottom-right corner (x over 84 and y over 80); the headline box is wide enough for its words; hero at least 25% of the area${extras ? '; "extras" is one free area for the other photos as small cards' : ''}. It must look clearly different from the earlier layouts listed.
 
-Rules: the Style sets only the mood, light and finish; the layout is the chosen concept's own composition for this topic, so follow that concept.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Every attached photo MUST be clearly visible in the picture; name each one as IMAGE n. If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none is dropped, hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Never plan readable writing other than the headline: no invented inscription, letters, script or numbers on stones, coins, pages or signs; an inscription appears only as an attached photo. The main point may be a manuscript, page, inscription or coin only when its real photo is attached. No decorative props (pots, herbs, candles, extra books); the background is one quiet, dark setting. Insets sit in one tidy column away from the headline and out of the bottom-right time-stamp corner.${tgtN.length ? ` ${tgtN.join(' and ')} ${tgtN.length > 1 ? 'are' : 'is'} the TARGET (who the video talks about): ${p.twoKey ? 'main and second are the creator and the target on opposite sides, both large and clear' : 'the target is the main point, large and clear'}; topic photos sit between, behind or as panels.` : ''} Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
+Rules: the Style sets only the mood, light and finish; the layout is the chosen concept's own composition for this topic, so follow that concept.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} ${p.host ? 'The creator is always in the picture, as the main or the second point. ' : ''}Name each photo you use as IMAGE n. ${autoN.length ? `Decide yourself how many of the FOUND photos (${autoN.map(n => `IMAGE ${n}`).join(', ')}) this one design needs, and list exactly those in "photos": only photos that really show this topic and that the viewer will clearly see, usually 1 to 3 (main proof, second proof, the real place as background); a small extra card only when it adds a different proof. Leave out look-alikes and weak ones. The other photos are the creator's own and MUST all be clearly visible.` : 'Every attached photo MUST be clearly visible in the picture.'} If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none that you use is hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Never plan readable writing other than the headline: no invented inscription, letters, script or numbers on stones, coins, pages or signs; an inscription appears only as an attached photo. The main point may be a manuscript, page, inscription or coin only when its real photo is attached. No decorative props (pots, herbs, candles, extra books); the background is one quiet, dark setting. Insets sit in one tidy column away from the headline and out of the bottom-right time-stamp corner.${tgtN.length ? ` ${tgtN.join(' and ')} ${tgtN.length > 1 ? 'are' : 'is'} the TARGET (who the video talks about): ${p.twoKey ? 'main and second are the creator and the target on opposite sides, both large and clear' : 'the target is the main point, large and clear'}; topic photos sit between, behind or as panels.` : ''} Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
     userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${emo ? `${emo.label} (chosen by the creator): ${emo.face}; ${emo.scene}` : sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.concept?.layout ? p.concept.layout : p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id)}${seen.length ? `\nEarlier layouts, do not repeat: ${seen.join(' | ')}` : ''}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}${tl.deepBrief?.mustNotMisrepresent ? `\nDo not show wrongly: ${tl.deepBrief.mustNotMisrepresent}` : ''}${p.concept?.composition ? `\nComposition idea: ${p.concept.composition}` : ''}${p.concept?.palette ? `\nColours idea: ${p.concept.palette}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
     demoFallbackFn: () => '{}'
   });
@@ -395,10 +433,22 @@ Rules: the Style sets only the mood, light and finish; the layout is the chosen 
       const j = extractJsonFromAI(res.text) || {};
       const s = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 320);
       if (s(j.main) && s(j.background)) { const tz = String(j.textZone || '').toLowerCase().trim(); art = { main: s(j.main), second: s(j.second), background: s(j.background), placement: s(j.placement), light: s(j.light), textZone: ['left', 'right', 'top', 'bottom'].includes(tz) ? tz : '', depth: s(j.depth), boxes: j.boxes && typeof j.boxes === 'object' ? Object.fromEntries(['headline', 'hero', 'second', 'extras'].filter(k => Array.isArray(j.boxes[k])).map(k => [k, j.boxes[k].slice(0, 4).map(Number)])) : null }; by = res.providerUsed || 'AI'; }
+      if (art && autoN.length && Array.isArray(j.photos)) {
+        // a photo that the plan names is always among the chosen ones
+        const named = [...`${art.main} ${art.second} ${art.background}`.matchAll(/IMAGE\s*#?(\d+)/gi)].map(m => Number(m[1]));
+        const pick = [...new Set([...named, ...j.photos.map(x => Number(String(x).replace(/\D/g, '')))])].filter(n => autoN.includes(n)).slice(0, THUMB_AUTO_MAX);
+        if (pick.length || p.imgs.some(x => x.kind === 'photo' && !autoU.includes(x.url))) photos = pick.map(n => p.imgs[n - 1].url);
+      }
     } catch (e) {}
   }
   if (sig !== thumbFinalSig(vr, title, tl)) return { changed: true };
-  tl.finals = { ...(tl.finals || {}), [vr.id]: { sig, art, by, at: Date.now() } };
+  tl.finals = { ...(tl.finals || {}), [vr.id]: { sig, art, by, at: Date.now(), ...(photos ? { photos, photoSig: thumbAutoSig(tl, vr) } : {}) } };
+  // the plan was written with the numbers of all photos; the ones that stay behind change the count
+  if (art && autoN.length) {
+    const now = thumbSendImages(tl, vr, p.intent.id), same = (a, b) => a.kind === b.kind && (a.url || '') === (b.url || '');
+    const renum = (t) => String(t || '').replace(/IMAGE\s*#?(\d+)/gi, (m, n) => { const o = p.imgs[Number(n) - 1], k = o ? now.findIndex(x => same(x, o)) : -1; return k >= 0 ? `IMAGE ${k + 1}` : 'the background'; });
+    ['main', 'second', 'background', 'placement', 'light', 'depth'].forEach(k => { art[k] = renum(art[k]); });
+  }
   return { ok: true, byAi: Boolean(art) };
 }
 

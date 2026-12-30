@@ -658,7 +658,7 @@ function sendToChromeBridgeExtension(target, prompt, images = [], opts = {}) {
     const t = setTimeout(() => { window.removeEventListener('message', on); resolve(false); }, opts.ackMs || 3000);
   });
   const bv = parseFloat(document.documentElement.dataset.ssiroBridgeVersion || '0');
-  if (bv && bv < 4 && !window.__ssiroBridgeOldTold) { window.__ssiroBridgeOldTold = true; setTimeout(() => showToast('Bridge extension 4.0 आया है — GitHub से chrome-bridge-extension फ़ोल्डर फिर लेकर chrome://extensions में Reload करें', 'info'), 2500); }
+  if (bv && bv < 5 && !window.__ssiroBridgeOldTold) { window.__ssiroBridgeOldTold = true; setTimeout(() => showToast(BRIDGE_OLD_TEXT, 'info'), 2500); }
   rememberSentRefs(images).catch(() => {});
   // remember which topic these pictures are for, so a late reply never lands in a newer topic
   if (opts.returnImages) { try { const tl = state.thumbLab; tl.sentFor = thumbTopicKey(tl); tl.sentAt = Date.now(); saveState(); } catch (e) {} }
@@ -667,20 +667,86 @@ function sendToChromeBridgeExtension(target, prompt, images = [], opts = {}) {
     const legacyType = target === 'gemini' ? 'SSIRO_GEMINI_SEND' : 'SSIRO_CHATGPT_SEND';
     // One message only: a second (SSIRO_DISPATCH_AI) copy made the extension send the prompt twice.
     // returnImages: the extension watches the reply and sends finished thumbnails back on its own.
-    window.postMessage({ type: legacyType, prompt, images, returnImages: Boolean(opts.returnImages), code: opts.code || '' }, '*');
+    window.postMessage({ type: legacyType, prompt, images, returnImages: Boolean(opts.returnImages), code: opts.code || '', openTab: Boolean(opts.openTab), sameChat: Boolean(opts.sameChat) }, '*');
   } catch (e) { /* safe fallback */ }
   return acked;
 }
+// ---------- v258: one way out for every "send to ChatGPT / Gemini" button ----------
+const BRIDGE_OLD_TEXT = 'Bridge 5.0 आया है: Chrome में एक्सटेंशन का आइकन → Check Update दबाएँ। तब तक ChatGPT/Gemini के पुराने टैब बंद रखें';
+const IS_EXE = /Electron\//.test(navigator.userAgent);
+const SEND_PAGE = 'https://kushwahaboys.github.io/ssiro_yt_os/pc-engine/send.html';
+const bridgeTabUrl = (target) => target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/';
+// The desktop app (EXE) cannot hold a Chrome extension. The package goes to the normal Chrome, where he is signed in:
+// 1) through the PC Engine on this PC (nothing to press), 2) without the engine through the clipboard (one press in Chrome).
+async function exeBridgeSend(target, prompt, images = [], opts = {}) {
+  images = (images || []).filter(d => typeof d === 'string' && d.startsWith('data:image/')).slice(0, 10);
+  const pack = { target, prompt, images, code: opts.code || '', returnImages: Boolean(opts.returnImages) };
+  rememberSentRefs(images).catch(() => {});
+  if (opts.returnImages) { try { const tl = state.thumbLab; tl.sentFor = thumbTopicKey(tl); tl.sentAt = Date.now(); saveState(); } catch (e) {} }
+  const open = (hash) => window.open(`${SEND_PAGE}#${hash}&t=${target}`, '_blank', 'noopener,noreferrer');
+  try {
+    // the EXE passes /api/ calls on to the engine; an engine that is off or older answers with an error
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
+    const r = await fetch('/api/bridge/put', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pack), signal: ctl.signal }).finally(() => clearTimeout(t));
+    const j = r.ok ? await r.json() : null;
+    if (j?.id) { open(`e=${encodeURIComponent(j.id)}`); exeBridgeWatch(j.id); return { ok: true, via: 'engine' }; }
+  } catch (e) {}
+  try {
+    const n = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2, '0')).join('');
+    await navigator.clipboard.writeText('SSIRO1:' + JSON.stringify({ n, ...pack }));
+    open(`c=${n}`);
+    return { ok: true, via: 'clip' };
+  } catch (e) {}
+  return { ok: false, via: 'none' };
+}
+// What happened in Chrome (sent or not, and the finished picture) comes back through the engine
+async function exeBridgeWatch(id) {
+  exeBridgeWatch.id = id;
+  let end = Date.now() + 12 * 60000, miss = 0, opened = false;
+  const born = Date.now();
+  while (Date.now() < end && exeBridgeWatch.id === id && miss < 5) {
+    await new Promise(r => setTimeout(r, 2500));
+    let j = null;
+    try { const r = await fetch('/api/bridge/back?id=' + encodeURIComponent(id)); j = r.ok ? await r.json() : null; } catch (e) {}
+    if (!j) { miss++; continue; }
+    miss = 0;
+    if (!j.seen && !opened && Date.now() - born > 20000) { opened = true; showToast('⚠️ Chrome में पेज नहीं खुला। Chrome खोलकर Send दोबारा दबाएँ', 'error'); }
+    for (const it of j.items || []) {
+      if (it?.kind === 'result' && it.r) bridgeSendReport(it.r);
+      if (it?.kind === 'thumbs' && Array.isArray(it.images)) { receiveReturnedThumbs(it.images); end = Math.min(end, Date.now() + 4 * 60000); }
+      if (it?.kind === 'state' && it.state === 'no_bridge') showToast('⚠️ Chrome में SSIRO Bridge एक्सटेंशन नहीं मिला। खुले पेज पर तरीका लिखा है', 'error');
+      if (it?.kind === 'state' && it.state === 'handed_old') { showToast(BRIDGE_OLD_TEXT, 'info'); return; }
+    }
+  }
+}
+// Text-only sends (SEO, chat, script). Resolves { ok, via, opened }: opened = the ChatGPT / Gemini tab is taken care of.
+async function aiBridgeSend(target, prompt, images = [], opts = {}) {
+  if (IS_EXE) { const r = await exeBridgeSend(target, prompt, images, opts); return { ...r, opened: r.ok }; }
+  const alive = await bridgeAlive(), v = parseFloat(document.documentElement.dataset.ssiroBridgeVersion || '0');
+  if (alive === false) return { ok: false, via: 'none', opened: false };
+  const own = v >= 5; // 5.0 opens the right tab itself
+  const ok = await sendToChromeBridgeExtension(target, prompt, images, { ...opts, openTab: own });
+  return { ok, via: 'ext', opened: ok && own };
+}
+function bridgeSendToast(target, r, n) {
+  const label = target === 'gemini' ? 'Gemini' : 'ChatGPT';
+  if (r.via === 'clip') showToast(`Chrome में खुले पेज पर "${label} में भेजें" दबाएँ${n ? ` · ${n} फ़ोटो + prompt` : ''}`);
+  else if (r.via === 'engine') showToast(`${n ? `${n} फ़ोटो + ` : ''}पूरा prompt Chrome को दिया, वहाँ ${label} खुल रहा है`);
+}
+
 // v225: the extension reports what really happened in the ChatGPT / Gemini tab (photos attached, prompt length, sent or not)
 window.addEventListener('message', (event) => {
   if (event.source !== window || event.data?.type !== 'SSIRO_SEND_RESULT') return;
-  const r = event.data || {};
+  bridgeSendReport(event.data || {});
+});
+function bridgeSendReport(r) {
   const where = r.target === 'gemini' ? 'Gemini' : 'ChatGPT';
   const want = Number(r.files || 0), got = Number(r.attached ?? want);
+  if (r.why === 'no_box') { showToast(`⚠️ ${where} का चैट बॉक्स नहीं मिला: वहाँ साइन इन करें, फिर prompt खुद जाएगा`, 'error'); return; }
   const textOk = !r.promptLen || Number(r.inBox || 0) >= Number(r.promptLen) * 0.9;
   if (r.sent && got >= want && textOk) showToast(`✅ ${where}: ${want} फ़ोटो + पूरा prompt (${r.promptLen || ''} अक्षर) भेजा`);
   else showToast(`⚠️ ${where}: ${got}/${want} फ़ोटो लगीं${textOk ? '' : ', prompt अधूरा'}${r.sent ? '' : ', Send नहीं दबा'} — वहीं जाँचें`, 'error');
-});
+}
 
 // Listen for thumbnails returned back from the existing SSIRO Chrome Bridge Extension
 window.addEventListener('message', (event) => {
@@ -766,13 +832,15 @@ function collectThumbSendPack(vr, buildPrompt) {
   const missingWiki = thumbPhotoUrls(tl).filter(u => !tl.wikiDataUrlCache?.[u]).length;
   return { fullP, aiText, items, missingWiki };
 }
-function openMobileAiSendSheet(target, vr, buildPrompt) {
+// why = what did not work (PC only); on a phone this sheet is the normal way
+function openMobileAiSendSheet(target, vr, buildPrompt, why = '') {
   const label = target === 'gemini' ? 'Gemini' : 'ChatGPT';
   const pack = collectThumbSendPack(vr, buildPrompt);
   copyText(pack.fullP, 'पूरा Prompt कॉपी हो गया!');
   const appUrl = target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/';
-  openModal(`📱 Send to ${label}`, `
-    <div class="space-y-3 text-xs">
+  openModal(`${why ? '' : '📱 '}Send to ${label}`, `
+    <div class="space-y-3 text-xs">${why ? `
+      <div class="p-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold">${escapeHtml(why)}</div>` : ''}
       <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">✅ Prompt copied · ${pack.fullP.length} chars</div>
       <div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">
         <div class="font-bold text-ink">Headline text</div>
@@ -782,7 +850,7 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
         </div>
         <p class="text-[10px] text-muted leading-snug">${pack.aiText ? '🔤 With typography' : '🔤 Real font in Arena'}</p>
       </div>
-      ${infoToggle(`1. 📤 Share → ${label} ऐप चुनें (${pack.items.length} फ़ोटो)<br>2. Long-press in chat → Paste<br>3. बनी इमेज Arena में + Attach करें`, 'Steps')}
+      ${why ? infoToggle('<ol><li>Chrome में chrome://extensions खोलें, Developer mode चालू करें</li><li>Load unpacked दबाकर chrome-bridge-extension फ़ोल्डर चुनें (पहले से है तो Reload दबाएँ)</li><li>यह पेज Reload करके Send दोबारा दबाएँ</li></ol>', 'Bridge जोड़ें') : infoToggle(`1. 📤 Share → ${label} ऐप चुनें (${pack.items.length} फ़ोटो)<br>2. Long-press in chat → Paste<br>3. बनी इमेज Arena में + Attach करें`, 'Steps')}
       ${pack.missingWiki > 0 ? `<div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">⚠️ ${pack.missingWiki} photo(s) not downloaded yet — retry or pick another</div>` : ''}
       <div class="grid grid-cols-2 gap-2">
         <button type="button" id="msendShareBtn" class="py-2.5 rounded-xl bg-crimson text-white font-bold ${pack.items.length ? '' : 'opacity-50'}">📤 Share (${pack.items.length})</button>
@@ -797,7 +865,7 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
   document.querySelectorAll('.msend-mode-btn').forEach(b => b.addEventListener('click', () => {
     state.thumbLab.textMode = b.getAttribute('data-msend-mode'); state.thumbLab.textModeSet = true;
     saveState();
-    openMobileAiSendSheet(target, vr, buildPrompt);
+    openMobileAiSendSheet(target, vr, buildPrompt, why);
     if (state.activeTab === 'thumbnail') { const y = window.scrollY; renderAll(); window.scrollTo(0, y); }
   }));
   document.getElementById('msendCopyBtn')?.addEventListener('click', () => copyText(pack.fullP, 'Prompt कॉपी हो गया!'));
@@ -1058,10 +1126,11 @@ function launchPaidBridge(target, video = getSelectedVideo(), purpose = 'Full Di
     return;
   }
   const prompt = buildBridgePrompt(video, purpose);
-  sendToChromeBridgeExtension(target, prompt, []);
-  copyText(prompt, `Full video context copied! Paste into ${target === 'gemini' ? 'Gemini' : 'ChatGPT'}`);
-  const url = target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/';
-  window.open(url, '_blank', 'noopener,noreferrer');
+  aiBridgeSend(target, prompt).then(r => {
+    if (r.via !== 'clip') copyText(prompt, r.ok ? 'Full video context sent' : `Full video context copied! Paste into ${target === 'gemini' ? 'Gemini' : 'ChatGPT'}`);
+    bridgeSendToast(target, r, 0);
+    if (!r.opened) window.open(bridgeTabUrl(target), '_blank', 'noopener,noreferrer');
+  });
   addLog('Paid Bridge', `Dispatched context for "${String(video?.title || 'Custom topic').slice(0,28)}..." → ${target === 'gemini' ? 'My Gemini' : 'My ChatGPT'}`, 'ink');
 }
 

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SSIRO YT — AI Bridge",
   "short_name": "SSIRO YT Bridge",
-  "version": "4.1",
+  "version": "5.0",
   "description": "1-Click sends Reference Photos, Lettering Card & Prompt directly to ChatGPT & Gemini — for SSIRO YT OS and YT SEO.",
   "permissions": [
     "storage",

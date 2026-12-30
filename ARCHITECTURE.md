@@ -17,7 +17,9 @@
 - **Vault v2:** API keys / tokens in browser storage are encrypted (`ENCv2`, HMAC-SHA256 stream + 128-bit MAC) with a random per-device key kept in IndexedDB (`ssiro_vault_keys`), never in localStorage or exports. Legacy `ENCv1` values auto-migrate on first load.
 - **No third-party CDN scripts:** Tailwind (prebuilt CSS), Chart.js, Lucide, PDF.js, Mammoth are self-hosted in `vendor/`. Only Google Identity Services loads remotely. A Content-Security-Policy meta tag restricts script sources.
 - **PC Engine:** binds to `127.0.0.1` by default. Set `"lan_mode": true` in `pc-engine/studio_config.json` to allow phones on home Wi-Fi (plain HTTP — trusted networks only).
-- **Chrome Bridge v3.1:** content script runs only on the real app pages (`/ssiro_yt_os/`, `/yt-seo/`, `127.0.0.1:5050`).
+- **Chrome Bridge v5.0:** content script runs only on the real app pages (`/ssiro_yt_os/`, `/yt-seo/`, `127.0.0.1:5050`). The extension opens the ChatGPT / Gemini tab itself and a job belongs to that one tab (older open tabs never take it); results go back only to the page that sent the job.
+- **EXE -> Chrome (v258):** the desktop app cannot hold the extension, so `exeBridgeSend` (js/03) leaves prompt + pictures in the PC Engine (`/api/bridge/*`, memory only, one-time secret id, this PC and own origins only) and opens `pc-engine/send.html` in the normal browser, which hands them to the extension and brings the finished picture back. Without the engine (or with an older one still running) the package goes over the clipboard and needs one press on that page.
+- **Photo count (v258):** `thumbPhotosFor(tl, vr)` (js/04c) is the one list of photos for a design: own and hand-picked ones always, found ones only as many as the final plan (`finals[id].photos`) or, without AI, the layout's places need.
 
 ## 4. Channel Worker (`js/07l-worker.js`, v251)
 - 24x7 job `worker` in `02e-runner.js`: once a day lists every public video (about 80 units for 1,300 videos), then completes missing descriptions/tags one video at a time (min. 20 min apart). Off until Start is pressed on a channel.

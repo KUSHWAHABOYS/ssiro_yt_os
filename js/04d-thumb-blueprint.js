@@ -232,6 +232,8 @@ function bpSlotMap({ imgs, main, second, back, twoSided, lp, nameOf }) {
   if (!out.second) take('second', other);
   if (!out.second) take('second', host);
   if (!out.hero) take('hero', host);
+  // the creator is never a small card: he stands at the second point, and the photo that was there becomes a card
+  if (host && left.has(host)) { if (out.second) left.add(out.second); out.second = 0; take('second', host); }
   out.inset = [...left].sort((a, b) => a - b);
   return out;
 }

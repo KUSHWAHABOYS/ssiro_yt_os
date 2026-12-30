@@ -876,6 +876,9 @@ function renderThumbnailView() {
         : tl.debatePhotoMode === 'my_plus_ai' ? `<input id="tlOpponentAiPromptInput" type="text" value="${escapeHtml(tl.opponentAiPrompt || '')}" placeholder="2nd person (AI) description" class="tlx-in" />` : ''}` : ''}`;
 
   // ---------- Assets: Photos ----------
+  // which photos go into the design on screen (his own: always; found ones: as many as this layout shows)
+  const goVar = (tl.variants || []).find(x => x.id === tl.activeVar) || (tl.variants || [])[0] || null;
+  const goSet = goVar && wikiSel.length ? new Set(thumbPhotosFor(tl, goVar)) : null;
   const photoBody = `
     <div class="tlx-row">
       <input id="wikiSearchInput" type="text" value="${escapeHtml(tl.wikiQuery || '')}" placeholder="e.g. Buddha, Ashoka" class="tlx-in grow" />
@@ -889,21 +892,22 @@ function renderThumbnailView() {
     ${!hasConcepts ? missHtml : ''}
     ${tl.personSceneContext?.secondPersonName ? `<div class="tlx-meta">Scene: ${escapeHtml(String(tl.personSceneContext.mode || '').replace(/_/g, ' '))} · ${escapeHtml(tl.personSceneContext.secondPersonName)}</div>` : ''}
     ${wikiSel.length ? `
-      <div class="tlx-sub tlx-row"><span class="grow">Attached · ${wikiSel.length}</span><button type="button" id="tlClearWikiBtn" class="tlx-link danger">Clear</button></div>
+      <div class="tlx-sub tlx-row"><span class="grow">${goSet ? `Using ${goSet.size} of ${wikiSel.length} in ${goVar.id}` : `Attached · ${wikiSel.length}`}</span><button type="button" id="tlClearWikiBtn" class="tlx-link danger">Clear</button></div>
       <div class="tlx-thumbs">
-        ${wikiSel.map((u, idx) => { const r = thumbPhotoRole(tl, u); const rl = { topic: 'Topic / proof', me: 'Me', target: 'Target' }[r]; return `<div class="tlx-thumb on ${r === 'topic' ? '' : 'role-' + r}"><img src="${escapeHtml(tl.wikiDataUrlCache?.[u] || (tl.wikiImages || []).find(w => w.url === u)?.thumb || u)}" alt="" loading="lazy" /><button type="button" data-wiki-remove-url="${idx}" class="wiki-remove-url-btn tlx-x" aria-label="Remove">✕</button><button type="button" data-photo-role="${idx}" class="photo-role-btn tlx-role" title="${rl} (tap to change)" aria-label="${rl}">${tlxIco(r === 'me' ? 'user-round' : r === 'target' ? 'crosshair' : 'image')}</button></div>`; }).join('')}
+        ${wikiSel.map((u, idx) => { const r = thumbPhotoRole(tl, u); const rl = { topic: 'Topic / proof', me: 'Me', target: 'Target' }[r]; return `<div class="tlx-thumb on ${r === 'topic' ? '' : 'role-' + r} ${goSet && !goSet.has(u) ? 'rest' : ''}"${goSet && !goSet.has(u) ? ' title="Not needed in this layout"' : ''}><img src="${escapeHtml(tl.wikiDataUrlCache?.[u] || (tl.wikiImages || []).find(w => w.url === u)?.thumb || u)}" alt="" loading="lazy" /><button type="button" data-wiki-remove-url="${idx}" class="wiki-remove-url-btn tlx-x" aria-label="Remove">✕</button><button type="button" data-photo-role="${idx}" class="photo-role-btn tlx-role" title="${rl} (tap to change)" aria-label="${rl}">${tlxIco(r === 'me' ? 'user-round' : r === 'target' ? 'crosshair' : 'image')}</button></div>`; }).join('')}
       </div>
       ${wikiSel.map((u, idx) => { if (thumbPhotoRole(tl, u) !== 'target') return ''; const o = tl.oppInfo?.[u] || {}; return `
       <div class="tlx-row"><span class="tlx-meta">${tlxIco('crosshair')}</span><input data-target-name="${idx}" type="text" value="${escapeHtml(o.name || '')}" placeholder="Target name (creator / channel)" class="target-name-in tlx-in grow" /><button type="button" data-target-find="${idx}" class="target-find-btn tlx-btn sq" title="Find on YouTube" aria-label="Find on YouTube">${tlxIco('search')}</button></div>
       ${o.channel ? `<div class="tlx-meta">YouTube: ${escapeHtml(o.channel)}${o.subs ? ` · ${escapeHtml(o.subs)} subs` : ''}</div>` : o.checked ? '<div class="tlx-meta">YouTube पर यह चैनल नहीं मिला</div>' : ''}`; }).join('')}
+      ${infoToggle('<ul><li>AI हर लेआउट के लिए खुद तय करता है कि ढूँढी हुई फ़ोटो में से कितनी और कौन सी दिखेंगी; धुंधली फ़ोटो इस थंबनेल में नहीं जातीं।</li><li>आपकी अपनी फ़ोटो (अपलोड की हुई, या नीचे ग्रिड से हाथ से चुनी) हमेशा जाती हैं।</li><li>Creative Commons / फ़्री फ़ोटो पहले चुनी जाती हैं; © वाली तभी, जब फ़्री न मिले।</li></ul>', 'Photo count')}
       ${infoToggle('<ul><li>हर फ़ोटो के कोने वाला बटन दबाकर बताएँ: टॉपिक/सबूत, मैं, या टारगेट।</li><li>टारगेट = जिस क्रिएटर, चैनल या लोगो पर वीडियो है। वह थंबनेल में बड़ा और साफ़, आपके सामने आता है।</li><li>✨ Create आपकी फ़ोटो खुद पहचानता है; आपका चुना हुआ हमेशा चलता है।</li><li>टारगेट का नाम लिखें और 🔍 दबाएँ: YouTube पर चैनल ढूँढता है।</li></ul>', 'Photo roles')}` : ''}
     ${(tl.wikiImages || []).length ? `
       ${(tl.wikiImages || []).some(w => w.fromDoc) ? `<div class="tlx-meta">${tlxIco('file-text')}${(tl.wikiImages || []).filter(w => w.fromDoc).length} from your file · tap to pick</div>` : ''}
       <div class="tlx-photogrid">
         ${tl.wikiImages.map((img, i) => { const s = wikiSel.includes(img.url); return `
-          <button type="button" data-wiki-toggle="${i}" class="wiki-pick-btn tlx-photo ${s ? 'on' : ''}" title="${escapeHtml(img.title)} (${escapeHtml(img.source || 'Free')})">
+          <button type="button" data-wiki-toggle="${i}" class="wiki-pick-btn tlx-photo ${s ? 'on' : ''}" title="${escapeHtml(img.title)} (${escapeHtml([img.source || 'Free', img.lic].filter(Boolean).join(' · '))})">
             <img src="${escapeHtml(img.thumb)}" alt="" loading="lazy" />
-            <span class="tlx-photo-tick">${s ? '✓' : '+'}</span>
+            <span class="tlx-photo-tick">${s ? '✓' : '+'}</span>${img.free === false ? '<span class="tlx-photo-c" title="Not a free licence">©</span>' : ''}
             ${img.subject && (img.fromDoc || (tl.photoSubjects || []).length > 1) ? `<span class="tlx-photo-cap">${escapeHtml(img.subject)}</span>` : ''}
           </button>`; }).join('')}
       </div>
@@ -933,7 +937,7 @@ function renderThumbnailView() {
       <section id="thumbStudioSection" class="tlx-card">
         <div class="tlx-head">
           <h3>${tlxIco('wand-sparkles')}Final Prompt</h3>
-          <span class="tlx-pill ${extActive ? 'ok' : ''}">${extActive ? 'Bridge on' : 'Bridge off'}</span>
+          <span class="tlx-pill ${extActive || IS_EXE ? 'ok' : ''}"${IS_EXE ? ' title="ChatGPT / Gemini open in your Chrome"' : ''}>${IS_EXE ? 'Via Chrome' : extActive ? 'Bridge on' : 'Bridge off'}</span>
         </div>
         <div class="tlx-seg tlx-vtabs">
           ${tl.variants.map(x => `<button type="button" data-var="${x.id}" class="tl-var-tab ${seg(x.id === vr.id)}">${x.id}${tl.generatedImages?.[x.id] ? ' ✓' : ''}</button>`).join('')}
@@ -1124,7 +1128,7 @@ function renderThumbnailView() {
         <section id="thumbAssetsSection" class="tlx-card tlx-assets">
           <div class="tlx-head"><h3>${tlxIco('images')}Assets</h3></div>
           ${tlxAcc({ id: 'thumbMyFaceSection', key: 'myFaceAccOpen', icon: 'scan-face', title: 'My Face', status: hp.photo ? (bank.length ? `${bank.length} saved` : 'Ready') : 'None', ok: Boolean(hp.photo), open: Boolean(tl.myFaceAccOpen), body: faceBody })}
-          ${tlxAcc({ id: 'thumbPhotosSection', key: 'photosAccOpen', icon: 'search', title: 'Topic Photos', status: `${wikiSel.length ? `${wikiSel.length} attached` : 'None'}${(tl.photoMissing || []).some(m => m.ai === true) ? ` · ${(tl.photoMissing || []).filter(m => m.ai === true).length} AI` : ''}`, ok: Boolean(wikiSel.length), open: Boolean(tl.photosAccOpen), body: photoBody })}
+          ${tlxAcc({ id: 'thumbPhotosSection', key: 'photosAccOpen', icon: 'search', title: 'Topic Photos', status: `${wikiSel.length ? (goSet && goSet.size < wikiSel.length ? `${goSet.size} of ${wikiSel.length} used` : `${wikiSel.length} attached`) : 'None'}${(tl.photoMissing || []).some(m => m.ai === true) ? ` · ${(tl.photoMissing || []).filter(m => m.ai === true).length} AI` : ''}`, ok: Boolean(wikiSel.length), open: Boolean(tl.photosAccOpen), body: photoBody })}
           <div id="thumbBrandSection">${renderBrandKitCard()}</div>
         </section>
       </div>
@@ -1992,7 +1996,12 @@ function bindScriptViewEvents() {
     let url = '';
     if (target === 'claude') url = short ? `https://claude.ai/new?q=${encodeURIComponent(prompt)}` : 'https://claude.ai/new';
     else if (target === 'chatgpt') url = short ? `https://chatgpt.com/?q=${encodeURIComponent(prompt)}` : 'https://chatgpt.com/';
-    else { url = 'https://gemini.google.com/app'; sendToChromeBridgeExtension('gemini', prompt, []); }
+    else url = 'https://gemini.google.com/app';
+    if (target === 'gemini' || (target === 'chatgpt' && !short)) {
+      const r = await aiBridgeSend(target, prompt);
+      bridgeSendToast(target, r, 0);
+      if (r.opened) return;
+    }
     window.open(url, '_blank', 'noopener,noreferrer');
     if (!short || target === 'gemini') showToast(bpT('Ctrl+V से पेस्ट करके भेजें', 'Paste with Ctrl+V and send'), 'info');
   }));

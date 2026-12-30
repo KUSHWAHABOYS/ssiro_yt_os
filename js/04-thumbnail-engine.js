@@ -120,11 +120,15 @@ async function collectSubjectPhotos(subj, hintTok = []) {
     const low = fname.toLowerCase();
     const core = nameTok.reduce((n, w) => n + (low.includes(w) ? 1 : 0), 0);
     const hint = hintTok.reduce((n, w) => n + (low.includes(w) ? 1 : 0), 0);
-    const score = tier + core * 8 + hint * 4;
+    // free licence first; a non-free file (a book cover on English Wikipedia...) only when nothing else shows the subject
+    const xm = ii.extmetadata || {}, lic = String(xm.LicenseShortName?.value || '').replace(/<[^>]+>/g, '').trim().slice(0, 40);
+    const free = !(/^(true|1)$/i.test(String(xm.NonFree?.value || '')) || /fair use|non-?free|copyrighted$/i.test(lic));
+    const score = tier + core * 8 + hint * 4 - (free ? 0 : 60);
+    const sure = tier === 60 || core >= 1; // its own Commons category, or named after the subject
     const key = String(p.title).toLowerCase();
-    if (!found.has(key) || found.get(key).rel < score) found.set(key, { url, thumb: url, title: fname.slice(0, 80), source, subject: subj.name, rel: score, exact: tier >= 100 });
+    if (!found.has(key) || found.get(key).rel < score) found.set(key, { url, thumb: url, title: fname.slice(0, 80), source, subject: subj.name, rel: score, exact: tier >= 100, sure, free, lic: free ? (lic || 'Free licence') : 'Non-free' });
   };
-  const II = 'prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960';
+  const II = 'prop=imageinfo&iiprop=url|mime|size|extmetadata&iiextmetadatafilter=LicenseShortName|NonFree&iiurlwidth=960';
   let realTitle = subj.name, qid = '';
   if (!subj.unresolved) {
     const pg = await wikiApiQ(lang, `action=query&redirects=1&titles=${photoEnc(subj.name)}&prop=pageimages|pageprops&piprop=thumbnail|name&pithumbsize=960&ppprop=wikibase_item`);
@@ -133,7 +137,7 @@ async function collectSubjectPhotos(subj, hintTok = []) {
       realTitle = page.title; qid = page.pageprops?.wikibase_item || '';
       const lead = page.pageimage || '';
       if (page.thumbnail?.source && (page.thumbnail.width || 0) >= 240 && !PHOTO_FILE_JUNK_RE.test(cleanPhotoFileName(lead)) && !/\.svg/i.test(lead)) {
-        found.set(`file:${lead}`.toLowerCase(), { url: page.thumbnail.source, thumb: page.thumbnail.source, title: cleanPhotoFileName(lead || realTitle).slice(0, 80), source: lang === 'hi' ? 'Hindi Wiki article' : 'Wikipedia article', subject: subj.name, rel: 200, exact: true });
+        found.set(`file:${lead}`.toLowerCase(), { url: page.thumbnail.source, thumb: page.thumbnail.source, title: cleanPhotoFileName(lead || realTitle).slice(0, 80), source: lang === 'hi' ? 'Hindi Wiki article' : 'Wikipedia article', subject: subj.name, rel: 200, exact: true, sure: true, free: true, lic: 'Free licence' });
       }
     }
   }
@@ -1428,7 +1432,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   if (bookQuery && !typedQ) {
     try {
       const d4 = await photoJson(`https://openlibrary.org/search.json?q=${photoEnc(bookQuery)}&limit=2`);
-      (d4?.docs || []).forEach(doc => { if (doc.cover_i) pushCand({ url: `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`, thumb: `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`, title: doc.title || 'Book cover', source: 'Book Cover', subject: (subjects.find(x => x.kind === 'book') || {}).name || bookQuery, rel: 50 }); });
+      (d4?.docs || []).forEach(doc => { if (doc.cover_i) pushCand({ url: `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`, thumb: `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`, title: doc.title || 'Book cover', source: 'Book Cover', subject: (subjects.find(x => x.kind === 'book') || {}).name || bookQuery, rel: 50, sure: true, free: false, lic: 'Book cover, not free' }); });
     } catch (e) {}
   }
 
@@ -1496,7 +1500,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
       const vres = await runMasterAI({
         taskType: 'vision', json: true, maxTokens: 500, timeoutMs: 30000,
         systemPrompt: 'You check reference photos for a YouTube history thumbnail. Return STRICT JSON ONLY: {"photos":{"1":"<exact subject name from the list, or none>"},"pick":[numbers, best first]}',
-        userPrompt: `Video topic: "${titleStr || typedQ}". Subjects asked for: ${subjList}. The contact sheet shows numbered photos 1-${withImg.length}. For EVERY number say which listed subject the photo clearly and really shows (a statue, relief, painting or real photo of that person; the real pillar, inscription, site, object or book), or "none" if it shows anything else (another person, an unrelated modern scene, a map, a logo, a plain text page, a different building). Then "pick" 3 or 4 of the matching photos that work best together in one thumbnail (sharp, no watermark, not text-heavy): different subjects first, and one wide photo of the real place or site for the background if there is one.`,
+        userPrompt: `Video topic: "${titleStr || typedQ}". Subjects asked for: ${subjList}. The contact sheet shows numbered photos 1-${withImg.length}. For EVERY number say which listed subject the photo clearly and really shows (a statue, relief, painting or real photo of that person; the real pillar, inscription, site, object or book), or "none" if it shows anything else (another person, an unrelated modern scene, a map, a logo, a plain text page, a different building). Then "pick" the matching photos that are worth showing in one thumbnail, best first: as few as the topic needs, 1 to 4 (sharp, no watermark, not text-heavy), different subjects first, never two look-alikes, and one wide photo of the real place or site for the background if there is one.`,
         images: [{ dataUrl: sheet.toDataURL('image/jpeg', 0.82), label: 'Numbered contact sheet' }],
         demoFallbackFn: () => '{}'
       });
@@ -1520,16 +1524,17 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
     } catch (e) {}
   }
   if (!pickedIndices.length) {
-    // no AI eye: one best photo per subject (article photos first)
+    // no AI eye: one best photo per subject, and only photos that are surely about it
     const seenSubj = new Set();
-    finalList.forEach((x, i) => { if (pickedIndices.length < 4 && !seenSubj.has(x.subject)) { seenSubj.add(x.subject); pickedIndices.push(i); } });
+    finalList.forEach((x, i) => { if (pickedIndices.length < 4 && (x.checked || x.sure) && !seenSubj.has(x.subject)) { seenSubj.add(x.subject); pickedIndices.push(i); } });
   }
-  // v225: one photo was too few — with more good photos found, at least 3 go (a further view of the same subject is fine)
-  for (let i = 0; i < finalList.length && pickedIndices.length < Math.min(3, finalList.length); i++) if (!pickedIndices.includes(i)) pickedIndices.push(i);
+  // v258: Creative Commons / public domain first; a non-free photo goes only when no free one shows the same subject
+  const freeOf = (x) => finalList.findIndex((y, i) => y !== x && y.free !== false && y.subject === x.subject && (y.checked || y.sure) && !pickedIndices.includes(i));
+  pickedIndices = pickedIndices.map(i => { const x = finalList[i]; if (x.free !== false) return i; if (pickedIndices.some(k => finalList[k].free !== false && finalList[k].subject === x.subject)) return -1; const f = freeOf(x); return f >= 0 ? f : i; }).filter((i, n, a) => i >= 0 && a.indexOf(i) === n);
 
   // pictures from his own file or upload stay in the grid beside the web photos
   const ownPics = (tl.wikiImages || []).filter(w => w.fromDoc || w.source === 'My photo');
-  tl.wikiImages = [...ownPics, ...finalList.map(x => ({ url: x.url, thumb: x.dataUrl || x.thumb, title: x.title, source: x.source, subject: x.subject || '' }))];
+  tl.wikiImages = [...ownPics, ...finalList.map(x => ({ url: x.url, thumb: x.dataUrl || x.thumb, title: x.title, source: x.source, subject: x.subject || '', lic: x.lic || '', free: x.free !== false }))];
   setMissing(new Set(finalList.map(x => String(x.subject || '').toLowerCase()).filter(Boolean)));
   if (!Array.isArray(tl.selectedWikiUrls)) tl.selectedWikiUrls = [];
   pickedIndices.forEach(i => {
@@ -1604,7 +1609,7 @@ Style mood (not a layout): ${typeof THUMB_FORMAT_LOOK !== 'undefined' ? (THUMB_F
 Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${thumbEmotion(tl) ? `${tl.mood} (${thumbEmotion(tl).scene})` : 'auto'}
 Brand Font: ${selectedFontName}
 Niche: ${cls.niche}
-Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic' ? `AI (${tl.opponentAiPrompt || 'a fictional opponent'})` : 'NO — do not add any opponent, stranger or second person; besides the creator use only real objects, texts, inscriptions, places or symbols')}, ${targetNames.length ? `target=YES [${targetNames.join(', ')}] (the creator or channel this video talks about, attached as a photo or logo: in EVERY concept it is one of the two key points, large and clear, opposite the creator), ` : ''}attached_topic_photos=${wikiTitles.length}${wikiTitles.length ? ` [${wikiTitles.join(', ')}]` : ''}${aiMakeNames.length ? `, artistic AI reconstruction allowed (no real photo exists)=[${aiMakeNames.join(', ')}]` : ''}${realSrcNames.length ? `, no photo attached, show only from a real source (statue, inscription, painting, site) or leave out=[${realSrcNames.join(', ')}]` : ''}.
+Available Photos: creator_face=${hasHost ? `YES, he appears in EVERY concept as one of the two key points (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic' ? `AI (${tl.opponentAiPrompt || 'a fictional opponent'})` : 'NO — do not add any opponent, stranger or second person; besides the creator use only real objects, texts, inscriptions, places or symbols')}, ${targetNames.length ? `target=YES [${targetNames.join(', ')}] (the creator or channel this video talks about, attached as a photo or logo: in EVERY concept it is one of the two key points, large and clear, opposite the creator), ` : ''}attached_topic_photos=${wikiTitles.length}${wikiTitles.length ? ` [${wikiTitles.join(', ')}]` : ''}${aiMakeNames.length ? `, artistic AI reconstruction allowed (no real photo exists)=[${aiMakeNames.join(', ')}]` : ''}${realSrcNames.length ? `, no photo attached, show only from a real source (statue, inscription, painting, site) or leave out=[${realSrcNames.join(', ')}]` : ''}.
 ${sense ? `UNDERSTOOD BY AI: ${sense.understood}${sense.claim ? `\nCore claim: ${sense.claim}` : ''}${sense.literal && intentObj.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense.mood || intentObj.label}\nOpponent, if one is shown: ${thumbOpponentLook(tl, topicTitle)}\n` : ''}ALREADY USED:
 ${pastThumbIdeas().map(x => `- ${x}`).join('\n') || '- none yet'}
 LAYOUT IDEAS (optional inspiration; id — name — layout):

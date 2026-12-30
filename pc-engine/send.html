@@ -1,0 +1,151 @@
+<!doctype html>
+<!-- v258: SSIRO desktop app -> your normal Chrome -> SSIRO Bridge extension -> ChatGPT / Gemini.
+     Served by the PC Engine (http://127.0.0.1:5050/send.html) and by GitHub Pages (the first hop, and the way without the engine). -->
+<html lang="hi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="referrer" content="no-referrer" />
+<meta name="robots" content="noindex" />
+<title>SSIRO Send</title>
+<style>
+  :root { color-scheme: light dark; --bg:#F7F6F2; --card:#fff; --ink:#1c1917; --mut:#6b6560; --line:#e4e0d6; --acc:#b91c1c; --ok:#047857; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#181b21; --ink:#eceae5; --mut:#a5a19a; --line:#2b2f37; --acc:#ef4444; --ok:#34d399; } }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:20px; background:var(--bg); color:var(--ink); font:15px/1.55 Poppins,"Nirmala UI","Noto Sans Devanagari",system-ui,sans-serif; }
+  main { width:min(620px,100%); background:var(--card); border:1px solid var(--line); border-radius:18px; padding:22px; }
+  h1 { font-size:18px; margin:0 0 4px; font-weight:600; }
+  p { margin:0 0 12px; color:var(--mut); }
+  #msg.ok { color:var(--ok); } #msg.bad { color:var(--acc); }
+  .row { display:flex; flex-wrap:wrap; gap:10px; margin:12px 0; }
+  button,a.b { flex:1 1 150px; min-height:46px; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:transparent; color:var(--ink); font-family:inherit; font-size:14px; font-weight:600; line-height:1.3; cursor:pointer; text-align:center; text-decoration:none; display:grid; place-items:center; }
+  button.pri { background:var(--acc); border-color:var(--acc); color:#fff; }
+  .pics { display:grid; grid-template-columns:repeat(auto-fill,minmax(108px,1fr)); gap:8px; }
+  .pics img { width:100%; height:74px; object-fit:contain; background:#0002; border-radius:8px; border:1px solid var(--line); }
+  ol { margin:8px 0 0; padding-left:20px; color:var(--mut); } code { font-size:13px; word-break:break-all; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="ttl">SSIRO</h1>
+  <p id="msg" role="status">तैयार हो रहा है…</p>
+  <div class="row" id="goRow" hidden><button class="pri" id="goBtn"></button></div>
+  <section id="manual" hidden>
+    <div class="row">
+      <button class="pri" id="copyBtn">Copy prompt</button>
+      <button id="saveBtn">Save photos</button>
+      <a class="b" id="openA" target="_blank" rel="noopener noreferrer">Open</a>
+    </div>
+    <div class="pics" id="pics"></div>
+    <ol id="steps"></ol>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const q = new URLSearchParams(location.hash.slice(1));
+  const LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname);
+  const target = q.get('t') === 'gemini' ? 'gemini' : 'chatgpt';
+  const label = target === 'gemini' ? 'Gemini' : 'ChatGPT';
+  const url = target === 'gemini' ? 'https://gemini.google.com/app' : 'https://chatgpt.com/';
+  const say = (t, k = '') => { $('msg').textContent = t; $('msg').className = k; };
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const api = async (path, body) => { const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+  let id = q.get('id') || '', pkg = null, sent = false;
+  $('ttl').textContent = `SSIRO → ${label}`;
+  $('openA').href = url; $('openA').textContent = `Open ${label}`;
+  const back = (item) => { if (LOCAL && id) api('/api/bridge/back', { id, item }).catch(() => {}); };
+
+  // ---------- Is the SSIRO Bridge extension in this browser? ----------
+  const bridgeVersion = async (ms) => {
+    for (const end = Date.now() + ms; Date.now() < end; await wait(120)) if (document.documentElement.dataset.ssiroBridge === '1') break;
+    if (document.documentElement.dataset.ssiroBridge !== '1') return 0;
+    const v = parseFloat(document.documentElement.dataset.ssiroBridgeVersion || '3');
+    if (v < 3.7) return v;
+    return new Promise(res => {
+      const n = Math.random().toString(36).slice(2);
+      const on = (e) => { if (e.source === window && e.data?.type === 'SSIRO_BRIDGE_PONG' && e.data.nonce === n) done(v); };
+      const done = (x) => { removeEventListener('message', on); clearTimeout(t); res(x); };
+      const t = setTimeout(() => done(0), 1500);
+      addEventListener('message', on); postMessage({ type: 'SSIRO_BRIDGE_PING', nonce: n }, location.origin);
+    });
+  };
+
+  // ---------- Without the extension: everything is here to copy and drag, and it says what is missing ----------
+  const manual = async (why) => {
+    say(why, 'bad'); back({ kind: 'state', state: 'no_bridge' });
+    $('manual').hidden = false; $('goRow').hidden = true;
+    $('pics').replaceChildren(...pkg.images.map((d, i) => { const im = new Image(); im.src = d; im.alt = `IMAGE ${i + 1}`; im.title = `IMAGE ${i + 1}`; return im; }));
+    let dir = 'chrome-bridge-extension';
+    if (LOCAL) try { dir = (await api('/api/status')).extension_dir || dir; } catch (e) {}
+    const li = (t, code) => { const x = document.createElement('li'); x.append(t); if (code) { const c = document.createElement('code'); c.textContent = code; x.append(c); } return x; };
+    $('steps').replaceChildren(li('अभी: Copy prompt दबाएँ, ' + label + ' में Ctrl+V करें, फिर ऊपर की फ़ोटो जोड़ें'), li('हमेशा के लिए: Chrome में यह पता खोलें: ', 'chrome://extensions'), li('Developer mode चालू करें, Load unpacked दबाएँ, यह फ़ोल्डर चुनें: ', dir), li('फिर ऐप में Send दोबारा दबाएँ'));
+  };
+  $('copyBtn').onclick = async () => { try { await navigator.clipboard.writeText(pkg.prompt); $('copyBtn').textContent = 'Copied ✓'; } catch (e) {} };
+  $('saveBtn').onclick = () => pkg.images.forEach((d, i) => setTimeout(() => { const a = document.createElement('a'); a.href = d; a.download = `ssiro_image_${i + 1}.${/^data:image\/png/.test(d) ? 'png' : 'jpg'}`; a.click(); }, i * 350));
+
+  // ---------- Hand over to the extension ----------
+  const send = async () => {
+    if (sent) return; sent = true;
+    say('Bridge ढूँढ रहा है…');
+    const v = await bridgeVersion(3500);
+    if (!v) {
+      // the default browser is not Chrome: the engine opens Chrome, where the extension is
+      const isChrome = /Chrome\//.test(navigator.userAgent) && !/Edg\/|OPR\/|Vivaldi|YaBrowser/.test(navigator.userAgent) && !navigator.brave;
+      if (!isChrome && LOCAL && id && !q.get('x')) { try { if ((await api('/api/bridge/chrome', { id })).ok) { say('यह Chrome में खुल गया है। यह टैब बंद कर सकते हैं।', 'ok'); return; } } catch (e) {} }
+      return manual(isChrome ? 'इस Chrome में SSIRO Bridge एक्सटेंशन नहीं मिला।' : 'SSIRO Bridge एक्सटेंशन Chrome में है, यह ब्राउज़र Chrome नहीं है।');
+    }
+    const own = v >= 5; // 5.0+: the extension opens the ChatGPT / Gemini tab itself and brings the picture back here
+    const ok = await new Promise(res => {
+      const on = (e) => { if (e.source === window && e.data?.type === 'SSIRO_BRIDGE_ACK') done(e.data.ok !== false); };
+      const done = (x) => { removeEventListener('message', on); clearTimeout(t); res(x); };
+      const t = setTimeout(() => done(false), 8000);
+      addEventListener('message', on);
+      postMessage({ type: target === 'gemini' ? 'SSIRO_GEMINI_SEND' : 'SSIRO_CHATGPT_SEND', prompt: pkg.prompt, images: pkg.images, returnImages: pkg.returnImages && own && LOCAL, code: pkg.code || '', openTab: own }, location.origin);
+    });
+    if (!ok) return manual('Bridge एक्सटेंशन ने जवाब नहीं दिया। chrome://extensions में उसे Reload करें।');
+    back({ kind: 'state', state: own ? 'handed' : 'handed_old' });
+    if (!own) { location.replace(url); return; }
+    say(LOCAL ? `${pkg.images.length} फ़ोटो और पूरा prompt ${label} को दे दिया। यह टैब खुला रहने दें, बनी थंबनेल इसी से ऐप में लौटेगी।` : `${pkg.images.length} फ़ोटो और पूरा prompt ${label} को दे दिया। यह टैब बंद कर सकते हैं।`, 'ok');
+  };
+  addEventListener('message', (e) => {
+    if (e.source !== window) return;
+    if (e.data?.type === 'SSIRO_SEND_RESULT') { const { target: t, files, attached, promptLen, inBox, sent: s, why } = e.data; back({ kind: 'result', r: { target: t, files, attached, promptLen, inBox, sent: s, why } }); }
+    if (e.data?.type === 'SSIRO_RETURN_THUMBNAILS' && Array.isArray(e.data.images)) { back({ kind: 'thumbs', images: e.data.images }); if (sent) say('बनी थंबनेल ऐप को भेज दी।', 'ok'); }
+  });
+
+  const usable = (p) => p && typeof p.prompt === 'string' && p.prompt.trim() && Array.isArray(p.images) ? { ...p, images: p.images.filter(d => /^data:image\/(png|jpe?g|webp);/.test(d)).slice(0, 10) } : null;
+  const start = async () => {
+    if (q.get('e')) {
+      const next = `http://127.0.0.1:5050/send.html#id=${encodeURIComponent(q.get('e'))}&t=${target}`;
+      location.replace(next);
+      await wait(4000); // still here: the browser held the step back, one press does it
+      say('PC Engine का पेज अपने-आप नहीं खुला। नीचे दबाएँ।', 'bad'); $('goBtn').textContent = 'आगे बढ़ें'; $('goRow').hidden = false; $('goBtn').onclick = () => { location.href = next; };
+      return;
+    }
+    if (id && LOCAL) {
+      try { pkg = usable(await api('/api/bridge/get?id=' + encodeURIComponent(id))); } catch (e) {}
+      if (!pkg) { say('यह लिंक पुराना हो गया। ऐप में Send दोबारा दबाएँ।', 'bad'); return; }
+      return send();
+    }
+    // without the PC Engine: the app left everything on the clipboard; one press here (never by itself) sends it
+    const nonce = q.get('c');
+    if (!nonce) { say('ऐप में Send दबाएँ।'); return; }
+    const take = (text) => { try { if (!text.startsWith('SSIRO1:')) return null; const p = JSON.parse(text.slice(7)); return p.n === nonce ? usable(p) : null; } catch (e) { return null; } };
+    const go = async (text) => {
+      if (pkg) return;
+      pkg = take(text || '');
+      if (!pkg) { say('क्लिपबोर्ड में ऐप का डेटा नहीं मिला। ऐप में Send दोबारा दबाएँ।', 'bad'); return; }
+      $('goRow').hidden = true; navigator.clipboard.writeText(pkg.prompt).catch(() => {}); send();
+    };
+    $('goBtn').textContent = `${label} में भेजें`; $('goRow').hidden = false;
+    say('एक बार बटन दबाएँ। Chrome पूछे तो Allow करें। (या Ctrl+V)');
+    $('goBtn').onclick = async () => { let t = null; try { t = await navigator.clipboard.readText(); } catch (e) { say('क्लिपबोर्ड की अनुमति नहीं मिली: इसी पेज पर Ctrl+V दबाएँ।', 'bad'); return; } go(t); };
+    addEventListener('paste', (e) => { e.preventDefault(); go(e.clipboardData.getData('text/plain')); });
+  };
+  start();
+})();
+</script>
+</body>
+</html>

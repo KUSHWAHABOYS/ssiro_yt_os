@@ -1,5 +1,8 @@
 (function () {
   let lastHandledTs = 0;
+  let jobFrom = null; // the SSIRO page this job came from: results go back there only
+  let myTab = null;
+  const whoAmI = () => new Promise((res) => { if (myTab !== null) return res(myTab); try { chrome.runtime.sendMessage({ type: 'SSIRO_WHO' }, (r) => { void chrome.runtime.lastError; myTab = r?.tab ?? null; res(myTab); }); } catch (e) { res(null); } });
   let queueRunning = false;
 
   function isAlive() {
@@ -55,23 +58,22 @@
       editor.dispatchEvent(new Event('change', { bubbles: true }));
       return true;
     }
-    try {
+    const full = () => String(editor.innerText || '').replace(/\s+/g, '').length >= text.replace(/\s+/g, '').length * 0.9;
+    const type = () => {
+      editor.focus();
+      document.execCommand('selectAll', false, null);
+      if (document.execCommand('insertText', false, text) && full()) { editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: text })); return true; }
+      return false;
+    };
+    const paste = () => {
       const dt = new DataTransfer();
       dt.setData('text/plain', text);
       editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
-      if ((editor.innerText || '').trim().length >= Math.min(20, text.length)) {
-        editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
-        return true;
-      }
-    } catch (e) {}
-    try {
-      editor.focus();
-      document.execCommand('selectAll', false, null);
-      if (document.execCommand('insertText', false, text) && (editor.innerText || '').trim().length >= Math.min(20, text.length)) {
-        editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
-        return true;
-      }
-    } catch (e) {}
+      if (full()) { editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: text })); return true; }
+      return false;
+    };
+    // v5.0: ChatGPT can turn a long paste into an attached text file; long prompts are typed in first
+    for (const way of text.length > 4000 ? [type, paste] : [paste, type]) { try { if (way()) return true; } catch (e) {} }
     try {
       editor.innerHTML = '';
       text.split('\n').forEach(line => {
@@ -146,7 +148,7 @@
   const ssiroBare = (t) => String(t || '').replace(/\s+/g, '');
   function ssiroBoxLen() { const ed = findChatGptEditor(); return ed ? ssiroBare(ed.value || ed.innerText || '').length : 0; }
   function ssiroFormImgs() { const ed = findChatGptEditor(); const zone = ed && (ed.closest('form') || ed.closest('fieldset') || ed.parentElement?.parentElement?.parentElement); return zone ? zone.querySelectorAll('img').length : 0; }
-  function ssiroReport(r) { try { if (isAlive()) chrome.storage.local.set({ ssiro_send_result: { target: 'chatgpt', ...r, ts: Date.now() } }); } catch (e) {} }
+  function ssiroReport(r) { try { if (isAlive()) chrome.storage.local.set({ ssiro_send_result: { target: 'chatgpt', ...r, to: jobFrom, ts: Date.now() } }); } catch (e) {} }
   function ssiroEnsureFullPrompt(prompt) {
     const want = ssiroBare(prompt).length;
     if (ssiroBoxLen() >= want * 0.9) return;
@@ -228,7 +230,7 @@
     if (!isAlive() || !dataUrl) return;
     chrome.storage.local.get(['ssiro_returned_thumbs'], (res) => {
       const arr = Array.isArray(res?.ssiro_returned_thumbs) ? res.ssiro_returned_thumbs : [];
-      arr.push({ label, dataUrl, source: 'chatgpt', ts: Date.now() });
+      arr.push({ label, dataUrl, source: 'chatgpt', to: jobFrom, ts: Date.now() });
       chrome.storage.local.set({ ssiro_returned_thumbs: arr.slice(-6) });
     });
   }
@@ -327,13 +329,17 @@
     }, sendDelay);
   }
 
-  function tryInsertAndSend(prompt, images, ts, ret) {
+  function tryInsertAndSend(prompt, images, ts, ret, from, mineOnly, tries = 0) {
     if (!prompt || !ts || ts <= lastHandledTs) return;
-    if (Date.now() - ts > 120000) return;
+    // a job made for this very tab may wait for a sign-in; one without a tab is only good for two minutes
+    if (Date.now() - ts > (mineOnly ? 600000 : 120000)) return;
     const editor = findChatGptEditor();
-    if (!editor) { setTimeout(() => tryInsertAndSend(prompt, images, ts, ret), 600); return; }
-    lastHandledTs = ts;
-    try { if (isAlive()) chrome.storage.local.remove(['ssiro_pending_prompt', 'ssiro_pending_images', 'ssiro_pending_ts', 'ssiro_pending_return']); } catch (e) {}
+    if (!editor) {
+      if (tries === 60) { jobFrom = from; ssiroReport({ files: (images || []).length, attached: 0, promptLen: 0, inBox: 0, sent: false, why: 'no_box' }); }
+      setTimeout(() => tryInsertAndSend(prompt, images, ts, ret, from, mineOnly, tries + 1), 600); return;
+    }
+    lastHandledTs = ts; jobFrom = from || null;
+    try { if (isAlive()) chrome.storage.local.remove(['ssiro_pending_prompt', 'ssiro_pending_images', 'ssiro_pending_ts', 'ssiro_pending_return', 'ssiro_pending_tab', 'ssiro_pending_from']); } catch (e) {}
     const validFiles = Array.isArray(images) ? images.map((d, i) => dataUrlToFile(d, i)).filter(Boolean) : [];
     const before = new Set(getGeneratedImages());
     showBridgeBadge(`⚡ SSIRO: Inserting prompt & ${validFiles.length} photos...`, false);
@@ -346,15 +352,26 @@
     setTimeout(() => waitAndClickSend(prompt, 40, ret ? () => watchAndReturn(before, `ChatGPT_${ret.code || 'Thumbnail'}`, 3, null) : null), sendDelay);
   }
 
+  // Which tab takes the job: the one it was made for. Without a named tab (YT SEO, older pages) the freshly opened tab goes first;
+  // a tab that was open long before waits, and only steps in when nobody else took it.
+  async function takeJob(res, ts) {
+    const want = res.ssiro_pending_tab ?? null, from = res.ssiro_pending_from ?? null;
+    const run = () => tryInsertAndSend(res.ssiro_pending_prompt, res.ssiro_pending_images || [], ts, res.ssiro_pending_return || null, from, want !== null);
+    if (want !== null) { if ((await whoAmI()) === want) run(); return; }
+    if (performance.timeOrigin > ts - 3000 || (document.visibilityState === 'visible' && performance.timeOrigin > ts - 20000)) { run(); return; }
+    if (ts <= lastHandledTs) return;
+    setTimeout(() => { try { chrome.storage.local.get(['ssiro_pending_ts'], (r) => { if (!chrome.runtime.lastError && Number(r?.ssiro_pending_ts || 0) === ts) run(); }); } catch (e) {} }, 12000);
+  }
+
   function checkStorage() {
     if (!isAlive()) return;
     try {
-      chrome.storage.local.get(['ssiro_pending_prompt', 'ssiro_pending_images', 'ssiro_pending_ts', 'ssiro_pending_return', 'ssiro_chatgpt_queue'], (res) => {
+      chrome.storage.local.get(['ssiro_pending_prompt', 'ssiro_pending_images', 'ssiro_pending_ts', 'ssiro_pending_return', 'ssiro_pending_tab', 'ssiro_pending_from', 'ssiro_chatgpt_queue'], (res) => {
         if (!isAlive() || chrome.runtime.lastError) return;
         const pTs = Number(res?.ssiro_pending_ts || 0);
         const qTs = Number(res?.ssiro_chatgpt_queue?.ts || 0);
         if (res?.ssiro_pending_prompt && pTs >= qTs) {
-          tryInsertAndSend(res.ssiro_pending_prompt, res.ssiro_pending_images || [], pTs, res.ssiro_pending_return || null);
+          takeJob(res, pTs);
         } else if (res?.ssiro_chatgpt_queue && !queueRunning) {
           runBatchQueue(res.ssiro_chatgpt_queue);
         }

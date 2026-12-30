@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v257';
+const APP_VERSION = 'v258';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -2079,7 +2079,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (pos >= 0) { arr.splice(pos, 1); showToast(`Photo removed (${arr.length} selected)`, 'info'); }
       else {
         if (arr.length >= thumbPhotoMax(state.thumbLab)) { showToast(`${thumbPhotoMax(state.thumbLab)} फ़ोटो पूरी हैं — पहले कोई हटाएँ`, 'error'); return; }
-        arr.push(img.url);
+        arr.push(img.url); img.hand = true;
         rememberPhotoMeta(state.thumbLab, img.url);
         // picked by hand = his photo, never trimmed away
         const pm = state.thumbLab.photoMeta || {};
@@ -2265,7 +2265,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     if ((await bridgeAlive()) !== true) return false;
     const fullP = buildStrictPrompt(vr);
     const imgs = await collectAttachedThumbImages(vr);
-    sendToChromeBridgeExtension(tl.lastSendTarget || 'chatgpt', fullP, imgs.slice(0, 10), { returnImages: true, code: vr.id });
+    sendToChromeBridgeExtension(tl.lastSendTarget || 'chatgpt', fullP, imgs.slice(0, 10), { returnImages: true, code: vr.id, sameChat: true });
     return true;
   };
   document.querySelectorAll('.bridge-var-btn').forEach(btn => {
@@ -2275,14 +2275,21 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (!vr) return;
       const label = target === 'gemini' ? 'Gemini' : 'ChatGPT';
       const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.matchMedia?.('(pointer: coarse)').matches && window.innerWidth < 900);
+      const extOn = document.documentElement.dataset.ssiroBridge === '1';
+      // is the extension really answering? (a few ms; the tap still counts afterwards)
+      const alive = IS_EXE || (isMobile && !extOn) ? false : await bridgeAlive();
+      const extOpens = alive === true && parseFloat(document.documentElement.dataset.ssiroBridgeVersion || '0') >= 5;
       // v225: everything that needs the tap itself happens NOW, before any waiting: the full prompt goes to the clipboard
       // and on a PC the new tab is opened (a tab opened after a long photo download was blocked as a pop-up).
+      // The EXE and Bridge 5.0 need no such tab: they open the right one themselves.
       let earlyP = '';
       try { earlyP = buildStrictPrompt(vr); navigator.clipboard?.writeText(earlyP).catch(() => {}); } catch (e) {}
       let win = null;
-      if (!isMobile) { try { win = window.open('', '_blank'); if (win) { win.opener = null; try { win.document.title = `Opening ${label}…`; win.document.body.innerHTML = `<p style="font:16px sans-serif;padding:24px">Opening ${label}…</p>`; } catch (e) {} } } catch (e) { win = null; } }
+      if (!isMobile && !IS_EXE && !extOpens) { try { win = window.open('', '_blank'); if (win) { win.opener = null; try { win.document.title = `Opening ${label}…`; win.document.body.innerHTML = `<p style="font:16px sans-serif;padding:24px">Opening ${label}…</p>`; } catch (e) {} } } catch (e) { win = null; } }
       const go = (url) => { if (win && !win.closed) { try { win.location.href = url; return; } catch (e) {} } window.open(url, '_blank', 'noopener,noreferrer'); };
-      if (!(await thumbSendReady(vr))) { try { win?.close(); } catch (e) {} return; }
+      btn.disabled = true;
+      const readyOk = await thumbSendReady(vr).finally(() => { btn.disabled = false; });
+      if (!readyOk) { try { win?.close(); } catch (e) {} return; }
       const fullP = buildStrictPrompt(vr);
       if (fullP !== earlyP) { try { navigator.clipboard?.writeText(fullP).catch(() => {}); } catch (e) {} }
       const tl = state.thumbLab;
@@ -2291,14 +2298,19 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
         const fi = [0, 1, 2].find(i => thumbSlotVariantId(tl, i) === vr.id && sanitizeImageUrl(tl.slots[i]));
         if (fi !== undefined) tl.refine.target = [fi];
       }
-      // only pictures are sent: photos + the lettering card (which carries the font, colours and shadow in writing)
+      // only pictures are sent: photos + the lettering card (which carries the font, colours and shadow in writing) + the blueprint
       const sendList = thumbSendDataUrls(tl, vr), imgs = sendList.map(x => x.d);
+      if (IS_EXE) {
+        const r = await exeBridgeSend(target, fullP, imgs, { returnImages: true, code: vr.id });
+        if (r.ok) bridgeSendToast(target, r, imgs.length);
+        else openMobileAiSendSheet(target, vr, buildStrictPrompt, 'Chrome तक नहीं पहुँचा: Chrome और PC Engine चालू करके Send फिर दबाएँ, या नीचे से खुद जोड़ें।');
+        return;
+      }
 
-      // Check the extension really answers; a disconnected one used to swallow the prompt silently
-      const alive = isMobile && document.documentElement.dataset.ssiroBridge !== '1' ? false : await bridgeAlive();
-      let hasBridge = alive !== false;
-      if (alive === false && document.documentElement.dataset.ssiroBridge === '1') {
-        showToast('⚠️ Bridge extension का कनेक्शन टूटा — यह पेज एक बार Reload करें। अभी prompt कॉपी करके भेज रहा हूँ।', 'error');
+      let hasBridge = alive !== false, why = 'इस Chrome में SSIRO Bridge एक्सटेंशन नहीं मिला। अभी नीचे से prompt और फ़ोटो जोड़ें।';
+      if (alive === false && extOn) {
+        why = 'Bridge का कनेक्शन टूटा है: यह पेज Reload करें, फिर Send दबाएँ।';
+        showToast('⚠️ ' + why, 'error');
       }
 
       if (isMobile && !hasBridge) {
@@ -2319,10 +2331,12 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       }
 
       if (hasBridge) {
-        const ok = await sendToChromeBridgeExtension(target, fullP, imgs, { returnImages: true, code: vr.id });
+        const ok = await sendToChromeBridgeExtension(target, fullP, imgs, { returnImages: true, code: vr.id, openTab: extOpens });
+        if (ok && extOpens) { showToast(`✅ ${imgs.length} फ़ोटो + पूरा prompt ${label} को दिया — बनी थंबनेल अपने-आप स्लॉट में आएगी`); return; }
         if (!ok) {
           hasBridge = false;
-          showToast(`⚠️ Bridge ने prompt नहीं लिया — prompt कॉपी है, ${label} में Ctrl+V करें। Extension को chrome://extensions में Reload करें।`, 'error');
+          why = 'Bridge ने prompt नहीं लिया: chrome://extensions में उसे Reload करें, फिर यह पेज Reload करें।';
+          showToast('⚠️ ' + why, 'error');
         }
       }
       const targetUrl = target === 'gemini' ? 'https://gemini.google.com/app' : (hasBridge ? 'https://chatgpt.com/' : chatgptLinkFor(fullP));
@@ -2357,7 +2371,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       }
       go(targetUrl);
       if (hasBridge) showToast(`✅ ${imgs.length} फ़ोटो + पूरा prompt ${label} को दिया — बनी थंबनेल अपने-आप स्लॉट में आएगी`);
-      else if (window.__ssiroPhotosSaved) { showToast(`✅ पूरा prompt कॉपी (Ctrl+V) · ${window.__ssiroPhotosSaved} फ़ोटो Downloads में ssiro-photos-${vr.id}.png${window.__ssiroBpSaved ? ` और लेआउट ssiro_layout_${vr.id}.png` : ''} — ${label} में खींचकर डालें`); window.__ssiroPhotosSaved = 0; window.__ssiroBpSaved = false; }
+      else if (window.__ssiroPhotosSaved) { openMobileAiSendSheet(target, vr, buildStrictPrompt, why); showToast(`✅ पूरा prompt कॉपी (Ctrl+V) · ${window.__ssiroPhotosSaved} फ़ोटो Downloads में ssiro-photos-${vr.id}.png${window.__ssiroBpSaved ? ` और लेआउट ssiro_layout_${vr.id}.png` : ''} — ${label} में खींचकर डालें`); window.__ssiroPhotosSaved = 0; window.__ssiroBpSaved = false; }
       else showToast(target === 'chatgpt' && targetUrl !== 'https://chatgpt.com/' ? `✅ Prompt ChatGPT में · ${imgs.length} फ़ोटो कॉपी — Ctrl+V करें` : `✅ पूरा prompt कॉपी — ${label} में Ctrl+V करें, फिर फ़ोटो जोड़ें`);
     });
   });

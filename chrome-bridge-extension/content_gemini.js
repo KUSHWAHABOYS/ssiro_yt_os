@@ -1,5 +1,8 @@
 (function () {
   let lastHandledTs = 0;
+  let jobFrom = null; // the SSIRO page this job came from: results go back there only
+  let myTab = null;
+  const whoAmI = () => new Promise((res) => { if (myTab !== null) return res(myTab); try { chrome.runtime.sendMessage({ type: 'SSIRO_WHO' }, (r) => { void chrome.runtime.lastError; myTab = r?.tab ?? null; res(myTab); }); } catch (e) { res(null); } });
   let queueRunning = false;
 
   function isAlive() {
@@ -155,7 +158,7 @@
   const ssiroBare = (t) => String(t || '').replace(/\s+/g, '');
   function ssiroBoxLen() { const ed = findGeminiEditor(); return ed ? ssiroBare(ed.value || ed.innerText || '').length : 0; }
   function ssiroFormImgs() { const ed = findGeminiEditor(); const zone = ed && (ed.closest('form') || ed.closest('fieldset') || ed.parentElement?.parentElement?.parentElement); return zone ? zone.querySelectorAll('img').length : 0; }
-  function ssiroReport(r) { try { if (isAlive()) chrome.storage.local.set({ ssiro_send_result: { target: 'gemini', ...r, ts: Date.now() } }); } catch (e) {} }
+  function ssiroReport(r) { try { if (isAlive()) chrome.storage.local.set({ ssiro_send_result: { target: 'gemini', ...r, to: jobFrom, ts: Date.now() } }); } catch (e) {} }
   function ssiroEnsureFullPrompt(prompt) {
     const want = ssiroBare(prompt).length;
     if (ssiroBoxLen() >= want * 0.9) return;
@@ -229,7 +232,7 @@
     if (!isAlive() || !dataUrl) return;
     chrome.storage.local.get(['ssiro_returned_thumbs'], (res) => {
       const arr = Array.isArray(res?.ssiro_returned_thumbs) ? res.ssiro_returned_thumbs : [];
-      arr.push({ label, dataUrl, source: 'gemini', ts: Date.now() });
+      arr.push({ label, dataUrl, source: 'gemini', to: jobFrom, ts: Date.now() });
       chrome.storage.local.set({ ssiro_returned_thumbs: arr.slice(-6) });
     });
   }
@@ -328,13 +331,17 @@
     }, sendDelay);
   }
 
-  function tryInsertAndSend(prompt, images, ts, ret) {
+  function tryInsertAndSend(prompt, images, ts, ret, from, mineOnly, tries = 0) {
     if (!prompt || !ts || ts <= lastHandledTs) return;
-    if (Date.now() - ts > 120000) return;
+    // a job made for this very tab may wait for a sign-in; one without a tab is only good for two minutes
+    if (Date.now() - ts > (mineOnly ? 600000 : 120000)) return;
     const editor = findGeminiEditor();
-    if (!editor) { setTimeout(() => tryInsertAndSend(prompt, images, ts, ret), 600); return; }
-    lastHandledTs = ts;
-    chrome.storage.local.remove(['ssiro_gemini_prompt', 'ssiro_gemini_images', 'ssiro_gemini_ts', 'ssiro_gemini_return']);
+    if (!editor) {
+      if (tries === 60) { jobFrom = from; ssiroReport({ files: (images || []).length, attached: 0, promptLen: 0, inBox: 0, sent: false, why: 'no_box' }); }
+      setTimeout(() => tryInsertAndSend(prompt, images, ts, ret, from, mineOnly, tries + 1), 600); return;
+    }
+    lastHandledTs = ts; jobFrom = from || null;
+    chrome.storage.local.remove(['ssiro_gemini_prompt', 'ssiro_gemini_images', 'ssiro_gemini_ts', 'ssiro_gemini_return', 'ssiro_gemini_tab', 'ssiro_gemini_from']);
     const validFiles = Array.isArray(images) ? images.map((d, i) => dataUrlToFile(d, i)).filter(Boolean) : [];
     const before = new Set(getGeneratedImages());
     showBridgeBadge(`⚡ SSIRO: Inserting prompt & ${validFiles.length} photos...`, false);
@@ -347,13 +354,24 @@
     setTimeout(() => waitAndClickSend(prompt, 40, ret ? () => watchAndReturn(before, `Gemini_${ret.code || 'Thumbnail'}`, 3, null) : null), sendDelay);
   }
 
+  // Which tab takes the job: the one it was made for. Without a named tab (YT SEO, older pages) the freshly opened tab goes first;
+  // a tab that was open long before waits, and only steps in when nobody else took it.
+  async function takeJob(res, ts) {
+    const want = res.ssiro_gemini_tab ?? null, from = res.ssiro_gemini_from ?? null;
+    const run = () => tryInsertAndSend(res.ssiro_gemini_prompt, res.ssiro_gemini_images || [], ts, res.ssiro_gemini_return || null, from, want !== null);
+    if (want !== null) { if ((await whoAmI()) === want) run(); return; }
+    if (performance.timeOrigin > ts - 3000 || (document.visibilityState === 'visible' && performance.timeOrigin > ts - 20000)) { run(); return; }
+    if (ts <= lastHandledTs) return;
+    setTimeout(() => { try { chrome.storage.local.get(['ssiro_gemini_ts'], (r) => { if (!chrome.runtime.lastError && Number(r?.ssiro_gemini_ts || 0) === ts) run(); }); } catch (e) {} }, 12000);
+  }
+
   function checkStorage() {
     if (!isAlive()) return;
-    chrome.storage.local.get(['ssiro_gemini_prompt', 'ssiro_gemini_images', 'ssiro_gemini_ts', 'ssiro_gemini_return', 'ssiro_gemini_queue'], (res) => {
+    chrome.storage.local.get(['ssiro_gemini_prompt', 'ssiro_gemini_images', 'ssiro_gemini_ts', 'ssiro_gemini_return', 'ssiro_gemini_tab', 'ssiro_gemini_from', 'ssiro_gemini_queue'], (res) => {
       const pTs = Number(res?.ssiro_gemini_ts || 0);
       const qTs = Number(res?.ssiro_gemini_queue?.ts || 0);
       if (res?.ssiro_gemini_prompt && pTs >= qTs) {
-        tryInsertAndSend(res.ssiro_gemini_prompt, res.ssiro_gemini_images || [], pTs, res.ssiro_gemini_return || null);
+        takeJob(res, pTs);
       } else if (res?.ssiro_gemini_queue && !queueRunning) {
         runBatchQueue(res.ssiro_gemini_queue);
       }
