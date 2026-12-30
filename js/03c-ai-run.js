@@ -58,6 +58,7 @@ function aiRunStart(target, codes = RUN_CODES, sure = false) {
   tl.aiRuns = { ...(tl.aiRuns || {}), [target]: r };
   tl.lastSendTarget = target;
   AI_BOARD.sel = codes[0]; AI_BOARD.hold = 0;
+  Object.assign(AI_DOCK.calls, { show: 0, hide: 0, move: 0, note: 0, loads: {}, last: [] }); Object.assign(AI_CALM, { n: 0, what: '', bar: 0, place: null });
   saveState();
   aiDockWant(true); aiDockFull(true); aiDockOpen(target); aiBoardDraw();
   if (codes.length === 1) aiRunNow(target, codes[0]); else aiRunPump(target);
@@ -398,7 +399,7 @@ function aiBoardDraw() {
   const chips = document.querySelector('.aid-run');
   if (chips) {
     chips.hidden = !runItems(r).length;
-    aiPaint(chips, RUN_CODES.filter(c => vars.includes(c)).map(c => { const it = r?.items[c], [l] = runSay(it, t); return `<button type="button" class="aid-chip ${it ? `s-${it.st}` : ''}" data-run="show" data-code="${c}" title="${escapeHtml(`${c}: ${l}`)}"><b>${c}</b><span>${escapeHtml(it?.st === 'making' ? runAge(Date.now() - it.since) : l)}</span></button>`; }).join(''));
+    aiPaint(chips, RUN_CODES.filter(c => vars.includes(c)).map(c => { const it = r?.items[c], [l] = runSay(it, t); return `<button type="button" class="aid-chip ${it ? `s-${it.st}` : ''}" data-run="show" data-code="${c}" title="${escapeHtml(`${c}: ${l}`)}"><b>${c}</b><span>${it?.st === 'making' ? `<time data-since="${it.since}">${runAge(Date.now() - it.since)}</time>` : escapeHtml(l)}</span></button>`; }).join(''));
   }
   if (!AI_DOCK.full) return;
   if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { aiBoardTick(); return; }
@@ -414,13 +415,13 @@ function aiBoardDraw() {
     const [label, help] = runSay(it, t), busy = Boolean(it && RUN_LIVE.includes(it.st)), h = tl.slotHistory?.[i]?.length || 0, f = tl.slotFuture?.[i]?.length || 0, from = tl.slotFrom?.[i];
     let bp = ''; if (!src) { try { bp = thumbLayoutPick(tl, c) === 'off' ? '' : renderLayoutBlueprintDataUrl(vr, tl); } catch (e) {} }
     const pic = src || bp, title = [vr.hook1, vr.hook2].filter(Boolean).join(' ');
-    const pill = `<span class="aib-st s-${it?.st || 'none'}">${busy ? '<i class="aid-spin"></i>' : ''}<span>${escapeHtml(src && !it ? 'In slot' : label)}</span>${busy ? `<time data-since="${it.since}">${runAge(Date.now() - it.since)}</time>` : ''}</span>`;
+    const pill = `<span class="aib-st s-${it?.st || 'none'}">${busy ? '<i class="aib-on"></i>' : ''}<span>${escapeHtml(src && !it ? 'In slot' : label)}</span>${busy ? `<time data-since="${it.since}">${runAge(Date.now() - it.since)}</time>` : ''}</span>`;
     if (!on) return `<button type="button" class="aib-card" data-run="open" data-code="${c}">${pic ? `<img src="${escapeHtml(pic)}" alt="" class="${src ? '' : 'bp'}">` : '<i class="aib-noimg"></i>'}<b>${c}</b><span class="aib-mid"><span class="aib-t">${escapeHtml(title)}</span>${pill}</span></button>`;
     const idle = !busy && !['wait', 'away'].includes(it?.st), fixes = src && it?.chat && idle && it.st !== 'maybe', fx = tl.refine?.topic === thumbTopicKey(tl) ? tl.refine.byVar?.[c] || [] : [];
     const again = it?.st === 'err' ? { noimg: ['again', 'Ask again'], grab: ['bring', 'Bring picture'], skip: ['one', 'Send'], unsure: ['chat', 'Open chat'] }[it.why] : it?.st === 'made' ? ['use', 'Use picture'] : it?.st === 'wait' ? (it.now ? null : ['now', 'Send now']) : ['making', 'maybe', 'away'].includes(it?.st) ? ['bring', 'Bring picture'] : null;
     return `<div class="aib-card on">
       <div class="aib-head"><b>${c}</b>${pill}</div>
-      <div class="aib-pic">${pic ? `<img src="${escapeHtml(pic)}" alt="Design ${c}" class="${src ? '' : 'bp'}">` : ''}${busy ? `<div class="aib-bar"><i data-pct="${c}" style="width:${runPct(it)}%"></i></div>` : ''}${h + f ? `<span class="aib-ver">${h + 1}/${h + f + 1}</span>` : ''}</div>
+      <div class="aib-pic">${pic ? `<img src="${escapeHtml(pic)}" alt="Design ${c}" class="${src ? '' : 'bp'}">` : ''}${busy ? `<div class="aib-bar"><i data-pct="${c}" style="transform:scaleX(${runBar(it)})"></i></div>` : ''}${h + f ? `<span class="aib-ver">${h + 1}/${h + f + 1}</span>` : ''}</div>
       ${help ? `<div class="aib-msg">${escapeHtml(help)}</div>` : ''}
       <div class="aib-acts">
         <button type="button" class="aid-ic" data-run="undo" data-code="${c}" ${h ? '' : 'disabled'} title="Undo: previous version" aria-label="Undo">${tlxIco('undo-2')}</button>
@@ -438,14 +439,25 @@ function aiBoardDraw() {
         <form data-code="${c}" class="aib-own"><input type="text" maxlength="300" placeholder="क्या बदलना है?" aria-label="What to change"><button type="submit" class="aid-ic" title="Send change" aria-label="Send change">${tlxIco('send')}</button></form></div>` : ''}
     </div>`;
   }).join('');
-  const sig = top + cards.replace(/<time[^>]*>[^<]*<\/time>/g, '').replace(/style="width:[^"]*"/g, '');
+  const sig = top + cards.replace(/<time[^>]*>[^<]*<\/time>/g, '').replace(/style="transform:[^"]*"/g, '');
   if (sig === AI_BOARD.sig && el.childElementCount) { aiBoardTick(); return; }
   AI_BOARD.sig = sig;
   aiPaint(el, `${top}<div class="aib-list">${cards}</div>${vars.length ? `<label class="aib-auto"><input type="checkbox" data-run-auto ${runAutoTake() ? 'checked' : ''}><span>Bring pictures automatically</span></label>` : ''}${r ? `<button type="button" class="tlx-chip aib-rep" data-run="report" title="Copies numbers and states only: no chat text, no account">${tlxIco('clipboard-list')}Copy report</button>` : ''}`);
 }
+const runBar = (it) => (runPct(it) / 100).toFixed(3);
 function aiBoardTick() {
-  document.querySelectorAll('#aiBoard time[data-since]').forEach(x => { x.textContent = runAge(Date.now() - Number(x.dataset.since)); });
-  document.querySelectorAll('#aiBoard [data-pct]').forEach(x => { x.style.width = `${runPct(runOf(AI_DOCK.target)?.items[x.dataset.pct])}%`; });
+  document.querySelectorAll('#aiBoard time[data-since]').forEach(x => { const s = runAge(Date.now() - Number(x.dataset.since)); if (x.textContent !== s) x.textContent = s; });
+  document.querySelectorAll('#aiBoard [data-pct]').forEach(x => { const s = `scaleX(${runBar(runOf(AI_DOCK.target)?.items[x.dataset.pct])})`; if (x.style.transform !== s) x.style.transform = s; });
+  aiBoardStill();
+}
+// v266: while the states stay the same nothing on the board may change its place. If it does, Copy report says what.
+const AI_CALM = { n: 0, what: '', at: '', place: null, bar: 0 };
+function aiBoardStill() {
+  const el = document.getElementById('aiBoard'); if (!el || !AI_DOCK.full) return;
+  const now = { board: el.clientWidth, list: el.querySelector('.aib-list')?.offsetHeight, picture: el.querySelector('.aib-card.on .aib-pic')?.offsetHeight, line: Math.round((el.querySelector('.aib-card.on .aib-st')?.getBoundingClientRect().left || 0) * 10), top: Math.round(el.getBoundingClientRect().top) };
+  const bar = el.scrollHeight > el.clientHeight, at = AI_BOARD.sig.length + '/' + runItems(runOf(AI_DOCK.target)).map(x => x.st + (x.have || 0)).join() + AI_BOARD.sel + innerWidth + 'x' + innerHeight;
+  if (AI_CALM.place && AI_CALM.at === at) { const w = Object.keys(now).filter(k => now[k] !== AI_CALM.place[k]); if (w.length) { AI_CALM.n++; AI_CALM.what = w.join('+'); } if (bar !== AI_CALM.has) AI_CALM.bar++; }
+  Object.assign(AI_CALM, { place: now, at, has: bar });
 }
 function aiBoardClick(e) {
   const b = e.target.closest('[data-run]'); if (!b || b.disabled) return;
@@ -484,6 +496,9 @@ function aiRunReport(t) {
   runItems(r).forEach(x => out.push(`${x.code}: ${x.st}${x.why ? `/${x.why}` : ''} for ${ago(x.since)}, ${x.kind}, photos ${x.have ?? '-'}/${x.want ?? '-'}, chat ${x.chat ? 'yes' : 'no'}, visits ${x.visit || 0}`));
   if (typeof thumbMustSubjects === 'function') out.push(`subjects ${thumbMustSubjects(tl).length}, without photo ${thumbMissingSubjects(tl, RUN_CODES, true).length}, photos picked ${(tl.selectedWikiUrls || []).length}`);
   out.push(`steps: ${RUN_LOG.filter(x => x[1] === t).slice(-30).map(x => `${x[2]}:${x[3]}${x[4] ? `/${x[4]}` : ''}@-${ago(x[0])}`).join(' ')}`);
+  const c = AI_DOCK.calls, b = document.getElementById('aiBoard');
+  out.push(`screen: ${innerWidth}x${innerHeight} scale ${devicePixelRatio.toFixed(2)} full=${AI_DOCK.full}, page shown ${c.show} hidden ${c.hide} moved ${c.move} (${c.last.map(x => `${x[1]}@-${ago(x[0])}`).join(' ')}), page loads ${c.loads[t] || 0}, note lines ${c.note}`);
+  out.push(`board: ${b?.clientWidth || 0} of ${b?.offsetWidth || 0} wide, ${b?.scrollHeight || 0} in ${b?.clientHeight || 0} high, scrollbar ${b && b.scrollHeight > b.clientHeight ? 'yes' : 'no'} came or went ${AI_CALM.bar}, moved by itself ${AI_CALM.n}${AI_CALM.what ? ` (${AI_CALM.what})` : ''}`);
   if (pg) { const { pics = [], ...rest } = pg; out.push(`page: ${Object.entries(rest).map(([k, v]) => `${k}=${v}`).join(' ')}`); pics.forEach(x => out.push(`  ${x.t} ${x.n} shown ${x.s}${x.ok ? '' : ' unsure'}${x.user ? ' his' : ''}${x.mine ? ' sent' : ''}${x.fresh ? ' NEW' : ''} ${x.from} < ${x.in}`)); } else out.push('page: no word yet');
   return out.join('\n');
 }

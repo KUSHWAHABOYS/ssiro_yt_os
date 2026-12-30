@@ -2,7 +2,9 @@
 // The sites themselves are drawn by the EXE over #aiDockSlot (electron/ai-panel.js); this file is the bar around them.
 // In a browser, on the phone and in an older EXE window.ssiroDesk is missing and nothing here runs.
 const EXE_AI = (IS_EXE && window.ssiroDesk?.ai) || null;
-const AI_DOCK = { open: false, target: 'chatgpt', last: null, box: '', timer: 0, page: {}, asked: {}, shown: {}, tab: '', full: false, drag: false };
+const AI_DOCK = { open: false, target: 'chatgpt', last: null, box: '', timer: 0, page: {}, asked: {}, shown: {}, tab: '', full: false, drag: false,
+  calls: { show: 0, hide: 0, move: 0, note: 0, loads: {}, boot: {}, last: [] } }; // for Copy report: how often the page was shown, hidden, moved, loaded
+const aiDockCount = (k) => { const c = AI_DOCK.calls; c[k]++; if (k !== 'note') { c.last.push([Date.now(), k]); if (c.last.length > 12) c.last.shift(); } };
 if (IS_EXE) document.documentElement.classList.add('is-exe');
 const aiDockName = (t) => t === 'gemini' ? 'Gemini' : 'ChatGPT';
 
@@ -72,6 +74,7 @@ function aiDockFull(on) {
 function aiDockNote(text, label = '', act = null, busy = false) {
   const n = aiDockEl().querySelector('.aid-note');
   aiDockNote.act = act; aiDockNote.auto = false;
+  if (n.hidden !== !text) aiDockCount('note');
   n.hidden = !text;
   n.querySelector('.aid-spin').hidden = !busy;
   n.querySelector('span').textContent = text;
@@ -99,9 +102,10 @@ function aiDockPlace() {
   const was = AI_DOCK.box; AI_DOCK.box = box;
   if (!free) {
     if (!AI_DOCK.shown[AI_DOCK.target] && r.width > 20) { AI_DOCK.shown[AI_DOCK.target] = 1; EXE_AI.show(AI_DOCK.target, b); } // it still loads behind the dialog
-    EXE_AI.hide(); return;
+    aiDockCount('hide'); EXE_AI.hide(); return;
   }
   AI_DOCK.shown[AI_DOCK.target] = 1;
+  aiDockCount(!was || was === 'covered' ? 'show' : 'move');
   if (!was || was === 'covered') EXE_AI.show(AI_DOCK.target, b); else EXE_AI.bounds(b);
 }
 // The panel is never silently empty: loading, sign-in, or "did not come" with a Reload button. The page itself reports every
@@ -175,7 +179,8 @@ async function aiDockToChrome() {
 function aiDockEvent(ev) {
   const name = aiDockName(ev?.target), here = ev?.target === AI_DOCK.target;
   if (ev?.kind === 'result' && ev.r?.page) {
-    const old = AI_DOCK.page[ev.target];
+    const old = AI_DOCK.page[ev.target], c = AI_DOCK.calls;
+    if (ev.r.boot && c.boot[ev.target] !== ev.r.boot) { c.boot[ev.target] = ev.r.boot; c.loads[ev.target] = (c.loads[ev.target] || 0) + 1; }
     AI_DOCK.page[ev.target] = { st: ev.r.page, v: ev.r.v || 0, since: old?.st === ev.r.page ? old.since : Date.now() };
     aiRunBeat(ev.target, ev.r);
     if (here && AI_DOCK.open) aiDockWatch();
