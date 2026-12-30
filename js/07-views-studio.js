@@ -177,7 +177,7 @@ function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
   const byScore = [...hooksList].sort((x, y) => Number(y.score || 0) - Number(x.score || 0));
   // plain, topic-tied fallbacks; every AI headline must pass the same check (short, no hype, about this topic)
   const hookMat = [cleanTitle, factsText, tl.docText, tl.topicCard?.subject, tl.topicCard?.subjectEn].filter(Boolean).join('\n');
-  const fallbacks = thumbHeadlineFallbacks(cleanTitle, tl.topicCard?.subject || '', intentObj.id === 'debate' || fmtObj.id === 'debate').slice(0, 3).map(h => ({ hindi: h, hinglish: h, english: h }));
+  const fallbacks = [...storyHeadlines(tl), ...thumbHeadlineFallbacks(cleanTitle, tl.topicCard?.subject || '', intentObj.id === 'debate' || fmtObj.id === 'debate')].slice(0, 3).map(h => ({ hindi: h, hinglish: h, english: h }));
   const fits = (h) => typeof thumbHookFit === 'function' ? Boolean(thumbHookFit(h, hookMat)) : !banned.test(h);
   const pickHook = (k) => {
     if (customLocked) return { hindi: customLocked, hinglish: customLocked, english: customLocked };
@@ -801,7 +801,9 @@ function renderThumbnailView() {
   const activeSub = fmtObj.subStyles.find(s => s.id === tl.subStyleId) || fmtObj.subStyles[0];
   const activeConcept = (tl.concepts && tl.concepts[tl.selectedConceptIdx || 0]) || null;
   const effectiveIntent = getEffectiveThumbIntent(activeTitle, tl.docText || v.transcript || '', tl);
-  const hp = getThumbHostPick(tl);
+  const hpVar = (tl.variants || []).find(x => x.id === tl.activeVar) || (tl.variants || [])[0] || null, hp = getThumbHostPick(tl, null, hpVar);
+  const hpUse = {}; (tl.variants || []).forEach(x => { const d = getThumbHostPick(tl, null, x).photo; if (d) (hpUse[d] = hpUse[d] || []).push(x.id); }); // which design uses which of his photos
+  const faceMine = thumbFaceOwn(tl);
   const bank = tl.hostBank || [];
   const wikiSel = tl.selectedWikiUrls || [];
   const hasConcepts = Boolean(tl.concepts?.length);
@@ -842,21 +844,21 @@ function renderThumbnailView() {
     </div>
     ${bank.filter(b => b.tag !== 'chart').length ? `
       <div class="tlx-note">
-        <span class="${hp.pinned ? 'tlx-accent' : 'tlx-okc'}"${hp.why ? ` title="${escapeHtml(hp.why)}"` : ''}>${hp.pinned ? 'Pinned by you' : hp.byTopic ? 'Auto: topic match' : 'Auto: ' + escapeHtml(THUMB_BANK_TAGS[hp.tag] || 'photo')}</span>
+        <span class="${hp.pinned ? 'tlx-accent' : 'tlx-okc'}"${hp.why ? ` title="${escapeHtml(hp.why)}"` : ''}>${hpVar ? `${hpVar.id} · ` : ''}${hp.pinned ? 'Pinned by you' : `Auto${hp.why ? `: ${escapeHtml(hp.why)}` : ''}`}</span>
         <span class="grow"></span>
         ${hp.total > 1 ? `<button type="button" id="faceRepickBtn" class="tlx-chip">${tlxIco('refresh-cw')}Re-pick</button>` : ''}
-        ${(hp.pinned || tl.repick) ? `<button type="button" id="faceAutoBtn" class="tlx-chip">${tlxIco('sparkles')}Auto</button>` : ''}
+        ${hp.pinned || (faceMine && (tl.repickBy?.[hpVar?.id] || (tl.expressionOverride || 'auto') !== 'auto')) ? `<button type="button" id="faceAutoBtn" class="tlx-chip">${tlxIco('sparkles')}Auto</button>` : ''}
       </div>
       <div class="tlx-chips">
-        ${[['auto', 'Auto']].concat(Object.entries(THUMB_BANK_TAGS).filter(([k]) => !['chart', 'auto'].includes(k))).map(([k, lbl]) => `<button type="button" data-expr="${k}" class="expr-pill tlx-chip ${(tl.expressionOverride || 'auto') === k ? 'on' : ''}">${escapeHtml(lbl)}</button>`).join('')}
+        ${[['auto', 'Auto']].concat(Object.entries(THUMB_BANK_TAGS).filter(([k]) => !['chart', 'auto'].includes(k))).map(([k, lbl]) => `<button type="button" data-expr="${k}" class="expr-pill tlx-chip ${(faceMine ? tl.expressionOverride || 'auto' : 'auto') === k ? 'on' : ''}">${escapeHtml(lbl)}</button>`).join('')}
       </div>` : ''}
     ${bank.length ? `
       <div class="tlx-bank">
-        ${bank.map((b, i) => { const use = hp.photo === b.dataUrl; return `
+        ${bank.map((b, i) => { const use = hp.photo === b.dataUrl, by = hpUse[b.dataUrl] || []; return `
           <div class="tlx-bank-it">
             <div data-bank-pin="${i}" class="bank-pin tlx-bank-img ${use ? 'on' : ''}">
               <img src="${escapeHtml(sanitizeImageUrl(b.dataUrl) || '')}" alt="" loading="lazy" />
-              ${use ? '<span class="tlx-bank-use">IN USE</span>' : ''}
+              ${by.length ? `<span class="tlx-bank-use">${by.join(' ')}</span>` : ''}
               <button type="button" data-bank-del="${i}" class="bank-del-btn tlx-x" aria-label="Delete">✕</button>
             </div>
             <select data-bank-tag="${i}" class="bank-tag-sel tlx-in xs">${Object.entries(THUMB_BANK_TAGS).map(([k, lbl]) => `<option value="${k}" ${b.tag === k ? 'selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}</select>
@@ -958,9 +960,9 @@ function renderThumbnailView() {
             </div>`}
           </div>
           <div class="tlx-bp-pick" role="group" aria-label="Layout">
-            ${BP_FAMILIES.map(([k, l]) => `<button type="button" data-bp-pick="${vr.id}:${k}" class="bp-pick-btn tlx-chip ${bpFam === k ? 'on' : ''}">${l}</button>`).join('')}
+            ${bpFamiliesFor(tl).map(([k, l]) => `<button type="button" data-bp-pick="${vr.id}:${k}" class="bp-pick-btn tlx-chip ${bpFam === k ? 'on' : ''} ${bpFam === 'auto' && k === tl.bpLocks?.[vr.id]?.layout?.family ? 'is-auto' : ''}">${l}</button>`).join('')}
           </div>
-          ${infoToggle('<ul><li>Auto: AI इसी टॉपिक का लेआउट बनाता है और पिछले थंबनेल से अलग रखता है</li><li>काले डिब्बे जगह बताते हैं, नीली लिखावट निर्देश; थंबनेल में ये नहीं छपते</li><li>ब्लूप्रिंट ChatGPT / Gemini को अपने-आप साथ जाता है; Off पर नहीं जाता</li><li>Refine (ब्रश): पहली इमेज में चेहरा, हाथ या रंग बिगड़े तो दबाएँ और कॉपी हुआ प्रॉम्प्ट उसी चैट में पेस्ट करें</li></ul>', 'Layout और Refine')}
+          ${infoToggle('<ul><li>Auto: टॉपिक समानता, तुलना, नकल, प्रमाण या रहस्य का है, यह समझकर लेआउट चुनता है; A, B, C तीनों अलग</li><li>आपकी जगह, नज़र और हाथ भी लेआउट के साथ तय होते हैं</li><li>काले डिब्बे जगह बताते हैं, नीली लिखावट निर्देश; थंबनेल में ये नहीं छपते</li><li>ब्लूप्रिंट ChatGPT / Gemini को अपने-आप साथ जाता है; Off पर नहीं जाता</li><li>Refine (ब्रश): पहली इमेज में चेहरा, हाथ या रंग बिगड़े तो दबाएँ और कॉपी हुआ प्रॉम्प्ट उसी चैट में पेस्ट करें</li></ul>', 'Layout और Refine')}
 `}
         <div class="tlx-2col">
           <label class="tlx-lbl">Line 1<input data-edit-hook="${vr.id}:hook1" type="text" value="${escapeHtml(vr.hook1 || '')}" class="edit-hook-in tlx-in tlx-strong" /></label>

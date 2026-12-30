@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v264';
+const APP_VERSION = 'v265';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -1671,7 +1671,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
         if (canVision) {
           const r = await runMasterAI({
             taskType: 'vision', json: true, maxTokens: 160, timeoutMs: 30000,
-            systemPrompt: 'Classify this photo of a YouTube creator. Never judge who the person is. Return STRICT JSON ONLY: {"type":"single|chart","expression":"shock|confident|curious|smile|serious","look":"English, max 15 words: pose, hands, expression, clothing, setting, props"}. "chart" = one image containing a grid/collage of many photos of the same person.',
+            systemPrompt: 'Classify this photo of a YouTube creator. Never judge who the person is. Return STRICT JSON ONLY: {"type":"single|chart","expression":"shock|confident|curious|smile|serious","look":"English, max 15 words: pose, hands, expression, clothing, setting, props"}. "shock" only for a clearly amazed face. "chart" = one image containing a grid/collage of many photos of the same person.',
             userPrompt: 'Classify the photo.',
             images: [{ dataUrl, label: 'Creator photo' }],
             demoFallbackFn: () => '{}'
@@ -1687,20 +1687,25 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     if (!tl.hostPhoto) tl.hostPhoto = (tl.hostBank.find(b => b.tag !== 'chart') || {}).dataUrl || null;
     saveState(); renderAll();
     showToast(canVision ? 'Expression bank ready' : 'Photos added — tag expressions manually');
+    if (canVision && await thumbLearnFaces(tl).catch(() => false)) { faceAgain(tl); }
   });
   document.querySelectorAll('.bank-tag-sel').forEach(sel => sel.addEventListener('change', () => {
     const b = (state.thumbLab.hostBank || [])[Number(sel.getAttribute('data-bank-tag'))];
     if (b) { b.tag = sel.value; saveState(); renderAll(); }
   }));
+  // a pick of his own photo counts for this topic; before v265 one tap stayed for every later video
+  const faceMine = (tl) => { const k = thumbTopicKey(tl); if (tl.faceFor !== k) { tl.faceFor = k; tl.pinBy = {}; tl.repickBy = {}; tl.expressionOverride = 'auto'; } };
+  const faceAgain = (tl) => { try { rebuildThumbVariantsIfReady(); } catch (e) {} saveState(); const y = window.scrollY; renderAll(); window.scrollTo(0, y); };
   document.querySelectorAll('.bank-pin').forEach(el => el.addEventListener('click', e => {
     if (e.target.closest('.bank-del-btn')) return;
     const b = (state.thumbLab.hostBank || [])[Number(el.getAttribute('data-bank-pin'))];
     if (!b || b.tag === 'chart') return;
-    state.thumbLab.pinnedKey = thumbBankKey(b); state.thumbLab.repick = 0; saveState(); renderAll();
+    const tl = state.thumbLab, on = tl.activeVar || 'A'; // for this topic and the design on screen only
+    faceMine(tl); tl.pinBy = { ...(tl.pinBy || {}), [on]: thumbBankKey(b) }; faceAgain(tl);
   }));
-  document.querySelectorAll('.expr-pill').forEach(btn => btn.addEventListener('click', () => { const tl = state.thumbLab; tl.expressionOverride = btn.getAttribute('data-expr'); tl.pinnedKey = ''; tl.repick = 0; saveState(); renderAll(); }));
-  document.getElementById('faceRepickBtn')?.addEventListener('click', () => { const tl = state.thumbLab; tl.pinnedKey = ''; tl.repick = (tl.repick || 0) + 1; saveState(); renderAll(); });
-  document.getElementById('faceAutoBtn')?.addEventListener('click', () => { const tl = state.thumbLab; tl.pinnedKey = ''; tl.repick = 0; saveState(); renderAll(); });
+  document.querySelectorAll('.expr-pill').forEach(btn => btn.addEventListener('click', () => { const tl = state.thumbLab; faceMine(tl); tl.expressionOverride = btn.getAttribute('data-expr'); tl.pinBy = {}; tl.repickBy = {}; faceAgain(tl); }));
+  document.getElementById('faceRepickBtn')?.addEventListener('click', () => { const tl = state.thumbLab, on = tl.activeVar || 'A'; faceMine(tl); tl.pinBy = { ...(tl.pinBy || {}), [on]: '' }; tl.repickBy = { ...(tl.repickBy || {}), [on]: (tl.repickBy?.[on] || 0) + 1 }; faceAgain(tl); });
+  document.getElementById('faceAutoBtn')?.addEventListener('click', () => { const tl = state.thumbLab; tl.faceFor = ''; tl.pinBy = {}; tl.repickBy = {}; tl.expressionOverride = 'auto'; faceAgain(tl); });
   document.querySelectorAll('.bank-del-btn').forEach(btn => btn.addEventListener('click', () => {
     const tl = state.thumbLab, i = Number(btn.getAttribute('data-bank-del'));
     const removed = (tl.hostBank || []).splice(i, 1)[0];
@@ -1832,8 +1837,8 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     stepLbl('1/3 विषय समझ रहा…', { hi: 'टॉपिक समझ रहा है (1/3)', en: 'Understanding the topic (1/3)' }, 2, 30);
     try {
       const res = await runMasterAI({
-        taskType: 'seo', json: true, maxTokens: 1700, deadlineMs: 45000, fresh,
-        systemPrompt: 'You are a senior YouTube strategist and thumbnail art director. BEFORE suggesting any visual or title, deeply read and understand the ENTIRE Title and Material from start to finish: identify the exact core subject, what is actually claimed or explained, who says it, what the single biggest viewer takeaway is, and whether the tone is serious, emotional, investigative, or comic. Never drift off-topic or invent tangential angles. Return STRICT JSON ONLY: {"topic":{"subject":"the ONE main person, dynasty, text, site or thing this material is about, in Hindi, exactly as the material names it","subjectEn":"the same in English, as its Wikipedia article title","era":"English: when, e.g. c. 185 BCE, Shunga dynasty; empty if modern or unknown","place":"English: where, e.g. Pataliputra, Magadha; empty if unknown","visuals":"English, max 35 words: what is visually true for that time and place (clothes, hair, weapons, buildings, art style); never a later or foreign style"},"summary":"2-3 crisp Hindi sentences accurately summarizing what this entire video covers (strictly facts present in the title/material, no off-topic guesses)","mood":"2-4 Hindi words: the feeling of the video","coreClaim":"English, 1 sentence: the single core claim, discovery, or question at the heart of the entire material","literalScene":"English, max 30 words: what that claim looks like if you show it literally","opponent":{"look":"English, max 25 words: who stands on the other side if this is a debate, reply or comic clash: believable age, clothes and type that fit THIS topic; empty if nobody","expression":"English, 2-5 words"},"format":"<one id from the list>","style":"<one style id of that format>","intent":"exposing|shock|tribute|debate|funny|documentary","expression":"shock|confident|curious|smile|serious","photoQueries":["2-3 DIFFERENT English Wikimedia-Commons-style search queries using the exact proper nouns of the subject (e.g. \"Ashoka Rock Edict Girnar\", \"Gautama Buddha statue Sarnath\", \"Brahmi inscription Sanchi\"); most specific first"],"photoSubjects":[{"name":"exact English Wikipedia article title of a real thing this video is about (the book, historical person / mahapurush, inscription, site, artifact)","kind":"person|book|inscription|site|artifact|deity","look":"for a person or object of the past: English, max 25 words: age, build, clothes, hair, era details known from history; else empty","living":false,"main":"true for EVERY person, deity, book, site or thing the title itself names, each as its own entry (a comparison or a copy claim has BOTH sides, e.g. Buddha and Apollo); else false"}],"bookQuery":"English book title/author if a book is central else empty","secondPerson":"English name of the opposing/other historical or public figure if the video is a reply/debate, else empty","sceneMode":"reply_two_person|support_two_person|mahapurush_tribute|single_host_evidence"}. Rules: the topic comes from the FULL MATERIAL first; if the title and the material disagree, the material wins. Choose "funny" for both format and intent when the claim is absurd or the title jokes (example: the sun made the sea pregnant), even if it is a debate. In a funny topic the absurd things are drawn as characters: put only real people, books or places that need a real photo in photoSubjects, else leave photoSubjects and photoQueries empty. "living" = true for a person alive today or known from modern photographs or video. The opponent is never a stock wise old man unless the material says so, and never a stereotype of a community, faith or caste. Pick the one style of that format that fits this topic best. Formats and their styles: ' + fmts.map(f => `${f.id} = ${f.name} (${f.shortDesc || ''}) styles: ${(f.subStyles || []).map(x => `${x.id} ${x.name}`).join(', ')}`).join('; '),
+        taskType: 'seo', json: true, maxTokens: 2400, deadlineMs: 50000, fresh,
+        systemPrompt: 'You are a senior YouTube strategist and thumbnail art director. BEFORE suggesting any visual or title, deeply read and understand the ENTIRE Title and Material from start to finish: identify the exact core subject, what is actually claimed or explained, who says it, what the single biggest viewer takeaway is, and whether the tone is serious, emotional, investigative, or comic. Never drift off-topic or invent tangential angles. Return STRICT JSON ONLY: {"topic":{"subject":"the ONE main person, dynasty, text, site or thing this material is about, in Hindi, exactly as the material names it","subjectEn":"the same in English, as its Wikipedia article title","era":"English: when, e.g. c. 185 BCE, Shunga dynasty; empty if modern or unknown","place":"English: where, e.g. Pataliputra, Magadha; empty if unknown","visuals":"English, max 35 words: what is visually true for that time and place (clothes, hair, weapons, buildings, art style); never a later or foreign style"},"summary":"2-3 crisp Hindi sentences accurately summarizing what this entire video covers (strictly facts present in the title/material, no off-topic guesses)","mood":"2-4 Hindi words: the feeling of the video","coreClaim":"English, 1 sentence: the single core claim, discovery, or question at the heart of the entire material","literalScene":"English, max 30 words: what that claim looks like if you show it literally","opponent":{"look":"English, max 25 words: who stands on the other side if this is a debate, reply or comic clash: believable age, clothes and type that fit THIS topic; empty if nobody","expression":"English, 2-5 words"},"format":"<one id from the list>","style":"<one style id of that format>","intent":"exposing|shock|tribute|debate|funny|documentary","expression":"shock|confident|curious|smile|serious","photoQueries":["2-3 DIFFERENT English Wikimedia-Commons-style search queries using the exact proper nouns of the subject (e.g. \"Ashoka Rock Edict Girnar\", \"Gautama Buddha statue Sarnath\", \"Brahmi inscription Sanchi\"); most specific first"],"photoSubjects":[{"name":"exact English Wikipedia article title of a real thing this video is about (the book, historical person / mahapurush, inscription, site, artifact)","kind":"person|book|inscription|site|artifact|deity","look":"for a person or object of the past: English, max 25 words: age, build, clothes, hair, era details known from history; else empty","living":false,"main":"true for EVERY person, deity, book, site or thing the title itself names, each as its own entry (a comparison or a copy claim has BOTH sides, e.g. Buddha and Apollo); else false"}],"bookQuery":"English book title/author if a book is central else empty","secondPerson":"English name of the opposing/other historical or public figure if the video is a reply/debate, else empty","sceneMode":"reply_two_person|support_two_person|mahapurush_tribute|single_host_evidence","story":{"kind":"similarity (two things look alike) | copy_claim (who took it from whom) | comparison (what differs) | debunk (a claim is checked) | evidence (one proof) | discovery (a find) | mystery (an open question) | timeline (when) | biography (who was it) | tribute | explainer","relation":"English, 1 sentence: how the main subjects relate in this video","sides":[{"name":"exact English Wikipedia title","label":"the short Hindi name the title uses","kind":"person|deity|site|artifact|book|inscription","show":"English, max 22 words: which real statue, relief, coin, object or place shows it best FOR THIS TOPIC, and what is seen on it","search":["2 exact Wikimedia Commons searches for that very picture, e.g. Gandhara Buddha head; Apollo Belvedere"]}],"source":"copy_claim only: which side is said to be the older source, else empty","points":["up to 4 visible features that prove the likeness, difference or claim, English, max 6 words each, true for BOTH pictures in a similarity"],"proof":"English, max 14 words: the one thing to show as proof","count":0}}. Rules: fill "story" first and let everything else follow from it: a title that names two subjects has BOTH in sides (two entries), and photoSubjects and photoQueries search for both in a matching style, so they can be compared side by side; "count" = the number the title promises, else 0; the topic comes from the FULL MATERIAL first; if the title and the material disagree, the material wins. Choose "funny" for both format and intent when the claim is absurd or the title jokes (example: the sun made the sea pregnant), even if it is a debate. In a funny topic the absurd things are drawn as characters: put only real people, books or places that need a real photo in photoSubjects, else leave photoSubjects and photoQueries empty. "living" = true for a person alive today or known from modern photographs or video. The opponent is never a stock wise old man unless the material says so, and never a stereotype of a community, faith or caste. Pick the one style of that format that fits this topic best. Formats and their styles: ' + fmts.map(f => `${f.id} = ${f.name} (${f.shortDesc || ''}) styles: ${(f.subStyles || []).map(x => `${x.id} ${x.name}`).join(', ')}`).join('; '),
         userPrompt: `Title: ${ctx.topicTitle}\nMaterial: ${sampleThumbSource(ctx.sourceFacts, 6000)}`,
         demoFallbackFn: () => '{}'
       });
@@ -1847,6 +1852,8 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       tl.aiSummary = String(plan.summary).trim();
     }
     tl.sense = cleanThumbSense(plan, ctx.topicTitle);
+    { const st = storyFromPlan(plan, ctx.topicTitle); tl.story = st ? { ...st, key: runKey } : null; } // v265: one understanding for headline, photos, layout and prompt
+    const facesReady = thumbLearnFaces(tl).catch(() => false); // which way he faces on each of his photos (once per photo)
     // topic card: who / when / where / what it looked like. Every later step and the prompt use it
     {
       const t = plan.topic && typeof plan.topic === 'object' ? plan.topic : {};
@@ -1891,7 +1898,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     if (!keepPhotos && noPhotoNeeded) { tl.photoTopicKey = thumbTopicKey(tl); tl.personSceneContext = { mode: plan.sceneMode || '', secondPersonName: String(plan.secondPerson || '').trim(), secondPersonRole: '', poseGuidance: '' }; }
     if (!keepPhotos && !noPhotoNeeded) {
       try {
-        await smartAutoFetchBestWebPhotos(ctx.topicTitle, tl.aiSummary || ctx.sourceFacts, tl, queries.length ? { queries, bookQuery: plan.bookQuery, secondPerson: plan.secondPerson, sceneMode: plan.sceneMode, subjects: (Array.isArray(plan.photoSubjects) ? plan.photoSubjects : []).map(s => s && typeof s === 'object' ? { ...s, main: s.main === true || s.main === 'true' } : s) } : '');
+        await smartAutoFetchBestWebPhotos(ctx.topicTitle, tl.aiSummary || ctx.sourceFacts, tl, queries.length ? { queries, bookQuery: plan.bookQuery, secondPerson: plan.secondPerson, sceneMode: plan.sceneMode, subjects: storyPhotoSubjects(plan, ctx.topicTitle, tl) } : '');
       } catch (e) {}
       if (moved()) return stop();
       tl.photoTopicKey = runKey;
@@ -1921,7 +1928,8 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     if (moved()) return stop();
     tl.handoffBanner = '';
     // his own photo bank: the best photo for each concept of this topic
-    try { await pickThumbFacesForConcepts(tl, ctx); } catch (e) {}
+    try { await facesReady; } catch (e) {}
+    tl.bpLocks = null; // the layouts are chosen anew, now that all of his photos are known
     addLog('Thumbnail Lab', `Built ${tl.concepts?.length || 0} concepts + A/B/C (${provUsed || 'AI'})`, 'emerald');
     // A/B/C get three different hooks (a real test); the creator can still lock one hook for all
     tl.lockedHookIdx = 'all'; tl.hookLocked = false; tl.customLockedHook = '';
@@ -1935,7 +1943,8 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     showToast(`✅ ${tl.concepts?.length || 0} concepts, ${tl.selectedWikiUrls?.length || 0} photos — अब concept चुनें`);
     renderAll();
     setTimeout(() => document.getElementById('thumbPlanBox')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
-    thumbAutoFinals(tl, runKey); // v232: the final prompts are made in the background, no extra tap per design
+    setTimeout(() => thumbAutoFinals(tl, runKey), 400); // v265: after this run has ended; before, it saw "busy" and stopped at once.
+    // v232: the final prompts are made in the background, no extra tap per design
   };
   // v232: after Create, A/B/C get their final prompt one after another; the Send buttons show as each is ready
   const thumbAutoFinals = async (tl, runKey) => {

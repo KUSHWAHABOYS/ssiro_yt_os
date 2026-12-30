@@ -349,13 +349,56 @@ function runSay(it, t) {
 }
 const RUN_PCT = { wait: 0, prep: 8, load: 15, up: 25, click: 45, making: 55, away: 70, maybe: 90, made: 92, take: 96, done: 100 };
 function runPct(it) { if (!it || it.st === 'err') return 0; const b = RUN_PCT[it.st] ?? 0; return it.st === 'up' && it.want ? b + 18 * (it.have || 0) / it.want : it.st === 'making' ? b + Math.min(35, (Date.now() - it.since) / 4000) : b; }
+// v265: only what really changed is touched. Before, every step (each photo added, each design taken) built the whole board and
+// every icon of the app anew, with its pictures: that was one of the reasons why the screen flickered during a send.
+function aiMorph(a, b) {
+  const A = [...a.childNodes], B = [...b.childNodes];
+  B.forEach((n, i) => {
+    const o = A[i];
+    if (!o) { a.appendChild(n); return; }
+    if (o.nodeType === 3 && n.nodeType === 3) { if (o.data !== n.data) o.data = n.data; return; }
+    if (o.nodeType !== 1 || n.nodeType !== 1) { a.replaceChild(n, o); return; }
+    const ic = n.getAttribute('data-lucide'); // an icon that is already drawn stays
+    if (ic && o.getAttribute('data-lucide') === ic) return;
+    if (o.tagName !== n.tagName || (ic || o.getAttribute('data-lucide'))) { a.replaceChild(n, o); return; }
+    [...o.attributes].forEach(x => { if (!n.hasAttribute(x.name)) o.removeAttribute(x.name); });
+    [...n.attributes].forEach(x => { if (o.getAttribute(x.name) !== x.value) o.setAttribute(x.name, x.value); });
+    if (o.tagName === 'INPUT') { if (o.type === 'checkbox') o.checked = n.hasAttribute('checked'); return; }
+    if (o.tagName !== 'svg') aiMorph(o, n);
+  });
+  A.slice(B.length).forEach(x => x.remove());
+}
+function aiPaint(el, html) {
+  const box = document.createElement(el.tagName); box.innerHTML = html;
+  aiMorph(el, box);
+  const fresh = el.querySelectorAll('i[data-lucide]'); if (!fresh.length || !window.lucide) return;
+  fresh.forEach(i => { i.setAttribute('data-li', i.getAttribute('data-lucide')); }); // only the new icons, not all icons of the app
+  lucide.createIcons({ nameAttr: 'data-li' });
+  el.querySelectorAll('svg[data-li]').forEach(i => { i.setAttribute('data-lucide', i.getAttribute('data-li')); i.removeAttribute('data-li'); });
+}
+// While a new chat is being opened for a design the site's page is empty and jumps. A calm card with that design's blueprint
+// lies in its place, and the page is shown again once the photos go in (or he has to do something there).
+const AI_COVER_MAX = 15000;
+function aiRunCover(t) {
+  const pg = AI_DOCK.page[t], it = runLiveItem(runOf(t));
+  if (!it || pg?.st === 'login' || it.kind === 'fix' || Date.now() - it.since > AI_COVER_MAX) return null;
+  return it.st === 'load' || (it.st === 'making' && it.back && !it.boot) ? it : null;
+}
+function aiCoverDraw(it) {
+  const slot = document.getElementById('aiDockSlot'); if (!slot) return;
+  const code = it?.code || slot.dataset.code || '';
+  slot.dataset.code = code; if (!code) return;
+  const tl = state.thumbLab, vr = (tl.variants || []).find(v => v.id === code), i = RUN_CODES.indexOf(code);
+  let pic = ''; try { pic = vr && thumbLayoutPick(tl, code) !== 'off' ? renderLayoutBlueprintDataUrl(vr, tl) || '' : ''; } catch (e) {}
+  aiPaint(slot, `<div class="aid-cover">${pic ? `<img src="${pic}" alt="">` : ''}<b>${code}</b><span>${it?.back ? 'इसकी चैट खुल रही है' : `${aiDockName(AI_DOCK.target)} में नई चैट खुल रही है`}</span></div>`);
+}
 function aiBoardDraw() {
   const el = document.getElementById('aiBoard'); if (!el || !EXE_AI) return;
   const tl = state.thumbLab, t = AI_DOCK.target, r = runOf(t), vars = (tl.variants || []).map(v => v.id), live = runLiveItem(r), left = runItems(r).filter(x => x.st === 'wait').length;
   const chips = document.querySelector('.aid-run');
   if (chips) {
     chips.hidden = !runItems(r).length;
-    chips.innerHTML = RUN_CODES.filter(c => vars.includes(c)).map(c => { const it = r?.items[c], [l] = runSay(it, t); return `<button type="button" class="aid-chip ${it ? `s-${it.st}` : ''}" data-run="show" data-code="${c}" title="${escapeHtml(`${c}: ${l}`)}"><b>${c}</b><span>${escapeHtml(it?.st === 'making' ? runAge(Date.now() - it.since) : l)}</span></button>`; }).join('');
+    aiPaint(chips, RUN_CODES.filter(c => vars.includes(c)).map(c => { const it = r?.items[c], [l] = runSay(it, t); return `<button type="button" class="aid-chip ${it ? `s-${it.st}` : ''}" data-run="show" data-code="${c}" title="${escapeHtml(`${c}: ${l}`)}"><b>${c}</b><span>${escapeHtml(it?.st === 'making' ? runAge(Date.now() - it.since) : l)}</span></button>`; }).join(''));
   }
   if (!AI_DOCK.full) return;
   if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { aiBoardTick(); return; }
@@ -398,8 +441,7 @@ function aiBoardDraw() {
   const sig = top + cards.replace(/<time[^>]*>[^<]*<\/time>/g, '').replace(/style="width:[^"]*"/g, '');
   if (sig === AI_BOARD.sig && el.childElementCount) { aiBoardTick(); return; }
   AI_BOARD.sig = sig;
-  el.innerHTML = `${top}<div class="aib-list">${cards}</div>${vars.length ? `<label class="aib-auto"><input type="checkbox" data-run-auto ${runAutoTake() ? 'checked' : ''}><span>Bring pictures automatically</span></label>` : ''}${r ? `<button type="button" class="tlx-chip aib-rep" data-run="report" title="Copies numbers and states only: no chat text, no account">${tlxIco('clipboard-list')}Copy report</button>` : ''}`;
-  if (window.lucide) lucide.createIcons();
+  aiPaint(el, `${top}<div class="aib-list">${cards}</div>${vars.length ? `<label class="aib-auto"><input type="checkbox" data-run-auto ${runAutoTake() ? 'checked' : ''}><span>Bring pictures automatically</span></label>` : ''}${r ? `<button type="button" class="tlx-chip aib-rep" data-run="report" title="Copies numbers and states only: no chat text, no account">${tlxIco('clipboard-list')}Copy report</button>` : ''}`);
 }
 function aiBoardTick() {
   document.querySelectorAll('#aiBoard time[data-since]').forEach(x => { x.textContent = runAge(Date.now() - Number(x.dataset.since)); });

@@ -9,7 +9,7 @@
 
 // ---------- Funny (debates and topics with an absurd claim) ----------
 YT_INTENT_RULES.funny = { id: 'funny', label: '😂 Funny / मज़ेदार', mood: 'funny', fmt: 'funny', rule: 'The claim is absurd: show it literally, as if it really happened, and let the reaction carry the joke.' };
-THUMB_EXPRESSION_BY_INTENT.funny = 'disbelief: wide eyes, half-smile, "what did he just say?"';
+THUMB_EXPRESSION_BY_INTENT.funny = 'amused disbelief: raised eyebrows, half-smile, "what did he just say?"';
 THUMB_INTENT_TO_TAG.funny = 'shock';
 THUMB_PALETTES.funny = ['bright sky blue + sunny yellow + white', 'hot coral + turquoise + white', 'lime green + deep purple + white', 'tangerine + royal blue + cream'];
 YT_THUMB_FORMATS_DB.funny = {
@@ -429,7 +429,7 @@ function thumbPickedParts(vr, title, facts, tl, all = false) {
 function thumbFinalSig(vr, title, tl) {
   const k = (d) => d ? `${String(d).length}:${String(d).slice(-24)}` : '';
   const c = (tl.concepts || []).find(x => x.layoutId === vr.layoutId) || {};
-  return JSON.stringify([String(title || '').trim(), vr.layoutId, c.main || c.title, tl.formatId, tl.subStyleId, tl.intent, tl.intentAuto, thumbEmotion(tl) ? tl.mood : 'auto', tl.sizeRatio, tl.debatePhotoMode, tl.opponentAiPrompt, k(tl.opponentPhoto), k(getThumbHostPick(tl, null, vr).photo), thumbPhotoUrls(tl).map(u => String(u).slice(-40) + thumbPhotoRole(tl, u) + thumbTargetName(tl, u)), (tl.photoMissing || []).map(m => [m.name, m.ai === true ? 'ai' : m.ai === false ? 'off' : 'real'])]);
+  return JSON.stringify([String(title || '').trim(), vr.layoutId, c.main || c.title, tl.formatId, tl.subStyleId, tl.intent, tl.intentAuto, thumbEmotion(tl) ? tl.mood : 'auto', tl.sizeRatio, tl.debatePhotoMode, tl.opponentAiPrompt, k(tl.opponentPhoto), thumbFaceOwn(tl) ? [tl.pinBy?.[vr.id] || '', tl.repickBy?.[vr.id] || 0, tl.expressionOverride || 'auto'] : 0, (tl.hostBank || []).length || k(tl.hostPhoto), thumbPhotoUrls(tl).map(u => String(u).slice(-40) + thumbPhotoRole(tl, u) + thumbTargetName(tl, u)), (tl.photoMissing || []).map(m => [m.name, m.ai === true ? 'ai' : m.ai === false ? 'off' : 'real'])]);
 }
 const thumbFinalReady = (vr, title, tl) => Boolean(vr && tl.finals?.[vr.id] && tl.finals[vr.id].sig === thumbFinalSig(vr, title, tl));
 async function buildThumbFinal(vr, title, facts, tl) {
@@ -443,23 +443,24 @@ async function buildThumbFinal(vr, title, facts, tl) {
   const seen = [...bpRecent(tl).slice(-6), ...['A', 'B', 'C'].filter(id => id < vr.id).map(id => tl.bpLocks?.[id]?.layout).filter(Boolean)].map(o => `headline ${bpZone(o.text)}; hero ${bpZone(o.hero)}${o.second ? `; second ${bpZone(o.second)}` : ''}`);
   const imgTxt = p.imgs.filter(x => x.kind !== 'blueprint').map((x, i) => `IMAGE ${i + 1}: ${x.kind === 'host' || x.kind === 'chart' ? 'the creator' : x.kind === 'opponent' ? 'the second person' : x.kind === 'font' ? 'lettering sample (not part of the scene)' : x.role === 'me' ? "the creator (his own photo)" : x.role === 'target' ? `TARGET: ${thumbTargetLabel(tl, x.url)}` : thumbPhotoName(tl, x.url)}${autoN.includes(i + 1) ? ' (FOUND by the app: use it only if this design shows it)' : ''}`).join('\n');
   const tgtN = p.imgs.map((x, i) => x.role === 'target' ? `IMAGE ${i + 1}` : '').filter(Boolean);
+  const story = thumbStory(tl), scenes = storyActive(p, tl) ? storyFamsFor(tl, story).filter(f => !['A', 'B', 'C'].filter(id => id < vr.id).some(id => tl.bpLocks?.[id]?.layout?.family === f)) : [];
   let art = null, by = '', photos = null;
   const res = await runMasterAI({
     taskType: 'reasoning', json: true, maxTokens: 1200, temperature: 0.6, deadlineMs: 45000,
     systemPrompt: `You are the art director who locks the final plan of ONE YouTube thumbnail. Everything is already chosen; fit it into three layers and keep it simple enough to read in one second on a phone.
 Return STRICT JSON only, plain English, each value at most 35 words:
-{"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood","textZone":"left | right | top | bottom: the calm area for the headline","depth":"which element is sharp in front, which is a framed inset, which is blurred, darkened or blended into the background, and how strongly","boxes":{"headline":[x,y,w,h],"hero":[x,y,w,h],"second":[x,y,w,h]${extras ? ',"extras":[x,y,w,h]' : ''}}${autoN.length ? ',"photos":[image numbers]' : ''}}
-"boxes" = numbers in percent of a ${fw}x${fh} canvas (x,y = top left corner; w,h = size). Draw the layout that fits THIS idea best: a clash gets two big equal sides, one great proof gets most of the frame, a person beside a proof gets both large. No box overlaps another; 4% margin; nothing but the hero in the bottom-right corner (x over 84 and y over 80); the headline box is wide enough for its words; hero at least 25% of the area${extras ? '; "extras" is one free area for the other photos as small cards' : ''}. It must look clearly different from the earlier layouts listed.
+{${scenes.length ? `"scene":"<one id from SCENES that shows THIS idea best>",` : ''}${!story.two && scenes.length ? `"detail":"the one spot on the main object that proves it, really visible in the attached photo, max 12 words, or empty",` : ''}"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood","textZone":"left | right | top | bottom: the calm area for the headline","depth":"which element is sharp in front, which is a framed inset, which is blurred, darkened or blended into the background, and how strongly","boxes":{"headline":[x,y,w,h],"hero":[x,y,w,h],"second":[x,y,w,h]${extras ? ',"extras":[x,y,w,h]' : ''}}${autoN.length ? ',"photos":[image numbers]' : ''}}
+"boxes" = numbers in percent of a ${fw}x${fh} canvas (x,y = top left corner; w,h = size). Draw the layout that fits THIS idea best: a clash gets two big equal sides, one great proof gets most of the frame, a person beside a proof gets both large. No box overlaps another; 4% margin; nothing but the hero in the bottom-right corner (x over 84 and y over 80); the headline box is wide enough for its words; hero at least 25% of the area${extras ? '; "extras" is one free area for the other photos as small cards' : ''}. It must look clearly different from the earlier layouts listed.${scenes.length ? ` With a "scene" the app draws the boxes itself, so leave "boxes" out.\nSCENES: ${scenes.map(f => `${f} = ${STORY_FAMS[f].menu}`).join('; ')}.` : ''}
 
-Rules: the Style sets only the mood, light and finish; the layout is the chosen concept's own composition for this topic, so follow that concept.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} ${p.host ? 'The creator is always in the picture, as the main or the second point. ' : ''}Name each photo you use as IMAGE n. ${autoN.length ? `Decide yourself how many of the FOUND photos (${autoN.map(n => `IMAGE ${n}`).join(', ')}) this one design needs, and list exactly those in "photos": only photos that really show this topic and that the viewer will clearly see, usually 1 to 3 (main proof, second proof, the real place as background); a small extra card only when it adds a different proof. Leave out look-alikes and weak ones.${thumbMustSubjects(tl).length > 1 ? ` The topic is about ${thumbMustSubjects(tl).map(s => s.name).join(' AND ')}: a photo of EACH of them is used and clearly visible.` : ''} The other photos are the creator's own and MUST all be clearly visible.` : 'Every attached photo MUST be clearly visible in the picture.'} If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none that you use is hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Never plan readable writing other than the headline: no invented inscription, letters, script or numbers on stones, coins, pages or signs; an inscription appears only as an attached photo. The main point may be a manuscript, page, inscription or coin only when its real photo is attached. No decorative props (pots, herbs, candles, extra books); the background is one quiet, dark setting. Insets sit in one tidy column away from the headline and out of the bottom-right time-stamp corner.${tgtN.length ? ` ${tgtN.join(' and ')} ${tgtN.length > 1 ? 'are' : 'is'} the TARGET (who the video talks about): ${p.twoKey ? 'main and second are the creator and the target on opposite sides, both large and clear' : 'the target is the main point, large and clear'}; topic photos sit between, behind or as panels.` : ''} Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
-    userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${emo ? `${emo.label} (chosen by the creator): ${emo.face}; ${emo.scene}` : sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.concept?.layout ? p.concept.layout : p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id)}${seen.length ? `\nEarlier layouts, do not repeat: ${seen.join(' | ')}` : ''}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}${tl.deepBrief?.mustNotMisrepresent ? `\nDo not show wrongly: ${tl.deepBrief.mustNotMisrepresent}` : ''}${p.concept?.composition ? `\nComposition idea: ${p.concept.composition}` : ''}${p.concept?.palette ? `\nColours idea: ${p.concept.palette}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
+Rules: the Style sets only the mood, light and finish; the layout is the chosen concept's own composition for this topic, so follow that concept.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} ${p.host ? (scenes.length ? 'The creator has a place of his own beside the scene, so "main" and "second" describe only the topic, never him. ' : 'The creator is always in the picture, as the main or the second point. ') : ''}Name each photo you use as IMAGE n. ${autoN.length ? `Decide yourself how many of the FOUND photos (${autoN.map(n => `IMAGE ${n}`).join(', ')}) this one design needs, and list exactly those in "photos": only photos that really show this topic and that the viewer will clearly see, usually 1 to 3 (main proof, second proof, the real place as background); a small extra card only when it adds a different proof. Leave out look-alikes and weak ones.${thumbMustSubjects(tl).length > 1 ? ` The topic is about ${thumbMustSubjects(tl).map(s => s.name).join(' AND ')}: a photo of EACH of them is used and clearly visible.` : ''} The other photos are the creator's own and MUST all be clearly visible.` : 'Every attached photo MUST be clearly visible in the picture.'} If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none that you use is hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Never plan readable writing other than the headline: no invented inscription, letters, script or numbers on stones, coins, pages or signs; an inscription appears only as an attached photo. The main point may be a manuscript, page, inscription or coin only when its real photo is attached. No decorative props (pots, herbs, candles, extra books); the background is one quiet, dark setting. Insets sit in one tidy column away from the headline and out of the bottom-right time-stamp corner.${tgtN.length ? ` ${tgtN.join(' and ')} ${tgtN.length > 1 ? 'are' : 'is'} the TARGET (who the video talks about): ${p.twoKey ? 'main and second are the creator and the target on opposite sides, both large and clear' : 'the target is the main point, large and clear'}; topic photos sit between, behind or as panels.` : ''} Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
+    userPrompt: `Title: ${title}\n${thumbStoryLines(story)}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${emo ? `${emo.label} (chosen by the creator): ${emo.face}; ${emo.scene}` : sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.concept?.layout ? p.concept.layout : p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id)}${seen.length ? `\nEarlier layouts, do not repeat: ${seen.join(' | ')}` : ''}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}${tl.deepBrief?.mustNotMisrepresent ? `\nDo not show wrongly: ${tl.deepBrief.mustNotMisrepresent}` : ''}${p.concept?.composition ? `\nComposition idea: ${p.concept.composition}` : ''}${p.concept?.palette ? `\nColours idea: ${p.concept.palette}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
     demoFallbackFn: () => '{}'
   });
   if (aiOk(res)) {
     try {
       const j = extractJsonFromAI(res.text) || {};
       const s = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 320);
-      if (s(j.main) && s(j.background)) { const tz = String(j.textZone || '').toLowerCase().trim(); art = { main: s(j.main), second: s(j.second), background: s(j.background), placement: s(j.placement), light: s(j.light), textZone: ['left', 'right', 'top', 'bottom'].includes(tz) ? tz : '', depth: s(j.depth), boxes: j.boxes && typeof j.boxes === 'object' ? Object.fromEntries(['headline', 'hero', 'second', 'extras'].filter(k => Array.isArray(j.boxes[k])).map(k => [k, j.boxes[k].slice(0, 4).map(Number)])) : null }; by = res.providerUsed || 'AI'; }
+      if (s(j.main) && s(j.background)) { const tz = String(j.textZone || '').toLowerCase().trim(); art = { main: s(j.main), second: s(j.second), background: s(j.background), placement: s(j.placement), light: s(j.light), textZone: ['left', 'right', 'top', 'bottom'].includes(tz) ? tz : '', depth: s(j.depth), scene: scenes.includes(j.scene) ? j.scene : '', detail: s(j.detail).slice(0, 110), boxes: j.boxes && typeof j.boxes === 'object' ? Object.fromEntries(['headline', 'hero', 'second', 'extras'].filter(k => Array.isArray(j.boxes[k])).map(k => [k, j.boxes[k].slice(0, 4).map(Number)])) : null }; by = res.providerUsed || 'AI'; }
       if (art && autoN.length && Array.isArray(j.photos)) {
         // a photo that the plan names is always among the chosen ones
         const named = [...`${art.main} ${art.second} ${art.background}`.matchAll(/IMAGE\s*#?(\d+)/gi)].map(m => Number(m[1]));
@@ -494,7 +495,7 @@ function thumbPromptTopicLines(tl) {
   const c = thumbTopicCard(tl);
   if (!c) return '';
   const where = [c.era, c.place].filter(Boolean).join(', ');
-  return `Subject: ${c.subjectEn || c.subject}${where ? ` (${where})` : ''}. The picture is about this and nothing else.\n${c.visuals ? `True to that time and place: ${c.visuals}\n` : ''}`;
+  return `Subject: ${c.subjectEn || c.subject}${where ? ` (${where})` : ''}. The picture is about this video's question and nothing else.\n${c.visuals ? `True to that time and place: ${c.visuals}\n` : ''}`;
 }
 async function fetchThumbWikiFacts(card) {
   const name = String(card?.subjectEn || '').trim();
@@ -561,16 +562,13 @@ function thumbFinishBlock(fmtId, funny = false, topicType = '') {
   return `- Commercial YouTube Studio Colour Grading (Adobe Camera Raw / Lightroom Pop): rich, deep, clean blacks (#05070B) or deep saturated jewel-tone backdrops paired with VIVID, LUMINOUS, punchy focal colours that jump off the screen. ZERO muddy greys, ZERO dull/flat/washed-out midtones, ZERO dusty sepia haze.
 - Hero Clarity & Brightness ("Pop"): the hero (face or main object) MUST be brightly, cleanly exposed with razor-sharp micro-contrast, crisp edges, luminous true-to-life skin tones (with sharp catchlights in eyes) or tactile 3D/macro surface detail so it literally pops forward in 3D from the background.
 - Rim-Light & Edge Separation: a distinct, glowing rim light / coloured edge backlight carves the hero cleanly out of the background; smooth f/1.8 optical bokeh or clean dark gradient behind so nothing competes. For this topic: ${acc}.
-- Crisp Contrast Discipline: use deep, rich contrast so only the hero, the headline, and intentional accent glows shine brightly — never dim or muddy the hero.
-- Every layer and every attached photo shares this same punchy, high-clarity commercial grade (except an attached logo, whose original colours stay exact).
-- Typography Pop: the headline is ultra-crisp, solid, razor-sharp, and instantly readable at 160px phone size with clean high-contrast separation from the background.
-- Overall: studio-retouched, glossy, ultra-sharp, vibrant and high-impact — matching top viral YouTube thumbnails.`;
+- Every layer and every attached photo shares this same punchy, high-clarity commercial grade (except an attached logo, whose original colours stay exact).`;
 }
 // v227: the image AI also reads the brief and gives its own ideas, so one send brings 2-3 different concepts
 function thumbAfterImageAsk(fmtObj, tl) {
   return `Below the image, in short simple Hindi (English only inside the prompts):
 IDEAS: 2-3 short suggestions that would make THIS thumbnail more engaging on a phone (what to make bigger, change or remove).
-MORE CONCEPTS: 2 different thumbnail concepts of your own for this same video, in the same ${fmtObj?.name || 'style'} mood but each with a clearly different layout from the one above and from each other. For each: one Hindi line on what it shows, then a complete ready-to-paste English image prompt in a code block that keeps the same attached photos, faces, headline, text rules and size. Do not make images for these; the creator will ask for the one he likes.`;
+MORE CONCEPTS: 2 different thumbnail concepts of your own for this same video, in the same ${fmtObj?.name || 'style'} mood but each with a clearly different layout from the one above and from each other. For each: one Hindi line on what it shows, then a complete ready-to-paste English image prompt in a code block that keeps the same attached photos, faces, headline, text rules and size, and says for each element its place, size and how it is shown, and for the creator the side, the way he is turned, where he looks and his expression. Do not make images for these; the creator will ask for the one he likes.`;
 }
 function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   tl._lastPromptCtx = { title, facts, cls };
@@ -607,9 +605,11 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   // v225: topic photos get their own layer: a place goes behind, a proof (inscription, book, statue, deity, person) in front
   const secondIsPerson = Boolean(p.twoFaces || tgtN || hasOpp || aiOpp || host);
   const lp = p.twoFaces || tgtN ? { main: 0, second: 0, back: 0, inset: [] } : thumbPhotoLayerPlan(tl, imgs, secondIsPerson);
+  // v265: the layouts of this kind of topic, with a place of its own for the presenter
+  const story = thumbStory(tl), direct = storyActive(p, tl);
+  const sSlots = direct ? storySlots(tl, imgs, story, thumbPhotoLayerPlan(tl, imgs, false), [...`${art?.main || ''} ${art?.second || ''}`.matchAll(/IMAGE\s*#?(\d+)/gi)].map(m => Number(m[1]))) : null;
   // v256: every picture gets its own box; the same plan is drawn as the blueprint picture
   const emo = thumbEmotion(tl);
-  const feel = emo ? `${emo.label}: ${emo.face}` : sense?.mood ? `${sense.mood} / ${intent.label}` : intent.label;
   const twoBig = p.twoKey || p.twoFaces;
   const isFace = (n, t) => { const x = imgs[n - 1]; return x ? x.kind !== 'photo' || x.role === 'me' || (x.role === 'target' && tl.oppInfo?.[x.url]?.kind === 'face') : personLike.test(t) || /\b(creator|presenter|face|portrait)\b/i.test(t); };
   const [fw, fh] = thumbFrame(tl), frame = thumbFrameKind(fw, fh);
@@ -619,41 +619,62 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const withMe = (n, t, doing) => isMe(n) && !/\b(creator|presenter|host)\b/i.test(t) ? `the creator, ${doing}${t ? `; with ${t}` : ''}` : t;
   const mainT = withMe(slots.hero, main, 'face large and sharp'), secondT = withMe(slots.second, second, 'reacting to the main point');
   const plan = thumbBlueprintPlan(tl, vr, {
-    slots, second: secondT, heroPerson: isFace(slots.hero, mainT), secondPerson: isFace(slots.second, secondT), twoSided: twoBig, h1, h2, overlay, ai: art?.boxes || null,
+    slots, second: secondT, heroPerson: isFace(slots.hero, mainT), secondPerson: isFace(slots.second, secondT), twoSided: twoBig, h1, h2, overlay, ai: art ? { ...(art.boxes || {}), scene: art.scene || '' } : null,
+    story: direct ? { story, two: story.two, fams: storyFamsFor(tl, story), slots: sSlots, hasHost: Boolean(sSlots.host), nInset: sSlots.inset.length, cells: Math.max(2, Math.min(3, story.points.length || 3)), hasPhoto: Boolean(sSlots.hero), claim: Boolean(sense?.claim) } : null,
     pref: {
+      scene: art?.scene || (STORY_FAMS[c.scene] ? c.scene : ''),
       side: frame === 'wide' ? String(art?.textZone || c.textZone || lay?.text || '').toLowerCase() : '',
       families: twoBig ? ['compare', 'split'] : lay?.mock === 'explainer_diagram' ? ['card'] : lay?.mock === 'split_diagonal' || lay?.mock === 'podcast_desk' ? ['compare', 'split'] : host && nOf(x => x.kind === 'host' || x.role === 'me') && /\b(creator|presenter)\b/i.test(main) ? ['split'] : ['card', 'center']
     },
     labels: {}
   });
-  plan.labels = {
-    heroPerson: isFace(slots.hero, mainT), secondPerson: isFace(slots.second, secondT),
-    hero: [bpShort(mainT, 14), isFace(slots.hero, mainT) ? (emo ? emo.face : /^[\x20-\x7e]+$/.test(sense?.mood || '') ? `expression: ${bpShort(sense.mood, 8)}` : '') : slots.hero ? 'whole and sharp, unchanged' : ''],
-    second: [bpShort(secondT, 12), isFace(slots.second, secondT) && emo && imgs[slots.second - 1]?.kind === 'host' ? emo.face : ''],
-    back: bpShort(slots.back ? 'real place, soft and darker' : back, 9),
-    headline: `${getThumbFontName(tl).replace(' Bold', '')} Bold, ${bk.enabled ? bk.line1Color : '#FFD700'}${h2 ? ` + ${bk.enabled ? bk.line2Color : '#FFFFFF'}` : ''}`
+  const l = plan.layout, own = l.mode === 's', at = plan.slots, nPic = (n) => n && imgs[n - 1]?.kind === 'photo';
+  // the topic's own words for the main thing, never a sentence about the presenter
+  const notMe = [art?.main, c.main, art?.second, c.second].map(t => String(t || '').trim()).find(t => t && !STORY_STOP.test(t) && !/\b(side by side|two statues)\b/i.test(t)) || '';
+  const heroPic = own && at.hero ? imgs[at.hero - 1] : null, heroName = heroPic?.url ? photoMetaFor(tl, heroPic.url).subject : '';
+  const subject = heroName || story.sides[0]?.name || notMe.replace(/\(?\bIMAGE\s*#?\d+\)?,?\s*/gi, '').trim() || tl.topicCard?.subjectEn || 'the main subject of the topic';
+  const el = own ? storyTexts({ l, story, slots: at, subject, claim: story.kind === 'debunk' ? (sense?.claim || '') : '', detail: art?.detail || '' }) : null;
+  const pose = thumbHostPose(l, at, tl, story), hp = pose ? getThumbHostPick(tl, intent.id, vr) : null;
+  const hostImg = own ? at.host : at.hostAt === 'hero' ? at.hero : at.hostAt === 'second' ? at.second : 0;
+  const hostSay = pose ? thumbHostLines(pose, imgs[hostImg - 1]?.kind === 'host' ? hp.fact : null, hostImg, { chart: imgs[hostImg - 1]?.kind === 'chart' }) : [];
+  const poseNote = pose ? [`turned ${pose.toward === 'both' || pose.toward === 'front' ? 'to the camera' : pose.toward.toUpperCase()}, eyes ${pose.gaze === 'viewer' ? 'to the viewer' : 'on the subject'}`, pose.faceSay, pose.gestureSay] : [];
+  plan.els = own ? { hero: { what: el.hero, how: el.how.hero }, second: el.second ? { what: el.second, how: el.how.second } : null, from: el.from || '' }
+    : { hero: { what: slots.hostAt === 'hero' ? 'the presenter' : bpShort(mainT, 24) }, second: secondT ? { what: slots.hostAt === 'second' ? 'the presenter' : bpShort(secondT, 24) } : null };
+  plan.labels = own ? {
+    pose, hostNote: poseNote, heroPerson: false, secondPerson: false,
+    heroTag: `[MAIN${story.two ? ': ' + story.sides[0].name.toUpperCase() : ''}]`, secondTag: `[SECOND${story.two ? ': ' + story.sides[1].name.toUpperCase() : ''}]`,
+    hero: l.cells ? [`upper row: ${l.cells} close-ups`] : [bpShort(el.hero, 14), l.seam ? 'cut down the nose' : bpShort(el.how.hero, 16)], second: l.cells ? ['lower row: the same close-ups'] : [bpShort(el.second, 14), l.seam ? 'cut down the nose' : bpShort(el.how.second || '', 16)],
+    cells: l.cells ? story.points : null, kinds: story.two ? story.sides.map(x => x.kind || 'person') : [story.sides[0]?.kind || (tl.photoSubjects || []).find(x => x.main)?.kind || '', story.sides[0]?.kind || '']
+  } : {
+    pose, heroPerson: isFace(slots.hero, mainT), secondPerson: isFace(slots.second, secondT),
+    hero: slots.hostAt === 'hero' ? poseNote : [bpShort(mainT, 14), !isFace(slots.hero, mainT) && slots.hero ? 'whole and sharp, unchanged' : ''],
+    second: slots.hostAt === 'second' ? poseNote : [bpShort(secondT, 12)]
   };
-  const useImg = (n) => !n ? '' : imgs[n - 1]?.kind === 'photo' && imgs[n - 1].role === 'topic' ? ` (use IMAGE ${n}, the real photo, unchanged)` : ` (use IMAGE ${n})`;
+  Object.assign(plan.labels, {
+    back: bpShort(at.back ? 'real place, soft and darker' : back, 9),
+    headline: `${getThumbFontName(tl).replace(' Bold', '')} Bold, ${bk.enabled ? bk.line1Color : '#FFD700'}${h2 ? ` + ${bk.enabled ? bk.line2Color : '#FFFFFF'}` : ''}`
+  });
+  const cropped = own && ['merge', 'match', 'zoom'].includes(l.family);
+  const useImg = (n) => !n ? '' : cropped && nPic(n) && n !== at.back ? ` (a real crop of the photo IMAGE ${n}, nothing redrawn)` : imgs[n - 1]?.kind === 'photo' && imgs[n - 1].role === 'topic' ? ` (use IMAGE ${n}, the real photo, unchanged)` : ` (use IMAGE ${n})`;
   const imgLines = imgs.map((x, i) => {
     const n = `IMAGE ${i + 1}`;
-    const expHint = ` (${feel})`;
     if (x.kind === 'blueprint') return `- ${n} = the layout blueprint (black boxes, blue notes). A plan only: follow it, never show it.`;
-    if (x.kind === 'host') return `- ${n} = the creator. Keep his exact facial identity, bone structure, hair and glasses 100% faithful to this photo, BUT adapt his facial expression, eye intensity, head angle and upper-body language/gesture to genuinely fit this topic's emotion${expHint} (e.g., wide-eyed curiosity for mystery, sharp intensity for debate/exposing, warm authority for documentary). Cut out cleanly, light and colour-match.`;
-    if (x.kind === 'chart') return `- ${n} = many photos of the creator. Use his exact face and adapt his expression and body language to fit this topic${expHint}; never show the grid.`;
+    if (x.kind === 'host') return `- ${n} = the creator, the presenter of the video. The only source for his face. His pose, eyes, hand and expression are set in section 4 (L4): follow them, not the expression in this photo. Cut out cleanly, light and colour-match.`;
+    if (x.kind === 'chart') return `- ${n} = many photos of the creator. Use his exact face; his pose, eyes, hand and expression are set in section 4 (L4). Never show the grid.`;
     if (x.kind === 'opponent') return `- ${n} = the second person. Same facial identity as in the photo, expression fitting the clash.`;
     if (x.kind === 'font') return `- ${n} = lettering sample. Copy only the letter style; never show this card.`;
-    if (x.role === 'me') return `- ${n} = the creator (his own photo). Keep his exact face, features, hair and glasses, while adapting his expression and body language to fit this topic${expHint}. Cut out cleanly, light and colour-match.`;
+    if (x.role === 'me') return `- ${n} = the creator (his own photo), the presenter of the video. The only source for his face. His pose, eyes, hand and expression are set in section 4 (L4). Cut out cleanly, light and colour-match.`;
     if (x.role === 'target') { const o = tl.oppInfo?.[x.url] || {}; return `- ${n} = ${thumbTargetLabel(tl, x.url)}. A KEY POINT: large (at least 25% of the frame), sharp, fully visible, never faded, darkened, blurred, cropped or hidden. Keep it exactly as given: ${o.kind === 'logo' ? 'same logo shape, colours and letters; never redraw or restyle it' : 'same face and expression'}.`; }
     if (tl.photoKinds?.[x.url] === 'logo') return `- ${n} = ${thumbPhotoName(tl, x.url)}, a logo the creator chose on purpose. Keep it exactly as given: same shape, colours and letters, no colour grading, clear and readable, at least 12% of the frame, as a clean card or badge; never in the bottom-right time-stamp corner.`;
-    return `- ${n} = ${thumbPhotoName(tl, x.url)}. Show the real thing unchanged: same shape, script and damage. Merge it naturally into the scene and match its colour grade (same warmth, contrast and black level).`;
+    return `- ${n} = ${thumbPhotoName(tl, x.url)}${own && at.hero === i + 1 ? ' (HERO ZONE)' : own && at.second === i + 1 ? ' (SECOND POINT)' : ''}. Show the real thing unchanged${own && ['merge', 'match', 'zoom'].includes(l.family) ? ' (cropped only as section 4 says)' : ''}: same shape, script and damage. Merge it naturally into the scene and match its colour grade (same warmth, contrast and black level).`;
   });
   // the creator's rule: every photo he gives is used, all of them
   const photoNums = imgs.map((x, i) => x.kind === 'photo' ? i + 1 : 0).filter(Boolean);
   const nPhotos = photoNums.length;
-  const where = slots.inset.length ? ` IMAGE ${slots.inset.join(', IMAGE ')} ${slots.inset.length > 1 ? 'go' : 'goes'} into the SMALL CARD box${slots.inset.length > 1 ? 'es' : ''} of section 1: the whole photo, uncropped, thin light border, soft shadow.` : '';
-  const photoRule = nPhotos ? `Use ALL ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} (IMAGE ${photoNums.join(', IMAGE ')}). Every one must be clearly visible and recognisable in the final thumbnail. None may be dropped, merged away, hidden, blurred away or replaced by something invented${slots.back ? ` (IMAGE ${slots.back} is the background: darker and a little softer, but still clearly the same place)` : ''}.${where} Count them before you finish: ${nPhotos} photo${nPhotos > 1 ? 's' : ''} in, ${nPhotos} visible.\n` : 'Use every attached scene image.\n';
+  const where = at.inset.length ? ` IMAGE ${at.inset.join(', IMAGE ')} ${at.inset.length > 1 ? 'go' : 'goes'} into the SMALL CARD box${at.inset.length > 1 ? 'es' : ''} of section 1: the whole photo, uncropped, thin light border, soft shadow.` : '';
+  const photoRule = nPhotos ? `Use ALL ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} (IMAGE ${photoNums.join(', IMAGE ')}). Every one must be clearly visible and recognisable in the final thumbnail. None may be dropped, merged away, hidden, blurred away or replaced by something invented${at.back ? ` (IMAGE ${at.back} is the background: darker and a little softer, but still clearly the same place)` : ''}.${where} Count them before you finish: ${nPhotos} photo${nPhotos > 1 ? 's' : ''} in, ${nPhotos} visible.\n` : 'Use every attached scene image.\n';
   // only what this concept's three layers show is created; the other missing photos belong to other concepts
-  const layerText = `${main} ${second} ${back}`;
+  const layerText = own ? `${el.hero} ${el.second} ${back}` : `${main} ${second} ${back}`;
   const makeHere = thumbMakeForLayers(make, layerText);
   // v231: one rule with the Lab's "AI" switch per missing photo: off (default) = only a real source; on = an honest artistic reconstruction
   const makeLines = makeHere.map(m => m.ai === true
@@ -686,15 +707,20 @@ ${thumbBlueprintText(plan, imgs)}
 
 3. DESIGN BRIEF
 Title: "${String(title || '').slice(0, 120)}"
-${thumbPromptTopicLines(tl)}${typeLine}${heroLine}${qLine}${sense?.claim ? `Claim: ${sense.claim}\n` : ''}${db?.mustNotMisrepresent ? `Do not show wrongly: ${db.mustNotMisrepresent}\n` : ''}${thumbFeedbackPromptLine()}Feeling in one second: ${emo ? `${emo.label} (the creator's choice; ${emo.scene})` : sense?.mood || intent.label}. ${intent.rule}
+${thumbPromptTopicLines(tl)}${thumbStoryLines(story)}
+${typeLine}${heroLine}${qLine}${sense?.claim ? `Claim discussed in the video: ${sense.claim}\n` : ''}${db?.mustNotMisrepresent ? `Do not show wrongly: ${db.mustNotMisrepresent}\n` : ''}${thumbFeedbackPromptLine()}Feeling in one second: ${emo ? `${emo.label} (the creator's choice; ${emo.scene})` : sense?.mood || intent.label}. ${intent.rule}
 ${thumbStyleLines(tl, p)}
 
 4. LAYERS, from back to front (like Photoshop layers; nothing else in the picture${nPhotos > 2 ? ' except the photo panels listed under ATTACHED IMAGES' : ''})
-L1 BACKGROUND, full canvas: ${slots.back ? 'the real place in the attached photo' : back}${useImg(slots.back)}. Smooth f/1.8 depth-of-field bokeh or clean deep studio gradient with rich colour depth (deep obsidian, midnight navy, or rich jewel-tone — NEVER muddy grey or washed out), kept darker and cleaner than the hero so the hero and headline pop dramatically. No competing clutter.
-L2 SECOND POINT, fills its box in section 1, ${twoBig ? 'as large and sharp as the hero' : 'sharp and well-lit'}: ${secondT || (slots.second ? 'the second real proof' : 'none; leave the space calm')}${useImg(slots.second)}.${!twoBig && !plan.labels.secondPerson && (slots.second || /photo|inscription|coin|seal|manuscript|page|map/i.test(String(second || ''))) ? ' Shown as a clean framed card: crisp light border, soft drop shadow, at most a 3 degree tilt.' : ''}
-L3 HERO, fills the HERO ZONE, the sharpest, brightest and most vivid element: ${mainT}${useImg(slots.hero)}. Cut out cleanly with razor-sharp edges, bright clean studio key light, high micro-contrast, a vivid glowing rim light on the edge to separate it in 3D from the background, and a soft contact shadow. A face here: tack-sharp eyes with crisp catchlights, luminous natural skin texture, genuine high-energy expression fitting the topic.
-L4 HEADLINE on top, as section 2 says.
-Scene idea (places and sizes come from section 1): ${placement}
+L1 BACKGROUND, full canvas: ${at.back ? 'the real place in the attached photo' : back}${useImg(at.back)}. Smooth f/1.8 depth-of-field bokeh or clean deep studio gradient with rich colour depth (deep obsidian, midnight navy, or rich jewel-tone — NEVER muddy grey or washed out), kept darker and cleaner than the hero so the hero and headline pop dramatically. No competing clutter.
+${own ? `${el.second ? `L2 SECOND POINT, fills its box in section 1, ${['zoom', 'crack'].includes(l.family) ? 'clearly smaller than the hero' : 'exactly as large, sharp and bright as the hero'}: ${el.second}${useImg(at.second)}. ${el.how.second}.
+` : ''}L3 HERO, fills the HERO ZONE, razor-sharp and vivid: ${el.hero}${useImg(at.hero)}. ${el.how.hero}.
+SCENE (how these belong together): ${el.scene}` : `L2 SECOND POINT, fills its box in section 1, ${twoBig ? 'as large and sharp as the hero' : 'sharp and well-lit'}: ${secondT || (slots.second ? 'the second real proof' : 'none; leave the space calm')}${useImg(slots.second)}.${!twoBig && !plan.labels.secondPerson && (slots.second || /photo|inscription|coin|seal|manuscript|page|map/i.test(String(second || ''))) ? ' Shown as a clean framed card: crisp light border, soft drop shadow, at most a 3 degree tilt.' : ''}
+L3 HERO, fills the HERO ZONE, the sharpest, brightest and most vivid element: ${mainT}${useImg(slots.hero)}. Cut out cleanly with razor-sharp edges, bright clean studio key light, high micro-contrast, a vivid glowing rim light on the edge to separate it in 3D from the background, and a soft contact shadow.
+Scene idea (places and sizes come from section 1): ${placement}`}
+${hostSay.length ? `L4 PRESENTER${own ? '' : ` (he is the ${slots.hostAt === 'hero' ? 'HERO' : 'SECOND POINT'} of section 1; this overrides every other word about his pose)`}, in front of the background, cut out cleanly, tack-sharp eyes with catchlights, natural skin:
+${hostSay.map(t => `- ${t}`).join('\n')}
+` : ''}L5 HEADLINE on top, as section 2 says.
 ${depth}
 5. ${imgLines.length ? `ATTACHED IMAGES, in order\n${imgLines.join('\n')}\n${photoRule}` : 'ATTACHED IMAGES\nNo image is attached.\n'}${makeLines.length ? `\nREAL-SOURCE GROUNDING & OPPONENT\n${makeLines.join('\n')}\n` : ''}${skip.length ? `\nLeave out: ${skip.join(', ')}.\n` : ''}${!host ? '\nDo not invent a presenter.\n' : ''}
 STRICT IMAGE SOURCE RULE: Use ALL attached images cleanly merged and presented for maximum CTR. If a crucial real-world topic image (artifact, place, historical figure, document) is missing and would boost thumbnail quality, find/ground it from its authentic real-world source — STRICTLY DO NOT invent or AI-generate fake topic objects, scenes, or artifacts on your own. The ONLY person you may generate on your own is a fictional debater/opponent in a Debate/Face-off topic.
@@ -707,11 +733,11 @@ Make the finish look fresh for this topic, not like a stock template.
 
 7. WHAT TOP THUMBNAILS DO NOW (follow all)
 - One clear focal point that reads in one second at 160 px wide on a phone.
-- At most three main things: the hero, one proof, the headline. Extra attached photos go small, as a strip or inset, never as equal-size heroes.
-- A real face, when one is attached, fills about a quarter to a third of the frame with a genuine expression; eyes sharp.
+- ${own && story.two ? `Only these things: ${story.sides[0].name} and ${story.sides[1].name} (equal), ${at.host ? 'the presenter, ' : ''}the headline.` : 'At most three main things besides the headline: the hero, one proof, the presenter.'} Extra attached photos go small, only where section 1 has a SMALL CARD.
+- Faces are large, with sharp eyes and a genuine, sure expression.
 - Strong depth: sharp subject, soft background, clean separation.
-- Show the proof, not the answer, so the viewer has to click.
-- At most one small arrow or circle in all, only on the key detail.
+- Show the ${story.two ? 'likeness or difference itself' : 'proof'}, not the answer, so the viewer has to click.
+- ${own && l.arrow ? 'One arrow in all, the one of section 1.' : own && l.link ? 'No arrow; only the thin line of section 1.' : 'At most one small arrow or circle in all, only on the key detail.'}
 - Keep faces and the headline away from the edges, which phones may crop.
 
 8. AVOID THE "AI LOOK"
@@ -723,17 +749,26 @@ PROPS: nothing beyond the layers above; no extra pots, herbs, candles, books, sc
 TEXT: ${overlay ? 'none at all' : 'the headline is the only text you write'}. No other letters, words, numbers or script anywhere: not on stones, inscriptions, coins, books, papers, signs, screens or clothes. An inscription or manuscript is shown only from an attached photo, unchanged; if none is attached, keep it small, rolled, closed, seen edge-on or out of focus so no writing can be seen; never fill a page or stone with pretend letters. Text already inside an attached image (a logo, a page) stays exactly as it is.
 FACES AND LOGOS: every attached face stays the same person and every attached logo stays the same; never redraw, swap, fade, shrink or hide them. ${funny ? '' : intent.id === 'tribute' ? 'Dignified tone, no arrows or crosses. ' : ''}${THUMB_SENSITIVITY_RULES}
 
-10. CHECK BEFORE YOU FINISH
-${overlay ? '' : `Headline: exact words and spelling, inside the TEXT ZONE, letter height inside the size range, natural proportions with no stretch, fully readable at phone size. `}Hero sharp and brightest; background soft and darker; ${nPhotos ? `all ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} visible and unchanged; ` : ''}time-stamp corner empty (no card, logo or letter in it); ${imgs.some(x => x.kind === 'blueprint') ? 'every element sits in its blueprint box and no black guide line, blue note or bracket label is left in the picture; ' : ''} every photo graded like the rest; no pretend writing on any page or stone; no extra props; deep blacks and a crisp, detailed hero; nothing in the picture looks AI-made.
+10. CHECK BEFORE YOU FINISH: answer each question for yourself; if one answer is no, correct the picture first
+${[
+    story.two && direct ? `Are ${story.sides[0].name} AND ${story.sides[1].name} both there, ${own ? 'equally large, ' : ''}recognisable at once and not mixed up?` : `Does the picture show ${subject} at once, even at 160 px?`,
+    own ? `Does it say in one second: ${story.idea}?` : '',
+    'Does every element sit in its box of section 1, with that size, and is nothing left out or added?',
+    pose ? `Is the presenter on the ${pose.place}, body and head turned ${pose.dir}, ${pose.eyes}?` : '',
+    pose ? 'Does he look sure and in control, like a host presenting his subject, and not scared, helpless or odd? Is it clearly the same man as in his photo?' : '',
+    nPhotos ? `Are all ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} visible and true to the original?` : '',
+    overlay ? 'Is there no letter anywhere?' : 'Headline: exact words, every matra, inside the TEXT ZONE, letter height in the range, natural proportions, readable at phone size?',
+    'Is the time-stamp corner free of faces, letters and cards?',
+    imgs.some(x => x.kind === 'blueprint') ? 'Is no black guide line, blue note or bracket label left in the picture?' : '',
+    'No pretend writing on any page or stone, no extra people or props, hands natural, nothing that looks AI-made?'
+  ].filter(Boolean).map((t, i) => `${i + 1}. ${t}`).join('\n')}
 
 === AFTER THE IMAGE ===
 ${thumbAfterImageAsk(fmtObj, tl)}${weakTitle ? `
 TITLE: the title scored ${tCheck.score}/10${tCheck.problem ? ` (${tCheck.problem})` : ''}. Write 3 better Hindi titles for this thumbnail: under 70 characters, main search phrase early, same facts. Numbered list.` : ''}`;
 }
 
-// ---------- Face bank: of his 15-30 own photos, the one that fits each concept of THIS topic ----------
-// One vision call looks at small copies of all his photos with the topic card and the 6 concepts, and names the best photo per concept.
-// Without a vision key: his photos' saved looks + expression are matched against the concept text. His own pin / expression pick still wins.
+// ---------- Face bank helpers (which photo goes into which design: js/04e-thumb-direct.js) ----------
 function thumbShrinkDataUrl(d, max = 288) {
   return new Promise((resolve) => {
     setTimeout(() => resolve(d), 4000); // a picture that never loads is sent as it is
@@ -760,70 +795,6 @@ function thumbConceptText(c) {
   const lay = typeof findThumbConcept === 'function' ? findThumbConcept(c.layoutId) : null;
   return [c.title, c.main, c.second, c.back, c.hook, lay?.name, lay?.layout].filter(Boolean).join(' ');
 }
-// the bank photo picked for this variant's concept on this topic, or null
-function thumbFacePickFor(tl, vr) {
-  const fp = tl.facePick;
-  if (!fp || !fp.byLayout || fp.key !== (typeof thumbTopicKey === 'function' ? thumbTopicKey(tl) : fp.key)) return null;
-  const lid = vr?.layoutId || tl.concepts?.[tl.selectedConceptIdx || 0]?.layoutId || '';
-  const key = fp.byLayout[lid];
-  if (!key) return null;
-  const b = (tl.hostBank || []).find(x => x.tag !== 'chart' && thumbBankKey(x) === key);
-  return b ? { b, why: fp.why?.[lid] || '', by: fp.by || '' } : null;
-}
-function thumbFaceTextPick(tl, singles) {
-  const out = { byLayout: {}, why: {} };
-  if (!singles.some(b => b.desc)) return out;
-  for (const c of (tl.concepts || [])) {
-    if (!c.layoutId) continue;
-    const words = new Set(thumbFaceWords(thumbConceptText(c)));
-    const wantTag = THUMB_INTENT_TO_TAG[conceptFaceTag(findThumbConcept(c.layoutId), '')] || conceptFaceTag(findThumbConcept(c.layoutId), '');
-    let best = null, bestScore = 0;
-    singles.forEach(b => {
-      const s = thumbFaceWords(b.desc).filter(w => words.has(w)).length + (wantTag && b.tag === wantTag ? 1.5 : 0);
-      if (s > bestScore) { bestScore = s; best = b; }
-    });
-    if (best) { out.byLayout[c.layoutId] = thumbBankKey(best); out.why[c.layoutId] = String(best.desc || '').slice(0, 90); }
-  }
-  return out;
-}
-async function pickThumbFacesForConcepts(tl, ctx = {}) {
-  const singles = (tl.hostBank || []).filter(b => b.tag !== 'chart' && String(b.dataUrl || '').startsWith('data:image/'));
-  const concepts = (tl.concepts || []).filter(c => c.layoutId);
-  if (singles.length < 2 || !concepts.length) return false;
-  const key = typeof thumbTopicKey === 'function' ? thumbTopicKey(tl) : '';
-  const canVision = getActiveProviders().some(p => VISION_CAPABLE_PROVIDERS.has(p.id));
-  let pick = null;
-  if (canVision) {
-    try {
-      const list = singles.slice(0, 16);
-      const imgs = [];
-      for (let i = 0; i < list.length; i++) imgs.push({ dataUrl: await thumbShrinkDataUrl(list[i].dataUrl, 288), label: `PHOTO ${i + 1}` });
-      const card = tl.topicCard || {};
-      const res = await runMasterAI({
-        taskType: 'vision', json: true, maxTokens: 900, temperature: 0.1, deadlineMs: 45000, quiet: true,
-        systemPrompt: `These are ${list.length} photos of the same YouTube creator. For each thumbnail concept below pick the ONE photo that fits it best: the pose, hand gesture, look direction, expression, clothing, setting and props must suit that concept and this topic (e.g. pointing for an exposing layout, thinking for a mystery, holding a book for a book topic, formal clothes for a serious history topic). Never judge who the person is. Return STRICT JSON ONLY: {"photos":[{"n":1,"look":"English, max 15 words: pose, hands, expression, clothing, setting, props"}],"picks":[{"id":"<concept id>","n":3,"why":"English, max 12 words"}]}`,
-        userPrompt: `Topic: ${ctx.topicTitle || tl.manualTitle || ''}\nAbout: ${[card.subjectEn, card.era, card.place].filter(Boolean).join(', ')}\nMood: ${tl.sense?.mood || ''}\nSummary: ${String(tl.aiSummary || '').slice(0, 400)}\nConcepts:\n${concepts.map(c => `- id ${c.layoutId}: ${String(thumbConceptText(c)).slice(0, 220)}`).join('\n')}`,
-        images: imgs,
-        demoFallbackFn: () => '{}'
-      });
-      if (!/^Demo/.test(res.providerUsed || '')) {
-        const j = extractJsonFromAI(res.text || '') || {};
-        (Array.isArray(j.photos) ? j.photos : []).forEach(p => { const b = list[Number(p.n) - 1]; if (b && p.look) b.desc = String(p.look).replace(/\s+/g, ' ').trim().slice(0, 120); });
-        const byLayout = {}, why = {};
-        (Array.isArray(j.picks) ? j.picks : []).forEach(p => {
-          const b = list[Number(p.n) - 1];
-          if (b && concepts.some(c => c.layoutId === p.id)) { byLayout[p.id] = thumbBankKey(b); why[p.id] = String(p.why || '').slice(0, 90); }
-        });
-        if (Object.keys(byLayout).length) pick = { byLayout, why, by: 'vision' };
-      }
-    } catch (e) {}
-  }
-  if (!pick) { const t = thumbFaceTextPick(tl, singles); if (Object.keys(t.byLayout).length) pick = { ...t, by: 'text' }; }
-  if (!pick) { tl.facePick = null; return false; }
-  tl.facePick = { key, ...pick, at: Date.now() };
-  return true;
-}
-
 // ---------- v225: his chosen photos and the pictures from his file survive a reload ----------
 // On a phone the app is often closed while he is in ChatGPT; photos lived only in memory, so the next send found
 // "photo not downloaded" or went without them. They are now kept on this device (IndexedDB), never uploaded.
@@ -865,7 +836,7 @@ function thumbPhotoPersistSoon() {
 }
 // v232: the ideas, designs, returned thumbnails and the brief survive a reload too (phone PWA is often closed while he is in ChatGPT).
 // Kept on this device only, next to the photos, for the same topic; a new topic still starts clean.
-const THUMB_KEEP_FIELDS = ['aiSummary', 'sense', 'finals', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'hookLocked', 'lockedHookIdx', 'concepts', 'selectedConceptIdx', 'regenCount', 'variants', 'activeVar', 'slots', 'slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'refine', 'sideTried', 'lastSide', 'slotCodes', 'winnerSlot', 'arenaReview', 'autoSetupDone', 'autoSetupKey', 'intentAuto', 'personSceneContext', 'facePick', 'bpPick', 'bpLocks', 'colorPair', 'topicCard', 'resultsFor', 'resultsAt', 'docText', 'docGarbled', 'handoffVideoId', 'handoffBanner'];
+const THUMB_KEEP_FIELDS = ['story', 'faceFor', 'pinBy', 'repickBy', 'aiSummary', 'sense', 'finals', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'hookLocked', 'lockedHookIdx', 'concepts', 'selectedConceptIdx', 'regenCount', 'variants', 'activeVar', 'slots', 'slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'refine', 'sideTried', 'lastSide', 'slotCodes', 'winnerSlot', 'arenaReview', 'autoSetupDone', 'autoSetupKey', 'intentAuto', 'personSceneContext', 'facePick', 'bpPick', 'bpLocks', 'colorPair', 'topicCard', 'resultsFor', 'resultsAt', 'docText', 'docGarbled', 'handoffVideoId', 'handoffBanner'];
 const THUMB_BIG_FIELDS = ['slots', 'slotsRaw', 'slotsComposed', 'slotHistory', 'slotFuture'];
 THUMB_KEEP_FIELDS.push('slotFuture', 'slotFrom', 'aiRuns', 'photoSubjects', 'missOk'); // v261: versions and the three-design run (this device only, never synced)
 // size of the pictures without writing them all out as text each time

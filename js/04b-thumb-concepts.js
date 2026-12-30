@@ -130,6 +130,7 @@ window.thumbFeedbackPromptLine = thumbFeedbackPromptLine;
 function markThumbConceptUsed(tl = state.thumbLab, vr = null) {
   const c = (vr?.layoutId && tl?.concepts?.find(x => x.layoutId === vr.layoutId)) || tl?.concepts?.[tl.selectedConceptIdx || 0];
   if (!c?.layoutId) return;
+  try { thumbFaceUsed(tl, vr); } catch (e) {} // the next topics start with other photos of him
   const memo = thumbBlueprintMemo(tl, vr); // where headline, hero and second point sat: the next topics get another layout
   if (tl._lastUsedLayoutId === c.layoutId) {
     const last = memo && getThumbConceptLog().filter(e => e.kind === 'used' && e.id === c.layoutId).slice(-1)[0];

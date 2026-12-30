@@ -8,18 +8,20 @@
 // ============================================================================
 const BP_BLUE = '#0055FF', BP_BLACK = '#000000';
 const BP_FAMILIES = [['auto', 'Auto'], ['split', 'Split'], ['center', 'Center'], ['compare', 'Compare'], ['card', 'Card'], ['off', 'Off']];
+// v265: the layouts of this kind of topic (js/04e-thumb-direct.js) stand first in the list of picks
+function bpFamiliesFor(tl) { const f = storyFamsFor(tl).slice(0, 4).map(k => [k, STORY_FAMS[k].label]); return [BP_FAMILIES[0], ...f, ...BP_FAMILIES.slice(1)]; }
 const BP_RECENT = 12;          // how many earlier thumbnails a new layout is compared with
 const BP_TOO_CLOSE = 0.62;     // average overlap of headline + hero + second boxes from which two layouts look alike
 const THUMB_SEND_MAX = 10;     // ChatGPT / Gemini / the Bridge take 10 pictures in one message
 
-function thumbLayoutPick(tl, vrId) { const v = tl?.bpPick?.[vrId]; return BP_FAMILIES.some(([k]) => k === v) ? v : 'auto'; }
+function thumbLayoutPick(tl, vrId) { const v = tl?.bpPick?.[vrId]; return BP_FAMILIES.some(([k]) => k === v) || STORY_FAMS[v] ? v : 'auto'; }
 
 // ---------- Emotion: five clear feelings; they change the face, the scene, the blueprint and the prompt ----------
 const THUMB_EMOTIONS = {
-  curiosity: { label: 'Curiosity', face: 'one eyebrow raised, eyes fixed on the proof, slight head tilt', scene: 'something is half revealed, so the viewer wants to see the rest' },
-  shock: { label: 'Shock', face: 'eyes wide, eyebrows high, lips parted in real disbelief, leaning forward', scene: 'one unexpected sight, strong light on it' },
-  mystery: { label: 'Mystery', face: 'half-lit face, narrowed eyes, calm and intense', scene: 'deep shadow with one clear light on the clue' },
-  informative: { label: 'Informative', face: 'calm, confident, open expression, looking at the viewer', scene: 'clean, bright and orderly; the proof is easy to study' },
+  curiosity: { label: 'Curiosity', face: 'one eyebrow slightly raised, lively eyes, a closed-mouth half-smile, like a host about to tell you something', scene: 'something is half revealed, so the viewer wants to see the rest' },
+  shock: { label: 'Shock', face: 'positively amazed but in full control: raised eyebrows, bright alert eyes, mouth slightly open as if saying "look at this!", chin up', scene: 'one unexpected sight, strong light on it; the surprise is in the proof, not in a frightened face' },
+  mystery: { label: 'Mystery', face: 'half-lit face, slightly narrowed knowing eyes, closed mouth, calm and intense, in control', scene: 'deep shadow with one clear light on the clue' },
+  informative: { label: 'Informative', face: 'calm, confident, open expression, mouth slightly open as if explaining', scene: 'clean, bright and orderly; the proof is easy to study' },
   raw: { label: 'Raw', face: 'natural unposed expression, real skin, no studio glamour', scene: 'honest, everyday light, like a real moment caught on camera' }
 };
 function thumbEmotion(tl) { return THUMB_EMOTIONS[tl?.mood] || null; }
@@ -90,8 +92,8 @@ const bpCorner = (frame) => frame === 'tall' ? [[0, 0, 100, 12], [0, 80, 100, 20
 // How alike two layouts look: same headline place, same hero place, same second place
 // (a mirrored copy of the same layout still counts as nearly the same)
 function bpSimilar(a, b) {
-  const s = (p, q) => (bpIoU(p.text, q.text) + bpIoU(p.hero, q.hero) + bpIoU(p.second, q.second)) / 3;
-  return Math.max(s(a, b), 0.8 * s(a, { text: bpFlip(b.text), hero: bpFlip(b.hero), second: bpFlip(b.second) }));
+  const s = (p, q) => (bpIoU(p.text, q.text) + bpIoU(p.hero, q.hero) + bpIoU(p.second, q.second) + (p.host && q.host ? bpIoU(p.host, q.host) : 0)) / (p.host && q.host ? 4 : 3);
+  return Math.max(s(a, b), 0.8 * s(a, { text: bpFlip(b.text), hero: bpFlip(b.hero), second: bpFlip(b.second), host: bpFlip(b.host) }));
 }
 
 // everything except the hero stays out of the time-stamp corner
@@ -199,11 +201,12 @@ function bpCleanAi(raw, { frame, hasSecond, nInset, ratio, big }) {
 }
 // Rules every layout must pass; also used by the tests
 function bpProblems(l, { frame }) {
-  const bad = [], all = [['text', l.text], ['hero', l.hero], ['second', l.second], ...l.inset.map((b, i) => [`inset${i + 1}`, b])].filter(x => x[1]);
+  const bad = [], all = [['text', l.text], ['hero', l.hero], ['second', l.second], ['host', l.host], ...l.inset.map((b, i) => [`inset${i + 1}`, b])].filter(x => x[1]);
   all.forEach(([k, b]) => { if (b[0] < 2.9 || b[1] < 3.9 || b[0] + b[2] > 97.1 || b[1] + b[3] > 96.1) bad.push(`${k} outside the margin`); if (b[2] < 5 || b[3] < 5) bad.push(`${k} too small`); });
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const o = bpInter(all[i][1], all[j][1]); if (o > Math.min(bpArea(all[i][1]), bpArea(all[j][1])) * 0.03) bad.push(`${all[i][0]} over ${all[j][0]}`); }
-  all.filter(([k]) => k !== 'hero' && !(k === 'second' && l.big)).forEach(([k, b]) => { if (bpCorner(frame).some(c => bpInter(b, c) > 0.2)) bad.push(`${k} in the time-stamp corner`); });
-  if (bpArea(l.hero) < 12) bad.push('hero too small');
+  all.filter(([k]) => k !== 'hero' && k !== 'host' && !(k === 'second' && l.big)).forEach(([k, b]) => { if (bpCorner(frame).some(c => bpInter(b, c) > 0.2)) bad.push(`${k} in the time-stamp corner`); });
+  if (bpArea(l.hero) + (l.mode === 's' && l.second ? bpArea(l.second) : 0) < (frame === 'tall' ? 10 : 12)) bad.push('hero too small');
+  if (l.host && (l.host[2] < 20 || l.host[3] < (frame === 'tall' ? 18 : 40))) bad.push('presenter too small');
   if (bpArea(l.text) < 5) bad.push('headline too small');
   return bad;
 }
@@ -235,6 +238,7 @@ function bpSlotMap({ imgs, main, second, back, twoSided, lp, nameOf }) {
   // the creator is never a small card: he stands at the second point, and the photo that was there becomes a card
   if (host && left.has(host)) { if (out.second) left.add(out.second); out.second = 0; take('second', host); }
   out.inset = [...left].sort((a, b) => a - b);
+  out.hostAt = host && out.hero === host ? 'hero' : host && out.second === host ? 'second' : ''; // which of the two boxes is his
   return out;
 }
 
@@ -242,30 +246,51 @@ function bpSlotMap({ imgs, main, second, back, twoSided, lp, nameOf }) {
 const bpHash = (t) => { let h = 7; for (const c of String(t)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h; };
 function bpRecent(tl) {
   const me = bpHash(thumbTopicKey(tl)).toString(36);
-  return getThumbConceptLog().filter(e => e.kind === 'used' && e.box && e.t !== me).slice(-BP_RECENT).map(e => ({ text: e.box[0], hero: e.box[1], second: e.box[2] || null }));
+  return getThumbConceptLog().filter(e => e.kind === 'used' && e.box && e.t !== me).slice(-BP_RECENT).map(e => ({ text: e.box[0], hero: e.box[1], second: e.box[2] || null, host: e.box[3] || null, family: e.f || '' }));
 }
 function bpChoose(tl, vr, need, ai, pref) {
   const pick = thumbLayoutPick(tl, vr.id), wantFam = ['auto', 'off'].includes(pick) ? '' : pick;
   const n = { ...need, hasSecond: need.hasSecond || wantFam === 'compare' };
-  let pool = bpCandidates(n).filter(l => !bpProblems(l, n).length);
-  if (wantFam) pool = pool.filter(l => l.family === wantFam);
-  const aiBox = wantFam ? null : bpCleanAi(ai, { ...n, ratio: n.W / n.H });
+  const st = n.story, stFams = st ? (STORY_FAMS[wantFam] ? [wantFam] : st.fams) : [];
+  let pool = st && (!wantFam || STORY_FAMS[wantFam]) ? storyCandidates({ ...n, ...st, fams: stFams }).filter(l => !bpProblems(l, n).length) : [];
+  // two subjects and the presenter: only the layouts with a place for all three. One subject: the general layouts compete too.
+  if (!pool.length || (!wantFam && !(st.two && st.hasHost))) pool = pool.concat(bpCandidates(n).filter(l => !bpProblems(l, n).length && (!wantFam || STORY_FAMS[wantFam] || l.family === wantFam)));
+  const aiBox = wantFam || (st?.two && st.hasHost) || (st && STORY_FAMS[ai?.scene]) ? null : bpCleanAi(ai, { ...n, ratio: n.W / n.H });
   if (aiBox) pool.push(aiBox);
   // a layout whose headline would come out tiny is never used while another one gives it room
   const roomy = pool.filter(l => { const f = bpFitHeadline(l.text, n.h1, n.h2, n.frame, n.W, n.H, n.fonts); return f.pct >= f.goal * 0.6; });
   if (roomy.length) pool = roomy;
   const recent = bpRecent(tl);
   const sibs = ['A', 'B', 'C'].filter(id => id < vr.id).map(id => tl.bpLocks?.[id]?.layout).filter(Boolean);
+  const faces = st?.hasHost ? (tl.hostBank || []).filter(b => b.tag !== 'chart' && b.dataUrl && !['A', 'B', 'C'].filter(id => id < vr.id).some(id => getThumbHostPick(tl, null, { id }).b === b)) : [];
+  const faceFit = {}; // how well his best free photo fits the side on which this layout puts him
   const seed = `${thumbTopicKey(tl)}|${vr.id}|${vr.layoutId}`;
   const score = (l) => {
     const fit = bpFitHeadline(l.text, n.h1, n.h2, n.frame, n.W, n.H, n.fonts);
     let s = 3 * Math.min(1, fit.pct / fit.goal);
     if (fit.pct < fit.goal * 0.6) s -= 5;
+    if (l.mode === 's') {
+      const at = st.fams.indexOf(l.family);
+      s += 1.5 * Math.min(1, (bpArea(l.hero) + (l.second ? bpArea(l.second) : 0)) / (n.frame === 'wide' ? 30 : 26)) + (at >= 0 ? 2.1 - at * 0.35 : 0.6);
+      if (l.host) s += 1.2 * Math.min(1, bpArea(l.host) / (n.frame === 'wide' ? 22 : 14));
+      if (l.inset.length) s += 0.8 * Math.min(1, Math.min(...l.inset.map(bpArea)) / 5);
+      if (l.spare > 16) s -= 0.9; // a small pair in a wide empty strip
+      if (pref.scene === l.family) s += 2.4; // the AI chose this one for this idea
+      if (pref.side && bpSideOf(l) === pref.side) s += 0.4;
+      if (sibs.some(o => o.family === l.family)) s -= 5; // A, B and C are three different ideas
+      if (recent.slice(-3).some(o => o.family === l.family)) s -= 0.7;
+      if (faces.length && l.host) { const pose = thumbHostPose(l, { host: 1 }, tl, st.story), k = pose.toward + pose.gaze; faceFit[k] = faceFit[k] ?? Math.max(...faces.map(b => thumbFaceScore(b, pose, tl, st.story))); s += Math.max(-1.5, Math.min(1.5, faceFit[k] * 0.22)); }
+      s += (bpHash(`${seed}|${l.id}`) % 100) / 100 * 0.7;
+      const nearS = (o, w) => { const v = bpSimilar(l, o); return v > 0.4 ? w * (v - 0.4) / 0.6 + (v >= BP_TOO_CLOSE ? w : 0) : 0; };
+      recent.forEach((o, i) => { const back = recent.length - i; s -= nearS(o, back <= 5 ? 3 - back * 0.3 : 0.8); }); sibs.forEach(o => { s -= nearS(o, 3.5); });
+      return s;
+    }
     s += 1.5 * Math.min(1, bpArea(l.hero) / (n.frame === 'wide' ? 30 : 34));
     if (l.second) s += (n.big ? 1.6 : 0.9) * Math.min(1, bpArea(l.second) / (n.big ? 26 : 13));
     if (n.nInset) s += 1.4 * Math.min(1, Math.min(...l.inset.map(bpArea)) / 5);
     if (n.secondPerson && l.second && l.second[3] < 32) s -= 1; // a person needs height
     if (n.heroPerson && l.hero[3] < 42) s -= 0.6;
+    if (st?.hasHost && l.mode !== 's') { const hb = need.hostAt === 'hero' ? l.hero : need.hostAt === 'second' ? l.second : null; if (hb && bpArea(hb) < 14) s -= 2.5; } // a presenter the size of a stamp is no presenter
     if (n.heroPerson && l.family === 'card') s -= 1.5; // the big card is for a proof, not for a person
     if (l.id === 'ai') s += 2.2; // drawn for this very topic
     if (n.big && l.family === 'compare') s += 0.8;
@@ -278,7 +303,7 @@ function bpChoose(tl, vr, need, ai, pref) {
     return s;
   };
   const best = pool.map(l => ({ l, s: score(l) })).sort((a, b) => b.s - a.s)[0]?.l || bpCandidates(n)[0];
-  return { ...best, text: bpRound(best.text), hero: bpRound(best.hero), second: bpRound(best.second), inset: best.inset.map(bpRound) };
+  return { ...best, text: bpRound(best.text), hero: bpRound(best.hero), second: bpRound(best.second), host: bpRound(best.host) || null, inset: best.inset.map(bpRound) };
 }
 function bpSideOf(l) {
   const t = l.text, cx = t[0] + t[2] / 2, cy = t[1] + t[3] / 2;
@@ -296,19 +321,21 @@ function thumbBlueprintPlan(tl, vr, d) {
   const bk = getBrandKit(), font = (t) => bk.enabled ? brandFontFor(t) : getThumbFontName(tl).replace(' Bold', '');
   const fonts = { f1: font(d.h1), w1: fontMeta(font(d.h1)).weight, f2: font(d.h2), w2: fontMeta(font(d.h2)).weight };
   const need = { frame, W, H, lines: d.h2 ? 2 : 1, hasSecond, nInset: slots.inset.length, big: Boolean(d.twoSided), heroPerson: Boolean(d.heroPerson), secondPerson: Boolean(d.secondPerson), h1: d.h1, h2: d.h2, fonts };
-  const key = JSON.stringify([thumbTopicKey(tl), vr.layoutId, thumbLayoutPick(tl, vr.id), W, H, need.lines, hasSecond, slots, need.big, d.ai || 0]);
+  need.story = d.story || null; need.hostAt = slots.hostAt;
+  const key = JSON.stringify([thumbTopicKey(tl), vr.layoutId, thumbLayoutPick(tl, vr.id), W, H, need.lines, hasSecond, slots, need.big, d.ai || 0, d.story ? [d.story.fams, d.story.slots, d.story.cells, d.story.hasHost] : 0, d.pref.scene || '']);
   if (!tl.bpLocks || tl.bpLocks.topic !== thumbTopicKey(tl)) tl.bpLocks = { topic: thumbTopicKey(tl) };
   let lock = tl.bpLocks[vr.id];
   if (!lock || lock.key !== key) { lock = { key, layout: bpChoose(tl, vr, need, d.ai, d.pref) }; tl.bpLocks[vr.id] = lock; }
-  const l = lock.layout;
-  const plan = { W, H, frame, off, slots, layout: l, side: bpSideOf(l), fit: bpFitHeadline(l.text, d.h1, d.h2, frame, W, H, fonts), fonts, h1: d.h1, h2: d.h2, overlay: d.overlay, labels: d.labels };
+  const l = lock.layout, own = l.mode === 's' ? { ...d.story.slots, second: l.family === 'zoom' ? d.story.slots.hero : d.story.slots.second } : slots;
+  lock.hostAt = own.hostAt || ''; lock.host = own.host || 0;
+  const plan = { W, H, frame, off, slots: own, layout: l, side: bpSideOf(l), fit: bpFitHeadline(l.text, d.h1, d.h2, frame, W, H, fonts), fonts, h1: d.h1, h2: d.h2, overlay: d.overlay, labels: d.labels };
   BP_CACHE[vr.id] = plan;
   return plan;
 }
 // what is remembered about a sent thumbnail, so the next ones look different
 function thumbBlueprintMemo(tl, vr) {
   const l = tl?.bpLocks?.[vr?.id]?.layout;
-  return l && tl.bpLocks.topic === thumbTopicKey(tl) ? { box: [l.text, l.hero, l.second || null], t: bpHash(thumbTopicKey(tl)).toString(36) } : null;
+  return l && tl.bpLocks.topic === thumbTopicKey(tl) ? { box: [l.text, l.hero, l.second || null, ...(l.host ? [l.host] : [])], f: l.family, t: bpHash(thumbTopicKey(tl)).toString(36) } : null;
 }
 
 // ---------- The words for the prompt (they carry the whole layout even without the picture) ----------
@@ -316,17 +343,24 @@ function thumbBlueprintText(plan, imgs) {
   const { layout: l, slots, frame } = plan, img = (n) => n ? ` = IMAGE ${n}` : '';
   const bpN = imgs.findIndex(x => x.kind === 'blueprint') + 1;
   const rule = bpN ? `STRICT BLUEPRINT RULE: IMAGE ${bpN} is the layout blueprint. Use it strictly for exact composition, element placement and scale. Treat all BLACK boxes and lines as layout boundaries. Read all BLUE text as design instructions to execute, and DO NOT render or print the blue instruction text, the black boxes, the bracket labels or the white background in the final thumbnail. Only the headline words${plan.overlay ? ' are left out: they are added later' : ', in quotes in the HEADLINE box, are written, in the colours of section 2'}.\n` : '';
+  const E = plan.els || {}, area = (b) => `, ${Math.round(bpArea(b))}% of the picture`, tell = (e) => e ? `${e.what ? ` Shows: ${e.what}.` : ''}${e.how ? ` How: ${e.how}.` : ''}` : '';
   const lines = [
     `- BACKGROUND: full canvas${img(slots.back)}, behind everything.`,
-    `- HERO ZONE${img(slots.hero)}: ${bpZone(l.hero)}.${l.tilt ? ` A photo or object here is one big framed card, tilted about ${Math.abs(l.tilt)} degrees; a person here is not tilted.` : ''}`,
-    l.second ? `- SECOND POINT${img(slots.second)}: ${bpZone(l.second)}.` : '',
-    ...l.inset.map((b, i) => `- SMALL CARD ${i + 1}${img(slots.inset[i])}: ${bpZone(b)}.`),
-    `- TEXT ZONE (headline): ${bpZone(l.text)}.`,
+    `- HERO ZONE${img(slots.hero)}: ${bpZone(l.hero)}${area(l.hero)}.${l.tilt ? ` A photo or object here is one big framed card, tilted about ${Math.abs(l.tilt)} degrees; a person here is not tilted.` : ''}${tell(E.hero)}`,
+    l.second ? `- SECOND POINT${img(slots.second)}: ${bpZone(l.second)}${area(l.second)}.${tell(E.second)}` : '',
+    l.host ? `- PRESENTER${img(slots.host)}: ${bpZone(l.host)}${area(l.host)}. Pose, eyes, hand and expression: section 4.` : '',
+    ...l.inset.map((b, i) => `- SMALL CARD ${i + 1}${img(slots.inset[i])}: ${bpZone(b)}${area(b)}. How: the whole photo as a framed card.`),
+    `- TEXT ZONE (headline): ${bpZone(l.text)}${area(l.text)}.`,
+    l.seam ? `- JOIN: the two halves touch at x ${Math.round(Math.max(l.hero[0], l.second[0]))}%, one thin line of light, no gap.` : '',
+    l.cells ? `- GRID: both rows have ${l.cells} equal columns; a picture and the one below it belong together.` : '',
+    l.link ? '- LINE: one thin line of light from the detail in the small picture to the enlargement.' : '',
     l.divider ? `- DIVIDER: one thin clean vertical line at x ${l.divider}%, between the two sides, no letters on it.` : '',
-    l.arrow && !plan.labels?.heroPerson ? '- ARROW: at most one small clean arrow, from the second point toward the key detail of the hero.' : '',
-    `- KEEP EMPTY: ${frame === 'tall' ? 'top 12% and bottom 20% of the canvas' : 'the bottom-right corner (x 84-100%, y 81-100%), where YouTube shows the time stamp; no face, text, card or logo there'}.`
+    l.arrow && l.mode === 's' ? `- ARROW: one clean glowing arrow between the HERO ZONE and the SECOND POINT${E.from ? `, pointing at the ${E.from === 'hero' ? 'SECOND POINT' : 'HERO ZONE'}` : ', with a head at both ends'}${plan.labels?.arrowOver ? ', running just above the presenter' : ''}.` : '',
+    l.arrow && l.mode !== 's' && !plan.labels?.heroPerson ? '- ARROW: at most one small clean arrow, from the second point toward the key detail of the hero.' : '',
+    `- KEEP EMPTY: ${frame === 'tall' ? 'top 12% and bottom 20% of the canvas' : 'the bottom-right corner (x 84-100%, y 81-100%), where YouTube shows the time stamp; no face, hand, text, card or logo there, only plain background, a shoulder or cloth'}.`
   ].filter(Boolean);
-  return `${rule}Percent of the canvas; x from the left, y from the top. These places and sizes win over any other placement words in this prompt.\n${lines.join('\n')}`;
+  const map = `The same plan as a map (T headline, 1 hero, ${l.second ? '2 second point, ' : ''}${l.host ? 'P presenter, ' : ''}${l.inset.length ? 'c small card, ' : ''}. background):\n${bpAsciiMap(l)}`;
+  return `${rule}Percent of the canvas; x from the left, y from the top. These places and sizes win over any other placement words in this prompt.\n${lines.join('\n')}\n${map}`;
 }
 
 // ---------- The picture ----------
@@ -337,10 +371,20 @@ function bpWrap(ctx, text, maxW) {
   return out;
 }
 const bpShort = (t, n = 16) => { const w = String(t || '').replace(/\s+/g, ' ').replace(/\s*\((?:use )?IMAGE[^)]*\)/gi, '').trim().split(' '); return w.length > n ? `${w.slice(0, n).join(' ').replace(/[,;:.]$/, '')}…` : w.join(' '); };
+// The board and the Lab ask for the same picture again and again (once a second during a send): it is drawn only when something in it changed
+const BP_PNG = {};
 function renderLayoutBlueprintDataUrl(vr, tl) {
+  const plan = BP_CACHE[vr?.id];
+  if (!plan) return null;
+  let key = ''; try { key = JSON.stringify(plan) + ['f1', 'f2'].map(k => document.fonts.check(`700 40px "${plan.fonts[k]}"`, 'अ')).join() + document.fonts.check('600 24px Poppins'); } catch (e) {}
+  const old = BP_PNG[vr.id];
+  if (key && old?.key === key) return old.png;
+  const png = drawLayoutBlueprint(vr, tl, plan);
+  if (png && key) BP_PNG[vr.id] = { key, png };
+  return png;
+}
+function drawLayoutBlueprint(vr, tl, plan) {
   try {
-    const plan = BP_CACHE[vr.id];
-    if (!plan) return null;
     const { W, H, layout: l, slots, frame, labels: L } = plan;
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const ctx = c.getContext('2d'), u = Math.min(W, H * 1.4) / 1280;
@@ -366,13 +410,27 @@ function renderLayoutBlueprintDataUrl(vr, tl) {
       ctx.fillStyle = BP_BLUE; ctx.font = F(s); lines.slice(0, maxLines).forEach(t => { ctx.fillText(t, b[0] + pad, y, w); y += s * 1.32; });
       return y;
     };
-    const person = (b) => {
+    const person = (b, toward = '') => {
       const s = Math.min(b[2] * 0.42, b[3] * 0.3), cx = b[0] + b[2] / 2, cy = b[1] + b[3] * 0.06 + s * 0.6;
       ctx.strokeStyle = BP_BLACK; ctx.lineWidth = 4 * u;
       ctx.beginPath(); ctx.ellipse(cx, cy, s * 0.46, s * 0.58, 0, 0, Math.PI * 2); ctx.stroke();
+      const d = toward === 'left' ? -1 : toward === 'right' ? 1 : 0;
+      ctx.beginPath(); [-0.17, 0.17].forEach(k => { const ex = cx + s * (k * (d ? 0.8 : 1) + d * 0.13); ctx.moveTo(ex + s * 0.055, cy - s * 0.08); ctx.arc(ex, cy - s * 0.08, s * 0.055, 0, Math.PI * 2); }); // eyes and nose show the way he is turned
+      ctx.moveTo(cx + d * s * 0.17, cy); ctx.lineTo(cx + d * s * 0.3 + (d ? 0 : s * 0.05), cy + s * 0.14); ctx.lineTo(cx + d * s * 0.17, cy + s * 0.15);
+      ctx.moveTo(cx + d * s * 0.13 - s * 0.12, cy + s * 0.3); ctx.quadraticCurveTo(cx + d * s * 0.13, cy + s * 0.38, cx + d * s * 0.13 + s * 0.12, cy + s * 0.29); ctx.stroke();
+      if (d) { const x0 = cx + d * s * 0.52, x1 = Math.max(b[0] + 12 * u, Math.min(b[0] + b[2] - 12 * u, cx + d * s * 0.95)), y0 = cy - s * 0.08; ctx.strokeStyle = BP_BLUE; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y0); ctx.moveTo(x1 - d * 14 * u, y0 - 10 * u); ctx.lineTo(x1, y0); ctx.lineTo(x1 - d * 14 * u, y0 + 10 * u); ctx.stroke(); ctx.strokeStyle = BP_BLACK; }
       const rw = Math.min(b[2] * 0.44, s * 1.15), sy = cy + s * 0.72 + rw * 0.42;
       ctx.beginPath(); ctx.ellipse(cx, sy, rw, rw * 0.42, 0, Math.PI, 0); ctx.stroke();
       return Math.min(0.62, (sy - b[1]) / b[3]);
+    };
+    // a light sketch of what stands in a box, so the plan can be read at a glance
+    const sketch = (b, kind, from = 0.42) => {
+      const x = b[0] + b[2] / 2, y0 = b[1] + b[3] * from, h0 = b[3] * (0.96 - from), s = Math.min(b[2] * 0.8, h0); if (s < 60 * u) return;
+      ctx.save(); ctx.strokeStyle = BP_BLUE; ctx.globalAlpha = 0.55; ctx.lineWidth = 3 * u; ctx.beginPath(); const yb = y0 + h0;
+      if (kind === 'site') { const w = s * 0.95, t = yb - s * 0.62; ctx.moveTo(x - w / 2, yb); ctx.lineTo(x - w / 2, t); ctx.lineTo(x, yb - s); ctx.lineTo(x + w / 2, t); ctx.lineTo(x + w / 2, yb); ctx.moveTo(x - w / 2, t); ctx.lineTo(x + w / 2, t); [-0.28, 0, 0.28].forEach(k => { ctx.moveTo(x + w * k, t); ctx.lineTo(x + w * k, yb); }); }
+      else if (['inscription', 'book', 'artifact'].includes(kind)) { const w = s * 0.8; ctx.roundRect(x - w / 2, yb - s, w, s, s * 0.12); if (kind !== 'artifact') [0.25, 0.42, 0.59, 0.76].forEach(k => { ctx.moveTo(x - w * 0.34, yb - s + s * k); ctx.lineTo(x + w * 0.34, yb - s + s * k); }); else { ctx.moveTo(x + w * 0.28, yb - s * 0.5); ctx.ellipse(x, yb - s * 0.5, w * 0.28, s * 0.3, 0, 0, Math.PI * 2); } }
+      else { const r = s * 0.25; ctx.ellipse(x, yb - s * 0.6, r * 0.82, r, 0, 0, Math.PI * 2); ctx.moveTo(x + r * 0.34, yb - s * 0.6 - r * 1.2); ctx.arc(x, yb - s * 0.6 - r * 1.2, r * 0.34, 0, Math.PI * 2); ctx.moveTo(x - s * 0.44, yb); ctx.quadraticCurveTo(x - s * 0.42, yb - s * 0.3, x - r * 0.45, yb - s * 0.33); ctx.moveTo(x + s * 0.44, yb); ctx.quadraticCurveTo(x + s * 0.42, yb - s * 0.3, x + r * 0.45, yb - s * 0.33); }
+      ctx.stroke(); ctx.restore();
     };
     const put = (n) => n ? `Insert IMAGE ${n} here` : '';
     // background
@@ -382,10 +440,26 @@ function renderLayoutBlueprintDataUrl(vr, tl) {
     ctx.save();
     if (tilted) { ctx.translate(h[0] + h[2] / 2, h[1] + h[3] / 2); ctx.rotate(l.tilt * Math.PI / 180); ctx.scale(0.955, 0.955); ctx.translate(-h[0] - h[2] / 2, -h[1] - h[3] / 2); }
     stroke(h, 8 * u);
-    note(h, L.heroPerson ? '[MAIN: PERSON]' : '[MAIN]', [put(slots.hero), ...L.hero], { from: L.heroPerson ? person(h) : 0 });
+    note(h, L.heroTag || (L.heroPerson ? '[MAIN: PERSON]' : '[MAIN]'), [put(slots.hero), ...L.hero], { from: L.heroPerson ? person(h, slots.hostAt === 'hero' ? L.pose?.toward : '') : 0 });
     ctx.restore();
-    if (l.second) { const b = px(l.second); stroke(b, 6 * u); note(b, L.secondPerson ? '[SECOND: PERSON]' : '[SECOND POINT]', [put(slots.second), ...L.second], { from: L.secondPerson && b[3] > H * 0.3 ? person(b) : 0, max: 22 }); }
+    if (l.second) { const b = px(l.second); stroke(b, 6 * u); note(b, L.secondTag || (L.secondPerson ? '[SECOND: PERSON]' : '[SECOND POINT]'), [put(slots.second), ...L.second], { from: L.secondPerson && b[3] > H * 0.3 ? person(b, slots.hostAt === 'second' ? L.pose?.toward : '') : 0, max: 22 }); }
     l.inset.forEach((r, i) => { const b = px(r); stroke(b, 4 * u); note(b, `[CARD ${i + 1}]`, [put(slots.inset[i]), 'whole photo, unchanged'], { max: 20 }); });
+    if (l.cells) [l.hero, l.second].forEach(r => { const b = px(r), cw = b[2] / l.cells; ctx.lineWidth = 4 * u; (L.cells || []).slice(0, l.cells).forEach((t, i) => note([b[0] + cw * i, b[1] + b[3] * 0.44, cw, b[3] * 0.56], '', [`${i + 1}: ${t}`], { max: 19 })); ctx.strokeStyle = BP_BLACK; for (let i = 1; i < l.cells; i++) { ctx.beginPath(); ctx.moveTo(b[0] + b[2] * i / l.cells, b[1] + b[3] * 0.44); ctx.lineTo(b[0] + b[2] * i / l.cells, b[1] + b[3]); ctx.stroke(); } });
+    if (l.seam) { // one head over both halves
+      const a = px(l.hero), c2 = px(l.second), x = Math.max(a[0], c2[0]), r = Math.min(a[2] * 0.72, a[3] * 0.26), cy = a[1] + a[3] * 0.66;
+      ctx.lineWidth = 4 * u; ctx.beginPath(); ctx.ellipse(x, cy, r, r * 1.22, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); [-0.42, 0.42].forEach(k => { ctx.moveTo(x + r * k + r * 0.16, cy - r * 0.2); ctx.ellipse(x + r * k, cy - r * 0.2, r * 0.16, r * 0.08, 0, 0, Math.PI * 2); }); ctx.stroke();
+    }
+    if (l.mode === 's' && !l.cells && !l.seam) { sketch(px(l.hero), L.kinds?.[0]); if (l.second && ['twin', 'trace'].includes(l.family)) sketch(px(l.second), L.kinds?.[1]); }
+    if (l.link) { const a = px(l.second), c2 = px(l.hero), ltr = a[0] < c2[0], ex = ltr ? a[0] + a[2] * 0.7 : a[0] + a[2] * 0.3, ey = a[1] + a[3] * 0.72, rr = Math.min(a[2], a[3]) * 0.12; ctx.lineWidth = 4 * u; ctx.beginPath(); ctx.arc(ex, ey, rr, 0, Math.PI * 2); ctx.moveTo(ex + (ltr ? rr : -rr), ey); ctx.lineTo(ltr ? c2[0] : c2[0] + c2[2], ey - a[3] * 0.1); ctx.stroke(); }
+    if (l.torn) { const b = px(l.second); ctx.lineWidth = 4 * u; ctx.beginPath(); const y = b[1] + b[3] * 0.82; ctx.moveTo(b[0], y); for (let i = 1; i <= 8; i++) ctx.lineTo(b[0] + b[2] * i / 8, y + (i % 2 ? -1 : 1) * b[3] * 0.035); ctx.stroke(); }
+    if (l.arrow && l.mode === 's' && l.second) {
+      const a = px(l.hero), c2 = px(l.second), L0 = a[0] < c2[0] ? a : c2, R0 = a[0] < c2[0] ? c2 : a, over = l.host && l.host[0] > Math.min(l.hero[0], l.second[0]) && l.host[0] < Math.max(l.hero[0], l.second[0]);
+      const y = over ? a[1] + 16 * u : a[1] + a[3] * 0.5, x1 = L0[0] + L0[2] + 6 * u, x2 = R0[0] - 6 * u, fromL = plan.els?.from ? (plan.els.from === 'hero') === (L0 === a) : null, hd = (x, d) => { ctx.moveTo(x - d * 24 * u, y - 16 * u); ctx.lineTo(x, y); ctx.lineTo(x - d * 24 * u, y + 16 * u); };
+      if (!over) { ctx.lineWidth = 8 * u; ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); if (fromL !== false) hd(x2, 1); if (fromL !== true) hd(x1, -1); ctx.stroke(); }
+    }
+    // the presenter: figure, the way he faces, where he looks
+    if (l.host) { const b = px(l.host); stroke(b, 7 * u); const P = L.pose; note(b, '[PRESENTER]', [put(slots.host), ...(L.hostNote || [])], { from: person(b, P?.toward), max: 21 }); }
     // headline, in the real font and at the real size
     const t = px(l.text); stroke(t, 6 * u);
     if (plan.overlay) note(t, '[HEADLINE AREA]', ['Keep this area calm and dark, no text; the headline is added later']);
@@ -404,7 +478,7 @@ function renderLayoutBlueprintDataUrl(vr, tl) {
       ctx.fillStyle = BP_BLUE; ctx.font = F(s); ctx.fillText(L.headline, t[0] + 28 * u + tw, ty, lw);
     }
     if (l.divider) { const x = l.divider * W / 100, y0 = Math.min(l.hero[1], l.second?.[1] ?? 100) * H / 100, y1 = (l.hero[1] + l.hero[3]) * H / 100; if (!l.inset.some(b => b[0] < l.divider && b[0] + b[2] > l.divider)) { ctx.strokeStyle = BP_BLACK; ctx.lineWidth = 5 * u; ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke(); } }
-    if (l.arrow && l.second && !L.heroPerson) {
+    if (l.arrow && l.mode !== 's' && l.second && !L.heroPerson) {
       const a = px(l.second), ltr = a[0] < h[0], sameRow = frame === 'wide', col = l.inset.length ? null : 1;
       if (sameRow && col) {
         const x1 = ltr ? a[0] + a[2] + 4 * u : a[0] - 4 * u, x2 = ltr ? h[0] + h[2] * 0.03 : h[0] + h[2] * 0.97, y = Math.max(a[1], h[1]) + Math.min(a[3], h[3]) * 0.5, d = ltr ? -1 : 1;
@@ -417,7 +491,7 @@ function renderLayoutBlueprintDataUrl(vr, tl) {
     else {
       keep([85.5, 82.5, 13, 16], 'KEEP EMPTY: time stamp');
       // the background note goes into the widest free strip at the bottom or top edge
-      const free = [[1.2, 95.2, 82, 3.9], [1.2, 0.9, 96, 3.8]].find(r => ![l.text, l.hero, l.second, ...l.inset].filter(Boolean).some(b => bpInter(b, r) > 0.05));
+      const free = [[1.2, 95.2, 82, 3.9], [1.2, 0.9, 96, 3.8]].find(r => ![l.text, l.hero, l.second, l.host, ...l.inset].filter(Boolean).some(b => bpInter(b, r) > 0.05));
       const b = px(free || [1.2, 95.2, 82, 3.9]);
       let s = b[3] * 0.78; const tag = '[BACKGROUND] ', full = [put(slots.back), L.back].filter(Boolean).join(': ');
       for (; s > 9 * u; s -= 0.5 * u) { ctx.font = F(s, 700); if (ctx.measureText(tag + full).width <= b[2] - 12 * u) break; }
@@ -434,12 +508,13 @@ function thumbRefinePrompt(vr, tl) {
   const plan = BP_CACHE[vr.id], imgs = thumbSendImages(tl, vr);
   const faces = imgs.map((x, i) => x.kind === 'host' || x.kind === 'chart' || x.kind === 'opponent' || x.role === 'me' || x.role === 'target' ? `IMAGE ${i + 1}` : '').filter(Boolean);
   const photos = imgs.map((x, i) => x.kind === 'photo' && x.role === 'topic' ? `IMAGE ${i + 1}` : '').filter(Boolean);
-  const pair = thumbColorPair(tl, (tl.concepts || []).find(c => c.layoutId === vr.layoutId)?.palette), emo = thumbEmotion(tl);
+  const pair = thumbColorPair(tl, (tl.concepts || []).find(c => c.layoutId === vr.layoutId)?.palette);
   const fx = tl.refine && tl.refine.topic === thumbTopicKey(tl) ? (tl.refine.byVar?.[vr.id] || []) : [];
   const head = [plan?.h1 || vr.hook1, plan ? plan.h2 : vr.hook2].filter(Boolean).map(t => `"${t}"`).join(' / ');
   return `Edit the thumbnail you just made. Keep the same layout, the same place and size of every element, the same background idea and the same picture size. Change only these points:
 ${[
-    faces.length ? `FACE: compare every face with the attached photo (${faces.join(', ')}) and correct it until it is clearly the same person: face shape, eyes, nose, lips, hairline, beard, glasses, age and skin tone. Keep the pose.${emo ? ` Expression: ${emo.face}.` : ''}` : '',
+    faces.length ? `FACE: compare every face with the attached photo (${faces.join(', ')}) and correct it until it is clearly the same person: face shape, eyes, nose, lips, hairline, beard, glasses, age and skin tone. Keep the pose.` : '',
+    plan?.labels?.pose ? `PRESENTER: body and head turned ${plan.labels.pose.dir}; ${plan.labels.pose.eyes}; expression: ${plan.labels.pose.face}. ${HOST_NEVER}.` : '',
     'HANDS AND BODY: natural hands with five fingers each, correct joints and arm length; hide a hand behind the object if it cannot be made right.',
     `COLOUR: ${pair ? `move the background and clothes toward ${pair.words}` : 'make the background or clothes colour the opposite of the main colour'}, so the main subject stands out at once. Do not recolour attached photos or logos.`,
     photos.length ? `PHOTOS: ${photos.join(', ')} must look exactly like the attached originals, all visible.` : '',

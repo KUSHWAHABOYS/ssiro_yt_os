@@ -1228,7 +1228,8 @@ function thumbHeadlineSpellFix(text, material = '') {
     if (has.has(w) || THUMB_SPELL_SKIP.has(w) || [...w].length < 3) return w;
     const sk = thumbSpellSkel(w);
     if ([...sk].length < 2) return w;
-    const near = mat.filter(m => m[0] === w[0] && [...m].length >= 3 && thumbEditDist(thumbSpellSkel(m), sk) <= 1 && thumbEditDist(m, w) <= 3 && Math.abs([...m].length - [...w].length) <= 2);
+    const near = mat.filter(m => m[0] === w[0] && [...m].length >= 3 && thumbEditDist(thumbSpellSkel(m), sk) <= 1 && thumbEditDist(m, w) <= 3 && Math.abs([...m].length - [...w].length) <= 2
+      && !(sk.length <= 3 && thumbSpellSkel(m).length === sk.length && thumbSpellSkel(m) !== sk)); // v265: "देखो" is no misspelt "दावे": a short word with another consonant is another word
     // closest spelling first; on a tie, the one with the same vowel sounds (ो/ौ, ि/ी, ु/ू, े/ै), then the one nearer the start (the title)
     const fam = (x) => [...x].map(ch => ({ 'ो': 'o', 'ौ': 'o', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'e', 'ा': 'a' })[ch]).filter(Boolean);
     const wf = fam(w);

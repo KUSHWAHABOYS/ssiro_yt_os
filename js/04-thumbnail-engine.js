@@ -108,7 +108,7 @@ async function resolveOnePhotoSubject(part, kind = '') {
 // "Buddha, Ashoka" / "बुद्ध और अशोक" / [{name,kind}] -> unique real subjects (max 4)
 async function resolvePhotoSubjects(input) {
   const parts = Array.isArray(input)
-    ? input.map(x => (typeof x === 'string' ? { name: x, kind: '' } : { name: String(x?.name || ''), kind: String(x?.kind || ''), main: x?.main === true, label: x?.label || '' }))
+    ? input.map(x => (typeof x === 'string' ? { name: x, kind: '' } : { name: String(x?.name || ''), kind: String(x?.kind || ''), main: x?.main === true, label: x?.label || '', terms: x?.terms || [] }))
     : String(input || '').split(/\s*(?:,|\||;|\+|\/|&|\bvs\.?\s|\bversus\b|\sऔर\s|\sबनाम\s|\sएवं\s|\sया\s|\sव\s)\s*/i).flatMap(name => { const known = namedPhotoSubjects(name); return known.length > 1 ? known.map(k => ({ name: k.name, label: k.label, kind: '' })) : [{ name, kind: '' }]; });
   const list = parts.map(p => ({ ...p, name: p.name.trim() })).filter(p => p.name.length > 1).slice(0, 4);
   const res = await Promise.all(list.map(p => resolveOnePhotoSubject(p.name, p.kind).catch(() => null)));
@@ -117,6 +117,7 @@ async function resolvePhotoSubjects(input) {
     const s = r || { name: list[i].name, lang: /[ऀ-ॿ]/.test(list[i].name) ? 'hi' : 'en', label: list[i].name, kind: list[i].kind, unresolved: true };
     if (list[i].label) s.label = list[i].label;
     s.main = typeof input === 'string' || list[i].main === true;
+    s.terms = list[i].terms?.length ? list[i].terms : (typeof storyTerms === 'function' ? storyTerms(s.name, parts.some(p => STORY_LOOKS[p.name]?.greek === 1 || namedPhotoSubjects(p.name).some(k => STORY_LOOKS[k.name]?.greek === 1))) : []);
     const twin = out.find(o => o.name.toLowerCase() === s.name.toLowerCase());
     if (twin) twin.main = twin.main || s.main; else out.push(s);
   });
@@ -161,7 +162,8 @@ async function collectSubjectPhotos(subj, hintTok = []) {
   }
   const short = realTitle.replace(/\s*\(.*?\)\s*/g, ' ').replace(/["]/g, '').trim();
   const lastTok = photoTokens(short).filter(w => /^[a-z]/.test(w)).pop() || '';
-  const [inArticle, inCat, byName] = await Promise.all([
+  const terms = (subj.terms || []).slice(0, 3);
+  const [inArticle, inCat, byName, ...byTerm] = await Promise.all([
     subj.unresolved ? null : wikiApiQ(lang, `action=query&redirects=1&generator=images&titles=${photoEnc(realTitle)}&gimlimit=60&${II}`),
     (async () => {
       let cat = '';
@@ -169,8 +171,11 @@ async function collectSubjectPhotos(subj, hintTok = []) {
       if (!cat && lang === 'en' && !subj.unresolved) cat = realTitle;
       return cat ? commonsApiQ(`action=query&generator=categorymembers&gcmtitle=${photoEnc('Category:' + cat)}&gcmtype=file&gcmlimit=50&${II}`) : null;
     })(),
-    /[a-z]/i.test(short) ? commonsApiQ(`action=query&generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=${photoEnc(`intitle:"${short}" filetype:bitmap`)}&${II}`) : null
+    /[a-z]/i.test(short) ? commonsApiQ(`action=query&generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=${photoEnc(`intitle:"${short}" filetype:bitmap`)}&${II}`) : null,
+    // v265: the exact picture this topic needs ("Gandhara Buddha head" beside an Apollo, not any Buddha)
+    ...terms.map(t => commonsApiQ(`action=query&generator=search&gsrnamespace=6&gsrlimit=8&gsrsearch=${photoEnc(`${t} filetype:bitmap`)}&${II}`))
   ]);
+  byTerm.forEach((r, i) => { const tk = photoTokens(terms[i]); (r?.query?.pages || []).forEach(p => { const low = cleanPhotoFileName(p.title).toLowerCase(), hit = tk.filter(w => low.includes(w)).length; if (hit >= Math.min(2, tk.length)) add(p, 205 + hit * 4 - i * 6, 'Commons'); }); });
   (inArticle?.query?.pages || []).forEach(p => add(p, 70, 'Wikipedia article'));
   (inCat?.query?.pages || []).forEach(p => add(p, 60, 'Commons category'));
   (byName?.query?.pages || []).forEach(p => add(p, 45, 'Commons'));
@@ -840,11 +845,11 @@ const THUMB_NICHE_PALETTES = [
 ];
 // Topic-driven expression for the creator's face (identity stays fixed; only expression/pose changes)
 const THUMB_EXPRESSION_BY_INTENT = {
-  shock: 'SHOCKED: eyebrows raised high, eyes wide open, mouth slightly open, head pulled back a little, one hand near the face or pointing at the proof.',
+  shock: 'AMAZED, IN CONTROL: eyebrows raised, bright alert eyes, mouth slightly open as if saying "look at this!", chin up, one hand open toward the proof; never scared.',
   exposing: 'CONFIDENT CHALLENGE: one eyebrow slightly raised, firm closed-mouth half-smile, direct eye contact with the viewer, index finger pointing at the proof.',
   debate: 'CONFIDENT CHALLENGE: chin slightly up, steady direct gaze, firm mouth, open-palm or pointing gesture toward the other side.',
   tribute: 'PROUD & RESPECTFUL: warm gentle smile, soft eyes, calm upright posture, hand presenting the heritage subject.',
-  documentary: 'INTRIGUED DISCOVERY: eyes wide with curiosity, slight lean toward the proof, mouth slightly open as if saying "look at this".'
+  documentary: 'INTRIGUED DISCOVERY: lively curious eyes, slight lean toward the proof, mouth slightly open as if saying "look at this".'
 };
 
 const THUMB_BANK_TAGS = { shock: '😲 चौंका हुआ', confident: '👉 आत्मविश्वासी', curious: '🤔 जिज्ञासु', smile: '🙂 मुस्कुराता', serious: '😐 गंभीर', chart: '🗂️ फ़ोटो चार्ट', auto: '❔ पहचानना बाकी' };
@@ -868,42 +873,7 @@ function conceptFaceTag(concept, intentId = '') {
   if (intentId === 'shock' && tag === 'curious') tag = 'shock';
   return tag;
 }
-function getThumbHostPick(tl, intentId = null, vr = null) {
-  const bank = Array.isArray(tl.hostBank) ? tl.hostBank : [];
-  if (!intentId) {
-    const ctx = tl._lastPromptCtx || {};
-    intentId = getEffectiveThumbIntent(ctx.title || tl.manualTitle || '', ctx.facts || tl.docText || '', tl).id;
-  }
-  // user's pick > this variant's layout concept > auto-setup's guess > topic intent
-  const userKey = (tl.expressionOverride && tl.expressionOverride !== 'auto') ? tl.expressionOverride : '';
-  const conceptKey = vr && typeof findThumbConcept === 'function' ? conceptFaceTag(findThumbConcept(vr.layoutId), intentId) : '';
-  const wantKey = userKey || conceptKey || (tl.expressionAuto && THUMB_BANK_TAGS[tl.expressionAuto] ? tl.expressionAuto : '') || intentId;
-  const want = THUMB_INTENT_TO_TAG[wantKey] || wantKey;
-  const singles = bank.filter(b => b.tag !== 'chart');
-  const order = [want, 'confident', 'curious', 'serious', 'smile', 'shock', 'auto'];
-  let best = null;
-  const rank = [...singles].sort((a, b) => { const ia = order.indexOf(a.tag), ib = order.indexOf(b.tag); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
-  const pinned = tl.pinnedKey ? singles.find(b => thumbBankKey(b) === tl.pinnedKey) : null;
-  // the photo the topic pick chose for this concept (his own expression pick still wins)
-  const topicPick = !pinned && !(tl.repick > 0) && !userKey && typeof thumbFacePickFor === 'function' ? thumbFacePickFor(tl, vr) : null;
-  if (pinned) best = pinned;
-  else if ((tl.repick || 0) > 0 && rank.length) best = rank[tl.repick % rank.length];
-  else if (topicPick) best = topicPick.b;
-  else {
-    // Rotate across all matching photos in the bank so 15-16 uploaded poses are actually used instead of always index 0
-    const vIdx = Math.max(0, ['A', 'B', 'C'].indexOf(String(vr?.shortCode || 'A').toUpperCase()));
-    const seed = (tl.regenCount || 0) + vIdx + String(tl.manualTitle || '').length;
-    for (const t of order) {
-      const pool = singles.filter(b => b.tag === t);
-      if (pool.length) { best = pool[seed % pool.length]; break; }
-    }
-    if (!best && singles.length) best = singles[seed % singles.length];
-  }
-  const chart = bank.find(b => b.tag === 'chart')?.dataUrl || null;
-  const photo = best?.dataUrl || tl.hostPhoto || null;
-  return { photo, chart, matched: Boolean(best && best.tag === want), tag: best?.tag || null, want, pinned: Boolean(pinned), byTopic: Boolean(topicPick), why: topicPick?.why || '', total: singles.length };
-}
-
+// getThumbHostPick (which of his photos a design gets): js/04e-thumb-direct.js
 const THUMB_SENSITIVITY_RULES = 'Respect every community, religion, caste, region and person: no mocking or caricature of real people, no insulting depiction of deities or sacred symbols, no gore or violence, no party flags or political logos unless they are in the attached evidence, no fake quotes.';
 
 const THUMB_PALETTES = {
@@ -1167,7 +1137,7 @@ function buildFallbackSixConcepts(topicTitle, factsText, cls, fmtObj, intentObj,
   // plain, topic-tied headlines (same rule as the AI ones): the subject + a short neutral question
   const fbSubj = (typeof thumbTopicCard === 'function' && thumbTopicCard(state.thumbLab)?.subject) || '';
   const fbDebate = fmtObj.id === 'debate' || intentObj.id === 'debate';
-  const fbHi = thumbHeadlineFallbacks(cleanT, fbSubj, fbDebate);
+  const fbHi = [...(cleanT === String(state.thumbLab.manualTitle || '').trim() ? storyHeadlines(state.thumbLab) : []), ...thumbHeadlineFallbacks(cleanT, fbSubj, fbDebate)].slice(0, 6);
   const fbEnW = seoKwWords(cleanT).filter(w => /^[a-z0-9]+$/.test(w)).slice(0, 2).join(' ').toUpperCase();
   const enTails = ['PROOF?', 'CLAIM OR PROOF?', 'WHEN AND WHERE?', 'WHO AND WHEN?', 'WHAT SOURCES SAY', 'WHAT DIGS SHOW'];
   const sampleHooks = fbHi.map((hi, i) => ({ hi, hg: hi, en: fbEnW ? `${fbEnW} | ${enTails[i]}` : hi }));
@@ -1397,7 +1367,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   let bookQuery = '';
   let subjects = []; // [{name, kind}] exact English Wikipedia titles of what the topic is about
   tl.personSceneContext = null;
-  const cleanSubjects = (arr) => (Array.isArray(arr) ? arr : []).map(x => (typeof x === 'string' ? { name: x, kind: '' } : { name: String(x?.name || '').trim(), kind: String(x?.kind || '').trim(), look: String(x?.look || '').trim().slice(0, 220), living: x?.living === true, main: x?.main === true })).filter(x => x.name && x.name.length < 80).slice(0, 5);
+  const cleanSubjects = (arr) => (Array.isArray(arr) ? arr : []).map(x => (typeof x === 'string' ? { name: x, kind: '' } : { name: String(x?.name || '').trim(), kind: String(x?.kind || '').trim(), look: String(x?.look || '').trim().slice(0, 220), living: x?.living === true, main: x?.main === true, terms: Array.isArray(x?.terms) ? x.terms : [] })).filter(x => x.name && x.name.length < 80).slice(0, 5);
   const sameT = (t) => String(t || '').trim() === titleStr;
   const brief = tl.deepBrief && sameT(tl.deepBrief.title) ? tl.deepBrief : null;
 
@@ -1540,7 +1510,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
       const vres = await runMasterAI({
         taskType: 'vision', json: true, maxTokens: 500, timeoutMs: 30000,
         systemPrompt: 'You check reference photos for a YouTube history thumbnail. Return STRICT JSON ONLY: {"photos":{"1":"<exact subject name from the list, or none>"},"pick":[numbers, best first]}',
-        userPrompt: `Video topic: "${titleStr || typedQ}". Subjects asked for: ${subjList}. The contact sheet shows numbered photos 1-${withImg.length}. For EVERY number say which listed subject the photo clearly and really shows (a statue, relief, painting or real photo of that person; the real pillar, inscription, site, object or book), or "none" if it shows anything else (another person, an unrelated modern scene, a map, a logo, a plain text page, a different building). Then "pick" the matching photos that are worth showing in one thumbnail, best first: one of EVERY listed subject that has a matching photo${subjects.filter(s => s.main).length > 1 ? ` (${subjects.filter(s => s.main).map(s => s.name).join(' and ')} must both be in)` : ''}, then only what the topic needs, 1 to 4 (sharp, no watermark, not text-heavy), different subjects first, never two look-alikes, and one wide photo of the real place or site for the background if there is one.`,
+        userPrompt: `Video topic: "${titleStr || typedQ}". Subjects asked for: ${subjList}. ${subjects.filter(s => s.main).length > 1 ? `The thumbnail puts ${subjects.filter(s => s.main).map(s => s.name).join(' and ')} next to each other, so in "pick" prefer for each of them one clear picture of head and shoulders, seen from a similar angle and in a similar art style, face well lit; one of each must be in "pick". ` : ''}The contact sheet shows numbered photos 1-${withImg.length}. For EVERY number say which listed subject the photo clearly and really shows (a statue, relief, painting or real photo of that person; the real pillar, inscription, site, object or book), or "none" if it shows anything else (another person, an unrelated modern scene, a map, a logo, a plain text page, a different building). Then "pick" the matching photos that are worth showing in one thumbnail, best first: one of EVERY listed subject that has a matching photo${subjects.filter(s => s.main).length > 1 ? ` (${subjects.filter(s => s.main).map(s => s.name).join(' and ')} must both be in)` : ''}, then only what the topic needs, 1 to 4 (sharp, no watermark, not text-heavy), different subjects first, never two look-alikes, and one wide photo of the real place or site for the background if there is one.`,
         images: [{ dataUrl: sheet.toDataURL('image/jpeg', 0.82), label: 'Numbered contact sheet' }],
         demoFallbackFn: () => '{}'
       });
@@ -1615,6 +1585,9 @@ async function generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, c
   const layoutMenu = pickThumbConcepts(tl, `${topicTitle} ${String(sourceFacts || '').slice(0, 800)}`, 10);
 
   const sense = thumbSense(tl, topicTitle);
+  // v265: every idea starts from what the topic really is; the scene decides the layout, the presenter has his own place in it
+  const story = thumbStory(tl), scenesOn = intentObj.id !== 'funny' && !['funny', 'podcast', 'debate'].includes(fmtObj.id) && !tl.opponentPhoto && !targetNames.length;
+  const sceneMenu = scenesOn ? storyFamsFor(tl, story).map(f => `${f} = ${STORY_FAMS[f].menu}`).join('; ') : '';
   // Run 6-Concept/Hook AI + Smart Non-Copyright Photo Fetcher (only if user hasn't already selected web photos)
   const [aiRes] = await Promise.all([
     runMasterAI({
@@ -1640,7 +1613,7 @@ Return STRICT JSON ONLY:
     {"hindi":"2-4 words","hinglish":"...","english":"...","score":8.8}
   ],
   "concepts": [
-    {"num":1,"layoutId":"an id from the IDEAS menu if you borrowed it, else \"new\"","layoutName":"English, 2-4 words: name of this layout","layout":"English, max 30 words: the composition YOU designed for THIS topic: what sits where, size, camera angle","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","palette":"English, max 8 words: 2 vivid main colours + 1 bright accent that pop","composition":"English, max 14 words: where the eye goes first, second, and where the headline sits","textZone":"left | right | top | bottom: the calm side for the headline, away from faces and the hero","hookHindi":"2-4 words","hookHinglish":"2-4 words","hookEnglish":"2-4 words"}
+    {"num":1${sceneMenu ? ',"scene":"one id from SCENES; the first three concepts use three different scenes"' : ''},"layoutId":"an id from the IDEAS menu if you borrowed it, else \"new\"","layoutName":"English, 2-4 words: name of this layout","layout":"English, max 30 words: the composition YOU designed for THIS topic: what sits where, size, camera angle","title":"Hindi, what is visible, 5-9 words","main":"English, max 22 words: KEY POINT 1, the one thing the eye hits first","second":"English, max 18 words: KEY POINT 2, what answers or clashes with it","background":"English, max 12 words: one quiet setting","mainHindi":"max 8 शब्द","secondHindi":"max 8 शब्द","backgroundHindi":"max 6 शब्द","whyItWorksHindi":"1 वाक्य क्यों क्लिक होगा","palette":"English, max 8 words: 2 vivid main colours + 1 bright accent that pop","composition":"English, max 14 words: where the eye goes first, second, and where the headline sits","textZone":"left | right | top | bottom: the calm side for the headline, away from faces and the hero","hookHindi":"2-4 words","hookHinglish":"2-4 words","hookEnglish":"2-4 words"}
   ]
 }
 STRICT RULES:
@@ -1650,7 +1623,7 @@ STRICT RULES:
 3. HOOKS = the words written ON the thumbnail (YouTube Mobile Standard). ${THUMB_HEADLINE_RULE} Target 2-4 words total (ideal 2-3 words, <=15 characters per line) so it is massive and instantly readable on a phone. Write like a real Hindi YouTuber speaking plainly, NOT like an AI or a news channel. Each hook is 1 line or 2 ultra-short lines "Line 1 | Line 2", every line a complete phrase (never end on का/की/के/में). Line 1 names the concrete core subject of THIS video (exact person, place, object, or number from the Title/Context); Line 2, if any, is the sharp question or contrast the video actually answers. Never produce generic or tangential filler. Good pattern (use the real facts): "अशोक का शिलालेख | क्या लिखा है?", "दशरथ जातक | रामायण से पुराना?", "सिंधु लिपि | पढ़ी गई?". Bad: long sentences, off-topic hooks, "इतिहासकार चुप क्यों?", "सबसे बड़ा खुलासा", anything not directly about THIS video's core subject.
 4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.
 5. DEEP BRIEF FIRST: read the whole material, decide deepBrief.mostEngaging, then build EVERY concept, hook, and title around that exact core moment and its keyEvidence (not around generic channel visuals).
-6. TITLE CHECK (YouTube Standard): score the given title 1-10 for topic accuracy, search clarity, and curiosity. "betterTitles" MUST be 3 concise YouTube-standard titles (45-60 characters ideal, never over 65 chars so mobile never cuts them off), putting the exact main subject/search phrase in the first 35 characters, 100% faithful to the full material — never random, never tangential, never overpromising.
+6. ${story.two ? `TWO SUBJECTS: hooks and titles name BOTH ${story.sides.map(x => x.label || x.name).join(' and ')} and ask the real question of the video (${story.idea}); never only one of them, never as already proven. ` : ''}TITLE CHECK (YouTube Standard): score the given title 1-10 for topic accuracy, search clarity, and curiosity. "betterTitles" MUST be 3 concise YouTube-standard titles (45-60 characters ideal, never over 65 chars so mobile never cuts them off), putting the exact main subject/search phrase in the first 35 characters, 100% faithful to the full material — never random, never tangential, never overpromising.
 7. THREE LAYERS: every concept, whatever the subject, is main + second + background and nothing more. In a debate or funny clash both people are large with clear faces and opposite expressions; never a silhouette, a blurred figure or a stock wise old man.
 8. NEVER REPEAT: the ideas under ALREADY USED were given before. Do not offer them again, not even reworded; find a new object, moment, place or angle.${intentObj.id === 'funny' ? '\n9. FUNNY: the claim is absurd. Show it literally as if it really happened; objects of the claim may be living characters. Joke about the claim, never about a person, faith, deity, caste or community; nothing sexual. Hooks must be witty spoken Hindi; the concrete anchor is the claim itself.' : ''}`,
       userPrompt: `Title: ${topicTitle}
@@ -1660,10 +1633,11 @@ Style mood (not a layout): ${typeof THUMB_FORMAT_LOOK !== 'undefined' ? (THUMB_F
 Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${thumbEmotion(tl) ? `${tl.mood} (${thumbEmotion(tl).scene})` : 'auto'}
 Brand Font: ${selectedFontName}
 Niche: ${cls.niche}
-Available Photos: creator_face=${hasHost ? `YES, he appears in EVERY concept as one of the two key points (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic' ? `AI (${tl.opponentAiPrompt || 'a fictional opponent'})` : 'NO — do not add any opponent, stranger or second person; besides the creator use only real objects, texts, inscriptions, places or symbols')}, ${targetNames.length ? `target=YES [${targetNames.join(', ')}] (the creator or channel this video talks about, attached as a photo or logo: in EVERY concept it is one of the two key points, large and clear, opposite the creator), ` : ''}attached_topic_photos=${wikiTitles.length}${wikiTitles.length ? ` [${wikiTitles.join(', ')}]` : ''}${aiMakeNames.length ? `, artistic AI reconstruction allowed (no real photo exists)=[${aiMakeNames.join(', ')}]` : ''}${realSrcNames.length ? `, no photo attached, show only from a real source (statue, inscription, painting, site) or leave out=[${realSrcNames.join(', ')}]` : ''}.${typeof thumbMustSubjects === 'function' && thumbMustSubjects(tl).length > 1 ? ` The topic is about ${thumbMustSubjects(tl).map(s => s.name).join(' AND ')}: ALL of them are clearly visible in EVERY concept.` : ''}
+Available Photos: creator_face=${hasHost ? `YES, he appears in EVERY concept as the sure, friendly host who presents the subject (never scared, shocked-frozen or helpless)` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic' ? `AI (${tl.opponentAiPrompt || 'a fictional opponent'})` : 'NO — do not add any opponent, stranger or second person; besides the creator use only real objects, texts, inscriptions, places or symbols')}, ${targetNames.length ? `target=YES [${targetNames.join(', ')}] (the creator or channel this video talks about, attached as a photo or logo: in EVERY concept it is one of the two key points, large and clear, opposite the creator), ` : ''}attached_topic_photos=${wikiTitles.length}${wikiTitles.length ? ` [${wikiTitles.join(', ')}]` : ''}${aiMakeNames.length ? `, artistic AI reconstruction allowed (no real photo exists)=[${aiMakeNames.join(', ')}]` : ''}${realSrcNames.length ? `, no photo attached, show only from a real source (statue, inscription, painting, site) or leave out=[${realSrcNames.join(', ')}]` : ''}.${typeof thumbMustSubjects === 'function' && thumbMustSubjects(tl).length > 1 ? ` The topic is about ${thumbMustSubjects(tl).map(s => s.name).join(' AND ')}: ALL of them are clearly visible in EVERY concept.` : ''}
 ${sense ? `UNDERSTOOD BY AI: ${sense.understood}${sense.claim ? `\nCore claim: ${sense.claim}` : ''}${sense.literal && intentObj.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense.mood || intentObj.label}\nOpponent, if one is shown: ${thumbOpponentLook(tl, topicTitle)}\n` : ''}ALREADY USED:
 ${pastThumbIdeas().map(x => `- ${x}`).join('\n') || '- none yet'}
-LAYOUT IDEAS (optional inspiration; id — name — layout):
+${thumbStoryLines(story)}
+${sceneMenu ? `SCENES: ${sceneMenu}.\nIn a scene the creator has his own place beside the subject, turned toward it, like a host presenting it. "main" and "second" describe the topic${story.two ? ` (${story.sides[0].name} and ${story.sides[1].name}, both clearly visible in EVERY concept)` : ''}, not him.\n` : ''}LAYOUT IDEAS (optional inspiration; id — name — layout):
 ${layoutMenu.map(c => `${c.id} — ${c.name} — ${c.layout}`).join('\n')}
 ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${thumbFeedbackPromptLine()}${counterHint ? `CRITICAL COUNTER-DESIGN TARGET (Fix these old thumbnail flaws!): ${counterHint}\n` : ''}Description & Video Context:\n${sampleThumbSource(sourceFacts, 6000)}`,
       demoFallbackFn: () => JSON.stringify({
@@ -1717,6 +1691,7 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
       return {
       num: i + 1,
       layoutId,
+      scene: sceneMenu && STORY_FAMS[String(c.scene || '').trim()] ? String(c.scene).trim() : '',
       layout: own || lay?.layout || '',
       title: c.title || `Concept ${i + 1}`,
       subStyleName: String(c.layoutName || '').slice(0, 40) || lay?.name || fmtObj.name,
@@ -1736,7 +1711,7 @@ ${tl.customLockedHook ? `User Locked Headline: ${tl.customLockedHook}\n` : ''}${
     });
     logThumbConcepts(tl.concepts.map(c => c.layoutId), 'offer', tl.concepts.map(c => [c.main, c.second].filter(Boolean).join('; ')));
     const rawHooks = Array.isArray(parsed.hooks) && parsed.hooks.length ? parsed.hooks : tl.concepts.slice(0, 3).map(c => ({ hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish, score: 9.0 }));
-    const hookFb = thumbHeadlineFallbacks(topicTitle, tl.topicCard?.subject || '', fmtObj.id === 'debate' || intentObj.id === 'debate');
+    const hookFb = [...storyHeadlines(tl), ...thumbHeadlineFallbacks(topicTitle, tl.topicCard?.subject || '', fmtObj.id === 'debate' || intentObj.id === 'debate')];
     tl.concepts.forEach((c, i) => { if (!c.hookHindi) c.hookHindi = hookFb[i % hookFb.length]; });
     tl.hooksPreview = rawHooks.slice(0, 3).map((h, i) => {
       const hi = thumbHookFit(h.hindi, hookMaterial);

@@ -89,7 +89,8 @@ function aiDockPlace() {
   const b = { x: r.left, y: r.top, width: r.width, height: r.height };
   // v260: only a real window of ours (dialog, menu, lock screen) takes the page away. The floating AI button, messages and
   // progress cards never do: before, that button lying over one test point left the panel white for good.
-  const free = !AI_DOCK.drag && [[.5, .5], [.1, .1], [.9, .1], [.1, .9], [.9, .9]].every(([x, y]) => {
+  const cover = aiRunCover(AI_DOCK.target); if (cover) aiCoverDraw(cover);
+  const free = !AI_DOCK.drag && !cover && [[.5, .5], [.1, .1], [.9, .1], [.1, .9], [.9, .9]].every(([x, y]) => {
     const hit = document.elementsFromPoint(r.left + r.width * x, r.top + r.height * y).find(h => !h.closest('.mgr-fab, .ssiro-toast-wrap, #ssiroAiProgress'));
     return !hit || el.contains(hit);
   });
@@ -111,7 +112,8 @@ function aiDockWatch() {
   const n = document.querySelector('.aid-note');
   if (!n.hidden && !aiDockNote.auto) return; // a line about a send stays
   const wait = Date.now() - Math.max(AI_DOCK.asked[t], pg?.st === 'wait' ? pg.since : 0);
-  const st = pg && pg.st !== 'wait' ? pg.st : wait > 20000 ? 'late' : 'load';
+  let st = pg && pg.st !== 'wait' ? pg.st : wait > 20000 ? 'late' : 'load';
+  if (st === 'load' && runLiveItem(runOf(t))) st = 'ok'; // v265: a send opens a new chat; the board says so, this line would push the page down and up
   if (aiDockNote.auto === t + st && !n.hidden === (st !== 'ok')) return;
   if (st === 'ok') aiDockNote('');
   else if (st === 'login') aiDockNote(`पहली बार ${name} में साइन इन करें, फिर याद रहेगा`, 'Sign in', () => { EXE_AI.force(t); });

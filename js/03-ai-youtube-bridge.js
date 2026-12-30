@@ -992,7 +992,7 @@ function dropThumbResults(tl = state.thumbLab) {
     arenaReview: null, handoffBanner: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', intentAuto: '', personSceneContext: null,
     wikiQuery: '', photoSearchStatus: '', wikiImages: keepOwn, selectedWikiUrls: (tl.selectedWikiUrls || []).filter(u => keepUrls.has(u)), wikiDataUrlCache: cache,
     photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '',
-    facePick: null, bpPick: {}, bpLocks: null, colorPair: 'auto', resultsFor: '', resultsAt: 0, doneAt: 0, topicCard: null
+    story: null, faceFor: '', pinBy: {}, repickBy: {}, expressionOverride: 'auto', expressionAuto: '', bpPick: {}, bpLocks: null, colorPair: 'auto', resultsFor: '', resultsAt: 0, doneAt: 0, topicCard: null
   });
 }
 // Called before the Thumbs tab is drawn: finished work (pushed live) or a changed topic starts clean
