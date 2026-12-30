@@ -758,10 +758,10 @@ window.addEventListener('message', (event) => {
 });
 // Finished thumbnails from ChatGPT / Gemini go into the New slots only. A photo we sent as a reference
 // (logo, face, topic photo) is thrown away, and nothing is marked Winner until the review or the creator picks one.
-async function receiveReturnedThumbs(images) {
+async function receiveReturnedThumbs(images, byHand = false) {
   const tl = state.thumbLab;
   // pictures made for an earlier topic (or a send over 2 hours old) are not put into this topic's slots
-  if (tl.sentFor && (tl.sentFor !== thumbTopicKey(tl) || Date.now() - (tl.sentAt || 0) > 2 * 3600000)) {
+  if (!byHand && tl.sentFor && (tl.sentFor !== thumbTopicKey(tl) || Date.now() - (tl.sentAt || 0) > 2 * 3600000)) {
     showToast('ये थंबनेल पिछले टॉपिक के हैं — नए टॉपिक में नहीं डाले', 'info');
     return;
   }
@@ -797,6 +797,19 @@ async function receiveReturnedThumbs(images) {
   else if (refs) showToast(`भेजी गई ${refs} फ़ोटो वापस आई थीं, उन्हें Test में नहीं रखा`, 'info');
   if (accepted && state.activeTab === 'thumbnail') renderAll();
   if (landed.length) thumbAfterLanding(landed); // headline goes on in the real font, then the 100-point check runs by itself
+}
+
+// v260, phone: a picture he shared from the ChatGPT / Gemini app into SSIRO (sw.js keeps it) goes into the Test slots like on the PC
+async function thumbTakeShared() {
+  if (new URLSearchParams(location.search).get('shared') !== '1' || !window.caches) return;
+  history.replaceState(null, '', location.pathname);
+  const c = await caches.open('ssiro-share'), imgs = [];
+  for (const k of await c.keys()) {
+    try { imgs.push({ label: '', dataUrl: await thumbSlotDataUrl(await (await c.match(k)).blob()) }); } catch (e) {}
+    await c.delete(k);
+  }
+  state.activeTab = 'thumbnail'; renderAll();
+  if (imgs.length) await receiveReturnedThumbs(imgs, true); else showToast('तस्वीर नहीं मिली, दोबारा Share करें', 'error');
 }
 
 // ---------------------------------------------------------------------------

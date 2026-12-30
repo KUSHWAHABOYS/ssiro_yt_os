@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v259';
+const APP_VERSION = 'v260';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -86,6 +86,7 @@ function renderAll() {
     try { if (window.__lastTab && window.__lastTab !== state.activeTab) syncNotePlace(state.activeTab); window.__lastTab = state.activeTab; } catch (e) {}
   }
   destroyCharts();
+  try { aiDockFollowTab(); } catch (e) {}
   renderSidebarNav();
   renderHeaderAndPoolStatus();
   renderLiveLog();
@@ -3523,6 +3524,7 @@ initVaultKey().then(() => { loadState(); try { purgeClipperStubs(); } catch (e) 
   .then(() => restoreFromIndexedDbIfNeeded())
   .then(() => { try { ssiroResumeSession(); } catch (e) {} })
   .then(() => (typeof thumbPhotoRestore === 'function' ? thumbPhotoRestore() : false).then(ok => { if (ok && state.activeTab === 'thumbnail') { try { renderAll(); } catch (e) {} } }).catch(() => {}))
+  .then(() => thumbTakeShared().catch(() => {}))
   .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
   .then(() => { setTimeout(() => { try { if (typeof testAllProviders === 'function' && (Date.now() - Number(localStorage.getItem('ssiro_keys_tested_at') || 0) > 6 * 3600000 || state.providers.some(p => p.apiKey && p.status !== 'ok'))) testAllProviders({ silent: true }); } catch (e) {} }, 2500); setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); registerWeeklyAuditJob(); if (window.SSIRO_24x7) SSIRO_24x7.register('tracking', { label: { hi: 'वीडियो हेल्थ + फ़िक्स का असर (Analytics)', en: 'Video health + fix impact (Analytics)' }, everyMin: 360, firstDelayMin: 60, when: () => (state.oauth.connected || state.oauth.refreshToken) && state.videos?.length ? true : 'YouTube लॉगिन नहीं', run: async () => { await runBackgroundTracking(); return 'हेल्थ और असर अपडेट'; } }); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
 setInterval(() => { if (state.oauth.refreshToken) ensureFreshToken(); }, 10 * 60000);

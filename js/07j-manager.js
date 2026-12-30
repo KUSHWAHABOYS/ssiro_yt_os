@@ -660,10 +660,12 @@
   }
 
   /* panel position: drag by the header, remembered per screen size */
+  // the ChatGPT / Gemini panel of the desktop app is drawn over everything: stay left of it
+  const freeW = () => window.innerWidth - (document.documentElement.classList.contains('ai-dock-open') ? document.getElementById('aiDock')?.offsetWidth || 0 : 0);
   const posKey = () => LS_POS + (window.innerWidth < 640 ? '_m' : '_d');
   function clampTo(el, x, y) {
     const w = el.offsetWidth, h = el.offsetHeight, m = 8;
-    return { x: Math.max(m, Math.min(window.innerWidth - w - m, x)), y: Math.max(m, Math.min(window.innerHeight - h - m, y)) };
+    return { x: Math.max(m, Math.min(freeW() - w - m, x)), y: Math.max(m, Math.min(window.innerHeight - h - m, y)) };
   }
   function setXY(el, x, y) { const c = clampTo(el, x, y); el.style.left = c.x + 'px'; el.style.top = c.y + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; return c; }
   function placePanel() {
@@ -725,7 +727,11 @@
     // panel: drag by header, double-tap header = back to default place
     dragify(p, head, { key: posKey, ignore: 'button, input, select, textarea, a, label' });
     head.addEventListener('dblclick', (e) => { if (e.target.closest('button')) return; try { localStorage.removeItem(posKey()); } catch (er) {} placePanel(); });
-    window.addEventListener('resize', () => { clampPanel(); if (fab.style.left) setXY(fab, parseFloat(fab.style.left), parseFloat(fab.style.top)); });
+    window.addEventListener('resize', () => {
+      clampPanel(); if (!fab.style.left) return;
+      let s = null; try { s = JSON.parse(localStorage.getItem(LS_FAB) || 'null'); } catch (e) {} // back to his own place when there is room again
+      setXY(fab, isFinite(s?.x) ? s.x : parseFloat(fab.style.left), isFinite(s?.y) ? s.y : parseFloat(fab.style.top));
+    });
 
     $('closeFloatChatBtn')?.addEventListener('click', closePanel);
     $('mgrSetBtn')?.addEventListener('click', () => toggleSettings());

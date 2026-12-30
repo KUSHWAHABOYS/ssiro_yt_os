@@ -36,26 +36,41 @@
 
   // Signed out, ChatGPT and Gemini still show a chat box, but pictures cannot be made there: the job waits for the sign-in
   const seen = (el) => Boolean(el && el.getClientRects().length);
-  const signedOut = () => Array.from(document.querySelectorAll('[data-testid="login-button"], [data-testid="signup-button"], a[href*="accounts.google.com/ServiceLogin"], a[href*="accounts.google.com/v3/signin"]')).some(seen);
-  let job = null, told = false, timer = 0, force = false, okSince = 0;
+  const loginEls = () => Array.from(document.querySelectorAll('[data-testid="login-button"], [data-testid="signup-button"], a[href*="accounts.google.com/ServiceLogin"], a[href*="accounts.google.com/v3/signin"]')).filter(seen);
+  const signedOut = () => loginEls().length > 0;
+  const hasBox = () => Boolean(document.querySelector('[contenteditable="true"], textarea'));
+  let job = null, told = false, timer = 0, okSince = 0, clickedAt = 0;
   const pre = location.hostname === 'gemini.google.com' ? 'ssiro_gemini' : 'ssiro_pending';
   const deliver = () => {
-    const j = job; job = null; force = false; told = false; clearInterval(timer); timer = 0;
+    const j = job; job = null; told = false; clearInterval(timer); timer = 0;
     host.event({ kind: 'taken' });
     api.storage.local.set({ [`${pre}_prompt`]: j.prompt, [`${pre}_images`]: j.images, [`${pre}_return`]: j.returnImages ? { code: j.code || '' } : null, [`${pre}_ts`]: Date.now(), [`${pre}_tab`]: 1, [`${pre}_from`]: 1 });
   };
   const step = () => {
     if (!job) return;
-    if (force) return deliver();
     if (signedOut()) { okSince = 0; if (!told) { told = true; host.event({ kind: 'need_login' }); } return; }
-    if (!document.querySelector('[contenteditable="true"], textarea')) { okSince = 0; return; }
+    if (!hasBox()) { okSince = 0; return; }
     // the login button can appear a moment after the chat box: it must stay away for two seconds
     if (!okSince) okSince = Date.now();
     if (Date.now() - okSince >= 2000) deliver();
   };
   globalThis.ssiroExeStart = () => {
-    host.onJob((j) => { job = j; told = false; force = false; okSince = 0; if (!timer) timer = setInterval(step, 400); });
-    host.onForce(() => { force = true; step(); });
+    host.onJob((j) => { job = j; told = false; okSince = 0; if (!timer) timer = setInterval(step, 400); });
+    // the "Sign in" button of the bar above: presses the site's own sign-in button. Pressed again while nothing moved: just send.
+    host.onForce(() => {
+      const el = loginEls()[0];
+      if (el && !(clickedAt && Date.now() - clickedAt > 4000 && job)) { clickedAt = Date.now(); el.click(); return; }
+      if (job) deliver();
+    });
+    // the bar above always knows what this page shows: nothing yet, a sign-in, or ready. Sent as a 'result' because EXE 4.9.0
+    // passes on only the kinds it knows.
+    let last = '', at = 0;
+    const tellPage = () => {
+      const now = signedOut() ? 'login' : hasBox() ? 'ok' : 'wait';
+      if (now === last && Date.now() - at < 4000) return;
+      last = now; at = Date.now(); host.event({ kind: 'result', r: { page: now } });
+    };
+    tellPage(); setInterval(tellPage, 1000);
     host.ready();
   };
 })();

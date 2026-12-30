@@ -2165,10 +2165,24 @@ html.ai-dock-open{--aid-w:clamp(400px,45vw,820px)}
 button.tlx-pill{cursor:pointer}button.tlx-pill svg{width:13px;height:13px}
 .ai-dock-open .ssiro-workspace-shell{margin-left:0;margin-right:0;max-width:none;width:calc(100% - var(--aid-w));padding-right:12px}
 .ai-dock-open .tlx-fb{grid-template-columns:minmax(0,1fr)}
-/* the menu is only put aside: display:none would also take the Gemini icon's colours, which are defined inside it */
-.ai-dock-open #leftSidebarAside{position:absolute;visibility:hidden;width:0;height:0;overflow:hidden}
+/* the menu becomes a strip of icons. Nothing in it is display:none: the Gemini icon's colours are defined inside it */
+.ai-dock-open #leftSidebarAside{width:58px;padding-right:0;scrollbar-width:none}
+.ai-dock-open #leftSidebarAside::-webkit-scrollbar{display:none}
+.ai-dock-open #leftSidebarAside > :not(:first-child),.ai-dock-open #leftSidebarAside > :first-child > :first-child{position:absolute;visibility:hidden;width:0;height:0;overflow:hidden;padding:0}
+.ai-dock-open #leftSidebarAside > :first-child{padding:6px}
+.ai-dock-open #leftSidebarAside .nav-item{justify-content:center;padding:10px 0}
+.ai-dock-open #leftSidebarAside .nav-item .truncate,.ai-dock-open #leftSidebarAside .nav-item > span{display:none}
 .ai-dock-open .tlx-grid,.ai-dock-open .tlx-arena-bot{grid-template-columns:minmax(0,1fr)}
 .ai-dock-open .tlx-arena-bot{grid-template-areas:"ctl" "feed" "push"}
 .ai-dock-open .tlx-side{position:static;max-height:none}
 .ai-dock-open #modalBackdrop,.ai-dock-open .ssiro-toast-wrap,.ai-dock-open .mgr-fab{right:calc(var(--aid-w) + 12px)}
 .ai-dock-open #modalBackdrop{right:var(--aid-w)}.ai-dock-open .ssiro-mgr{right:calc(var(--aid-w) + 20px)}
+.aid-spin{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid var(--border-warm);border-top-color:#E63946;animation:mgrSpin .8s linear infinite}.aid-spin[hidden]{display:none}
+/* v260: PC top bar: nothing may lie over the Auto-Pilot switch */
+.is-exe #installPwaBtn{display:none!important}
+@media (min-width:1024px){
+  .ssiro-hdr-inner > :first-child{flex:none}
+  .ssiro-hdr-row2{min-width:0;flex:1 1 0}
+  .ssiro-hdr-ch-sel{flex:0 1 190px!important}
+}
+@media (min-width:1024px) and (max-width:1599px){header.hdr-live #authHeaderBtn img + span{display:none}}

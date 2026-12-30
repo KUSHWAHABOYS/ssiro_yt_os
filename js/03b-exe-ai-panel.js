@@ -2,7 +2,8 @@
 // The sites themselves are drawn by the EXE over #aiDockSlot (electron/ai-panel.js); this file is the bar around them.
 // In a browser, on the phone and in an older EXE window.ssiroDesk is missing and nothing here runs.
 const EXE_AI = (IS_EXE && window.ssiroDesk?.ai) || null;
-const AI_DOCK = { open: false, target: 'chatgpt', last: null, box: '', covered: false, timer: 0 };
+const AI_DOCK = { open: false, target: 'chatgpt', last: null, box: '', timer: 0, page: {}, asked: {}, shown: {}, tab: '', auto: false };
+if (IS_EXE) document.documentElement.classList.add('is-exe');
 const aiDockName = (t) => t === 'gemini' ? 'Gemini' : 'ChatGPT';
 
 function aiDockEl() {
@@ -20,13 +21,13 @@ function aiDockEl() {
       <button type="button" class="aid-ic" data-aid="reload" title="New chat" aria-label="New chat"><i data-lucide="square-pen"></i></button>
       <button type="button" class="aid-ic" data-aid="close" title="Close" aria-label="Close"><i data-lucide="x"></i></button>
     </div>
-    <div class="aid-note" hidden><span></span><button type="button" data-aid="act"></button></div>
+    <div class="aid-note" hidden><i class="aid-spin" hidden></i><span></span><button type="button" data-aid="act"></button></div>
     <div id="aiDockSlot"></div>`;
   el.addEventListener('click', (e) => {
     const k = e.target.closest('[data-aid]')?.getAttribute('data-aid');
     if (k === 'chatgpt' || k === 'gemini') aiDockOpen(k);
-    else if (k === 'close') aiDockClose();
-    else if (k === 'reload') { aiDockNote(''); EXE_AI.reload(AI_DOCK.target); }
+    else if (k === 'close') { aiDockWant(false); aiDockClose(); }
+    else if (k === 'reload') aiDockReload();
     else if (k === 'act') { const f = aiDockNote.act; aiDockNote(''); f?.(); }
   });
   document.body.appendChild(el);
@@ -34,11 +35,12 @@ function aiDockEl() {
   return el;
 }
 // one line above the page: what it waits for, with at most one button
-function aiDockNote(text, label = '', act = null) {
+function aiDockNote(text, label = '', act = null, busy = false) {
   const n = aiDockEl().querySelector('.aid-note');
-  aiDockNote.act = act;
+  aiDockNote.act = act; aiDockNote.auto = false;
   n.hidden = !text;
-  n.firstElementChild.textContent = text;
+  n.querySelector('.aid-spin').hidden = !busy;
+  n.querySelector('span').textContent = text;
   n.lastElementChild.textContent = label; n.lastElementChild.hidden = !label;
   aiDockPlace();
 }
@@ -50,13 +52,52 @@ function aiDockPlace() {
   el.style.top = `${Math.max(0, Math.round(bar?.getBoundingClientRect().bottom || 0))}px`;
   el.style.bottom = `${fr && fr.height && fr.top < innerHeight ? Math.round(innerHeight - fr.top) : 0}px`;
   const slot = document.getElementById('aiDockSlot'), r = slot.getBoundingClientRect();
-  const free = [[.5, .5], [.1, .1], [.9, .1], [.1, .9], [.9, .9]].every(([x, y]) => { const hit = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y); return !hit || el.contains(hit); });
+  const b = { x: r.left, y: r.top, width: r.width, height: r.height };
+  // v260: only a real window of ours (dialog, menu, lock screen) takes the page away. The floating AI button, messages and
+  // progress cards never do: before, that button lying over one test point left the panel white for good.
+  const free = [[.5, .5], [.1, .1], [.9, .1], [.1, .9], [.9, .9]].every(([x, y]) => {
+    const hit = document.elementsFromPoint(r.left + r.width * x, r.top + r.height * y).find(h => !h.closest('.mgr-fab, .ssiro-toast-wrap, #ssiroAiProgress'));
+    return !hit || el.contains(hit);
+  });
   const box = free ? [r.left, r.top, r.width, r.height].map(Math.round).join() : 'covered';
   if (box === AI_DOCK.box) return;
   const was = AI_DOCK.box; AI_DOCK.box = box;
-  if (!free) { EXE_AI.hide(); return; }
-  const b = { x: r.left, y: r.top, width: r.width, height: r.height };
+  if (!free) {
+    if (!AI_DOCK.shown[AI_DOCK.target] && r.width > 20) { AI_DOCK.shown[AI_DOCK.target] = 1; EXE_AI.show(AI_DOCK.target, b); } // it still loads behind the dialog
+    EXE_AI.hide(); return;
+  }
+  AI_DOCK.shown[AI_DOCK.target] = 1;
   if (!was || was === 'covered') EXE_AI.show(AI_DOCK.target, b); else EXE_AI.bounds(b);
+}
+// The panel is never silently empty: loading, sign-in, or "did not come" with a Reload button. The page itself reports every
+// few seconds (exe_shim.js); on the sign-in pages of OpenAI / Google it cannot, there the last line stays.
+function aiDockWatch() {
+  const t = AI_DOCK.target, name = aiDockName(t), pg = AI_DOCK.page[t];
+  if (!AI_DOCK.asked[t]) AI_DOCK.asked[t] = Date.now();
+  const n = document.querySelector('.aid-note');
+  if (!n.hidden && !aiDockNote.auto) return; // a line about a send stays
+  const wait = Date.now() - Math.max(AI_DOCK.asked[t], pg?.st === 'wait' ? pg.since : 0);
+  const st = pg && pg.st !== 'wait' ? pg.st : wait > 20000 ? 'late' : 'load';
+  if (aiDockNote.auto === t + st && !n.hidden === (st !== 'ok')) return;
+  if (st === 'ok') aiDockNote('');
+  else if (st === 'login') aiDockNote(`पहली बार ${name} में साइन इन करें, फिर याद रहेगा`, 'Sign in', () => { EXE_AI.force(t); });
+  else if (st === 'load') aiDockNote(`${name} खुल रहा है…`, '', null, true);
+  else aiDockNote(`${name} अब तक नहीं आया। साइन इन कर रहे हों तो पूरा करें, वरना Reload दबाएँ`, 'Reload', aiDockReload);
+  aiDockNote.auto = t + st;
+}
+function aiDockReload() {
+  const t = AI_DOCK.target;
+  aiDockNote(''); AI_DOCK.page[t] = null; AI_DOCK.asked[t] = Date.now();
+  EXE_AI.reload(t); aiDockWatch();
+}
+// Thumbnail Lab opens the panel by itself. His X keeps it closed until he opens it again (button, Send) or restarts the app.
+const aiDockWant = (v) => { try { if (v === undefined) return sessionStorage.getItem('ssiro_ai_dock') !== 'closed'; sessionStorage.setItem('ssiro_ai_dock', v ? 'open' : 'closed'); } catch (e) {} return true; };
+function aiDockFollowTab() {
+  if (!EXE_AI || AI_DOCK.tab === state.activeTab) return;
+  if (document.documentElement.classList.contains('ssiro-auth-locked')) return;
+  AI_DOCK.tab = state.activeTab;
+  if (state.activeTab === 'thumbnail') { if (aiDockWant() && !AI_DOCK.open && innerWidth >= 1024) aiDockOpen(state.thumbLab?.lastSendTarget === 'gemini' ? 'gemini' : AI_DOCK.target); }
+  else if (AI_DOCK.open) aiDockClose(); // other sections keep the full width; their own Send opens it again
 }
 function aiDockOpen(target = AI_DOCK.target) {
   if (!EXE_AI) return;
@@ -65,21 +106,23 @@ function aiDockOpen(target = AI_DOCK.target) {
   const el = aiDockEl();
   el.querySelectorAll('.aid-tabs button').forEach(b => { const on = b.getAttribute('data-aid') === target; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
   document.documentElement.classList.add('ai-dock-open');
-  aiDockPlace();
-  clearInterval(AI_DOCK.timer); AI_DOCK.timer = setInterval(aiDockPlace, 250);
+  window.dispatchEvent(new Event('resize')); // the floating button and its window step aside
+  aiDockWatch(); aiDockPlace();
+  clearInterval(AI_DOCK.timer); AI_DOCK.timer = setInterval(() => { aiDockWatch(); aiDockPlace(); }, 250);
 }
 function aiDockClose() {
   AI_DOCK.open = false; AI_DOCK.box = ''; clearInterval(AI_DOCK.timer);
   document.documentElement.classList.remove('ai-dock-open');
   EXE_AI?.hide();
+  window.dispatchEvent(new Event('resize'));
 }
-function aiDockToggle() { if (AI_DOCK.open) aiDockClose(); else aiDockOpen(); }
+function aiDockToggle() { const on = !AI_DOCK.open; aiDockWant(on); if (on) aiDockOpen(); else aiDockClose(); }
 
 // The whole package into the panel. opts.sameChat: a correction goes into the chat that made the picture.
 async function exePanelSend(target, prompt, images = [], opts = {}) {
   const job = { target, prompt, images, code: opts.code || '', returnImages: Boolean(opts.returnImages), sameChat: Boolean(opts.sameChat) };
   aiDockNote('');
-  aiDockOpen(target);
+  aiDockWant(true); aiDockOpen(target);
   try { const r = await EXE_AI.send(job); if (r?.ok) { AI_DOCK.last = { target, prompt, images, opts }; return { ok: true, via: 'panel' }; } } catch (e) {}
   return { ok: false, via: 'none' };
 }
@@ -93,11 +136,17 @@ async function aiDockToChrome() {
 }
 function aiDockEvent(ev) {
   const name = aiDockName(ev?.target), here = ev?.target === AI_DOCK.target;
+  if (ev?.kind === 'result' && ev.r?.page) {
+    const old = AI_DOCK.page[ev.target];
+    AI_DOCK.page[ev.target] = { st: ev.r.page, since: old?.st === ev.r.page ? old.since : Date.now() };
+    if (here && AI_DOCK.open) aiDockWatch();
+    return;
+  }
   if (ev?.kind === 'result' && ev.r) { if (here) aiDockNote(''); bridgeSendReport({ ...ev.r, target: ev.target }); }
   else if (ev?.kind === 'thumbs') receiveReturnedThumbs(ev.images || []);
   else if (!here) return;
   else if (ev.kind === 'taken') aiDockNote('');
-  else if (ev.kind === 'need_login') aiDockNote(`${name} में साइन इन करें, फिर prompt और फ़ोटो खुद जाएँगे`, 'Send now', () => EXE_AI.force(ev.target));
+  else if (ev.kind === 'need_login') aiDockNote(`${name} में साइन इन करें, फिर prompt और फ़ोटो खुद जाएँगे`, 'Sign in', () => EXE_AI.force(ev.target));
   else if (ev.kind === 'login_blocked') aiDockNote('Google ने यहाँ साइन इन रोक दिया। Chrome से भेजें', 'Open in Chrome', aiDockToChrome);
   else if (ev.kind === 'load_fail') aiDockNote(ev.why === 'net' ? `${name} नहीं खुला: इंटरनेट देखें` : `${name} का पेज रुक गया`, 'Reload', () => { const j = AI_DOCK.last; if (j && j.target === ev.target) exePanelSend(j.target, j.prompt, j.images, { ...j.opts, sameChat: false }); else EXE_AI.reload(ev.target); });
 }
