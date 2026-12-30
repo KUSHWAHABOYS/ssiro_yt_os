@@ -1,17 +1,21 @@
 // v261: one click = three designs. Each design (A, B, C) goes with its own prompt, photos and blueprint into its own chat,
 // one after the other; the finished picture lands in its own slot. Runs only inside the desktop app's panel.
+// v262: one design never holds up the others. A design whose picture takes long (or is not recognised) is left in its chat
+// ('away' / 'maybe'), the next one goes, and its picture is collected from its own chat afterwards.
 // Rules: a run starts only from his click, the next design waits while the panel is closed, and after the moment of the
 // "Send" press a design is never sent again by itself.
 const RUN_CODES = ['A', 'B', 'C'];
 const RUN_LIVE = ['prep', 'load', 'up', 'click', 'making', 'made', 'take'];
-const RUN_LABEL = { wait: 'Waiting', prep: 'Preparing', load: 'Opening chat', up: 'Adding photos', click: 'Sending', making: 'Making', made: 'Picture ready', take: 'Bringing picture', done: 'Done', err: 'Needs you' };
+const RUN_LABEL = { wait: 'Waiting', prep: 'Preparing', load: 'Opening chat', up: 'Adding photos', click: 'Sending', making: 'Sent, being made', away: 'Being made in its chat', maybe: 'Picture ready?', made: 'Picture ready', take: 'Bringing picture', done: 'Brought', err: 'Needs you' };
+const AI_SHIM_V = 262; // the helper in the page (exe_shim.js) must be of the same version
+const RUN_LOG = []; // the last steps, for Copy report: times and states only
 const RUN_WHY = {
   limit: ['Limit reached', (n) => `${n} की लिमिट पूरी हुई। लिमिट खुलने पर Resume दबाएँ`],
   photos: ['Photos not added', () => 'फ़ोटो नहीं लगीं, इसलिए भेजा नहीं'],
   box: ['Page changed', (n) => `${n} के पेज में prompt नहीं भरा। Reload करके दोबारा भेजें`],
   send: ['Not sent', () => 'Send नहीं दबा, इसलिए भेजा नहीं माना'],
   noimg: ['No picture yet', () => 'जवाब आया पर तस्वीर नहीं। Ask again दबाएँ'],
-  slow: ['Too slow', () => '15 मिनट में तस्वीर नहीं आई'],
+  skip: ['Skipped', () => 'आपने छोड़ा, यह भेजा नहीं गया'],
   grab: ['Not brought', () => 'तस्वीर बन गई पर यहाँ नहीं आई। Bring picture दबाएँ'],
   nopic: ['No picture here', () => 'इस चैट में तस्वीर नहीं मिली'],
   chat: ['Chat not found', () => 'इस डिज़ाइन की चैट नहीं खुली। दोबारा नई चैट में भेजें'],
@@ -22,29 +26,33 @@ const RUN_WHY = {
 };
 const runOf = (t) => { const r = state.thumbLab.aiRuns?.[t]; return r && r.topic === thumbTopicKey(state.thumbLab) ? r : null; };
 const runItems = (r) => r ? RUN_CODES.map(c => r.items[c]).filter(Boolean) : [];
-const runLiveItem = (r) => runItems(r).find(x => RUN_LIVE.includes(x.st)) || null;
+const runLiveItem = (r) => runItems(r).find(x => RUN_LIVE.includes(x.st) && (x.st !== 'made' || runAutoTake())) || null;
 const runAutoTake = () => { try { return localStorage.getItem('ssiro_run_take') !== 'click'; } catch (e) { return true; } };
 const RUN_AGAIN = ['limit', 'photos', 'box', 'send', 'page', 'plan']; // surely not sent: Resume may send these
 const RUN_PACK = {}; // packages being prepared ahead: code -> promise
 
 function runSet(t, code, patch) {
   const it = runOf(t)?.items[code]; if (!it) return null;
-  if (patch.st && patch.st !== it.st) it.since = Date.now();
+  if (patch.st && patch.st !== it.st) { it.since = Date.now(); runLog(t, code, patch.st, patch.why); }
   if (patch.st && patch.st !== 'err') { it.why = ''; it.text = ''; }
   Object.assign(it, patch);
   try { saveState(); } catch (e) {}
   aiBoardDraw();
   return it;
 }
+const runLog = (t, code, st, why = '') => { RUN_LOG.push([Date.now(), t, code, st, why]); if (RUN_LOG.length > 60) RUN_LOG.shift(); };
 // ---------- his click ----------
-function aiRunStart(target, codes = RUN_CODES) {
+function aiRunStart(target, codes = RUN_CODES, sure = false) {
   const tl = state.thumbLab, have = (tl.variants || []).map(v => v.id);
   codes = codes.filter(c => have.includes(c));
   if (!codes.length) { showToast('पहले Create दबाकर डिज़ाइन बनाएँ', 'error'); return; }
+  // a main subject of the topic without a photo: he is told before anything goes
+  const miss = sure || typeof thumbMissingSubjects !== 'function' ? [] : thumbMissingSubjects(tl, codes);
+  if (miss.length) { aiRunAskMissing(target, codes, miss); return; }
   let r = runOf(target);
   if (!r) r = { topic: thumbTopicKey(tl), items: {} };
-  const busy = codes.filter(c => r.items[c] && (RUN_LIVE.includes(r.items[c].st) || r.items[c].st === 'wait'));
-  if (busy.length === codes.length) { showToast(`${busy.join(', ')} पहले से जा रहा है`, 'info'); aiDockWant(true); aiDockFull(true); aiDockOpen(target); return; }
+  const busy = codes.filter(c => r.items[c] && ([...RUN_LIVE, 'wait', 'away'].includes(r.items[c].st)));
+  if (busy.length === codes.length) { aiDockWant(true); aiDockFull(true); aiDockOpen(target); aiRunNow(target, codes.find(c => r.items[c].st === 'wait') || codes[0]); return; }
   codes.filter(c => !busy.includes(c)).forEach(c => { r.items[c] = { code: c, st: 'wait', id: runId(), since: Date.now(), startedAt: 0, n: 0, chat: '', kind: 'new' }; });
   r.paused = '';
   tl.aiRuns = { ...(tl.aiRuns || {}), [target]: r };
@@ -52,17 +60,60 @@ function aiRunStart(target, codes = RUN_CODES) {
   AI_BOARD.sel = codes[0]; AI_BOARD.hold = 0;
   saveState();
   aiDockWant(true); aiDockFull(true); aiDockOpen(target); aiBoardDraw();
-  aiRunPump(target);
+  if (codes.length === 1) aiRunNow(target, codes[0]); else aiRunPump(target);
+}
+// He pressed one design: it is the next to go, and it does not wait for a picture that is already being made
+function aiRunNow(t, code) {
+  const r = runOf(t), it = r?.items[code]; if (!it) return;
+  AI_BOARD.sel = code; AI_BOARD.hold = Date.now();
+  if (it.st === 'wait') { runItems(r).forEach(x => { x.now = 0; }); it.now = Date.now(); if (r.paused !== 'limit') r.paused = ''; saveState(); }
+  aiBoardDraw(); aiRunPump(t);
+}
+// A main subject has no photo: find it, or go without it. Nothing was sent yet.
+function aiRunAskMissing(target, codes, miss) {
+  const names = miss.map(m => m.label && m.label !== m.name ? `${m.label} (${m.name})` : m.name).join(', ');
+  openModal('Photo missing', `<div class="tlx" id="runMiss"><p>इनकी फ़ोटो अभी नहीं है: <b>${escapeHtml(names)}</b></p>
+    <div class="tlx-row tlx-wrap"><button type="button" class="tlx-btn pri" data-m="find">${tlxIco('search')}<span>Find photo</span></button>
+    <button type="button" class="tlx-btn" data-m="own">${tlxIco('image-plus')}<span>Add my photo</span></button>
+    <button type="button" class="tlx-btn" data-m="go">${tlxIco('send')}<span>Send without it</span></button></div></div>`);
+  if (window.lucide) lucide.createIcons();
+  const box = document.getElementById('runMiss');
+  box?.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-m]'); if (!b || b.disabled) return;
+    if (b.dataset.m === 'go') { state.thumbLab.missOk = thumbTopicKey(state.thumbLab); closeModal(); aiRunStart(target, codes, true); return; }
+    if (b.dataset.m === 'own') { closeModal(); aiDockFull(false); state.thumbLab.photosAccOpen = true; renderAll(); setTimeout(() => document.getElementById('thumbPhotosSection')?.scrollIntoView({ block: 'start' }), 150); return; }
+    box.querySelectorAll('button').forEach(x => { x.disabled = true; }); b.querySelector('span').textContent = 'Finding...';
+    const key = thumbTopicKey(state.thumbLab), left = await thumbFindMissing(state.thumbLab, miss, codes).catch(() => miss);
+    if (thumbTopicKey(state.thumbLab) !== key) { closeModal(); return; }
+    try { window.thumbRebuild?.(); } catch (x) {} saveState(); if (state.activeTab === 'thumbnail') renderAll();
+    if (!left.length) { closeModal(); showToast('फ़ोटो मिल गई, अब भेज रहा है'); aiRunStart(target, codes); return; }
+    if (!document.getElementById('runMiss')) return;
+    box.querySelector('p').innerHTML = `मुफ़्त वाली पक्की फ़ोटो नहीं मिली: <b>${escapeHtml(left.map(m => m.label || m.name).join(', '))}</b>`;
+    b.remove(); box.querySelectorAll('button').forEach(x => { x.disabled = false; });
+  });
 }
 const runId = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), x => x.toString(16).padStart(2, '0')).join('');
 const runWire = (m, text = '') => `[[ssiro:${JSON.stringify(m)}]]\n${text}`;
 
 // ---------- the line of work: one design at a time per site ----------
+// A design may be left in its chat once the site has taken it: at once when he pressed another one, else after 2.5 minutes
+const RUN_PATIENCE = 150000;
+const runMayLeave = (it, next) => it.st === 'making' && (next.now ? Date.now() - it.since > (it.chat ? 5000 : 20000) : Date.now() - it.since > RUN_PATIENCE);
+const runNext = (r) => runItems(r).filter(x => x.st === 'wait').sort((a, b) => (b.now || 0) - (a.now || 0))[0] || null;
+function runLeave(t, it) { runSet(t, it.code, it.chat ? { st: 'away', visit: it.visit || 0 } : { st: 'maybe', far: 1 }); }
 async function aiRunPump(t) {
   const r = runOf(t);
-  if (!r || r.paused || runLiveItem(r) || !AI_DOCK.open || !navigator.onLine) { aiBoardDraw(); return; }
-  const it = runItems(r).find(x => x.st === 'wait');
-  if (!it) { aiBoardDraw(); return; }
+  if (!r || r.paused || !AI_DOCK.open || !navigator.onLine) { aiBoardDraw(); return; }
+  if (!aiPageFresh(t)) return;
+  const it = runNext(r), live = runLiveItem(r);
+  if (live && !(it && runMayLeave(live, it))) { aiBoardDraw(); return; }
+  if (live) runLeave(t, live);
+  if (!it) { // nothing left to send: collect what is being made in the other chats, one chat at a time
+    const a = runItems(r).filter(x => x.st === 'away').sort((x, y) => (y.want1 || 0) - (x.want1 || 0) || (x.visit || 0) - (y.visit || 0))[0];
+    if (a?.want1) { a.want1 = 0; aiRunTake(t, a.code, true); return; }
+    if (a) { runSet(t, a.code, { st: 'making', back: 1, visit: (a.visit || 0) + 1, boot: '' }); runTell(t, { cmd: 'watch', id: a.id, code: a.code, chat: a.chat }); }
+    aiBoardDraw(); return;
+  }
   if (!AI_BOARD.hold || Date.now() - AI_BOARD.hold > 60000) AI_BOARD.sel = it.code;
   runSet(t, it.code, { st: 'prep', startedAt: Date.now() });
   const id = it.id;
@@ -75,7 +126,7 @@ async function aiRunPump(t) {
   runSet(t, it.code, { st: 'load', want: pack.images.length, have: 0 });
   const ok = await runTell(t, { cmd: 'send', id, code: it.code, chat: it.kind === 'fix' ? it.chat : '' }, pack.text, pack.images, it.kind === 'fix');
   if (!ok) { runSet(t, it.code, { st: 'err', why: 'page' }); return; }
-  const next = runItems(r).find(x => x.st === 'wait' && x.kind === 'new');
+  const next = runNext(r)?.kind === 'new' ? runNext(r) : null;
   if (next && !RUN_PACK[next.code]) RUN_PACK[next.code] = runPack(next.code).catch(e => ({ why: String(e?.message || e) }));
 }
 const runPack = (code) => typeof window.thumbRunPack === 'function' ? window.thumbRunPack(code) : Promise.resolve({ why: 'Thumbnail Lab खोलें' });
@@ -87,19 +138,31 @@ function aiRunEvent(t, r0) {
   const r = runOf(t); if (!r) return;
   const it = runItems(r).find(x => x.id === r0.run); if (!it) return;
   const name = aiDockName(t), more = { boot: r0.boot || it.boot };
+  if (r0.info) AI_BOARD.info = { ...(AI_BOARD.info || {}), [t]: r0.info };
+  if (r0.st === 'stopped' || r0.st === 'late') { // the answer to Skip / Cancel
+    if (!it.drop) return;
+    if (r0.st === 'late') { it.st = 'making'; if (r0.chat) it.chat = r0.chat; }
+    aiRunDrop(t, it); return;
+  }
+  if (it.drop && ['up', 'click', 'making'].includes(r0.st)) return;
+  if (['away', 'done', 'wait'].includes(it.st) && !['made', 'got'].includes(r0.st)) return; // word from a page that was left meanwhile
   if (r0.chat && (r0.st === 'making' || r0.st === 'made')) more.chat = r0.chat;
   if (['up', 'click', 'making'].includes(r0.st)) { runSet(t, it.code, { ...more, st: r0.st, want: r0.want ?? it.want, have: r0.have ?? it.have }); return; }
   if (r0.st === 'made') {
     runSet(t, it.code, { ...more, st: 'made', at0: r0.at || 0, fresh: r0.n || 1 });
-    if (runAutoTake()) aiRunTake(t, it.code);
+    if (runAutoTake() || it.want1) aiRunTake(t, it.code); else aiRunPump(t);
     return;
   }
+  if (r0.st === 'maybe') { runSet(t, it.code, { ...more, st: 'maybe', far: 0 }); aiRunPump(t); return; }
   if (r0.st === 'got') {
-    runSet(t, it.code, { ...more, st: 'done', n: Math.max(r0.total || 0, it.n || 0), doneAt: Date.now() });
+    runSet(t, it.code, { ...more, st: 'done', doneAt: Date.now(), want1: 0 });
     aiRunPump(t); return;
   }
   if (r0.st === 'err') {
     if (r0.why === 'login' && it.st === 'making') { aiDockNote(`${name} में साइन इन करें, काम वहीं से चलेगा`, 'Sign in', () => EXE_AI.force(t)); return; }
+    if (r0.why === 'nopic' || (r0.why === 'grab' && it.st === 'take')) { // Bring did not find it: the design keeps its place, he sees what helps
+      runSet(t, it.code, { ...more, st: 'maybe', far: 0, tried: (it.tried || 0) + 1 }); aiRunPump(t); return;
+    }
     runSet(t, it.code, { ...more, st: 'err', why: r0.why || 'page', text: r0.text || '', want: r0.want ?? it.want, have: r0.have ?? it.have });
     const [, say] = RUN_WHY[r0.why] || RUN_WHY.page;
     if (AI_DOCK.full && AI_DOCK.open) { AI_BOARD.sel = it.code; aiBoardDraw(); } else showToast(`${it.code}: ${say(name)}`, 'error'); // the board says it itself
@@ -108,13 +171,46 @@ function aiRunEvent(t, r0) {
     aiRunPump(t);
   }
 }
-function aiRunTake(t, code) {
-  const it = runOf(t)?.items[code]; if (!it) return;
+// last = his own press: also takes a picture that the page does not mark as finished
+function aiRunTake(t, code, last = false) {
+  const r = runOf(t), it = r?.items[code]; if (!it) return;
+  const live = runLiveItem(r);
+  if (live && live.code !== code && live.st === 'making' && live.chat && it.chat) runLeave(t, live); // his press goes first; the other one is made in its chat meanwhile
+  else if (live && live.code !== code) { // the page is busy with another design: this one is fetched right after it
+    if (it.chat) { runSet(t, code, { st: 'away', want1: Date.now(), visit: 0 }); aiRunPump(t); }
+    showToast(`${live.code} जाते ही ${code} की तस्वीर लाएगा`, 'info'); return;
+  }
   runSet(t, code, { st: 'take' });
-  runTell(t, { cmd: 'take', id: it.id, code, chat: it.chat || '', skip: it.at0 || 0 });
+  runTell(t, { cmd: 'take', id: it.id, code, chat: it.chat || '', ...(last ? { last: true } : {}) });
+}
+// Skip: go on without waiting for this one. Cancel: take it out of the line. The picture itself may still come in its chat.
+function aiRunDrop(t, it) {
+  const r = runOf(t), how = it.drop; it.drop = '';
+  if (how === 'cancel') { runLog(t, it.code, 'cancel'); delete r.items[it.code]; }
+  else if (['making', 'made', 'take'].includes(it.st)) runLeave(t, it);
+  else runSet(t, it.code, { st: 'err', why: 'skip' });
+  saveState(); aiBoardDraw(); aiRunPump(t);
+}
+function aiRunStop(t, code, how) {
+  const it = runOf(t)?.items[code]; if (!it) return;
+  if (!RUN_LIVE.includes(it.st) || it.st === 'prep') { it.drop = how; if (how === 'cancel') { aiRunDrop(t, it); return; } it.drop = ''; return runSet(t, code, { st: 'err', why: 'skip' }) && aiRunPump(t); }
+  if (['making', 'made', 'take'].includes(it.st)) { it.drop = how; if (how === 'cancel') runTell(t, { cmd: 'stop', id: it.id, drop: 1 }); aiRunDrop(t, it); return; }
+  it.drop = how; it.dropAt = Date.now(); // photos are being added: the page says whether it had already pressed Send
+  runTell(t, { cmd: 'stop', id: it.id, ...(how === 'cancel' ? { drop: 1 } : {}) }); aiBoardDraw();
+}
+// After "Update Software" the app is new, but the ChatGPT page in the panel still runs the old helper: it is loaded once more
+function aiPageFresh(t) {
+  const pg = AI_DOCK.page[t];
+  if (!pg) return performance.now() > 7000; // no word from the page yet
+  if (pg.v === AI_SHIM_V || pg.st === 'login' || AI_BOARD.renew?.[t] === 2) return true;
+  if (AI_BOARD.renew?.[t]) { if (Date.now() - AI_BOARD.renewAt > 20000) AI_BOARD.renew[t] = 2; return false; }
+  AI_BOARD.renew = { ...(AI_BOARD.renew || {}), [t]: 1 }; AI_BOARD.renewAt = Date.now();
+  EXE_AI.reload(t); return false;
 }
 // The heartbeat of the page: a page that restarted in the middle of a job is noticed here
 function aiRunBeat(t, pg) {
+  AI_BOARD.run = { ...(AI_BOARD.run || {}), [t]: pg.run };
+  if (pg.info) AI_BOARD.info = { ...(AI_BOARD.info || {}), [t]: pg.info };
   const r = runOf(t), it = runLiveItem(r); if (!it) return;
   if (pg.run === it.id) { it.lost = 0; if (pg.boot) it.boot = pg.boot; if (pg.chat && it.st === 'making' && it.chat !== pg.chat && !it.chat) runSet(t, it.code, { chat: pg.chat }); return; }
   if (pg.page === 'login' || !['up', 'click', 'making'].includes(it.st) || !it.boot || pg.boot === it.boot) return;
@@ -124,7 +220,7 @@ function aiRunBeat(t, pg) {
 }
 // Sent for certain -> look for the picture in its chat. Not sent for certain -> once more. In between -> he decides.
 function aiRunRecover(t, it) {
-  if (it.st === 'making' && it.chat) { runTell(t, { cmd: 'watch', id: it.id, code: it.code, chat: it.chat, skip: it.at0 || it.n || 0 }); runSet(t, it.code, { boot: '' }); return; }
+  if (it.st === 'making' && it.chat) { runTell(t, { cmd: 'watch', id: it.id, code: it.code, chat: it.chat }); runSet(t, it.code, { boot: '' }); return; }
   if (['prep', 'load', 'up'].includes(it.st) && !it.again) { runSet(t, it.code, { st: 'wait', again: 1, id: runId(), boot: '' }); aiRunPump(t); return; }
   if (it.st === 'made' || it.st === 'take') { runSet(t, it.code, { st: 'err', why: 'grab' }); return; }
   runSet(t, it.code, { st: 'err', why: it.st === 'click' || it.st === 'making' ? 'unsure' : 'page' });
@@ -186,7 +282,7 @@ function aiRunFix(code, kind, own = '') {
   const tl = state.thumbLab, i = RUN_CODES.indexOf(code), from = tl.slotFrom?.[i];
   const t = ['chatgpt', 'gemini'].includes(from) ? from : AI_DOCK.target, r = runOf(t), old = r?.items[code];
   if (!old?.chat) { showToast('यह तस्वीर यहाँ की चैट से नहीं बनी, पहले Send दबाएँ', 'info'); return; }
-  if (RUN_LIVE.includes(old.st) || old.st === 'wait') { showToast(`${code} पर काम चल रहा है`, 'info'); return; }
+  if ([...RUN_LIVE, 'wait', 'away'].includes(old.st)) { showToast(`${code} पर काम चल रहा है`, 'info'); return; }
   const text = runFixText(code, kind, own); if (!text) return;
   r.items[code] = { code, st: 'wait', id: runId(), since: Date.now(), n: old.n || 0, chat: old.chat, kind: 'fix', fix: kind, fixText: text, fromShown: runFixFromShown(code) };
   r.paused = ''; tl.lastSendTarget = t; saveState();
@@ -200,19 +296,22 @@ function aiRunAct(act, code) {
   if (act === 'resume' && r) {
     r.paused = '';
     runItems(r).forEach(x => { if (x.st === 'err' && RUN_AGAIN.includes(x.why)) runSet(t, x.code, { st: 'wait', id: runId(), again: 0 }); });
-    const m = runItems(r).find(x => x.st === 'making' && x.stale); if (m) { m.stale = 0; runTell(t, { cmd: 'watch', id: m.id, code: m.code, chat: m.chat, skip: m.n || 0 }); }
     saveState(); aiBoardDraw(); aiRunPump(t); return;
   }
   if (act === 'pause' && r) { r.paused = 'you'; saveState(); aiBoardDraw(); return; }
-  if (act === 'cancel' && it) { delete r.items[code]; saveState(); aiBoardDraw(); aiRunPump(t); return; }
+  if (act === 'now') return aiRunNow(t, code);
+  if ((act === 'cancel' || act === 'skip') && it) return aiRunStop(t, code, act);
+  if (act === 'report') return copyText(aiRunReport(t), 'Report कॉपी हो गई, यहाँ चैट में पेस्ट कर दें');
   if (act === 'again' && it) { // the answer came without a picture: ask in the same chat
     r.items[code] = { ...it, st: 'wait', id: runId(), since: Date.now(), kind: 'fix', fix: 'ask', fixText: 'Make the thumbnail now as one finished image, exactly as described above. No questions, no text answer.' };
     r.paused = ''; saveState(); aiBoardDraw(); aiRunPump(t); return;
   }
-  if (act === 'bring') { // whatever finished picture is in the open chat -> this design
-    if (!r?.items[code]) { state.thumbLab.aiRuns = { ...(state.thumbLab.aiRuns || {}), [t]: r || { topic: thumbTopicKey(state.thumbLab), items: {} } }; }
-    const x = runOf(t).items[code] = { ...(it || { code, n: 0, chat: '', kind: 'new' }), code, id: it?.id || runId(), st: 'take', since: Date.now() };
-    aiBoardDraw(); runTell(t, { cmd: 'take', id: x.id, code, chat: it?.chat || '', last: true }); return;
+  if (act === 'bring') { // whatever finished picture is in its chat -> this design
+    if (!r?.items[code]) {
+      if (!r) state.thumbLab.aiRuns = { ...(state.thumbLab.aiRuns || {}), [t]: { topic: thumbTopicKey(state.thumbLab), items: {} } };
+      runOf(t).items[code] = { code, n: 0, chat: '', kind: 'new', id: runId(), st: 'maybe', since: Date.now() };
+    }
+    aiRunTake(t, code, true); return;
   }
   if (act === 'chat' && it?.chat) { runTell(t, { cmd: 'watch', id: 'look', code, chat: it.chat, skip: 999 }); return; }
   if (act === 'undo' || act === 'redo') {
@@ -232,10 +331,18 @@ function runSay(it, t) {
   if (!it) return ['Not sent', ''];
   if (it.st === 'err') { const [l, f] = RUN_WHY[it.why] || RUN_WHY.page; return [l, it.why === 'plan' && it.text ? it.text : f(aiDockName(t)) + (it.why === 'photos' || it.why === 'send' ? (it.want ? ` (${it.have || 0}/${it.want} फ़ोटो)` : '') : '')]; }
   if (it.st === 'up' || (it.st === 'load' && it.want)) return [it.st === 'up' ? `Adding photos ${it.have || 0}/${it.want || 0}` : RUN_LABEL.load, ''];
-  if (it.st === 'wait' && it.kind === 'fix') return ['Fix waiting', ''];
+  if (it.drop) return ['Stopping', ''];
+  if (it.st === 'wait') {
+    const r = runOf(t), live = runLiveItem(r), next = runNext(r);
+    const why = r?.paused ? '' : !navigator.onLine ? '' : live && next === it ? (live.st === 'making' ? (it.now ? `${live.code} की चैट बनते ही यह जाएगा` : `${live.code} के बाद यही जाएगा। अभी भेजना हो तो Send now दबाएँ`) : live.st === 'take' || live.st === 'made' ? `${live.code} की तस्वीर आते ही यह जाएगा` : `${live.code} की फ़ोटो लग रही हैं, उसके जाते ही यह जाएगा`) : next && next !== it ? `पहले ${next.code}, फिर यह` : '';
+    return [it.kind === 'fix' ? 'Fix waiting' : it.now ? 'Next' : 'Waiting', why];
+  }
+  if (it.st === 'maybe') return [RUN_LABEL.maybe, it.tried ? 'यहाँ तस्वीर नहीं पहचानी गई। चैट में तस्वीर पर क्लिक करके बड़ी करें, फिर Bring picture दबाएँ' : it.far ? 'इसकी चैट का पता नहीं मिला। चैट खोलकर Bring picture दबाएँ' : 'चैट में बन गई हो तो Bring picture दबाएँ। बाकी डिज़ाइन नहीं रुकेंगे'];
+  if (it.st === 'away') return [RUN_LABEL.away, 'बाकी डिज़ाइन भेजने के बाद इसकी तस्वीर खुद लाएगा'];
+  if (it.st === 'making' && it.back) return ['Checking its chat', ''];
   return [it.st === 'making' && it.kind === 'fix' ? 'Fixing' : RUN_LABEL[it.st] || '', ''];
 }
-const RUN_PCT = { wait: 0, prep: 8, load: 15, up: 25, click: 45, making: 55, made: 92, take: 96, done: 100 };
+const RUN_PCT = { wait: 0, prep: 8, load: 15, up: 25, click: 45, making: 55, away: 70, maybe: 90, made: 92, take: 96, done: 100 };
 function runPct(it) { if (!it || it.st === 'err') return 0; const b = RUN_PCT[it.st] ?? 0; return it.st === 'up' && it.want ? b + 18 * (it.have || 0) / it.want : it.st === 'making' ? b + Math.min(35, (Date.now() - it.since) / 4000) : b; }
 function aiBoardDraw() {
   const el = document.getElementById('aiBoard'); if (!el || !EXE_AI) return;
@@ -247,22 +354,22 @@ function aiBoardDraw() {
   }
   if (!AI_DOCK.full) return;
   if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { aiBoardTick(); return; }
-  const names = aiDockName(t), allDone = runItems(r).length >= vars.length && runItems(r).every(x => x.st === 'done'), errs = runItems(r).filter(x => x.st === 'err' && RUN_AGAIN.includes(x.why)).length;
+  const names = aiDockName(t), away = runItems(r).filter(x => x.st === 'away').length, sent = runItems(r).some(x => ['done', 'maybe', 'made'].includes(x.st)), errs = runItems(r).filter(x => x.st === 'err' && RUN_AGAIN.includes(x.why)).length;
   const top = !vars.length ? `<div class="aib-empty">${tlxIco('layers')}<span>पहले Create से डिज़ाइन बनाएँ</span></div>`
     : `<div class="aib-top">
-        <button type="button" class="tlx-btn ${allDone ? '' : 'pri'}" data-run="${r?.paused || (errs && !live) ? 'resume' : 'all'}" ${(live || left) && !r?.paused ? 'disabled' : ''}>${t === 'gemini' ? TLX_GEMINI_SVG('board') : TLX_GPT_SVG}<span>${r?.paused || (errs && !live) ? 'Resume' : live || left ? `Working · ${runItems(r).filter(x => x.st === 'done').length}/${runItems(r).length}` : allDone ? `Make ${vars.length} new` : `Send all ${vars.length}`}</span></button>
+        <button type="button" class="tlx-btn ${sent ? '' : 'pri'}" data-run="${r?.paused || (errs && !live) ? 'resume' : 'all'}" ${(live || left || away) && !r?.paused ? 'disabled' : ''}>${t === 'gemini' ? TLX_GEMINI_SVG('board') : TLX_GPT_SVG}<span>${r?.paused || (errs && !live) ? 'Resume' : live || left || away ? `Working · ${runItems(r).filter(x => x.st === 'done').length}/${runItems(r).length}` : sent ? `Make ${vars.length} new` : `Send all ${vars.length}`}</span></button>
         ${live && left && !r?.paused ? `<button type="button" class="aid-ic" data-run="pause" title="Pause after this one" aria-label="Pause after this one">${tlxIco('pause')}</button>` : ''}
       </div>
       ${!navigator.onLine ? '<div class="aib-msg">इंटरनेट नहीं है। आते ही काम आगे चलेगा</div>' : r?.paused === 'restart' ? '<div class="aib-msg">ऐप बंद हुआ था। Resume दबाएँ, जो चला गया वह दोबारा नहीं जाएगा</div>' : ''}`;
   const cards = vars.map(c => {
     const i = RUN_CODES.indexOf(c), it = r?.items[c], src = sanitizeImageUrl(tl.slots?.[i]), vr = tl.variants.find(v => v.id === c), on = AI_BOARD.sel === c;
-    const [label, help] = runSay(it, t), busy = it && RUN_LIVE.includes(it.st), h = tl.slotHistory?.[i]?.length || 0, f = tl.slotFuture?.[i]?.length || 0, from = tl.slotFrom?.[i];
+    const [label, help] = runSay(it, t), busy = Boolean(it && RUN_LIVE.includes(it.st)), h = tl.slotHistory?.[i]?.length || 0, f = tl.slotFuture?.[i]?.length || 0, from = tl.slotFrom?.[i];
     let bp = ''; if (!src) { try { bp = thumbLayoutPick(tl, c) === 'off' ? '' : renderLayoutBlueprintDataUrl(vr, tl); } catch (e) {} }
     const pic = src || bp, title = [vr.hook1, vr.hook2].filter(Boolean).join(' ');
     const pill = `<span class="aib-st s-${it?.st || 'none'}">${busy ? '<i class="aid-spin"></i>' : ''}<span>${escapeHtml(src && !it ? 'In slot' : label)}</span>${busy ? `<time data-since="${it.since}">${runAge(Date.now() - it.since)}</time>` : ''}</span>`;
     if (!on) return `<button type="button" class="aib-card" data-run="open" data-code="${c}">${pic ? `<img src="${escapeHtml(pic)}" alt="" class="${src ? '' : 'bp'}">` : '<i class="aib-noimg"></i>'}<b>${c}</b><span class="aib-mid"><span class="aib-t">${escapeHtml(title)}</span>${pill}</span></button>`;
-    const fixes = src && it?.chat && !busy && it.st !== 'wait', fx = tl.refine?.topic === thumbTopicKey(tl) ? tl.refine.byVar?.[c] || [] : [];
-    const again = it?.st === 'err' ? { noimg: ['again', 'Ask again'], grab: ['bring', 'Bring picture'], slow: ['bring', 'Bring picture'], nopic: ['one', 'Send again'], unsure: ['chat', 'Open chat'] }[it.why] : it?.st === 'made' ? ['use', 'Use picture'] : null;
+    const idle = !busy && !['wait', 'away'].includes(it?.st), fixes = src && it?.chat && idle && it.st !== 'maybe', fx = tl.refine?.topic === thumbTopicKey(tl) ? tl.refine.byVar?.[c] || [] : [];
+    const again = it?.st === 'err' ? { noimg: ['again', 'Ask again'], grab: ['bring', 'Bring picture'], skip: ['one', 'Send'], unsure: ['chat', 'Open chat'] }[it.why] : it?.st === 'made' ? ['use', 'Use picture'] : it?.st === 'wait' ? (it.now ? null : ['now', 'Send now']) : ['making', 'maybe', 'away'].includes(it?.st) ? ['bring', 'Bring picture'] : null;
     return `<div class="aib-card on">
       <div class="aib-head"><b>${c}</b>${pill}</div>
       <div class="aib-pic">${pic ? `<img src="${escapeHtml(pic)}" alt="Design ${c}" class="${src ? '' : 'bp'}">` : ''}${busy ? `<div class="aib-bar"><i data-pct="${c}" style="width:${runPct(it)}%"></i></div>` : ''}${h + f ? `<span class="aib-ver">${h + 1}/${h + f + 1}</span>` : ''}</div>
@@ -272,9 +379,11 @@ function aiBoardDraw() {
         <button type="button" class="aid-ic" data-run="redo" data-code="${c}" ${f ? '' : 'disabled'} title="Redo: next version" aria-label="Redo">${tlxIco('redo-2')}</button>
         <span class="grow"></span>
         ${again ? `<button type="button" class="tlx-chip on" data-run="${again[0]}" data-code="${c}">${again[1]}</button>` : ''}
-        ${it?.st === 'wait' ? `<button type="button" class="aid-ic" data-run="cancel" data-code="${c}" title="Remove from line" aria-label="Remove from line">${tlxIco('x')}</button>` : ''}
-        ${busy || it?.st === 'wait' ? '' : `<button type="button" class="aid-ic" data-run="one" data-code="${c}" title="${it?.chat ? 'Make again in a new chat' : `Send only ${c}`}" aria-label="Send only ${c}">${tlxIco(it?.chat ? 'refresh-cw' : 'send')}</button>`}
-        ${it?.chat && !busy && it.st !== 'wait' ? `<button type="button" class="aid-ic" data-run="bring" data-code="${c}" title="Bring the latest picture from its chat" aria-label="Bring the latest picture from its chat">${tlxIco('image-down')}</button>` : ''}
+        ${it?.st === 'maybe' && it.chat ? `<button type="button" class="aid-ic" data-run="chat" data-code="${c}" title="Open its chat" aria-label="Open its chat">${tlxIco('message-square')}</button>` : ''}
+        ${busy && it.st !== 'click' && !it.back ? `<button type="button" class="aid-ic" data-run="skip" data-code="${c}" title="Skip: go on with the next one" aria-label="Skip">${tlxIco('skip-forward')}</button>` : ''}
+        ${(busy && it.st !== 'click') || ['wait', 'away'].includes(it?.st) ? `<button type="button" class="aid-ic" data-run="cancel" data-code="${c}" title="Cancel this one" aria-label="Cancel this one">${tlxIco('x')}</button>` : ''}
+        ${!idle ? '' : `<button type="button" class="aid-ic" data-run="one" data-code="${c}" title="${it?.chat ? 'Make again in a new chat' : `Send only ${c}`}" aria-label="Send only ${c}">${tlxIco(it?.chat ? 'refresh-cw' : 'send')}</button>`}
+        ${it?.chat && idle && it.st !== 'maybe' ? `<button type="button" class="aid-ic" data-run="bring" data-code="${c}" title="Bring the latest picture from its chat" aria-label="Bring the latest picture from its chat">${tlxIco('image-down')}</button>` : ''}
         ${src && !busy ? `<button type="button" class="aid-ic ${tl.winnerSlot === i ? 'ok' : ''}" data-run="win" data-code="${c}" title="Pick this one" aria-label="Pick this one">${tlxIco('trophy')}</button>` : ''}
       </div>
       ${fixes ? `<div class="aib-fix">${RUN_FIX.filter(([k]) => k !== 'ai' || fx.length).map(([k, ic, l]) => `<button type="button" class="aid-ic" data-run="fix" data-kind="${k}" data-code="${c}" title="Fix ${l}" aria-label="Fix ${l}">${tlxIco(ic)}</button>`).join('')}
@@ -284,7 +393,7 @@ function aiBoardDraw() {
   const sig = top + cards.replace(/<time[^>]*>[^<]*<\/time>/g, '').replace(/style="width:[^"]*"/g, '');
   if (sig === AI_BOARD.sig && el.childElementCount) { aiBoardTick(); return; }
   AI_BOARD.sig = sig;
-  el.innerHTML = `${top}<div class="aib-list">${cards}</div>${vars.length ? `<label class="aib-auto"><input type="checkbox" data-run-auto ${runAutoTake() ? 'checked' : ''}><span>Bring pictures automatically</span></label>` : ''}`;
+  el.innerHTML = `${top}<div class="aib-list">${cards}</div>${vars.length ? `<label class="aib-auto"><input type="checkbox" data-run-auto ${runAutoTake() ? 'checked' : ''}><span>Bring pictures automatically</span></label>` : ''}${r ? `<button type="button" class="tlx-chip aib-rep" data-run="report" title="Copies numbers and states only: no chat text, no account">${tlxIco('clipboard-list')}Copy report</button>` : ''}`;
   if (window.lucide) lucide.createIcons();
 }
 function aiBoardTick() {
@@ -303,14 +412,33 @@ function aiBoardClick(e) {
 function aiRunTick() {
   ['chatgpt', 'gemini'].forEach(t => {
     const r = runOf(t); if (!r) return;
-    const it = runLiveItem(r);
-    if (it && it.st === 'load' && Date.now() - it.since > 75000 && AI_DOCK.page[t]?.st !== 'login') {
-      if (!navigator.onLine) it.since = Date.now(); else { runSet(t, it.code, { st: 'err', why: 'page' }); r.paused = 'page'; }
+    const it = runLiveItem(r), age = it ? Date.now() - it.since : 0;
+    if (it?.drop && Date.now() - it.dropAt > 5000) { // the page did not answer: only a design that was still loading is surely not sent
+      if (it.st === 'load') aiRunDrop(t, it); else { it.drop = ''; runSet(t, it.code, { st: 'err', why: 'unsure' }); }
+    } else if (it && !navigator.onLine) { if (it.st !== 'making') it.since = Date.now(); }
+    else if (it?.st === 'load' && age > 75000 && AI_DOCK.page[t]?.st !== 'login') { runSet(t, it.code, { st: 'err', why: 'page' }); r.paused = 'page'; }
+    else if (it?.st === 'prep' && age > 120000) runSet(t, it.code, { st: 'err', why: 'plan', text: 'तैयार होने में देर हुई, दोबारा भेजें' });
+    else if (it?.st === 'up' && age > 300000) runSet(t, it.code, { st: 'err', why: 'photos' });
+    else if (it?.st === 'click' && age > 60000) runSet(t, it.code, { st: 'err', why: 'unsure' });
+    else if (it?.st === 'making' && age > 240000) runSet(t, it.code, { st: 'maybe', far: 0 }); // no word from the page: he can bring it himself
+    else if (it && ['take', 'made'].includes(it.st) && age > 45000) runSet(t, it.code, { st: 'maybe', far: 0, tried: 1 });
+    if (!r.paused && !runLiveItem(r) && !runNext(r)) { // everything is sent: look once more into a chat whose picture was not there yet
+      const m = runItems(r).find(x => x.st === 'maybe' && x.chat && !x.tried && (x.visit || 0) < 3 && Date.now() - x.since > 90000 && AI_BOARD.run?.[t] !== x.id); // not while the page is looking out for it anyway
+      if (m) runSet(t, m.code, { st: 'away' });
     }
-    if (it && it.st === 'take' && Date.now() - it.since > 45000) runSet(t, it.code, { st: 'err', why: 'grab' });
-    if (!it && !r.paused && runItems(r).some(x => x.st === 'wait')) aiRunPump(t);
+    if (!r.paused && runItems(r).some(x => x.st === 'wait' || x.st === 'away')) aiRunPump(t);
   });
   if (AI_DOCK.open) { const live = runLiveItem(runOf(AI_DOCK.target)); if (live) aiBoardDraw(); }
+}
+// For support: what the page looked like in numbers and what happened when. Goes to the clipboard, nowhere else.
+function aiRunReport(t) {
+  const r = runOf(t), now = Date.now(), ago = (x) => x ? `${Math.round((now - x) / 1000)}s` : '-', tl = state.thumbLab;
+  const pg = AI_BOARD.info?.[t], out = [`SSIRO report ${APP_VERSION} · ${t} · ${new Date().toISOString().slice(0, 16)}`, `board: paused=${r?.paused || 'no'} auto=${runAutoTake()} open=${AI_DOCK.open} online=${navigator.onLine} page=${AI_DOCK.page[t]?.st || '-'}`];
+  runItems(r).forEach(x => out.push(`${x.code}: ${x.st}${x.why ? `/${x.why}` : ''} for ${ago(x.since)}, ${x.kind}, photos ${x.have ?? '-'}/${x.want ?? '-'}, chat ${x.chat ? 'yes' : 'no'}, visits ${x.visit || 0}`));
+  if (typeof thumbMustSubjects === 'function') out.push(`subjects ${thumbMustSubjects(tl).length}, without photo ${thumbMissingSubjects(tl, RUN_CODES, true).length}, photos picked ${(tl.selectedWikiUrls || []).length}`);
+  out.push(`steps: ${RUN_LOG.filter(x => x[1] === t).slice(-30).map(x => `${x[2]}:${x[3]}${x[4] ? `/${x[4]}` : ''}@-${ago(x[0])}`).join(' ')}`);
+  if (pg) { const { pics = [], ...rest } = pg; out.push(`page: ${Object.entries(rest).map(([k, v]) => `${k}=${v}`).join(' ')}`); pics.forEach(x => out.push(`  ${x.t} ${x.n} shown ${x.s}${x.ok ? '' : ' unsure'}${x.user ? ' his' : ''}${x.mine ? ' sent' : ''}${x.fresh ? ' NEW' : ''} ${x.from} < ${x.in}`)); } else out.push('page: no word yet');
+  return out.join('\n');
 }
 // after a restart nothing goes on by itself: Resume is his click. What may have been sent is only looked at, never sent again.
 function aiRunWake() {
@@ -319,9 +447,12 @@ function aiRunWake() {
     runItems(r).forEach(x => {
       if (['prep', 'load', 'up'].includes(x.st)) { x.st = 'wait'; r.paused = 'restart'; }
       else if (x.st === 'wait') r.paused = r.paused || 'restart';
-      else if (x.st === 'making' && x.chat) { x.stale = 1; r.paused = 'restart'; }
+      else if (x.st === 'making' && x.chat) { x.st = 'away'; r.paused = 'restart'; }
+      else if (x.st === 'away') r.paused = r.paused || 'restart';
+      else if (x.st === 'err' && ['slow', 'grab', 'nopic'].includes(x.why) && x.chat) { x.st = 'away'; x.why = ''; r.paused = r.paused || 'restart'; } // left by v261, the picture is in its chat
       else if (x.st === 'click' || x.st === 'making') { x.st = 'err'; x.why = 'unsure'; }
-      else if (x.st === 'made' || x.st === 'take') { x.st = 'err'; x.why = 'grab'; }
+      else if (x.st === 'made' || x.st === 'take') { x.st = 'maybe'; x.since = Date.now(); }
+      x.drop = '';
     });
   });
 }

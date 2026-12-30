@@ -186,7 +186,8 @@
     return Array.from(document.querySelectorAll('main img')).filter(im => {
       if (!im.complete || (im.naturalWidth || 0) < 256 || im.closest('form') || String(im.src || '').includes('avatar')) return false;
       try { if (im.closest(USER_TURN)) return false; } catch (e) { if (im.closest('[data-message-author-role="user"], [data-turn="user"]')) return false; }
-      return Boolean(im.closest(BOT_TURN));
+      // v262: a made picture stands outside the marked answer; its address tells that it is one
+      return Boolean(im.closest(BOT_TURN)) || /estuary\/content|files\/download|oaiusercontent/.test(im.currentSrc || im.src || '');
     });
   }
 

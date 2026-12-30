@@ -174,7 +174,7 @@ function aiDockEvent(ev) {
   const name = aiDockName(ev?.target), here = ev?.target === AI_DOCK.target;
   if (ev?.kind === 'result' && ev.r?.page) {
     const old = AI_DOCK.page[ev.target];
-    AI_DOCK.page[ev.target] = { st: ev.r.page, since: old?.st === ev.r.page ? old.since : Date.now() };
+    AI_DOCK.page[ev.target] = { st: ev.r.page, v: ev.r.v || 0, since: old?.st === ev.r.page ? old.since : Date.now() };
     aiRunBeat(ev.target, ev.r);
     if (here && AI_DOCK.open) aiDockWatch();
     return;

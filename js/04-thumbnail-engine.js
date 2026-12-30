@@ -55,8 +55,23 @@ const HI_ENTITY_MAP = [
   [/महावीर/, 'Mahavira'], [/कबीर/, 'Kabir'], [/अम्बेडकर|अंबेडकर|आंबेडकर/, 'B. R. Ambedkar'], [/शंकराचार्य/, 'Adi Shankara'],
   [/शिवाजी/, 'Shivaji'], [/महाराणा\s*प्रताप/, 'Maharana Pratap'], [/अकबर/, 'Akbar'], [/पाणिनि/, 'Pāṇini'], [/पतंजलि/, 'Patanjali'],
   [/वाल्मीकि/, 'Valmiki'], [/वेदव्यास|व्यास/, 'Vyasa'], [/नालंदा/, 'Nalanda'], [/सांची|साँची/, 'Sanchi'], [/सारनाथ/, 'Sarnath'],
-  [/बोधगया|बोध\s*गया/, 'Bodh Gaya'], [/अजंता/, 'Ajanta Caves'], [/एलोरा/, 'Ellora Caves'], [/हड़प्पा|हड़प्पा/, 'Harappa'], [/मोहनजोदड़ो|मोहनजोदड़ो/, 'Mohenjo-daro']
+  [/बोधगया|बोध\s*गया/, 'Bodh Gaya'], [/अजंता/, 'Ajanta Caves'], [/एलोरा/, 'Ellora Caves'], [/हड़प्पा|हड़प्पा/, 'Harappa'], [/मोहनजोदड़ो|मोहनजोदड़ो/, 'Mohenjo-daro'],
+  // v262: figures his comparison topics name (a plain search for अपोलो finds the hospital and the moon flights)
+  [/अपोलो|अपोलोन/, 'Apollo'], [/ज़ीउस|ज़ीउस|जीउस|ज़ीयस|जियस/, 'Zeus'], [/हरक्यूलिस|हेराक्लीज़|हेराक्लीज/, 'Heracles'], [/डायोनिसस/, 'Dionysus'], [/एथेना/, 'Athena'],
+  [/सिकंदर|सिकन्दर|अलेक्जेंडर/, 'Alexander the Great'], [/मिलिंद|मिलिन्द|मेनांडर|मिनांडर/, 'Menander I'], [/ईसा\s*मसीह|यीशु|ईसा/, 'Jesus'], [/राम|श्रीराम/, 'Rama'], [/कृष्ण|श्रीकृष्ण/, 'Krishna'],
+  [/शिव|महादेव/, 'Shiva'], [/विष्णु/, 'Vishnu'], [/ब्रह्मा/, 'Brahma'], [/इंद्र|इन्द्र/, 'Indra'], [/हनुमान/, 'Hanuman'], [/गणेश/, 'Ganesha'], [/मैत्रेय/, 'Maitreya'], [/अवलोकितेश्वर/, 'Avalokiteśvara'], [/वज्रपाणि/, 'Vajrapani'], [/मिथ्र|मिथ्रा/, 'Mithra']
 ];
+const EN_ENTITY_MAP = [[/(?:gautama?\s+|lord\s+)?buddha/i, 'Gautama Buddha'], [/ashoka?/i, 'Ashoka'], [/apollo/i, 'Apollo'], [/zeus/i, 'Zeus'], [/hercules|heracles/i, 'Heracles'], [/alexander(?:\s+the\s+great)?/i, 'Alexander the Great'], [/menander|milinda/i, 'Menander I'], [/jesus(?:\s+christ)?/i, 'Jesus'], [/krishna/i, 'Krishna'], [/rama?/i, 'Rama'], [/shiva?/i, 'Shiva'], [/vishnu/i, 'Vishnu'], [/mahavira?/i, 'Mahavira'], [/chanakya|kautilya/i, 'Chanakya'], [/vajrapani/i, 'Vajrapani'], [/akbar/i, 'Akbar'], [/shivaji/i, 'Shivaji']];
+// Every known name that stands in a text as a whole word, in reading order: "क्या बुद्ध अपोलो की नकल हैं?" -> Buddha and Apollo
+const wholeWord = (re, set) => new RegExp(`(?<![${set}])(?:${re.source})(?![${set}])`, re.flags);
+const NAMED_RX = [...HI_ENTITY_MAP.map(([re, n]) => [wholeWord(re, '\\u0900-\\u097f'), n]), ...EN_ENTITY_MAP.map(([re, n]) => [wholeWord(re, 'a-z'), n])];
+function namedPhotoSubjects(text) {
+  const t = String(text || ''), hit = new Map();
+  NAMED_RX.forEach(([re, name]) => { const m = re.exec(t); if (m && !(hit.get(name)?.at <= m.index)) hit.set(name, { name, label: m[0], at: m.index, end: m.index + m[0].length }); });
+  const all = [...hit.values()].sort((a, b) => a.at - b.at);
+  return all.filter(x => !all.some(y => y !== x && y.at <= x.at && y.end >= x.end && y.end - y.at > x.end - x.at)); // "अशोक" inside a longer known name does not count twice
+}
+const samePhotoSubject = (a, b) => { const n = (x) => String(x || '').toLowerCase().replace(/\s*\(.*?\)/g, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().slice(0, 60); const x = n(a), y = n(b); return Boolean(x && y) && (x === y || new RegExp(`(^| )${x.replace(/[^\w\u0900-\u097f ]/g, '.')}( |$)`).test(y) || new RegExp(`(^| )${y.replace(/[^\w\u0900-\u097f ]/g, '.')}( |$)`).test(x)); };
 const photoEnc = encodeURIComponent;
 async function photoJson(url, ms = 8000) {
   const ctrl = new AbortController();
@@ -93,14 +108,17 @@ async function resolveOnePhotoSubject(part, kind = '') {
 // "Buddha, Ashoka" / "बुद्ध और अशोक" / [{name,kind}] -> unique real subjects (max 4)
 async function resolvePhotoSubjects(input) {
   const parts = Array.isArray(input)
-    ? input.map(x => (typeof x === 'string' ? { name: x, kind: '' } : { name: String(x?.name || ''), kind: String(x?.kind || '') }))
-    : String(input || '').split(/\s*(?:,|\||;|\+|\/|\bvs\.?\s|\bversus\b|\sऔर\s|\sबनाम\s|\sएवं\s)\s*/i).map(name => ({ name, kind: '' }));
+    ? input.map(x => (typeof x === 'string' ? { name: x, kind: '' } : { name: String(x?.name || ''), kind: String(x?.kind || ''), main: x?.main === true, label: x?.label || '' }))
+    : String(input || '').split(/\s*(?:,|\||;|\+|\/|&|\bvs\.?\s|\bversus\b|\sऔर\s|\sबनाम\s|\sएवं\s|\sया\s|\sव\s)\s*/i).flatMap(name => { const known = namedPhotoSubjects(name); return known.length > 1 ? known.map(k => ({ name: k.name, label: k.label, kind: '' })) : [{ name, kind: '' }]; });
   const list = parts.map(p => ({ ...p, name: p.name.trim() })).filter(p => p.name.length > 1).slice(0, 4);
   const res = await Promise.all(list.map(p => resolveOnePhotoSubject(p.name, p.kind).catch(() => null)));
   const out = [];
   res.forEach((r, i) => {
     const s = r || { name: list[i].name, lang: /[ऀ-ॿ]/.test(list[i].name) ? 'hi' : 'en', label: list[i].name, kind: list[i].kind, unresolved: true };
-    if (!out.some(o => o.name.toLowerCase() === s.name.toLowerCase())) out.push(s);
+    if (list[i].label) s.label = list[i].label;
+    s.main = typeof input === 'string' || list[i].main === true;
+    const twin = out.find(o => o.name.toLowerCase() === s.name.toLowerCase());
+    if (twin) twin.main = twin.main || s.main; else out.push(s);
   });
   return out;
 }
@@ -1379,7 +1397,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   let bookQuery = '';
   let subjects = []; // [{name, kind}] exact English Wikipedia titles of what the topic is about
   tl.personSceneContext = null;
-  const cleanSubjects = (arr) => (Array.isArray(arr) ? arr : []).map(x => (typeof x === 'string' ? { name: x, kind: '' } : { name: String(x?.name || '').trim(), kind: String(x?.kind || '').trim(), look: String(x?.look || '').trim().slice(0, 220), living: x?.living === true })).filter(x => x.name && x.name.length < 80).slice(0, 4);
+  const cleanSubjects = (arr) => (Array.isArray(arr) ? arr : []).map(x => (typeof x === 'string' ? { name: x, kind: '' } : { name: String(x?.name || '').trim(), kind: String(x?.kind || '').trim(), look: String(x?.look || '').trim().slice(0, 220), living: x?.living === true, main: x?.main === true })).filter(x => x.name && x.name.length < 80).slice(0, 5);
   const sameT = (t) => String(t || '').trim() === titleStr;
   const brief = tl.deepBrief && sameT(tl.deepBrief.title) ? tl.deepBrief : null;
 
@@ -1397,7 +1415,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
     try {
       const res = await runMasterAI({
         taskType: 'reasoning',
-        systemPrompt: 'Analyze the Hindi/English YouTube video topic and return STRICT JSON ONLY: {"scene_mode":"reply_two_person | support_two_person | mahapurush_tribute | single_host_evidence","second_person_name":"","second_person_role":"modern_critic | supporting_creator | mahapurush_sage | historical_king | deity_sculpture | none","pose_guidance":"1 crisp sentence describing pose & framing","subjects":[{"name":"exact English Wikipedia article title","kind":"person|book|inscription|site|artifact|deity"}],"queries":["exact English Wikipedia/Commons photo query 1","query 2","query 3"],"book_query":"specific ancient book or manuscript if mentioned"}. subjects = the 1-3 real things the video is actually about (the book, the historical person/mahapurush, the inscription, the site), using exact article titles (e.g. "Ashoka", "Sanchi", "Rummindei pillar inscription", "Tripitaka"). Queries use those exact proper nouns plus what to show (statue, inscription, manuscript, stupa), never generic words alone. If second_person_name exists, Query 1 MUST be their exact English name (e.g. "Emperor Ashoka", "Devdutt Pattanaik", "Adi Shankaracharya statue").',
+        systemPrompt: 'Analyze the Hindi/English YouTube video topic and return STRICT JSON ONLY: {"scene_mode":"reply_two_person | support_two_person | mahapurush_tribute | single_host_evidence","second_person_name":"","second_person_role":"modern_critic | supporting_creator | mahapurush_sage | historical_king | deity_sculpture | none","pose_guidance":"1 crisp sentence describing pose & framing","subjects":[{"name":"exact English Wikipedia article title","kind":"person|book|inscription|site|artifact|deity","main":true}],"queries":["exact English Wikipedia/Commons photo query 1","query 2","query 3"],"book_query":"specific ancient book or manuscript if mentioned"}. "main" = true for EVERY person, deity, book, site or thing that the title itself names, each as its own entry (a comparison has both sides), else false. subjects = the 1-4 real things the video is actually about (the book, the historical person/mahapurush, the inscription, the site), using exact article titles (e.g. "Ashoka", "Sanchi", "Rummindei pillar inscription", "Tripitaka"). Queries use those exact proper nouns plus what to show (statue, inscription, manuscript, stupa), never generic words alone. If second_person_name exists, Query 1 MUST be their exact English name (e.g. "Emperor Ashoka", "Devdutt Pattanaik", "Adi Shankaracharya statue").',
         userPrompt: `Video Title: "${titleStr}"\nMaterial: "${fullMat}"${brief ? `\nCore subject: ${brief.subject || ''}\nKey evidence: ${brief.keyEvidence || ''}` : ''}`,
         demoFallbackFn: () => '{}'
       });
@@ -1428,11 +1446,21 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
 
   // 1. WHAT is needed: what the user typed wins; else the AI's subjects; else the best query
   const hintTok = photoTokens(`${queries.join(' ')} ${PHOTO_CATEGORY_HINTS[tl.photoCategory || 'all'] || ''}`);
+  // v262: every main subject of the topic gets its own search. What the title names is added even when the AI listed only one side.
+  if (!typedQ) {
+    const named = namedPhotoSubjects(titleStr);
+    named.forEach(n => { const s = subjects.find(x => samePhotoSubject(x.name, n.name)); if (s) { s.main = true; s.label = n.label; } });
+    if (subjects.length && !subjects.some(s => s.main)) subjects.forEach(s => { s.main = ['person', 'deity'].includes(s.kind); });
+    const add = named.filter(n => !subjects.some(x => samePhotoSubject(x.name, n.name))).map(n => ({ name: n.name, label: n.label, kind: 'person', main: true }));
+    if (subjects.length || add.length > 1) subjects = [...subjects.filter(s => s.main), ...add, ...subjects.filter(s => !s.main)].slice(0, 4);
+  }
   if (!typedQ && bookQuery && !subjects.some(x => x.kind === 'book')) subjects.push({ name: bookQuery, kind: 'book' });
   let resolved = [];
   try { resolved = await resolvePhotoSubjects(typedQ || (subjects.length ? subjects : queries[0])); } catch (e) { resolved = []; }
   subjects = resolved.slice(0, 4);
-  tl.photoSubjects = subjects.map(s => ({ name: s.name, kind: s.kind || '', label: s.label || s.name }));
+  // a search he typed adds to the subjects of this topic, it does not make the app forget the others
+  const before = typedQ || pre?.more ? (tl.photoSubjects || []).filter(o => !subjects.some(s => samePhotoSubject(s.name, o.name))) : [];
+  tl.photoSubjects = [...before, ...subjects.map(s => ({ name: s.name, kind: s.kind || '', label: s.label || s.name, main: Boolean(s.main) }))].slice(0, 6);
 
   // 2. photos of each subject from its own article / Commons category / Commons file names (no random full-text hits)
   const asked = new Map([...(pre?.subjects || []), ...subjects].filter(x => x?.name).map(x => [String(x.name).toLowerCase(), x]));
@@ -1512,7 +1540,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
       const vres = await runMasterAI({
         taskType: 'vision', json: true, maxTokens: 500, timeoutMs: 30000,
         systemPrompt: 'You check reference photos for a YouTube history thumbnail. Return STRICT JSON ONLY: {"photos":{"1":"<exact subject name from the list, or none>"},"pick":[numbers, best first]}',
-        userPrompt: `Video topic: "${titleStr || typedQ}". Subjects asked for: ${subjList}. The contact sheet shows numbered photos 1-${withImg.length}. For EVERY number say which listed subject the photo clearly and really shows (a statue, relief, painting or real photo of that person; the real pillar, inscription, site, object or book), or "none" if it shows anything else (another person, an unrelated modern scene, a map, a logo, a plain text page, a different building). Then "pick" the matching photos that are worth showing in one thumbnail, best first: as few as the topic needs, 1 to 4 (sharp, no watermark, not text-heavy), different subjects first, never two look-alikes, and one wide photo of the real place or site for the background if there is one.`,
+        userPrompt: `Video topic: "${titleStr || typedQ}". Subjects asked for: ${subjList}. The contact sheet shows numbered photos 1-${withImg.length}. For EVERY number say which listed subject the photo clearly and really shows (a statue, relief, painting or real photo of that person; the real pillar, inscription, site, object or book), or "none" if it shows anything else (another person, an unrelated modern scene, a map, a logo, a plain text page, a different building). Then "pick" the matching photos that are worth showing in one thumbnail, best first: one of EVERY listed subject that has a matching photo${subjects.filter(s => s.main).length > 1 ? ` (${subjects.filter(s => s.main).map(s => s.name).join(' and ')} must both be in)` : ''}, then only what the topic needs, 1 to 4 (sharp, no watermark, not text-heavy), different subjects first, never two look-alikes, and one wide photo of the real place or site for the background if there is one.`,
         images: [{ dataUrl: sheet.toDataURL('image/jpeg', 0.82), label: 'Numbered contact sheet' }],
         demoFallbackFn: () => '{}'
       });
@@ -1544,14 +1572,25 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   const freeOf = (x) => finalList.findIndex((y, i) => y !== x && y.free !== false && y.subject === x.subject && (y.checked || y.sure) && !pickedIndices.includes(i));
   pickedIndices = pickedIndices.map(i => { const x = finalList[i]; if (x.free !== false) return i; if (pickedIndices.some(k => finalList[k].free !== false && finalList[k].subject === x.subject)) return -1; const f = freeOf(x); return f >= 0 ? f : i; }).filter((i, n, a) => i >= 0 && a.indexOf(i) === n);
 
+  // v262: each main subject keeps at least one photo, whatever the pick said; a second view of another subject gives way
+  subjects.filter(s => s.main).forEach(s => {
+    if (pickedIndices.some(i => finalList[i].subject === s.name)) return;
+    const c = finalList.map((x, i) => ({ x, i })).filter(({ x }) => x.subject === s.name && (x.checked || x.sure)).sort((a, b) => (b.x.free !== false) - (a.x.free !== false))[0];
+    if (!c) return;
+    if (pickedIndices.length >= 4) { const k = pickedIndices.map((i, n) => ({ n, sub: finalList[i].subject })).reverse().find(o => !subjects.some(z => z.main && z.name === o.sub) || pickedIndices.filter(i => finalList[i].subject === o.sub).length > 1); if (k) pickedIndices.splice(k.n, 1); }
+    pickedIndices.push(c.i);
+  });
+  const isMain = (i) => subjects.some(s => s.main && s.name === finalList[i].subject), firstOf = new Set();
+  pickedIndices = pickedIndices.map(i => { const lead = isMain(i) && !firstOf.has(finalList[i].subject); if (lead) firstOf.add(finalList[i].subject); return { i, lead }; }).sort((a, b) => b.lead - a.lead).map(x => x.i);
+
   // pictures from his own file or upload stay in the grid beside the web photos
   const ownPics = (tl.wikiImages || []).filter(w => w.fromDoc || w.source === 'My photo');
   tl.wikiImages = [...ownPics, ...finalList.map(x => ({ url: x.url, thumb: x.dataUrl || x.thumb, title: x.title, source: x.source, subject: x.subject || '', lic: x.lic || '', free: x.free !== false }))];
-  setMissing(new Set(finalList.map(x => String(x.subject || '').toLowerCase()).filter(Boolean)));
+  setMissing(new Set(finalList.filter(x => x.checked || x.sure || !subjects.some(s => s.main && s.name === x.subject)).map(x => String(x.subject || '').toLowerCase()).filter(Boolean)));
   if (!Array.isArray(tl.selectedWikiUrls)) tl.selectedWikiUrls = [];
   pickedIndices.forEach(i => {
     const u = finalList[i]?.url;
-    if (u && !tl.selectedWikiUrls.includes(u) && tl.selectedWikiUrls.length < Math.min(4, thumbPhotoMax(tl))) { tl.selectedWikiUrls.push(u); rememberPhotoMeta(tl, u); }
+    if (u && !tl.selectedWikiUrls.includes(u) && tl.selectedWikiUrls.length < (firstOf.has(finalList[i].subject) && !tl.selectedWikiUrls.some(x => samePhotoSubject(photoMetaFor(tl, x).subject, finalList[i].subject)) ? thumbPhotoMax(tl) : Math.min(4, thumbPhotoMax(tl)))) { tl.selectedWikiUrls.push(u); rememberPhotoMeta(tl, u); }
   });
   tl.photoSearchStatus = `${neededNames.join(' | ')} • ${tl.wikiImages.length} photos${tl.photoMissing.length ? ` • not found: ${tl.photoMissing.map(m => m.label || m.name).join(', ')}` : ''}`;
   return tl.wikiImages;
@@ -1621,7 +1660,7 @@ Style mood (not a layout): ${typeof THUMB_FORMAT_LOOK !== 'undefined' ? (THUMB_F
 Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${thumbEmotion(tl) ? `${tl.mood} (${thumbEmotion(tl).scene})` : 'auto'}
 Brand Font: ${selectedFontName}
 Niche: ${cls.niche}
-Available Photos: creator_face=${hasHost ? `YES, he appears in EVERY concept as one of the two key points (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic' ? `AI (${tl.opponentAiPrompt || 'a fictional opponent'})` : 'NO — do not add any opponent, stranger or second person; besides the creator use only real objects, texts, inscriptions, places or symbols')}, ${targetNames.length ? `target=YES [${targetNames.join(', ')}] (the creator or channel this video talks about, attached as a photo or logo: in EVERY concept it is one of the two key points, large and clear, opposite the creator), ` : ''}attached_topic_photos=${wikiTitles.length}${wikiTitles.length ? ` [${wikiTitles.join(', ')}]` : ''}${aiMakeNames.length ? `, artistic AI reconstruction allowed (no real photo exists)=[${aiMakeNames.join(', ')}]` : ''}${realSrcNames.length ? `, no photo attached, show only from a real source (statue, inscription, painting, site) or leave out=[${realSrcNames.join(', ')}]` : ''}.
+Available Photos: creator_face=${hasHost ? `YES, he appears in EVERY concept as one of the two key points (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic' ? `AI (${tl.opponentAiPrompt || 'a fictional opponent'})` : 'NO — do not add any opponent, stranger or second person; besides the creator use only real objects, texts, inscriptions, places or symbols')}, ${targetNames.length ? `target=YES [${targetNames.join(', ')}] (the creator or channel this video talks about, attached as a photo or logo: in EVERY concept it is one of the two key points, large and clear, opposite the creator), ` : ''}attached_topic_photos=${wikiTitles.length}${wikiTitles.length ? ` [${wikiTitles.join(', ')}]` : ''}${aiMakeNames.length ? `, artistic AI reconstruction allowed (no real photo exists)=[${aiMakeNames.join(', ')}]` : ''}${realSrcNames.length ? `, no photo attached, show only from a real source (statue, inscription, painting, site) or leave out=[${realSrcNames.join(', ')}]` : ''}.${typeof thumbMustSubjects === 'function' && thumbMustSubjects(tl).length > 1 ? ` The topic is about ${thumbMustSubjects(tl).map(s => s.name).join(' AND ')}: ALL of them are clearly visible in EVERY concept.` : ''}
 ${sense ? `UNDERSTOOD BY AI: ${sense.understood}${sense.claim ? `\nCore claim: ${sense.claim}` : ''}${sense.literal && intentObj.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense.mood || intentObj.label}\nOpponent, if one is shown: ${thumbOpponentLook(tl, topicTitle)}\n` : ''}ALREADY USED:
 ${pastThumbIdeas().map(x => `- ${x}`).join('\n') || '- none yet'}
 LAYOUT IDEAS (optional inspiration; id — name — layout):
