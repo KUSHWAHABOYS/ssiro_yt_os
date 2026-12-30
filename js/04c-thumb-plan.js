@@ -181,6 +181,8 @@ function thumbPhotosFor(tl, vr) {
   if (!vr || !auto.length) return all;
   const f = tl.finals?.[vr.id];
   const keep = new Set(f?.photos && f.photoSig === thumbAutoSig(tl, vr) ? f.photos : thumbAutoGuess(tl, vr, auto));
+  // v267: a photo found for one headline goes with that design, not with the other two
+  { const p = thumbTitlesFor(tl, vr); auto.forEach(u => { const l = (tl.wikiImages || []).find(w => w.url === u)?.line; if (l) keep[p && p.thumb === l ? 'add' : 'delete'](u); }); }
   // v262: whatever the count chooser said, every main subject of the topic keeps one photo
   const of = (u, s) => samePhotoSubject(photoMetaFor(tl, u).subject, s.name);
   thumbMustSubjects(tl).forEach(s => { if (all.some(u => of(u, s) && (!auto.includes(u) || keep.has(u)))) return; const u = auto.find(x => of(x, s)); if (u) keep.add(u); });
@@ -190,7 +192,7 @@ function thumbPhotosFor(tl, vr) {
 function thumbMustSubjects(tl) {
   const own = tl.photoTopicKey && tl.photoTopicKey === thumbTopicKey(tl) ? (tl.photoSubjects || []).filter(s => s.main) : [];
   if (own.length) return own.slice(0, 3);
-  const named = namedPhotoSubjects(tl.manualTitle); // photos found before v262: what the title itself names
+  const named = topicNames(tl.manualTitle, topicText(tl)); // photos found before v262: what the title and the script name
   return named.length > 1 ? named.slice(0, 3).map(n => ({ name: n.name, label: n.label, kind: 'person', main: true })) : [];
 }
 // Main subjects that would go without any photo. A photo of his own without a name may show one of them, so it counts for one.
@@ -312,6 +314,7 @@ async function ensureThumbPhotoData(tl) {
 }
 // Check before sending: every photo is attached and the prompt asks for all of them
 function thumbPhotoProblem(tl, vr, promptText, needData = true) {
+  const noHead = thumbHeadlineMissing(tl, vr); if (noHead) return noHead; // v267: a design without a finished headline of its own is never sent
   const urls = tl.selectedWikiUrls || [];
   if (urls.length > thumbPhotoMax(tl)) return `${urls.length} फ़ोटो हैं, ${thumbPhotoMax(tl)} तक जाती हैं — कुछ हटाएँ`;
   if (!urls.length) return '';
@@ -453,7 +456,7 @@ Return STRICT JSON only, plain English, each value at most 35 words:
 "boxes" = numbers in percent of a ${fw}x${fh} canvas (x,y = top left corner; w,h = size). Draw the layout that fits THIS idea best: a clash gets two big equal sides, one great proof gets most of the frame, a person beside a proof gets both large. No box overlaps another; 4% margin; nothing but the hero in the bottom-right corner (x over 84 and y over 80); the headline box is wide enough for its words; hero at least 25% of the area${extras ? '; "extras" is one free area for the other photos as small cards' : ''}. It must look clearly different from the earlier layouts listed.${scenes.length ? ` With a "scene" the app draws the boxes itself, so leave "boxes" out.\nSCENES: ${scenes.map(f => `${f} = ${STORY_FAMS[f].menu}`).join('; ')}.` : ''}
 
 Rules: the Style sets only the mood, light and finish; the layout is the chosen concept's own composition for this topic, so follow that concept.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} ${p.host ? (scenes.length ? 'The creator has a place of his own beside the scene, so "main" and "second" describe only the topic, never him. ' : 'The creator is always in the picture, as the main or the second point. ') : ''}Name each photo you use as IMAGE n. ${autoN.length ? `Decide yourself how many of the FOUND photos (${autoN.map(n => `IMAGE ${n}`).join(', ')}) this one design needs, and list exactly those in "photos": only photos that really show this topic and that the viewer will clearly see, usually 1 to 3 (main proof, second proof, the real place as background); a small extra card only when it adds a different proof. Leave out look-alikes and weak ones.${thumbMustSubjects(tl).length > 1 ? ` The topic is about ${thumbMustSubjects(tl).map(s => s.name).join(' AND ')}: a photo of EACH of them is used and clearly visible.` : ''} The other photos are the creator's own and MUST all be clearly visible.` : 'Every attached photo MUST be clearly visible in the picture.'} If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none that you use is hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Never plan readable writing other than the headline: no invented inscription, letters, script or numbers on stones, coins, pages or signs; an inscription appears only as an attached photo. The main point may be a manuscript, page, inscription or coin only when its real photo is attached. No decorative props (pots, herbs, candles, extra books); the background is one quiet, dark setting. Insets sit in one tidy column away from the headline and out of the bottom-right time-stamp corner.${tgtN.length ? ` ${tgtN.join(' and ')} ${tgtN.length > 1 ? 'are' : 'is'} the TARGET (who the video talks about): ${p.twoKey ? 'main and second are the creator and the target on opposite sides, both large and clear' : 'the target is the main point, large and clear'}; topic photos sit between, behind or as panels.` : ''} Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
-    userPrompt: `Title: ${title}\n${thumbStoryLines(story)}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${emo ? `${emo.label} (chosen by the creator): ${emo.face}; ${emo.scene}` : sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.concept?.layout ? p.concept.layout : p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id)}${seen.length ? `\nEarlier layouts, do not repeat: ${seen.join(' | ')}` : ''}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}${tl.deepBrief?.mustNotMisrepresent ? `\nDo not show wrongly: ${tl.deepBrief.mustNotMisrepresent}` : ''}${p.concept?.composition ? `\nComposition idea: ${p.concept.composition}` : ''}${p.concept?.palette ? `\nColours idea: ${p.concept.palette}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
+    userPrompt: `Title: ${title}\n${thumbStoryLines(story)}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${emo ? `${emo.label} (chosen by the creator): ${emo.face}; ${emo.scene}` : sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.concept?.layout ? p.concept.layout : p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id)}${seen.length ? `\nEarlier layouts, do not repeat: ${seen.join(' | ')}` : ''}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}${thumbTitlesFor(tl, vr)?.shows ? `\nThe picture must make visible: ${thumbTitlesFor(tl, vr).shows}` : ''}${tl.deepBrief?.mustNotMisrepresent ? `\nDo not show wrongly: ${tl.deepBrief.mustNotMisrepresent}` : ''}${p.concept?.composition ? `\nComposition idea: ${p.concept.composition}` : ''}${p.concept?.palette ? `\nColours idea: ${p.concept.palette}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
     demoFallbackFn: () => '{}'
   });
   if (aiOk(res)) {
@@ -585,8 +588,8 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const bk = getBrandKit();
   const typo = bk.enabled ? brandTypographyLine() : `${getThumbFontName(tl, cls).replace(' Bold', '')} Bold`;
   const line = (t) => String(t || '').replace(/\s*\|\s*/g, ' ').trim();
-  const spellSrc = [title, facts, tl.docText, tl.topicCard?.subject].filter(Boolean).join('\n');
-  const h1 = thumbHeadlineSpellFix(line(vr.hook1 || c.hookHindi), spellSrc), h2 = (tl.lineMode || '2line') === '1line' ? '' : thumbHeadlineSpellFix(line(vr.hook2), spellSrc);
+  const spellSrc = [title, facts, tl.docText, tl.topicCard?.subject].filter(Boolean).join('\n'), spell = (t) => vr.typed ? t : thumbHeadlineSpellFix(t, spellSrc); // what he typed himself is never touched
+  const h1 = spell(line(vr.hook1)), h2 = (tl.lineMode || '2line') === '1line' ? '' : spell(line(vr.hook2));
   const hasOpp = Boolean(tl.opponentPhoto);
 
   // a target (the creator / channel he answers) is always one of the two key points, whatever the style
@@ -620,7 +623,7 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const mainT = withMe(slots.hero, main, 'face large and sharp'), secondT = withMe(slots.second, second, 'reacting to the main point');
   const plan = thumbBlueprintPlan(tl, vr, {
     slots, second: secondT, heroPerson: isFace(slots.hero, mainT), secondPerson: isFace(slots.second, secondT), twoSided: twoBig, h1, h2, overlay, ai: art ? { ...(art.boxes || {}), scene: art.scene || '' } : null,
-    story: direct ? { story, two: story.two, fams: storyFamsFor(tl, story), slots: sSlots, hasHost: Boolean(sSlots.host), nInset: sSlots.inset.length, cells: Math.max(2, Math.min(3, story.points.length || 3)), hasPhoto: Boolean(sSlots.hero), claim: Boolean(sense?.claim) } : null,
+    story: direct ? { story, two: story.two && Boolean(sSlots.hero && sSlots.second), fams: story.two && !(sSlots.hero && sSlots.second) ? (sSlots.hero ? ['giant', 'reveal', 'zoom'] : ['reveal', 'giant']) : storyFamsFor(tl, story), slots: sSlots, hasHost: Boolean(sSlots.host), nInset: sSlots.inset.length, cells: Math.max(2, Math.min(3, story.points.length || 3)), hasPhoto: Boolean(sSlots.hero), claim: Boolean(sense?.claim) } : null,
     pref: {
       scene: art?.scene || (STORY_FAMS[c.scene] ? c.scene : ''),
       side: frame === 'wide' ? String(art?.textZone || c.textZone || lay?.text || '').toLowerCase() : '',
@@ -633,7 +636,11 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const notMe = [art?.main, c.main, art?.second, c.second].map(t => String(t || '').trim()).find(t => t && !STORY_STOP.test(t) && !/\b(side by side|two statues)\b/i.test(t)) || '';
   const heroPic = own && at.hero ? imgs[at.hero - 1] : null, heroName = heroPic?.url ? photoMetaFor(tl, heroPic.url).subject : '';
   const subject = heroName || story.sides[0]?.name || notMe.replace(/\(?\bIMAGE\s*#?\d+\)?,?\s*/gi, '').trim() || tl.topicCard?.subjectEn || 'the main subject of the topic';
-  const el = own ? storyTexts({ l, story, slots: at, subject, claim: story.kind === 'debunk' ? (sense?.claim || '') : '', detail: art?.detail || '' }) : null;
+  const el = own ? storyTexts({ l, story, slots: at, subject, claim: story.kind === 'debunk' ? (sense?.claim || '') : '', detail: art?.detail || '', makes: make.filter(m => m.ai === true).map(m => m.name) }) : null;
+  const plates = thumbPlatesFor(tl, vr, l, at, imgs), plateN = plates.map(p => p.n), plateOf = (k) => plates.find(p => p.k === k);
+  if (tl.plates?.topic !== thumbTopicKey(tl)) tl.plates = { topic: thumbTopicKey(tl) };
+  tl.plates[vr.id] = plates.map(({ box, url }) => ({ box, url }));
+  plan.plates = plates.map(p => p.k); plan.plateCan = thumbPlateCan(l, at, imgs);
   const pose = thumbHostPose(l, at, tl, story), hp = pose ? getThumbHostPick(tl, intent.id, vr) : null;
   const hostImg = own ? at.host : at.hostAt === 'hero' ? at.hero : at.hostAt === 'second' ? at.second : 0;
   const hostSay = pose ? thumbHostLines(pose, imgs[hostImg - 1]?.kind === 'host' ? hp.fact : null, hostImg, { chart: imgs[hostImg - 1]?.kind === 'chart' }) : [];
@@ -655,7 +662,7 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
     headline: `${getThumbFontName(tl).replace(' Bold', '')} Bold, ${bk.enabled ? bk.line1Color : '#FFD700'}${h2 ? ` + ${bk.enabled ? bk.line2Color : '#FFFFFF'}` : ''}`
   });
   const cropped = own && ['merge', 'match', 'zoom'].includes(l.family);
-  const useImg = (n) => !n ? '' : cropped && nPic(n) && n !== at.back ? ` (a real crop of the photo IMAGE ${n}, nothing redrawn)` : imgs[n - 1]?.kind === 'photo' && imgs[n - 1].role === 'topic' ? ` (use IMAGE ${n}, the real photo, unchanged)` : ` (use IMAGE ${n})`;
+  const useImg = (n) => !n ? '' : plateN.includes(n) ? ` (a PHOTO PLATE: flat magenta, see section 5; do not paint IMAGE ${n})` : cropped && nPic(n) && n !== at.back ? ` (a real crop of the photo IMAGE ${n}, nothing redrawn)` : imgs[n - 1]?.kind === 'photo' && imgs[n - 1].role === 'topic' ? ` (use IMAGE ${n}, the real photo: the same object, not a similar one)` : ` (use IMAGE ${n})`;
   const imgLines = imgs.map((x, i) => {
     const n = `IMAGE ${i + 1}`;
     if (x.kind === 'blueprint') return `- ${n} = the layout blueprint (black boxes, blue notes). A plan only: follow it, never show it.`;
@@ -666,24 +673,22 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
     if (x.role === 'me') return `- ${n} = the creator (his own photo), the presenter of the video. The only source for his face. His pose, eyes, hand and expression are set in section 4 (L4). Cut out cleanly, light and colour-match.`;
     if (x.role === 'target') { const o = tl.oppInfo?.[x.url] || {}; return `- ${n} = ${thumbTargetLabel(tl, x.url)}. A KEY POINT: large (at least 25% of the frame), sharp, fully visible, never faded, darkened, blurred, cropped or hidden. Keep it exactly as given: ${o.kind === 'logo' ? 'same logo shape, colours and letters; never redraw or restyle it' : 'same face and expression'}.`; }
     if (tl.photoKinds?.[x.url] === 'logo') return `- ${n} = ${thumbPhotoName(tl, x.url)}, a logo the creator chose on purpose. Keep it exactly as given: same shape, colours and letters, no colour grading, clear and readable, at least 12% of the frame, as a clean card or badge; never in the bottom-right time-stamp corner.`;
+    if (plateN.includes(i + 1)) return `- ${n} = ${thumbPhotoName(tl, x.url)}. ${PLATE_SAY(thumbPhotoName(tl, x.url))}. ${n} is attached only so that you know its light and colours: do not paint, copy or redraw it.`;
     return `- ${n} = ${thumbPhotoName(tl, x.url)}${own && at.hero === i + 1 ? ' (HERO ZONE)' : own && at.second === i + 1 ? ' (SECOND POINT)' : ''}. Show the real thing unchanged${own && ['merge', 'match', 'zoom'].includes(l.family) ? ' (cropped only as section 4 says)' : ''}: same shape, script and damage. Merge it naturally into the scene and match its colour grade (same warmth, contrast and black level).`;
   });
   // the creator's rule: every photo he gives is used, all of them
   const photoNums = imgs.map((x, i) => x.kind === 'photo' ? i + 1 : 0).filter(Boolean);
   const nPhotos = photoNums.length;
   const where = at.inset.length ? ` IMAGE ${at.inset.join(', IMAGE ')} ${at.inset.length > 1 ? 'go' : 'goes'} into the SMALL CARD box${at.inset.length > 1 ? 'es' : ''} of section 1: the whole photo, uncropped, thin light border, soft shadow.` : '';
-  const photoRule = nPhotos ? `Use ALL ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} (IMAGE ${photoNums.join(', IMAGE ')}). Every one must be clearly visible and recognisable in the final thumbnail. None may be dropped, merged away, hidden, blurred away or replaced by something invented${at.back ? ` (IMAGE ${at.back} is the background: darker and a little softer, but still clearly the same place)` : ''}.${where} Count them before you finish: ${nPhotos} photo${nPhotos > 1 ? 's' : ''} in, ${nPhotos} visible.\n` : 'Use every attached scene image.\n';
+  const photoRule = nPhotos ? `Use ALL ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} (IMAGE ${photoNums.join(', IMAGE ')}). Every one must be clearly visible and recognisable in the final thumbnail. None may be dropped, merged away, hidden, blurred away or replaced by something invented${at.back ? ` (IMAGE ${at.back} is the background: darker and a little softer, but still clearly the same place)` : ''}.${where} Count them before you finish: ${nPhotos} photo${nPhotos > 1 ? 's' : ''} in, ${nPhotos} visible.${plateN.length ? ` EXCEPTION: IMAGE ${plateN.join(' and IMAGE ')} ${plateN.length > 1 ? 'are' : 'is'} shown by the magenta PHOTO PLATE${plateN.length > 1 ? 'S' : ''} alone. The presenter, the headline and the arrow may stand in front of a plate; no magenta or pink anywhere else in the picture.` : ''}\n` : 'Use every attached scene image. No topic photo is attached, so no statue, relief, coin, manuscript, inscription or portrait of a historical person appears in the picture.\n';
   // only what this concept's three layers show is created; the other missing photos belong to other concepts
   const layerText = own ? `${el.hero} ${el.second} ${back}` : `${main} ${second} ${back}`;
   const makeHere = thumbMakeForLayers(make, layerText);
   // v231: one rule with the Lab's "AI" switch per missing photo: off (default) = only a real source; on = an honest artistic reconstruction
   const makeLines = makeHere.map(m => m.ai === true
     ? `- ${m.name}: no real photo exists. Show it as an honest artistic reconstruction (like a museum painting or statue), clearly not a photograph, no readable writing, nothing that claims to be a real record.`
-    : `- ${m.name}: no photo is attached yet. Show it ONLY as it appears in an authentic real-world source (statue, inscription, painting, site); if none fits, leave it out. STRICTLY DO NOT invent or AI-generate a fake ${m.kind || 'topic'} image.`);
+    : `- ${m.name}: no photo is attached yet. So it does not appear in the picture: no invented statue, relief, painting or ${m.kind || 'object'} in its place.`);
   if (aiOpp) makeLines.push(`- Debate Opponent (ONLY allowed AI-generated person): create a fictional debater/opponent (not any real individual), face large, clear, expressive and photorealistic: ${thumbOpponentLook(tl, title)}.`);
-
-  const tCheck = tl.titleCheck && String(tl.titleCheck.title || '').trim() === String(title || '').trim() ? tl.titleCheck : null;
-  const weakTitle = Boolean(tCheck?.score && tCheck.score < 7);
 
   // v228: one fixed designer-grade structure, the same for ChatGPT, Gemini or any image AI
   const db = tl.deepBrief && String(tl.deepBrief.title || '').trim() === String(title || '').trim() ? tl.deepBrief : null;
@@ -694,6 +699,9 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const typeLine = db?.topicType ? `Topic type: ${db.topicType}${db.typeWhy ? ` (${db.typeWhy})` : ''}.\n` : '';
   const heroLine = db?.hero || db?.keyEvidence ? `Hero (the one thing the eye must hit first): ${db.hero || db.keyEvidence}.\n` : '';
   const qLine = db?.viewerQuestion ? `Question it must raise in the viewer's mind: ${db.viewerQuestion}\n` : '';
+  // v267: what makes this design another one than the other two: the thought of its own headline, staged with its own things
+  const pick = thumbTitlesFor(tl, vr), bare = (t) => String(t || '').replace(/\(?\bIMAGE\s*#?\d+\)?,?\s*/gi, '').trim(), idea = [bare(art?.main || c.main), bare(art?.second || c.second)].filter(t => t && !(own && STORY_STOP.test(t))).join('; ');
+  const ideaLine = pick?.shows || idea ? `IDEA OF THIS DESIGN: the picture makes visible what the headline speaks of${pick?.shows ? `: ${pick.shows}` : ''}.${idea ? ` Staged with: ${idea}.` : ''} Use only the attached photos and the boxes of section 1 for it; what is not attached is left out.\n` : '';
   const depth = art?.depth ? `Depth plan: ${art.depth}\n` : '';
 
   return `Create ONE finished, ULTRA-HIGH-CTR clickable YouTube thumbnail now. ${sz.ratio}, ${w}x${h} px. No questions or options before the image; after it, write only the short notes asked at the end.
@@ -708,7 +716,7 @@ ${thumbBlueprintText(plan, imgs)}
 3. DESIGN BRIEF
 Title: "${String(title || '').slice(0, 120)}"
 ${thumbPromptTopicLines(tl)}${thumbStoryLines(story)}
-${typeLine}${heroLine}${qLine}${sense?.claim ? `Claim discussed in the video: ${sense.claim}\n` : ''}${db?.mustNotMisrepresent ? `Do not show wrongly: ${db.mustNotMisrepresent}\n` : ''}${thumbFeedbackPromptLine()}Feeling in one second: ${emo ? `${emo.label} (the creator's choice; ${emo.scene})` : sense?.mood || intent.label}. ${intent.rule}
+${ideaLine}${typeLine}${heroLine}${qLine}${sense?.claim ? `Claim discussed in the video: ${sense.claim}\n` : ''}${db?.mustNotMisrepresent ? `Do not show wrongly: ${db.mustNotMisrepresent}\n` : ''}${thumbFeedbackPromptLine()}Feeling in one second: ${emo ? `${emo.label} (the creator's choice; ${emo.scene})` : sense?.mood || intent.label}. ${intent.rule}
 ${thumbStyleLines(tl, p)}
 
 4. LAYERS, from back to front (like Photoshop layers; nothing else in the picture${nPhotos > 2 ? ' except the photo panels listed under ATTACHED IMAGES' : ''})
@@ -723,7 +731,7 @@ ${hostSay.map(t => `- ${t}`).join('\n')}
 ` : ''}L5 HEADLINE on top, as section 2 says.
 ${depth}
 5. ${imgLines.length ? `ATTACHED IMAGES, in order\n${imgLines.join('\n')}\n${photoRule}` : 'ATTACHED IMAGES\nNo image is attached.\n'}${makeLines.length ? `\nREAL-SOURCE GROUNDING & OPPONENT\n${makeLines.join('\n')}\n` : ''}${skip.length ? `\nLeave out: ${skip.join(', ')}.\n` : ''}${!host ? '\nDo not invent a presenter.\n' : ''}
-STRICT IMAGE SOURCE RULE: Use ALL attached images cleanly merged and presented for maximum CTR. If a crucial real-world topic image (artifact, place, historical figure, document) is missing and would boost thumbnail quality, find/ground it from its authentic real-world source — STRICTLY DO NOT invent or AI-generate fake topic objects, scenes, or artifacts on your own. The ONLY person you may generate on your own is a fictional debater/opponent in a Debate/Face-off topic.
+STRICT IMAGE SOURCE RULE: Use ALL attached images cleanly merged and presented for maximum CTR. Every statue, relief, coin, manuscript, inscription, monument or historical person in the picture comes from an attached photo and looks exactly like it: same face, same damage, same material. Whatever has no attached photo is left out; an invented or "typical" one is a mistake that makes the thumbnail unusable for a history channel. The ONLY person you may generate on your own is a fictional debater/opponent in a Debate/Face-off topic.
 6. FINISH AND COLOUR GRADING (the same high level for every topic)
 ${funny ? 'Comedy with a premium film look: real textures, big clear expressions, playful. Objects of the claim may have expressive faces. The joke is the absurd claim itself, never a person, faith, deity or community; nothing sexual.' : 'Photorealistic, like one real photograph: one light direction on every layer, matched colour and grain, clean edges.'}
 Light for this picture: ${light}. Colours for this picture: ${palette}.
@@ -756,7 +764,8 @@ ${[
     'Does every element sit in its box of section 1, with that size, and is nothing left out or added?',
     pose ? `Is the presenter on the ${pose.place}, body and head turned ${pose.dir}, ${pose.eyes}?` : '',
     pose ? 'Does he look sure and in control, like a host presenting his subject, and not scared, helpless or odd? Is it clearly the same man as in his photo?' : '',
-    nPhotos ? `Are all ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} visible and true to the original?` : '',
+    nPhotos ? `Are all ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} visible${plateN.length ? ' or kept free as a flat magenta plate' : ''} and true to the original?` : '',
+    'Is there any statue, relief, coin, page or old object in the picture that is not in an attached photo? Then remove it.',
     overlay ? 'Is there no letter anywhere?' : 'Headline: exact words, every matra, inside the TEXT ZONE, letter height in the range, natural proportions, readable at phone size?',
     'Is the time-stamp corner free of faces, letters and cards?',
     imgs.some(x => x.kind === 'blueprint') ? 'Is no black guide line, blue note or bracket label left in the picture?' : '',
@@ -764,8 +773,7 @@ ${[
   ].filter(Boolean).map((t, i) => `${i + 1}. ${t}`).join('\n')}
 
 === AFTER THE IMAGE ===
-${thumbAfterImageAsk(fmtObj, tl)}${weakTitle ? `
-TITLE: the title scored ${tCheck.score}/10${tCheck.problem ? ` (${tCheck.problem})` : ''}. Write 3 better Hindi titles for this thumbnail: under 70 characters, main search phrase early, same facts. Numbered list.` : ''}`;
+${thumbAfterImageAsk(fmtObj, tl)}`;
 }
 
 // ---------- Face bank helpers (which photo goes into which design: js/04e-thumb-direct.js) ----------
@@ -836,7 +844,7 @@ function thumbPhotoPersistSoon() {
 }
 // v232: the ideas, designs, returned thumbnails and the brief survive a reload too (phone PWA is often closed while he is in ChatGPT).
 // Kept on this device only, next to the photos, for the same topic; a new topic still starts clean.
-const THUMB_KEEP_FIELDS = ['story', 'faceFor', 'pinBy', 'repickBy', 'aiSummary', 'sense', 'finals', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'hookLocked', 'lockedHookIdx', 'concepts', 'selectedConceptIdx', 'regenCount', 'variants', 'activeVar', 'slots', 'slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'refine', 'sideTried', 'lastSide', 'slotCodes', 'winnerSlot', 'arenaReview', 'autoSetupDone', 'autoSetupKey', 'intentAuto', 'personSceneContext', 'facePick', 'bpPick', 'bpLocks', 'colorPair', 'topicCard', 'resultsFor', 'resultsAt', 'docText', 'docGarbled', 'handoffVideoId', 'handoffBanner'];
+const THUMB_KEEP_FIELDS = ['titleAI', 'plates', 'plateBy', 'slotTiny', 'story', 'faceFor', 'pinBy', 'repickBy', 'aiSummary', 'sense', 'finals', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'hookLocked', 'lockedHookIdx', 'concepts', 'selectedConceptIdx', 'regenCount', 'variants', 'activeVar', 'slots', 'slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'refine', 'sideTried', 'lastSide', 'slotCodes', 'winnerSlot', 'arenaReview', 'autoSetupDone', 'autoSetupKey', 'intentAuto', 'personSceneContext', 'facePick', 'bpPick', 'bpLocks', 'colorPair', 'topicCard', 'resultsFor', 'resultsAt', 'docText', 'docGarbled', 'handoffVideoId', 'handoffBanner'];
 const THUMB_BIG_FIELDS = ['slots', 'slotsRaw', 'slotsComposed', 'slotHistory', 'slotFuture'];
 THUMB_KEEP_FIELDS.push('slotFuture', 'slotFrom', 'aiRuns', 'photoSubjects', 'missOk'); // v261: versions and the three-design run (this device only, never synced)
 // size of the pictures without writing them all out as text each time

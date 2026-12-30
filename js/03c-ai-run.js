@@ -46,6 +46,8 @@ function aiRunStart(target, codes = RUN_CODES, sure = false) {
   const tl = state.thumbLab, have = (tl.variants || []).map(v => v.id);
   codes = codes.filter(c => have.includes(c));
   if (!codes.length) { showToast('पहले Create दबाकर डिज़ाइन बनाएँ', 'error'); return; }
+  // v267: a design without a finished headline never goes (before, a stock line was sent as if it were ready)
+  if (aiRunNoHead(codes)) return;
   // a main subject of the topic without a photo: he is told before anything goes
   const miss = sure || typeof thumbMissingSubjects !== 'function' ? [] : thumbMissingSubjects(tl, codes);
   if (miss.length) { aiRunAskMissing(target, codes, miss); return; }
@@ -69,6 +71,15 @@ function aiRunNow(t, code) {
   AI_BOARD.sel = code; AI_BOARD.hold = Date.now();
   if (it.st === 'wait') { runItems(r).forEach(x => { x.now = 0; }); it.now = Date.now(); if (r.paused !== 'limit') r.paused = ''; saveState(); }
   aiBoardDraw(); aiRunPump(t);
+}
+function aiRunNoHead(codes) {
+  const tl = state.thumbLab, why = codes.map(c => thumbHeadlineMissing(tl, (tl.variants || []).find(v => v.id === c))).find(Boolean);
+  if (!why) return false;
+  if (THUMB_RUN.busy) { showToast('नया थंबनेल अभी बन रहा है, पूरा होने दें', 'info'); return true; }
+  openModal('No headline', `<div class="tlx" id="runHead"><p>${escapeHtml(why)}</p><div class="tlx-row tlx-wrap"><button type="button" class="tlx-btn pri" data-h>${tlxIco('sparkles')}<span>Write headlines</span></button></div></div>`);
+  if (window.lucide) lucide.createIcons();
+  document.querySelector('#runHead [data-h]')?.addEventListener('click', () => { closeModal(); window.thumbWriteHeads?.(); });
+  return true;
 }
 // A main subject has no photo: find it, or go without it. Nothing was sent yet.
 function aiRunAskMissing(target, codes, miss, go = (sure) => aiRunStart(target, codes, sure)) {
@@ -159,6 +170,7 @@ function aiRunEvent(t, r0) {
   }
   if (r0.st === 'maybe') { runSet(t, it.code, { ...more, st: 'maybe', far: 0 }); aiRunPump(t); return; }
   if (r0.st === 'got') {
+    if (it.same) { it.want1 = 0; aiRunPump(t); return; } // it was the picture of another design: this one still waits for its own
     runSet(t, it.code, { ...more, st: 'done', doneAt: Date.now(), want1: 0 });
     aiRunPump(t); return;
   }
@@ -184,6 +196,10 @@ function aiRunTake(t, code, last = false) {
     if (it.chat) { runSet(t, code, { st: 'away', want1: Date.now(), visit: 0 }); aiRunPump(t); }
     showToast(`${live.code} जाते ही ${code} की तस्वीर लाएगा`, 'info'); return;
   }
+  it.same = '';
+  // his press for a design whose own chat is not known, while the page shows the chat of another design
+  const other = !it.chat && runItems(r).find(x => x.code !== code && x.chat && x.chat === AI_DOCK.page[t]?.chat);
+  if (other) { runSet(t, code, { st: 'maybe', far: 1 }); showToast(`यह ${other.code} की चैट है। ${code} की चैट खोलें, फिर Bring picture दबाएँ`, 'info'); return; }
   runSet(t, code, { st: 'take' });
   runTell(t, { cmd: 'take', id: it.id, code, chat: it.chat || '', ...(last ? { last: true } : {}) });
 }
@@ -237,9 +253,14 @@ async function aiRunLand(t, images) {
   for (const im of mine) {
     const [, code, id] = im.label.split('~'), it = runOf(t)?.items[code];
     if (!it || (it.id !== id && id !== 'hand')) { showToast('पिछले टॉपिक की तस्वीर नहीं रखी, वह चैट में है', 'info'); continue; }
-    const src = sanitizeImageUrl(im.dataUrl); if (!src) continue;
-    const fp = await imgFingerprint(src); if (fp && own.some(o => fpNear(o, fp))) continue;
+    const got = sanitizeImageUrl(im.dataUrl); if (!got) continue;
+    const fp = await imgFingerprint(got); if (fp && own.some(o => fpNear(o, fp))) continue;
     const idx = RUN_CODES.indexOf(code);
+    // v267: one picture never fills two designs (a chat that still showed A gave its picture to B)
+    const twin = await thumbTwinSlot(tl, got, idx);
+    if (twin) { it.same = twin; runSet(t, code, { st: 'maybe', far: 0 }); showToast(`${code}: यह तस्वीर ${twin} वाली ही है, इसलिए नहीं रखी`, 'info'); continue; }
+    const src = await thumbPlatesInto(tl, code, got); it.same = '';
+    tl.slotTiny = { ...(tl.slotTiny || {}), [idx]: await picTiny(got) };
     if (idx === 0 && tl.handoffVideoId) tl.handoffVideoId = null; // the video's current thumbnail stays as the version before (Undo)
     thumbPutSlot(idx, src);
     tl.slotFrom = { ...(tl.slotFrom || {}), [idx]: t };
@@ -343,6 +364,7 @@ function runSay(it, t) {
     const why = r?.paused ? '' : !navigator.onLine ? '' : live && next === it ? (live.st === 'making' ? (it.now ? `${live.code} की चैट बनते ही यह जाएगा` : `${live.code} के बाद यही जाएगा। अभी भेजना हो तो Send now दबाएँ`) : live.st === 'take' || live.st === 'made' ? `${live.code} की तस्वीर आते ही यह जाएगा` : `${live.code} की फ़ोटो लग रही हैं, उसके जाते ही यह जाएगा`) : next && next !== it ? `पहले ${next.code}, फिर यह` : '';
     return [it.kind === 'fix' ? 'Fix waiting' : it.now ? 'Next' : 'Waiting', why];
   }
+  if (it.st === 'maybe' && it.same) return [`Same picture as ${it.same}`, `यहाँ ${it.same} की तस्वीर दिखी, इसलिए नहीं रखी। ${it.code} की चैट खोलकर Bring picture दबाएँ, या इसे दोबारा भेजें`];
   if (it.st === 'maybe') return [RUN_LABEL.maybe, it.tried ? 'यहाँ तस्वीर नहीं पहचानी गई। चैट में तस्वीर पर क्लिक करके बड़ी करें, फिर Bring picture दबाएँ' : it.far ? 'इसकी चैट का पता नहीं मिला। चैट खोलकर Bring picture दबाएँ' : 'चैट में बन गई हो तो Bring picture दबाएँ। बाकी डिज़ाइन नहीं रुकेंगे'];
   if (it.st === 'away') return [RUN_LABEL.away, 'बाकी डिज़ाइन भेजने के बाद इसकी तस्वीर खुद लाएगा'];
   if (it.st === 'making' && it.back) return ['Checking its chat', ''];
@@ -418,7 +440,7 @@ function aiBoardDraw() {
     const pill = `<span class="aib-st s-${it?.st || 'none'}">${busy ? '<i class="aib-on"></i>' : ''}<span>${escapeHtml(src && !it ? 'In slot' : label)}</span>${busy ? `<time data-since="${it.since}">${runAge(Date.now() - it.since)}</time>` : ''}</span>`;
     if (!on) return `<button type="button" class="aib-card" data-run="open" data-code="${c}">${pic ? `<img src="${escapeHtml(pic)}" alt="" class="${src ? '' : 'bp'}">` : '<i class="aib-noimg"></i>'}<b>${c}</b><span class="aib-mid"><span class="aib-t">${escapeHtml(title)}</span>${pill}</span></button>`;
     const idle = !busy && !['wait', 'away'].includes(it?.st), fixes = src && it?.chat && idle && it.st !== 'maybe', fx = tl.refine?.topic === thumbTopicKey(tl) ? tl.refine.byVar?.[c] || [] : [];
-    const again = it?.st === 'err' ? { noimg: ['again', 'Ask again'], grab: ['bring', 'Bring picture'], skip: ['one', 'Send'], unsure: ['chat', 'Open chat'] }[it.why] : it?.st === 'made' ? ['use', 'Use picture'] : it?.st === 'wait' ? (it.now ? null : ['now', 'Send now']) : ['making', 'maybe', 'away'].includes(it?.st) ? ['bring', 'Bring picture'] : null;
+    const again = it?.st === 'err' ? { noimg: ['again', 'Ask again'], grab: ['bring', 'Bring picture'], skip: ['one', 'Send'], unsure: ['chat', 'Open chat'] }[it.why] : it?.st === 'made' ? ['use', 'Use picture'] : it?.st === 'wait' ? (it.now ? null : ['now', 'Send now']) : it?.st === 'maybe' && it.same ? ['one', 'Send again'] : ['making', 'maybe', 'away'].includes(it?.st) ? ['bring', 'Bring picture'] : null;
     return `<div class="aib-card on">
       <div class="aib-head"><b>${c}</b>${pill}</div>
       <div class="aib-pic">${pic ? `<img src="${escapeHtml(pic)}" alt="Design ${c}" class="${src ? '' : 'bp'}">` : ''}${busy ? `<div class="aib-bar"><i data-pct="${c}" style="transform:scaleX(${runBar(it)})"></i></div>` : ''}${h + f ? `<span class="aib-ver">${h + 1}/${h + f + 1}</span>` : ''}</div>
@@ -432,7 +454,7 @@ function aiBoardDraw() {
         ${busy && it.st !== 'click' && !it.back ? `<button type="button" class="aid-ic" data-run="skip" data-code="${c}" title="Skip: go on with the next one" aria-label="Skip">${tlxIco('skip-forward')}</button>` : ''}
         ${(busy && it.st !== 'click') || ['wait', 'away'].includes(it?.st) ? `<button type="button" class="aid-ic" data-run="cancel" data-code="${c}" title="Cancel this one" aria-label="Cancel this one">${tlxIco('x')}</button>` : ''}
         ${!idle ? '' : `<button type="button" class="aid-ic" data-run="one" data-code="${c}" title="${it?.chat ? 'Make again in a new chat' : `Send only ${c}`}" aria-label="Send only ${c}">${tlxIco(it?.chat ? 'refresh-cw' : 'send')}</button>`}
-        ${it?.chat && idle && it.st !== 'maybe' ? `<button type="button" class="aid-ic" data-run="bring" data-code="${c}" title="Bring the latest picture from its chat" aria-label="Bring the latest picture from its chat">${tlxIco('image-down')}</button>` : ''}
+        ${it?.chat && idle && (it.st !== 'maybe' || it.same) ? `<button type="button" class="aid-ic" data-run="bring" data-code="${c}" title="Bring the latest picture from its chat" aria-label="Bring the latest picture from its chat">${tlxIco('image-down')}</button>` : ''}
         ${src && !busy ? `<button type="button" class="aid-ic ${tl.winnerSlot === i ? 'ok' : ''}" data-run="win" data-code="${c}" title="Pick this one" aria-label="Pick this one">${tlxIco('trophy')}</button>` : ''}
       </div>
       ${fixes ? `<div class="aib-fix">${RUN_FIX.filter(([k]) => k !== 'ai' || fx.length).map(([k, ic, l]) => `<button type="button" class="aid-ic" data-run="fix" data-kind="${k}" data-code="${c}" title="Fix ${l}" aria-label="Fix ${l}">${tlxIco(ic)}</button>`).join('')}

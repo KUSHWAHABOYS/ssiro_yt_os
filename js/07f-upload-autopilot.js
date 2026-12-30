@@ -354,7 +354,7 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
   try {
     const rv = await runMasterAI({
       taskType: 'reasoning', json: true, maxTokens: 800, temperature: 0.2,
-      systemPrompt: 'You review YouTube titles for a Hindi history channel. Pick the one a real viewer would click most WITHOUT it being false or misleading versus the facts. If the best one overclaims, fix it lightly. Return STRICT JSON: {"best":0,"fixed":"","thumb":"","why":""}. "thumb" = when the thumbnail text repeats the words of the best title, a new 2-5 word plain Hindi thumbnail text that names the subject and says what the title does not, using only the facts, no hype words; else "". "best" = index of the best title. "fixed" = the corrected best title written out in full (same language and style, max 70 characters), or "" when no fix is needed. "why" = reason in Hindi, max 12 words.',
+      systemPrompt: `You are the strictest reader of a Hindi history channel and review its titles. Read each one aloud. Pick the one a real viewer would click most WITHOUT it being false or misleading versus the facts. If the best one overclaims, is stiff, has a grammar mistake or sounds like a row of keywords, rewrite it.\n${TITLE_VOICE}\n Return STRICT JSON: {"best":0,"fixed":"","thumb":"","why":""}. "thumb" = when the thumbnail text repeats the words of the best title, is a stock line or bad Hindi, a new 2-5 word plain Hindi thumbnail text that names the subject and says what the title does not, using only the facts, no hype words; else "". "best" = index of the best title. "fixed" = the corrected best title written out in full (same language and style, max 70 characters), or "" when no fix is needed. "why" = reason in Hindi, max 12 words.`,
       userPrompt: `Facts: ${p.topic || ''} | Claim: ${p.claim || ''} | Counter: ${p.counter || ''}\nTitles:\n${titles.map((t, i) => `${i}. ${t}`).join('\n')}\nThumbnail text: ${seen ? `${seen.text || '-'} (FINAL, cannot change: prefer the title that does not repeat it, leave "thumb" empty)` : p.thumb_text || '-'}${fix && cur0 ? `\nCURRENT live title (pick "best": -1 only if it is already as good AND true to the facts above — changing a title too often hurts): ${cur0}` : ''}`
     });
     const q = aiOk(rv) && !rv.cut ? uapParseJson(rv.text) : null;
@@ -365,14 +365,14 @@ THIS VIDEO UNDER-PERFORMS. Also add to the same JSON:
     const looksLikeInstr = (t) => /same language|max\s*\d+\s*char|empty if no fix|^\s*title\s*\(|^\s*corrected best title/i.test(t);
     const fixedT = q?.fixed && !qCut ? seoTrimTitle(uapNoAngle(String(q.fixed).trim())) : '';
     if (seoTitleComplete(fixedT, it.kind) && !looksLikeInstr(fixedT)) titles[best] = fixedT;
-    if (!seen && q?.thumb && String(q.thumb).trim().length <= 40 && !looksLikeInstr(String(q.thumb)) && titleThumbRepeats(titles[best], p.thumb_text)) p.thumb_text = uapNoAngle(String(q.thumb).trim());
+    if (!seen && q?.thumb && String(q.thumb).trim().length <= 40 && !looksLikeInstr(String(q.thumb)) && (titleThumbRepeats(titles[best], p.thumb_text) || titleLineProblem(p.thumb_text))) p.thumb_text = uapNoAngle(String(q.thumb).trim());
     why = String(q?.why || why || '').slice(0, 80);
   } catch (e) {}
   // the thumbnail text follows the same rule as the Thumbnail Lab: short, no hype, about this video
   if (!seen && typeof thumbHeadlineCheck === 'function') {
     const mat = [it.title, it.description, p.topic, p.claim, p.counter, String(it.transcript || '').slice(0, 6000)].filter(Boolean).join('\n');
     const tt = uapNoAngle(String(p.thumb_text || '').replace(/\*+/g, '').trim());
-    if (!thumbHeadlineCheck(tt, mat).ok) p.thumb_text = thumbHeadlineFallbacks(it.title || p.topic || '', '', /debate/i.test(p.kind || ''))[0];
+    if (titleLineProblem(tt, { material: mat })) p.thumb_text = ''; // v267: no line is better than a stock line; the Thumbnail Lab writes its own
   }
   const ordered = keepTitle ? [seoTrimTitle(cur0), ...titles] : [titles[best], ...titles.filter((_, i) => i !== best)];
   let hashtags = (p.hashtags || []).map(h => `#${String(h).replace(/^#+/, '').replace(/\s+/g, '')}`).filter(h => h.length > 2);

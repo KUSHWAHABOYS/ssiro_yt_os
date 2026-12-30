@@ -783,10 +783,13 @@ async function receiveReturnedThumbs(images, byHand = false) {
   let accepted = 0; const landed = [];
   // a picture sent again after a failed check replaces the slot that failed (the old one stays in its history)
   const fixFor = tl.refine && tl.refine.topic === thumbTopicKey(tl) ? (tl.refine.target || []).slice() : [];
-  keep.slice(-order.length).forEach(({ safeUrl, code }) => {
+  const ready = []; // v267: real photos into their plates; a picture that already stands in a slot does not come in once more
+  for (const k of keep.slice(-order.length)) { if (await thumbTwinSlot(tl, k.safeUrl, -1)) { refs++; continue; } ready.push({ ...k, tiny: await picTiny(k.safeUrl), safeUrl: await thumbPlatesInto(tl, String(k.code || '').toUpperCase(), k.safeUrl) }); }
+  ready.forEach(({ safeUrl, code, tiny }) => {
     let idx = fixFor.length ? fixFor.shift() : order.find(i => !sanitizeImageUrl(tl.slots[i]));
     if (idx === undefined) { idx = order[(tl.nextReturnSlot || 0) % order.length]; tl.nextReturnSlot = ((tl.nextReturnSlot || 0) + 1) % order.length; }
     thumbPutSlot(idx, safeUrl);
+    tl.slotTiny = { ...(tl.slotTiny || {}), [idx]: tiny };
     tl.slotCodes = { ...(tl.slotCodes || {}), [idx]: String(code || '').toUpperCase() };
     accepted++;
     landed.push(idx);
@@ -934,7 +937,7 @@ function studioVideoUrl(id) { return isYtId(id) ? `https://studio.youtube.com/vi
 function ytOpenUrl(id, type) { if (!isYtId(id)) return ''; return isOwnVideoId(id) ? studioVideoUrl(id) : (type === 'Short' ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`); }
 function ytOpenLabel(id) { return isOwnVideoId(id) ? 'Studio' : 'YouTube'; }
 const SEO_WORK_FIELDS = ['optimizedTitle', 'optimizedDescription', 'optimizedTags', 'optimizedHashtags', 'aiSuggestedTitle', 'aiSuggestedDescription', 'titleSet'];
-const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'slotFuture', 'slotFrom', 'aiRuns', 'refine', 'sideTried', 'lastSide', 'autoStatus', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx', 'deepBrief', 'titleCheck', 'linkSource', 'aiSummary', 'docSig', 'topicCard'];
+const THUMB_WORK_FIELDS = ['manualTitle', 'docName', 'docText', 'detected', 'researchInsights', 'hooksPreview', 'titleAI', 'customLockedHook', 'concepts', 'variants', 'generatedImages', 'slots', 'slotsRaw', 'slotTiny', 'plates', 'plateBy', 'slotsComposed', 'textSide', 'slotHistory', 'slotFuture', 'slotFrom', 'aiRuns', 'refine', 'sideTried', 'lastSide', 'autoStatus', 'handoffVideoId', 'handoffBanner', 'handoffProgress', 'arenaReview', 'wikiQuery', 'photoSearchStatus', 'wikiImages', 'selectedWikiUrls', 'wikiDataUrlCache', 'opponentPhoto', 'opponentAiPrompt', '_lastPromptCtx', 'deepBrief', 'titleCheck', 'linkSource', 'aiSummary', 'docSig', 'topicCard'];
 function hasSeoDraft(v) {
   if (!v) return false;
   const same = (a, b) => String(a || '').trim() === String(b || '').trim();
@@ -958,7 +961,7 @@ function clearThumbWork({ removeFace = false } = {}) {
   const tl = state.thumbLab;
   const before = measureWork('thumbnail');
   THUMB_WORK_FIELDS.forEach(f => { delete tl[f]; });
-  Object.assign(tl, { sense: null, finals: {}, aiSummary: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', resultsFor: '', resultsAt: 0, personSceneContext: null, manualTitle: '', docName: '', docText: '', detected: null, researchInsights: null, hooksPreview: [], lockedHookIdx: 'all', hookLocked: false, intentAuto: '', intentLock: false, intent: 'auto', formatLock: false, activeVar: 'A', customLockedHook: '', concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], generatedImages: {}, slots: [null, null, null], winnerSlot: null, handoffVideoId: null, handoffBanner: '', arenaReview: null, wikiQuery: '', photoSearchStatus: '', wikiImages: [], selectedWikiUrls: [], wikiDataUrlCache: {}, photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '', deepBrief: null, titleCheck: null, linkSource: null, lastWorkAt: 0, doneAt: 0 });
+  Object.assign(tl, { sense: null, finals: {}, aiSummary: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', resultsFor: '', resultsAt: 0, personSceneContext: null, manualTitle: '', docName: '', docText: '', detected: null, researchInsights: null, hooksPreview: [], lockedHookIdx: 'all', hookLocked: false, intentAuto: '', intentLock: false, intent: 'auto', formatLock: false, activeVar: 'A', customLockedHook: '', concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], generatedImages: {}, slots: [null, null, null], winnerSlot: null, handoffVideoId: null, handoffBanner: '', arenaReview: null, wikiQuery: '', photoSearchStatus: '', wikiImages: [], selectedWikiUrls: [], wikiDataUrlCache: {}, photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '', deepBrief: null, titleAI: null, linkSource: null, lastWorkAt: 0, doneAt: 0 });
   if (removeFace) tl.hostPhoto = null;
   state.customThumbPreview = null;
   allVideoLists().flat().forEach(v => { if (String(v.thumbUrl || '').startsWith('data:')) v.thumbUrl = lightThumbUrl(v); });
@@ -974,7 +977,7 @@ function thumbTopicKey(tl = state.thumbLab) {
   return `${tl.inputMode || 'title'}:${String(tl.manualTitle || '').trim() || String(tl.docName || '').trim()}`;
 }
 function thumbHasResults(tl = state.thumbLab) {
-  return Boolean(tl.aiSummary || tl.deepBrief || tl.titleCheck || tl.concepts?.length || tl.variants?.length || tl.hooksPreview?.length || (tl.wikiImages || []).length || (tl.photoMissing || []).length || (tl.slots || []).some(Boolean));
+  return Boolean(tl.aiSummary || tl.deepBrief || tl.titleAI || tl.concepts?.length || tl.variants?.length || tl.hooksPreview?.length || (tl.wikiImages || []).length || (tl.photoMissing || []).length || (tl.slots || []).some(Boolean));
 }
 // New topic = the old topic's results go away. Only what the creator typed / picked now stays
 // (title, own brief, document, face, style settings, and own photos added after the last Create).
@@ -983,10 +986,10 @@ function dropThumbResults(tl = state.thumbLab) {
   const keepOwn = (tl.wikiImages || []).filter(w => w.source === 'My photo' && (w.addedAt || 0) > since);
   const keepUrls = new Set(keepOwn.map(w => w.url));
   const cache = {}; keepUrls.forEach(u => { if (tl.wikiDataUrlCache?.[u]) cache[u] = tl.wikiDataUrlCache[u]; });
-  ['slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'slotFuture', 'slotFrom', 'aiRuns', 'refine', 'sideTried', 'lastSide', 'autoStatus', 'slotCodes', 'handoffVideoId', 'handoffProgress', '_lastPromptCtx'].forEach(f => { delete tl[f]; });
+  ['slotsRaw', 'slotTiny', 'plates', 'plateBy', 'slotsComposed', 'textSide', 'slotHistory', 'slotFuture', 'slotFrom', 'aiRuns', 'refine', 'sideTried', 'lastSide', 'autoStatus', 'slotCodes', 'handoffVideoId', 'handoffProgress', '_lastPromptCtx'].forEach(f => { delete tl[f]; });
   if (tl.docAutoKey && tl.inputMode !== 'doc') tl.docText = '';
   Object.assign(tl, {
-    aiSummary: '', deepBrief: null, titleCheck: null, sense: null, finals: {}, linkSource: tl.linkSource && thumbLinkVideoId(tl.manualTitle) === tl.linkSource.id ? tl.linkSource : null,
+    aiSummary: '', deepBrief: null, titleAI: null, sense: null, finals: {}, linkSource: tl.linkSource && thumbLinkVideoId(tl.manualTitle) === tl.linkSource.id ? tl.linkSource : null,
     detected: null, researchInsights: null, hooksPreview: [], customLockedHook: '', hookLocked: false, lockedHookIdx: 'all',
     concepts: [], selectedConceptIdx: 0, regenCount: 0, variants: [], activeVar: 'A', generatedImages: {}, slots: [null, null, null], winnerSlot: null,
     arenaReview: null, handoffBanner: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', intentAuto: '', personSceneContext: null,

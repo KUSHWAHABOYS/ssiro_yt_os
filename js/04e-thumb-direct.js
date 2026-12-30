@@ -105,22 +105,13 @@ function thumbStory(tl = state.thumbLab) {
 // the subjects the photo search needs: both sides of the story, with the words that find the right picture of each
 function storyPhotoSubjects(plan, title, tl) {
   const list = (Array.isArray(plan?.photoSubjects) ? plan.photoSubjects : []).map(s => (s && typeof s === 'object' ? { ...s, main: s.main === true || s.main === 'true' } : { name: String(s || ''), kind: '' })).filter(s => s.name);
-  const named = namedPhotoSubjects(title), st = storyFromPlan(plan, title);
-  (st?.sides || []).forEach(x => { const o = list.find(s => samePhotoSubject(s.name, x.name)); if (o) { o.main = true; o.terms = x.search; } else if (STORY_KINDS[st.kind].two) list.unshift({ name: x.name, kind: x.kind || 'person', main: true, terms: x.search }); });
+  const named = topicNames(title, tl ? topicText(tl) : ''), st = storyFromPlan(plan, title);
+  (st?.sides || []).forEach(x => { const o = list.find(s => samePhotoSubject(s.name, x.name)); if (o) { o.main = true; o.terms = x.search; o.look = o.look || x.show; } else if (STORY_KINDS[st.kind].two) list.unshift({ name: x.name, kind: x.kind || 'person', main: true, terms: x.search, look: x.show }); });
   const names = [...list.map(s => s.name), ...named.map(n => n.name)], greek = names.some(n => Object.entries(STORY_LOOKS).some(([k, v]) => v.greek === 1 && samePhotoSubject(k, n)));
-  list.forEach(s => { if (!s.terms?.length) s.terms = storyTerms(s.name, greek); });
+  list.forEach(s => { if (!s.terms?.length) s.terms = storyTerms(s.name, greek); if (!s.look) { const k = STORY_LOOKS[s.name]; s.look = (greek && k?.greek?.show) || k?.show || ''; } });
   return list;
 }
 function storyTerms(name, greek = false) { const k = Object.entries(STORY_LOOKS).find(([n]) => samePhotoSubject(n, name))?.[1]; return k ? ((greek && typeof k.greek === 'object' ? k.greek.search : k.search) || []) : []; }
-// Headlines straight from the story: both names, and the real question between them
-function storyHeadlines(tl) {
-  const s = thumbStory(tl), [a, b] = s.sides.map(x => x.label || '');
-  if (!s.two || !a || !b || !/[\u0900-\u097f]/.test(a + b)) return [];
-  const n = s.count > 1 ? `${s.count} ` : '';
-  return { similarity: [`${a} और ${b} | ${n ? `${n}समानता` : 'क्या समान?'}`, `${a} या ${b}? | पहचानिए`, `${a}-${b} | इतने समान?`],
-    copy_claim: [`${a} या ${b}? | किसकी नकल?`, `${a} और ${b} | पहले कौन?`, `${b} से ${a}? | प्रमाण क्या?`],
-    comparison: [`${a} और ${b} | क्या अंतर?`, `${a} या ${b}? | ${n ? `${n}अंतर` : 'फ़र्क देखिए'}`, `${b} और ${a} | एक या अलग?`] }[s.kind] || [];
-}
 function thumbStoryLines(s) {
   if (!s) return '';
   const sd = s.sides.map(x => x.name).join(' AND ');
@@ -218,9 +209,11 @@ function storySlots(tl, imgs, story, lp, named = []) {
   return out;
 }
 // what stands in each place, in words: the same words go into the blueprint and into the prompt
-function storyTexts({ l, story, slots, subject: name, claim, detail }) {
-  const subject = slots.hero || story.two ? name : `${name} (no photo attached: only as real photos, ruins or old art of it show it)`;
-  const S = story.sides, im = (n) => n ? `IMAGE ${n}` : '', shown = (x, n) => `${x.name}${n ? '' : ' (no photo attached: only as real ancient art shows it)'}${x.show && !n ? `: ${x.show}` : ''}`;
+function storyTexts({ l, story, slots, subject: name, claim, detail, makes = [] }) {
+  // v267: a thing without an attached photo is never drawn: ChatGPT invented a relief that does not exist
+  const none = (x) => makes?.includes(x) ? `${x}, as an honest artistic reconstruction (clearly painted, not a photo)` : `nothing of ${x} itself, because no photo of it is attached: only light, texture or the real landscape of its time and place; no statue, relief, coin, page or object is invented here`;
+  const subject = slots.hero || story.two ? name : none(name);
+  const S = story.sides, im = (n) => n ? `IMAGE ${n}` : '', shown = (x, n) => n ? x.name : none(x.name);
   const pts = story.points, onLeft = l.second && l.hero[0] <= l.second[0], older = story.source;
   const A = S[0], B = S[1], a = A ? shown(A, slots.hero) : subject, b = B ? shown(B, slots.second) : '';
   const p = pts.length ? pts.join(' | ') : '';
@@ -228,7 +221,7 @@ function storyTexts({ l, story, slots, subject: name, claim, detail }) {
     case 'merge': return {
       hero: `${onLeft ? 'LEFT' : 'RIGHT'} half of the head: ${a}`, second: `${onLeft ? 'RIGHT' : 'LEFT'} half of the head: ${b}`,
       how: { hero: 'only this half of the face is seen, cut on the line down the nose', second: 'only this half of the face is seen, cut on the same line' },
-      scene: `One single head built from two real photos: the ${onLeft ? 'left' : 'right'} half is ${A.name} (${im(slots.hero) || 'real art'}), the ${onLeft ? 'right' : 'left'} half is ${B.name} (${im(slots.second) || 'real art'}). They meet exactly on the line between the eyes, down the nose. Scale both so that eyes, tip of the nose and mouth sit at the same height. If one head is turned, use the part that fits best. Each half stays exactly as in its photo: no blending, morphing or redrawing. A thin line of light marks the join. Hair and shoulders run to the edge of the boxes.` };
+      scene: `One single head built from two real photos: the ${onLeft ? 'left' : 'right'} half is ${A.name} (${im(slots.hero)}), the ${onLeft ? 'right' : 'left'} half is ${B.name} (${im(slots.second)}). They meet exactly on the line between the eyes, down the nose. Scale both so that eyes, tip of the nose and mouth sit at the same height. If one head is turned, use the part that fits best. Each half stays exactly as in its photo: no blending, morphing or redrawing. A thin line of light marks the join. Hair and shoulders run to the edge of the boxes.` };
     case 'match': return {
       hero: `UPPER ROW, ${l.cells} close-ups of ${a}`, second: `LOWER ROW, the same ${l.cells} close-ups of ${b}`,
       how: { hero: `one crop per column: ${p}`, second: 'each crop right under its partner, same feature, same scale and angle' },

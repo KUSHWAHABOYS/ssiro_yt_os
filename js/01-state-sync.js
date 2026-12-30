@@ -1960,7 +1960,7 @@ function saveStateNow() {
       lastWorkAt: state.thumbLab.lastWorkAt || 0,
       doneAt: state.thumbLab.doneAt || 0,
       deepBrief: state.thumbLab.deepBrief || null,
-      titleCheck: state.thumbLab.titleCheck || null,
+      titleAI: state.thumbLab.titleAI || null,
       formatLock: Boolean(state.thumbLab.formatLock),
       intentLock: Boolean(state.thumbLab.intentLock),
       textMode: thumbTextMode(state.thumbLab),

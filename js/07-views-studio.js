@@ -165,31 +165,23 @@ function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
   const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
   const intentObj = getEffectiveThumbIntent(cleanTitle, factsText, tl);
   const concept = (tl.concepts && tl.concepts[tl.selectedConceptIdx || 0]) || buildFallbackSixConcepts(cleanTitle, factsText, cls, fmtObj, intentObj)[0];
-  const hooksList = (tl.hooksPreview || []).filter(h => h && h.hindi);
   const customLocked = String(tl.customLockedHook || '').trim();
   // One hook for all three only when the creator locked it; otherwise A/B/C test three different hooks
   const lockedObj = (!customLocked && tl.hookLocked && typeof tl.lockedHookIdx === 'number' && tl.hooksPreview?.[tl.lockedHookIdx]?.hindi) ? tl.hooksPreview[tl.lockedHookIdx] : null;
-  const banned = typeof THUMB_BANNED_HOOK_RE !== 'undefined' ? THUMB_BANNED_HOOK_RE : /$^/;
   const norm = (t) => String(t || '').replace(/[|?!।.,\s]+/g, '').toLowerCase();
   const usedHooks = new Set();
   const cList = Array.isArray(tl.concepts) && tl.concepts.length ? tl.concepts : [concept];
   const baseIdx = tl.selectedConceptIdx || 0;
-  const byScore = [...hooksList].sort((x, y) => Number(y.score || 0) - Number(x.score || 0));
-  // plain, topic-tied fallbacks; every AI headline must pass the same check (short, no hype, about this topic)
-  const hookMat = [cleanTitle, factsText, tl.docText, tl.topicCard?.subject, tl.topicCard?.subjectEn].filter(Boolean).join('\n');
-  const fallbacks = [...storyHeadlines(tl), ...thumbHeadlineFallbacks(cleanTitle, tl.topicCard?.subject || '', intentObj.id === 'debate' || fmtObj.id === 'debate')].slice(0, 3).map(h => ({ hindi: h, hinglish: h, english: h }));
-  const fits = (h) => typeof thumbHookFit === 'function' ? Boolean(thumbHookFit(h, hookMat)) : !banned.test(h);
+  // v267: only approved lines (js/02k). Each design keeps the line its concept was made for; the same line never stands on two designs,
+  // and when there is no line the place stays empty instead of getting an invented one.
   const pickHook = (k) => {
     if (customLocked) return { hindi: customLocked, hinglish: customLocked, english: customLocked };
     if (lockedObj) return { hindi: lockedObj.hindi, hinglish: lockedObj.hinglish || lockedObj.hindi, english: lockedObj.english || lockedObj.hindi };
-    const cc = cList[(baseIdx + k) % cList.length] || {};
-    const pool = [
-      cc.hookHindi ? { hindi: cc.hookHindi, hinglish: cc.hookHinglish, english: cc.hookEnglish } : null,
-      byScore[k], ...byScore, ...cList.map(c => c.hookHindi ? { hindi: c.hookHindi, hinglish: c.hookHinglish, english: c.hookEnglish } : null), fallbacks[k], ...fallbacks
-    ].filter(h => h && h.hindi && !banned.test(h.hindi) && fits(h.hindi));
-    const hit = pool.find(h => !usedHooks.has(norm(h.hindi))) || pool[0] || fallbacks[k];
-    usedHooks.add(norm(hit.hindi));
-    return { hindi: hit.hindi, hinglish: hit.hinglish || hit.hindi, english: hit.english || hit.hinglish || hit.hindi };
+    const at = (baseIdx + k) % cList.length, pool = [cList[at], ...cList.slice(at + 1), ...cList].filter(c => c && c.hookHindi);
+    const hit = pool.find(c => !usedHooks.has(norm(c.hookHindi)));
+    if (!hit) return { hindi: '', hinglish: '', english: '' };
+    usedHooks.add(norm(hit.hookHindi));
+    return { hindi: hit.hookHindi, hinglish: hit.hookHinglish || hit.hookHindi, english: hit.hookEnglish || hit.hookHinglish || hit.hookHindi };
   };
 
   // Each variant gets its own layout concept: A = chosen concept, B/C = the next two (all different families)
@@ -913,6 +905,7 @@ function renderThumbnailView() {
             ${img.subject && (img.fromDoc || (tl.photoSubjects || []).length > 1) ? `<span class="tlx-photo-cap">${escapeHtml(img.subject)}</span>` : ''}
           </button>`; }).join('')}
       </div>
+      ${thumbPhotoCredits(tl) ? `<button type="button" id="tlPhotoCreditsBtn" class="tlx-link" title="For the video description">${tlxIco('copyright')}Copy photo credits</button>` : ''}
       <button type="button" id="dlRefSheetBtn" class="tlx-link">${tlxIco('download')}Reference sheet (PNG)</button>` : ''}
     <details class="tlx-mini">
       <summary>Photo API keys</summary>
@@ -962,13 +955,18 @@ function renderThumbnailView() {
           <div class="tlx-bp-pick" role="group" aria-label="Layout">
             ${bpFamiliesFor(tl).map(([k, l]) => `<button type="button" data-bp-pick="${vr.id}:${k}" class="bp-pick-btn tlx-chip ${bpFam === k ? 'on' : ''} ${bpFam === 'auto' && k === tl.bpLocks?.[vr.id]?.layout?.family ? 'is-auto' : ''}">${l}</button>`).join('')}
           </div>
-          ${infoToggle('<ul><li>Auto: टॉपिक समानता, तुलना, नकल, प्रमाण या रहस्य का है, यह समझकर लेआउट चुनता है; A, B, C तीनों अलग</li><li>आपकी जगह, नज़र और हाथ भी लेआउट के साथ तय होते हैं</li><li>काले डिब्बे जगह बताते हैं, नीली लिखावट निर्देश; थंबनेल में ये नहीं छपते</li><li>ब्लूप्रिंट ChatGPT / Gemini को अपने-आप साथ जाता है; Off पर नहीं जाता</li><li>Refine (ब्रश): पहली इमेज में चेहरा, हाथ या रंग बिगड़े तो दबाएँ और कॉपी हुआ प्रॉम्प्ट उसी चैट में पेस्ट करें</li></ul>', 'Layout और Refine')}
+          ${BP_CACHE[vr.id]?.plateCan ? `<div class="tlx-row"><button type="button" data-plate="${vr.id}" class="tl-plate-btn tlx-chip ${BP_CACHE[vr.id].plates?.length ? 'on' : ''}" aria-pressed="${Boolean(BP_CACHE[vr.id].plates?.length)}" title="The app itself puts the real photo in">${tlxIco('image')}Real photo by app</button></div>` : ''}
+          ${infoToggle('<ul><li>Real photo by app: ChatGPT / Gemini उस जगह को गुलाबी छोड़ते हैं और ऐप वहाँ असली फ़ोटो खुद लगाता है, इसलिए मूर्ति बदल नहीं सकती। Auto में तीन में से एक डिज़ाइन ऐसे बनता है; हर डिज़ाइन में चालू या बंद कर सकते हैं</li><li>Auto: टॉपिक समानता, तुलना, नकल, प्रमाण या रहस्य का है, यह समझकर लेआउट चुनता है; A, B, C तीनों अलग</li><li>आपकी जगह, नज़र और हाथ भी लेआउट के साथ तय होते हैं</li><li>काले डिब्बे जगह बताते हैं, नीली लिखावट निर्देश; थंबनेल में ये नहीं छपते</li><li>ब्लूप्रिंट ChatGPT / Gemini को अपने-आप साथ जाता है; Off पर नहीं जाता</li><li>Refine (ब्रश): पहली इमेज में चेहरा, हाथ या रंग बिगड़े तो दबाएँ और कॉपी हुआ प्रॉम्प्ट उसी चैट में पेस्ट करें</li></ul>', 'Layout और Refine')}
 `}
         <div class="tlx-2col">
           <label class="tlx-lbl">Line 1<input data-edit-hook="${vr.id}:hook1" type="text" value="${escapeHtml(vr.hook1 || '')}" class="edit-hook-in tlx-in tlx-strong" /></label>
           <label class="tlx-lbl">Line 2<input data-edit-hook="${vr.id}:hook2" type="text" value="${escapeHtml(vr.hook2 || '')}" class="edit-hook-in tlx-in tlx-strong tlx-accent" /></label>
         </div>
-        <div id="tlWordWarn" class="tlx-warn ${words > 4 ? '' : 'hidden'}">4 से ज़्यादा शब्द: फ़ोन पर छोटे दिखेंगे</div>
+        <div id="tlWordWarn" class="tlx-warn ${words > 6 ? '' : 'hidden'}">6 से ज़्यादा शब्द: फ़ोन पर छोटे दिखेंगे</div>
+        ${thumbHeadlineMissing(tl, vr) ? `<div class="tlx-warn" id="tlNoHead">${escapeHtml(thumbHeadlineMissing(tl, vr))}</div>
+        <button type="button" class="tl-write-heads tlx-btn pri tlx-full">${tlxIco('sparkles')}<span>Write headlines</span></button>` : ''}
+        ${(() => { const p = thumbTitlesFor(tl, vr); if (!p) return ''; return `<div class="tlx-sub tlx-row"><span class="grow">Video title for ${vr.id}</span><button type="button" class="tl-write-heads tlx-btn sq sm" title="New headlines and titles" aria-label="New headlines and titles">${tlxIco('refresh-cw')}</button></div>
+        <div class="seo-tv" role="group" aria-label="Video title">${p.titles.map((x, i) => `<button type="button" class="seo-tv-opt tl-copy-title${i === p.best ? ' is-best' : ''}" data-tl-title="${escapeHtml(x.title)}" title="Copy"><span class="seo-tv-head"><span class="seo-tv-tag">${escapeHtml(SEO_TITLE_STYLES.find(s => s.id === x.style)?.en || '')}</span>${i === p.best ? '<span class="seo-tv-best" title="AI की पसंद">★ AI</span>' : ''}<span class="seo-tv-len">${x.title.length}</span>${tlxIco('copy')}</span><span class="seo-tv-txt">${escapeHtml(x.title)}</span></button>`).join('')}${p.why ? `<div class="seo-tv-why">★ ${escapeHtml(p.why)}</div>` : ''}</div>`; })()}
         <div class="tlx-seg">
           ${[['hindi', 'Hindi'], ['hinglish', 'Hinglish'], ['english', 'English']].map(([lk, ll]) => `<button type="button" data-var-lang="${vr.id}:${lk}" class="var-lang-btn ${seg((vr.activeLang || 'hindi') === lk)}">${ll}</button>`).join('')}
         </div>
@@ -1085,7 +1083,7 @@ function renderThumbnailView() {
               <input id="tlDocUploadInput" type="file" accept=".pdf,.ppt,.pptx,.pps,.ppsx,.doc,.docx,.odt,.odp,.rtf,.txt,.md,application/pdf,application/msword,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain" class="hidden" />
             </label>
             <textarea id="tlDocTextPreview" rows="3" placeholder="Script / summary" class="tlx-in tlx-ta">${escapeHtml((tl.docText || '').slice(0, 1200))}</textarea>`}
-          ${(tl.aiSummary || tl.linkSource || tl.deepBrief?.mostEngaging || tl.titleCheck?.score || topicCard) ? `
+          ${(tl.aiSummary || tl.linkSource || tl.deepBrief?.mostEngaging || topicCard) ? `
           <div id="thumbAutoSetupCard" class="tlx-brief">
             ${topicCard ? `
               <div class="tlx-row"><b class="grow">Topic</b>${topicCard.wiki ? tlxPill('Wikipedia', true) : ''}</div>
@@ -1095,10 +1093,6 @@ function renderThumbnailView() {
             ${tl.deepBrief?.mostEngaging ? `<div><b>Angle</b> ${escapeHtml(tl.deepBrief.mostEngaging)}</div>` : tl.aiSummary ? `<div>${escapeHtml(tl.aiSummary)}</div>` : ''}
             ${tl.deepBrief?.viewerQuestion ? `<div class="tlx-meta">${escapeHtml(tl.deepBrief.viewerQuestion)}</div>` : ''}
             ${tl.linkSource ? `<div class="tlx-meta">Read: ${escapeHtml(tl.linkSource.title || '')} · ${tl.linkSource.hasTranscript ? 'transcript' : 'details'}</div>` : ''}
-            ${tl.titleCheck?.score ? `
-              <div class="tlx-row"><b class="grow">Title score</b>${tlxPill(`${tl.titleCheck.score}/10`, tl.titleCheck.score >= 7)}</div>
-              ${tl.titleCheck.problem ? `<div class="tlx-meta">${escapeHtml(tl.titleCheck.problem)}</div>` : ''}
-              ${(tl.titleCheck.betterTitles || []).map((t, i) => `<div class="tlx-row"><span class="grow">${escapeHtml(t)}</span><button type="button" class="tl-copy-title tlx-btn sq sm" data-tl-title-idx="${i}" title="Copy" aria-label="Copy">${tlxIco('copy')}</button></div>`).join('')}` : ''}
           </div>` : '<div id="thumbAutoSetupCard" class="hidden"></div>'}
         </section>
 
@@ -1165,8 +1159,7 @@ function renderThumbnailView() {
           <div class="tlx-head">
             <h3>${tlxIco('layers')}Concepts</h3>
           </div>
-          ${tl.hookWarn ? `<div class="tlx-warn">${escapeHtml(tl.hookWarn)}</div>` : ''}
-          ${helpToggle('thumb_headline', `<ul class="fa-bullets"><li>थंबनेल पर ज़्यादा से ज़्यादा <b>5 शब्द</b> (vidIQ स्टडी में आम तौर पर 5)</li><li>पहली लाइन में इसी वीडियो का असली विषय: नाम, जगह, शिलालेख या साल</li><li>खुलासा, रहस्य, सनसनी, बवाल जैसे शब्द और बिना आधार का नंबर हटते हैं</li><li>जो हेडलाइन टाइटल या सामग्री से नहीं जुड़ती, वह नहीं चुनी जाती; उसकी जगह विषय + छोटा सवाल आता है</li></ul>`, 'Headline rule')}
+          ${helpToggle('thumb_headline', `<ul class="fa-bullets"><li>एक AI पूरी स्क्रिप्ट समझकर 14 लाइनें लिखता है, दूसरा AI सख़्त दर्शक बनकर कमज़ोर लाइनें हटाता है</li><li>A, B, C की लाइन तीन अलग सोच से बनती है, और हर डिज़ाइन अपनी लाइन के हिसाब से बनता है</li><li>हर लाइन के साथ उसी का वीडियो टाइटल आता है: Hindi, Hinglish, Hindi + EN</li><li>AI न मिले तो जगह खाली रहती है और डिज़ाइन नहीं भेजा जाता, रटी हुई लाइन नहीं लगती</li></ul>`, 'Headline rule')}
           <div class="tlx-concepts">
             ${tl.concepts.slice(0, 6).map((c, i) => `
               <button type="button" data-pick-concept="${i}" class="pick-concept-pill tlx-concept ${i === (tl.selectedConceptIdx || 0) ? 'on' : ''}">

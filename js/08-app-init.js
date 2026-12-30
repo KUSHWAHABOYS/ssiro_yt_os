@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v266';
+const APP_VERSION = 'v267';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -177,7 +177,7 @@ function bindViewEvents() {
     const trX = typeof ensureSeoTranscript === 'function' ? await ensureSeoTranscript(v, { onStatus: (t) => showToast(t, 'info') }) : '';
     if (!trX) { showToast('📄 Transcript needed — no captions found. Open Review Fix and tap 📋 to paste it', 'error'); return; }
     let set; // v241: same 3-variant rule as every other title writer; the AI's pick becomes the new title
-    try { set = await seoGenTitleSet(v, trX); } catch (e) { showToast(e.code === 'ai' ? 'AI unavailable' : 'Incomplete AI reply — retry', 'error'); return; }
+    try { set = await seoGenTitleSet(v, trX); } catch (e) { showToast(`टाइटल नहीं लिखे गए: ${e.message}`, 'error'); return; }
     v.titleSet = set;
     v.optimizedTitle = seoTitleSetBest(set);
     saveState();
@@ -747,7 +747,7 @@ function bindViewEvents() {
     const trX = typeof ensureSeoTranscript === 'function' ? await ensureSeoTranscript(v, { onStatus: (t) => showToast(t, 'info') }) : '';
     if (!trX) { showToast('📄 Transcript needed — no captions found. Open Review Fix and tap 📋 to paste it', 'error'); return; }
     let set;
-    try { set = await seoGenTitleSet(v, trX); } catch (e) { showToast(e.code === 'ai' ? 'AI unavailable' : 'Incomplete AI reply — retry', 'error'); return; }
+    try { set = await seoGenTitleSet(v, trX); } catch (e) { showToast(`टाइटल नहीं लिखे गए: ${e.message}`, 'error'); return; }
     v.titleSet = set; // v241: 3 variants under the Title box, the AI's pick goes in the box
     v.optimizedTitle = seoTitleSetBest(set);
     saveState();
@@ -1421,7 +1421,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   document.getElementById('dlFontSpecBtn')?.addEventListener('click', () => {
     const tl = state.thumbLab;
     const activeVr = tl.variants?.[0];
-    const hk = activeVr ? `${activeVr.hook1} | ${activeVr.hook2}` : (tl.hooksPreview?.[0]?.hindi || 'असली प्रमाण?');
+    const hk = activeVr ? `${activeVr.hook1} | ${activeVr.hook2}` : (tl.hooksPreview?.[0]?.hindi || '');
     const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '');
     const pngUrl = renderFontBlueprintDataUrl(hk, fontFam, tl.lineMode || '2line');
     if (!pngUrl) { showToast('Font Blueprint error', 'error'); return; }
@@ -1771,10 +1771,33 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       renderAll();
     });
   });
-  document.querySelectorAll('.tl-copy-title').forEach(btn => btn.addEventListener('click', () => {
-    const t = state.thumbLab.titleCheck?.betterTitles?.[Number(btn.getAttribute('data-tl-title-idx'))];
-    if (t) copyText(t, 'Title copied');
-  }));
+  document.querySelectorAll('.tl-copy-title').forEach(btn => btn.addEventListener('click', () => copyText(btn.getAttribute('data-tl-title') || '', 'Title copied')));
+  // v267: new headlines + titles for the topic on screen; the designs are then built around them. The photos stay.
+  const writeHeads = async () => {
+    if (THUMB_RUN.busy) { showToast('नया थंबनेल अभी बन रहा है', 'info'); return; }
+    const { tl, topicTitle, sourceFacts, cls } = await getActiveThumbContextAsync(), key = thumbTopicKey(tl), old = thumbTitlesOf(tl);
+    if (!topicTitle && !sourceFacts) { showToast('पहले Title / PDF / Video चुनें', 'error'); return; }
+    const pj = window.SSIRO_Progress ? SSIRO_Progress.begin({ hi: 'हेडलाइन और टाइटल लिख रहा है', en: 'Writing headlines and titles' }) : null;
+    THUMB_RUN.busy = true;
+    try {
+      const T = await thumbWriteTitles(tl, topicTitle, sourceFacts, { fresh: true });
+      if (!T || thumbTopicKey(tl) !== key) { pj?.fail({ hi: 'Title बदल गया, रोका', en: 'Title changed, stopped' }); return; }
+      if (!T.ok) { if (old?.ok) tl.titleAI = old; pj?.fail({ hi: T.why, en: 'No headlines' }); showToast(`हेडलाइन नहीं लिखी गईं: ${T.why}`, 'error'); return; }
+      pj?.step({ hi: 'हर हेडलाइन के लिए अलग डिज़ाइन सोच रहा है', en: 'Planning one design per headline' }, 55, 97);
+      Object.assign(tl, { lockedHookIdx: 'all', hookLocked: false, customLockedHook: '' });
+      (tl.variants || []).forEach(v => { delete v.typed; });
+      THUMB_RUN.titles = Promise.resolve(T);
+      await generateThumbConceptsAndVariantsCore({ topicTitle, sourceFacts, cls, tl });
+      tl.bpLocks = null; rebuildThumbVariantsIfReady();
+      pj?.done({ hi: 'हेडलाइन और टाइटल तैयार', en: 'Headlines ready' });
+    } catch (e) { pj?.fail('⚠️ ' + String(e?.message || e).slice(0, 80)); }
+    finally { THUMB_RUN.busy = false; saveState(); const y = window.scrollY; renderAll(); window.scrollTo(0, y); }
+    if (tl.resultsFor === key) setTimeout(() => thumbAutoFinals(tl, key), 300);
+  };
+  window.thumbWriteHeads = writeHeads;
+  document.getElementById('tlPhotoCreditsBtn')?.addEventListener('click', () => copyText(thumbPhotoCredits(state.thumbLab), 'Photo credits copied'));
+  document.querySelectorAll('.tl-plate-btn').forEach(btn => btn.addEventListener('click', () => { const y = window.scrollY, tl = state.thumbLab, id = btn.dataset.plate; tl.plateBy = { ...(tl.plateBy || {}), [id]: btn.classList.contains('on') ? 'off' : 'on' }; rebuildThumbVariantsIfReady(); saveState(); renderAll(); window.scrollTo(0, y); }));
+  document.querySelectorAll('.tl-write-heads').forEach(btn => btn.addEventListener('click', () => withButtonLoading(btn, 'Writing…', writeHeads)));
   document.getElementById('regenConceptsVariantsBtn')?.addEventListener('click', () => {
     state.thumbLab.regenCount = (state.thumbLab.regenCount || 0) + 1;
     state.thumbLab.selectedConceptIdx = (state.thumbLab.selectedConceptIdx + 1) % Math.max(1, (state.thumbLab.concepts || []).length);
@@ -1862,6 +1885,8 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
         ? { key: runKey, subject: c(t.subject, 90), subjectEn: c(t.subjectEn, 90), era: c(t.era, 80), place: c(t.place, 80), visuals: c(t.visuals, 260), wiki: '', wikiTitle: '' }
         : null;
     }
+    // v267: headlines and titles are written while the photos are being searched
+    THUMB_RUN.titles = thumbWriteTitles(tl, ctx.topicTitle, ctx.sourceFacts, { fresh }).catch(() => null);
     const wikiFacts = tl.topicCard ? fetchThumbWikiFacts(tl.topicCard).catch(() => null) : Promise.resolve(null);
     // 2. format + intent + face expression
     // the creator's own Format / Intent pick always wins; AI only fills what is on Auto
@@ -1889,7 +1914,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     // v262: photos of this topic are there, but one of its main subjects has none and was never searched: search again
     const inPlan = (Array.isArray(plan.photoSubjects) ? plan.photoSubjects : []).filter(s => s && (s.main === true || s.main === 'true')).map(s => ({ name: String(s.name || '') }));
     const known = [...(tl.wikiImages || []).map(w => w.subject), ...(tl.selectedWikiUrls || []).map(u => photoMetaFor(tl, u).subject), ...(tl.photoMissing || []).map(m => m.name)];
-    const lacks = !ownGiven && !docFits && [...namedPhotoSubjects(ctx.topicTitle), ...inPlan].some(n => n.name && !known.some(k => samePhotoSubject(k, n.name)));
+    const lacks = !ownGiven && !docFits && [...topicNames(ctx.topicTitle, topicText(tl)), ...inPlan].some(n => n.name && !known.some(k => samePhotoSubject(k, n.name)));
     if (lacks) keepPhotos = false;
     const queries = (Array.isArray(plan.photoQueries) ? plan.photoQueries : [plan.photoQuery]).map(q => String(q || '').trim()).filter(Boolean);
     tl.wikiQuery = queries[0] || tl.wikiQuery || '';
@@ -1914,6 +1939,8 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (await classifyThumbPhotoRoles(tl)) saveState();
       for (const u of thumbTargetUrls(tl)) await lookupThumbTarget(tl, u).catch(() => null);
     } catch (e) {}
+    // v267: the real thing each headline speaks of gets a photo too (not when he gave the photos himself)
+    try { const T = await THUMB_RUN.titles; if (moved()) return stop(); if (T?.ok && !ownGiven && !docFits && !noPhotoNeeded) { stepLbl('2/3 हेडलाइन की फ़ोटो…', { hi: 'हर हेडलाइन की असली चीज़ की फ़ोटो ढूँढ रहा है', en: 'Finding a photo for each headline' }, 55, 62); await thumbPhotosForLines(tl); if (moved()) return stop(); saveState(); } } catch (e) {}
     // research: Wikipedia confirms who/when before the ideas are written
     await wikiFacts;
     if (moved()) return stop();
@@ -1921,7 +1948,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     ctx = getActiveThumbContext();
     const curVid = tl.inputMode === 'video' ? getSelectedVideo() : null;
     const counterHint = curVid?.thumbAudit?.weaknesses?.length ? `Old thumbnail flaws to COUNTER: ${curVid.thumbAudit.weaknesses.join('; ')}` : '';
-    stepLbl('3/3 हुक + 6 कॉन्सेप्ट…', { hi: 'हुक और 6 कॉन्सेप्ट बना रहा है (3/3)', en: 'Writing the hook and 6 concepts (3/3)' }, 55, 97);
+    stepLbl('3/3 हेडलाइन + डिज़ाइन…', { hi: 'हेडलाइन चुनकर हर एक का अलग डिज़ाइन सोच रहा है (3/3)', en: 'Choosing headlines, one design for each (3/3)' }, 55, 97);
     let provUsed = '';
     try { provUsed = await generateThumbConceptsAndVariantsCore({ topicTitle: ctx.topicTitle, sourceFacts: ctx.sourceFacts, cls: ctx.cls, tl, counterHint }); }
     finally { delete tl.__freshRun; }
@@ -1939,7 +1966,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     tl.autoSetupKey = ctx.topicTitle;
     rebuildThumbVariantsIfReady();
     saveState();
-    if (tl.hookWarn) showToast('⚠️ ' + tl.hookWarn, 'info');
+    { const T = thumbTitlesOf(tl); if (!T?.ok) showToast(`⚠️ हेडलाइन नहीं लिखी गईं: ${T?.why || 'AI से जवाब नहीं आया'}। "Write headlines" से फिर कोशिश करें`, 'error'); }
     showToast(`✅ ${tl.concepts?.length || 0} concepts, ${tl.selectedWikiUrls?.length || 0} photos — अब concept चुनें`);
     renderAll();
     setTimeout(() => document.getElementById('thumbPlanBox')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
@@ -2003,7 +2030,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (pEl) pEl.textContent = vr.prompt;
       vr.typed = { from: vr.typed?.from || vr.hookFrom || '' };
       const words = `${vr.hook1 || ''} ${vr.hook2 || ''}`.trim().split(/\s+/).filter(Boolean).length;
-      document.getElementById('tlWordWarn')?.classList.toggle('hidden', words <= 4);
+      document.getElementById('tlWordWarn')?.classList.toggle('hidden', words <= 6);
       clearTimeout(window.__bpT);
       window.__bpT = setTimeout(() => { const im = document.getElementById('tlBlueprintImg'); if (im && thumbLayoutPick(state.thumbLab, vid) !== 'off') im.src = renderLayoutBlueprintDataUrl(vr, state.thumbLab) || im.src; try { saveState(); } catch (e) {} }, 200);
     });

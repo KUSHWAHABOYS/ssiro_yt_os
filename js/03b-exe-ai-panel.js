@@ -181,7 +181,7 @@ function aiDockEvent(ev) {
   if (ev?.kind === 'result' && ev.r?.page) {
     const old = AI_DOCK.page[ev.target], c = AI_DOCK.calls;
     if (ev.r.boot && c.boot[ev.target] !== ev.r.boot) { c.boot[ev.target] = ev.r.boot; c.loads[ev.target] = (c.loads[ev.target] || 0) + 1; }
-    AI_DOCK.page[ev.target] = { st: ev.r.page, v: ev.r.v || 0, since: old?.st === ev.r.page ? old.since : Date.now() };
+    AI_DOCK.page[ev.target] = { st: ev.r.page, v: ev.r.v || 0, chat: ev.r.chat || '', since: old?.st === ev.r.page ? old.since : Date.now() };
     aiRunBeat(ev.target, ev.r);
     if (here && AI_DOCK.open) aiDockWatch();
     return;

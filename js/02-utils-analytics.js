@@ -1021,6 +1021,7 @@ const SSIRO_IDENTITY = 'CHANNEL IDENTITY (hard rule): the work is history, archa
 const NO_MYTH_RE = /\bmyth(?:s|ic|ical|olog(?:y|ies|ical))?\b|\blegends?\b|\bfolk ?lore\b|\bfolk ?tales?\b|\bfairy ?tales?\b|मिथक|मिथ(?:्या)? ?कथा|माइथ|मायथ|पौराणिक (?:कथा|कहानी)|दंतकथा|काल्पनिक कथा/i;
 window.NO_MYTH_RE = NO_MYTH_RE; window.SSIRO_IDENTITY = SSIRO_IDENTITY;
 const SEO_LANG_RULES = `${SSIRO_IDENTITY}
+${TITLE_VOICE}
 LANGUAGE (one rule for the whole app):
 - TITLES: whenever a title is asked, write exactly 3 variants of the same title (same facts, same main search keyword), one in each style:
   1. "hindi": natural Hindi in Devanagari only.
@@ -1074,23 +1075,17 @@ function seoTitlePickerHtml(set, current, target) {
       <span class="seo-tv-txt">${esc(x.title)}</span>
     </button>`).join('')}${set.why ? `<div class="seo-tv-why">★ ${esc(set.why)}</div>` : ''}</div>`;
 }
-// Title-only writer (Dashboard, SEO Surgeon ✨ titles): the same 3-variant rule, one small AI call
+// Title-only writer (Dashboard, SEO Surgeon ✨ titles): the shared writer and its strict second reader (js/02k), here with the 3 language styles
 async function seoGenTitleSet(v, tr) {
   const short = v?.type === 'Short';
-  const t = short ? SEO_RULES.shortTitle : SEO_RULES.title;
-  const res = await runMasterAI({
-    taskType: 'seo', json: true, maxTokens: 900,
-    systemPrompt: `You write YouTube titles for a Hindi history / archaeology channel. Every title: ${t.min}-${t.max} characters, main search keyword within the first ${SEO_RULES.kwWithin} characters, honest to the video, no clickbait words, no ALL CAPS, emoji at most one and usually none. Use only facts from the input. Match the voice of the channel's best titles.
-${SEO_LANG_RULES}
-Return STRICT JSON only: {${SEO_TITLES_JSON}}`,
-    userPrompt: `Channel's best titles:\n${(typeof topChannelTitles === 'function' && topChannelTitles(v.id, 5)) || '-'}\n\nCurrent title: ${v.title}\nDescription: ${String(v.description || '').slice(0, 600)}\n\nVideo transcript (every title must say what the video really says):\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(tr, 6000) : String(tr || '').slice(0, 6000)}`,
-    demoFallbackFn: () => ''
-  });
-  if (!aiOk(res)) throw Object.assign(new Error('AI unavailable'), { code: 'ai' });
-  const set = res.cut ? null : seoTitleSetFrom(extractJsonFromAI(res.text), { kind: short ? 'short' : 'long' });
-  if (!set) throw Object.assign(new Error('Incomplete AI reply — retry'), { code: 'cut' });
-  set.by = res.providerUsed || '';
-  return set;
+  const r = await writeTopicTitles({ title: v?.title || '', material: [typeof uapFitTranscript === 'function' ? uapFitTranscript(tr, 9000) : String(tr || '').slice(0, 9000), String(v?.description || '').slice(0, 900)].filter(Boolean).join('\n\n'), voice: (typeof topChannelTitles === 'function' && topChannelTitles(v?.id, 8)) || '', need: 1, extra: short ? `This is a Short: titles of ${SEO_RULES.shortTitle.min}-${SEO_RULES.shortTitle.max} characters.` : '' });
+  if (!r.ok) throw Object.assign(new Error(r.why), { code: 'ai' });
+  // all 3 styles belong to the best line; a style that is missing there comes from the next best
+  const top = r.picks[0], have = new Set(top.titles.map(x => x.style)), variants = [...top.titles];
+  r.picks.slice(1).forEach(p => p.titles.forEach(x => { if (!have.has(x.style)) { have.add(x.style); variants.push(x); } }));
+  const bestT = top.titles[top.best].title, order = SEO_TITLE_STYLES.map(x => x.id);
+  variants.sort((x, y) => order.indexOf(x.style) - order.indexOf(y.style));
+  return { variants: variants.slice(0, 3), best: Math.max(0, variants.findIndex(x => x.title === bestT)), why: top.why, at: Date.now(), by: r.by };
 }
 // One tap handler for every picker in the app: fills the title box and lets that box's own listeners save it
 if (!window.__seoTvBound) {
@@ -1176,11 +1171,9 @@ function thumbFrame(tl) {
   return THUMB_FRAMES[t.sizeRatio] || THUMB_FRAMES['16:9'];
 }
 window.thumbFrame = thumbFrame;
-const THUMB_HEADLINE_MAX_WORDS = 5;
+const THUMB_HEADLINE_MAX_WORDS = 6;
 const THUMB_DRAMA_RE = /(खुलासा|रहस्य|सनसनी|चौंका|हैरान|होश उड़|बवाल|धमाका|तहलका|शॉकिंग|shocking|exposed|बेनकाब|सबसे बड़ा|कोई नहीं जानता|किसी को नहीं पता|99%|असली सच|पूरा सच|पूरी पड़ताल|सबूत क्या|प्रमाण देखिए|स्रोत बोलते|पूरा विश्लेषण|अंतिम निष्कर्ष|बोलती बंद|मुँह तोड़|मुंहतोड़|धज्जि|हिला दिया|उड़ा दी|!!|\?\?)/i;
-const THUMB_HEADLINE_RULE = `THUMBNAIL HEADLINE (the words written on the picture — YouTube Mobile Standard): 2-4 punchy words in total (max 5 words, at most 2 ultra-short lines, <=15 characters per line so it stays HUGE on a phone screen). Plain spoken Hindi (or exact topic English terms when appropriate), crisp and 100% locked to THIS video's core subject after understanding the full topic. It must name or point directly to the exact core subject/claim/number of this video so any viewer understands the topic in 0.5 seconds. ZERO random, tangential, or off-topic words ("दाएं-बाएं कुछ भी नहीं"), ZERO generic clickbait hype (खुलासा, रहस्य, सनसनी, हैरान, बवाल, धमाका, बेनकाब, सबसे बड़ा, कोई नहीं जानता, 99%, बोलती बंद), no "!!", and no invented numbers.`;
-// generic words that do not tie a headline to a topic on their own
-const THUMB_GENERIC_WORDS = new Set('प्रमाण सबूत दावा सवाल जवाब सच झूठ इतिहास कहानी लेख वीडियो video देखो देखिए साल सदी पुराना पुरानी असली नकली गलत सही बात लोग सब कुछ बड़ा बड़ी proof truth history claim'.split(' '));
+const THUMB_HEADLINE_RULE = `THUMBNAIL HEADLINE (the words written on the picture): 2 to 5 short words in all, at most 2 lines of about 15 letters, so it stays huge on a phone. Plain spoken Hindi in Devanagari that names or points at the real thing of THIS video and makes one ask. It works together with the title and does not repeat it. Never a stock line ("प्रमाण क्या?", "दावा या प्रमाण?", "कब और कहाँ?"), never search keywords, never hype, no "!!", no invented number.`;
 const thumbDigits = (t) => String(t || '').replace(/[०-९]/g, d => '०१२३४५६७८९'.indexOf(d)).replace(/,/g, '');
 // letters as the eye counts them (पु, त्व = one each), so Hindi lines are not judged longer than they look
 const __thumbSeg = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter('hi', { granularity: 'grapheme' }) : null;
@@ -1202,61 +1195,11 @@ function thumbHeadlineCheck(text, material = '') {
   if (mat.trim().length < 8) return { ok: true, words: words.length };
   const matNum = thumbDigits(mat);
   if ((thumbDigits(t).match(/\d+/g) || []).some(n => !matNum.includes(n))) return { ok: false, why: 'number', words: words.length };
-  const anchors = seoWords(t).filter(w => !THUMB_GENERIC_WORDS.has(w));
-  const tied = anchors.some(w => {
-    const ch = [...w];
-    const stem = ch.length > 4 ? ch.slice(0, ch.length - 2).join('') : w; // सभ्यता / सभ्यताओं
-    return mat.includes(stem);
-  }) || (thumbDigits(t).match(/\d{2,}/g) || []).length > 0;
-  return tied ? { ok: true, words: words.length } : { ok: false, why: 'off_topic', words: words.length };
+  // v267: whether a line fits the topic is judged by the second AI (js/02k); a missing word of the title proves nothing ("किसका चेहरा है यह?")
+  return { ok: true, words: words.length };
 }
-// v229: a headline word that is a near-miss of a word in the title or material is copied from there (बोध -> बौद्ध)
 const THUMB_SPELL_SKIP = new Set(['पर', 'या', 'का', 'की', 'के', 'है', 'हैं', 'सच', 'झूठ', 'और', 'में', 'से', 'को', 'क्या', 'कौन', 'कब', 'कहाँ', 'क्यों', 'कैसे', 'नहीं', 'सही', 'गलत']);
-function thumbSpellSkel(w) { return String(w || '').replace(/[\u0900-\u0903\u093A-\u094F\u0951-\u0957\u0962\u0963]/g, ''); }
-function thumbEditDist(a, b) {
-  a = [...a]; b = [...b]; const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-  return d[a.length][b.length];
-}
-function thumbHeadlineSpellFix(text, material = '') {
-  const t = String(text || '');
-  const mat = [...new Set(String(material || '').replace(/[|।!?.,"“”'‘’:;()–—\-\[\]]/g, ' ').split(/\s+/).filter(w => /[\u0900-\u097F]/.test(w)))];
-  if (!t || !mat.length) return t;
-  const has = new Set(mat);
-  return t.replace(/[\u0900-\u097F]+/g, (w) => {
-    if (has.has(w) || THUMB_SPELL_SKIP.has(w) || [...w].length < 3) return w;
-    const sk = thumbSpellSkel(w);
-    if ([...sk].length < 2) return w;
-    const near = mat.filter(m => m[0] === w[0] && [...m].length >= 3 && thumbEditDist(thumbSpellSkel(m), sk) <= 1 && thumbEditDist(m, w) <= 3 && Math.abs([...m].length - [...w].length) <= 2
-      && !(sk.length <= 3 && thumbSpellSkel(m).length === sk.length && thumbSpellSkel(m) !== sk)); // v265: "देखो" is no misspelt "दावे": a short word with another consonant is another word
-    // closest spelling first; on a tie, the one with the same vowel sounds (ो/ौ, ि/ी, ु/ू, े/ै), then the one nearer the start (the title)
-    const fam = (x) => [...x].map(ch => ({ 'ो': 'o', 'ौ': 'o', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'e', 'ा': 'a' })[ch]).filter(Boolean);
-    const wf = fam(w);
-    const score = (m) => thumbEditDist(m, w) * 10 - fam(m).filter(f => wf.includes(f)).length * 3;
-    const best = [...new Set(near)].sort((a, b) => score(a) - score(b) || mat.indexOf(a) - mat.indexOf(b));
-    if (!best.length || (best[1] && score(best[1]) === score(best[0]) && thumbSpellSkel(best[1]) !== thumbSpellSkel(best[0]))) return w;
-    return best[0];
-  });
-}
-// Plain topic-tied headlines used when every AI headline fails the check
-function thumbHeadlineFallbacks(title = '', subject = '', debate = false) {
-  const subjW = seoKwWords(subject).length ? seoKwWords(subject) : seoKwWords(seoTargetKeyword(title, []));
-  const tails = debate ? ['कौन सही?', 'दावा या प्रमाण?', 'प्रमाण क्या?', 'जवाब प्रमाण से', 'स्रोत क्या कहते?', 'कब और कहाँ?']
-    : ['प्रमाण क्या?', 'दावा या प्रमाण?', 'कब और कहाँ?', 'किसने और कब?', 'स्रोत क्या कहते?', 'पुरातत्व क्या कहता?'];
-  // v232: the order turns with the title, so B and C do not show the same two lines on every video;
-  // the subject part is cut to fit one line of about 15 characters
-  const seed = [...String(title || subject)].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7);
-  const turned = tails.map((_, i) => tails[(i + seed) % tails.length]);
-  return turned.map(tail => {
-    const n = Math.max(1, Math.min(3, THUMB_HEADLINE_MAX_WORDS - tail.split(' ').length));
-    let hw = subjW.slice(0, n);
-    while (hw.length > 1 && thumbVisLen(hw.join(' ')) > 15) hw = hw.slice(0, -1);
-    const head = hw.join(' ');
-    return head && thumbVisLen(head) <= 18 ? `${head} | ${tail}` : tail;
-  });
-}
-if (typeof window !== 'undefined') Object.assign(window, { thumbHeadlineCheck, thumbHeadlineFallbacks, thumbHeadlineSpellFix });
+if (typeof window !== 'undefined') window.thumbHeadlineCheck = thumbHeadlineCheck;
 function seoKeywordChecks(title = '', desc = '', tagList = [], kind = 'long') {
   const kw = seoTargetKeyword(title, tagList);
   const kwW = seoKwWords(kw);

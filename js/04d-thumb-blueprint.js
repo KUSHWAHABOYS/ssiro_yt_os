@@ -277,7 +277,7 @@ function bpChoose(tl, vr, need, ai, pref) {
       if (l.spare > 16) s -= 0.9; // a small pair in a wide empty strip
       if (pref.scene === l.family) s += 2.4; // the AI chose this one for this idea
       if (pref.side && bpSideOf(l) === pref.side) s += 0.4;
-      if (sibs.some(o => o.family === l.family)) s -= 5; // A, B and C are three different ideas
+      if (sibs.some(o => o.family === l.family)) s -= !st.two && !st.hasPhoto ? 1 : 5; // A, B and C are three different ideas; without any photo only the presenter and the headline change places
       if (recent.slice(-3).some(o => o.family === l.family)) s -= 0.7;
       if (faces.length && l.host) { const pose = thumbHostPose(l, { host: 1 }, tl, st.story), k = pose.toward + pose.gaze; faceFit[k] = faceFit[k] ?? Math.max(...faces.map(b => thumbFaceScore(b, pose, tl, st.story))); s += Math.max(-1.5, Math.min(1.5, faceFit[k] * 0.22)); }
       s += (bpHash(`${seed}|${l.id}`) % 100) / 100 * 0.7;
@@ -346,8 +346,8 @@ function thumbBlueprintText(plan, imgs) {
   const E = plan.els || {}, area = (b) => `, ${Math.round(bpArea(b))}% of the picture`, tell = (e) => e ? `${e.what ? ` Shows: ${e.what}.` : ''}${e.how ? ` How: ${e.how}.` : ''}` : '';
   const lines = [
     `- BACKGROUND: full canvas${img(slots.back)}, behind everything.`,
-    `- HERO ZONE${img(slots.hero)}: ${bpZone(l.hero)}${area(l.hero)}.${l.tilt ? ` A photo or object here is one big framed card, tilted about ${Math.abs(l.tilt)} degrees; a person here is not tilted.` : ''}${tell(E.hero)}`,
-    l.second ? `- SECOND POINT${img(slots.second)}: ${bpZone(l.second)}${area(l.second)}.${tell(E.second)}` : '',
+    `- HERO ZONE${img(slots.hero)}: ${bpZone(l.hero)}${area(l.hero)}.${l.tilt ? ` A photo or object here is one big framed card, tilted about ${Math.abs(l.tilt)} degrees; a person here is not tilted.` : ''}${plan.plates?.includes('hero') ? ' PHOTO PLATE: flat pure magenta #FF00FF, nothing painted on it.' : tell(E.hero)}`,
+    l.second ? `- SECOND POINT${img(slots.second)}: ${bpZone(l.second)}${area(l.second)}.${plan.plates?.includes('second') ? ' PHOTO PLATE: flat pure magenta #FF00FF, nothing painted on it.' : tell(E.second)}` : '',
     l.host ? `- PRESENTER${img(slots.host)}: ${bpZone(l.host)}${area(l.host)}. Pose, eyes, hand and expression: section 4.` : '',
     ...l.inset.map((b, i) => `- SMALL CARD ${i + 1}${img(slots.inset[i])}: ${bpZone(b)}${area(b)}. How: the whole photo as a framed card.`),
     `- TEXT ZONE (headline): ${bpZone(l.text)}${area(l.text)}.`,
@@ -394,7 +394,7 @@ function drawLayoutBlueprint(vr, tl, plan) {
     ctx.lineJoin = 'round'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
     const stroke = (b, w) => { ctx.strokeStyle = BP_BLACK; ctx.lineWidth = w; ctx.beginPath(); ctx.roundRect(b[0], b[1], b[2], b[3], 12 * u); ctx.stroke(); };
     // black tag + blue instructions, sized down until everything fits inside the box
-    const note = (b, tag, blue, { from = 0, max = 24 } = {}) => {
+    const note = (b, tag, blue, { from = 0, max = 24, ink = BP_BLUE } = {}) => {
       const pad = 14 * u, low = frame !== 'tall' && b[0] < W * 0.7 && b[0] + b[2] > W * 0.85 && b[1] + b[3] > H * 0.82;
       const w = (low ? W * 0.85 - b[0] : b[2]) - pad * (low ? 1.4 : 2), top = b[1] + pad + b[3] * from, room = b[1] + b[3] - pad - top;
       let s = max * u, lines = [], tags = [];
@@ -407,7 +407,7 @@ function drawLayoutBlueprint(vr, tl, plan) {
       const maxLines = Math.max(1, Math.floor(room / (s * 1.32)) - tags.length);
       let y = top;
       ctx.fillStyle = BP_BLACK; ctx.font = F(s * 1.05, 700); tags.forEach(t => { ctx.fillText(t, b[0] + pad, y, w); y += s * 1.32; });
-      ctx.fillStyle = BP_BLUE; ctx.font = F(s); lines.slice(0, maxLines).forEach(t => { ctx.fillText(t, b[0] + pad, y, w); y += s * 1.32; });
+      ctx.fillStyle = ink; ctx.font = F(s); lines.slice(0, maxLines).forEach(t => { ctx.fillText(t, b[0] + pad, y, w); y += s * 1.32; });
       return y;
     };
     const person = (b, toward = '') => {
@@ -439,10 +439,11 @@ function drawLayoutBlueprint(vr, tl, plan) {
     const h = px(l.hero), tilted = l.tilt && !L.heroPerson;
     ctx.save();
     if (tilted) { ctx.translate(h[0] + h[2] / 2, h[1] + h[3] / 2); ctx.rotate(l.tilt * Math.PI / 180); ctx.scale(0.955, 0.955); ctx.translate(-h[0] - h[2] / 2, -h[1] - h[3] / 2); }
-    stroke(h, 8 * u);
-    note(h, L.heroTag || (L.heroPerson ? '[MAIN: PERSON]' : '[MAIN]'), [put(slots.hero), ...L.hero], { from: L.heroPerson ? person(h, slots.hostAt === 'hero' ? L.pose?.toward : '') : 0 });
+    const plate = (k, b) => { if (!plan.plates?.includes(k)) return null; ctx.fillStyle = '#FF00FF'; ctx.fillRect(b[0], b[1], b[2], b[3]); return ['PHOTO PLATE: keep this box flat magenta', `the app puts IMAGE ${slots[k]} here`]; };
+    const hp = plate('hero', h); stroke(h, 8 * u);
+    note(h, L.heroTag || (L.heroPerson ? '[MAIN: PERSON]' : '[MAIN]'), hp || [put(slots.hero), ...L.hero], { from: L.heroPerson ? person(h, slots.hostAt === 'hero' ? L.pose?.toward : '') : 0, ...(hp ? { ink: BP_BLACK } : {}) });
     ctx.restore();
-    if (l.second) { const b = px(l.second); stroke(b, 6 * u); note(b, L.secondTag || (L.secondPerson ? '[SECOND: PERSON]' : '[SECOND POINT]'), [put(slots.second), ...L.second], { from: L.secondPerson && b[3] > H * 0.3 ? person(b, slots.hostAt === 'second' ? L.pose?.toward : '') : 0, max: 22 }); }
+    if (l.second) { const b = px(l.second), sp = plate('second', b); stroke(b, 6 * u); note(b, L.secondTag || (L.secondPerson ? '[SECOND: PERSON]' : '[SECOND POINT]'), sp || [put(slots.second), ...L.second], { from: L.secondPerson && b[3] > H * 0.3 ? person(b, slots.hostAt === 'second' ? L.pose?.toward : '') : 0, max: 22, ...(sp ? { ink: BP_BLACK } : {}) }); }
     l.inset.forEach((r, i) => { const b = px(r); stroke(b, 4 * u); note(b, `[CARD ${i + 1}]`, [put(slots.inset[i]), 'whole photo, unchanged'], { max: 20 }); });
     if (l.cells) [l.hero, l.second].forEach(r => { const b = px(r), cw = b[2] / l.cells; ctx.lineWidth = 4 * u; (L.cells || []).slice(0, l.cells).forEach((t, i) => note([b[0] + cw * i, b[1] + b[3] * 0.44, cw, b[3] * 0.56], '', [`${i + 1}: ${t}`], { max: 19 })); ctx.strokeStyle = BP_BLACK; for (let i = 1; i < l.cells; i++) { ctx.beginPath(); ctx.moveTo(b[0] + b[2] * i / l.cells, b[1] + b[3] * 0.44); ctx.lineTo(b[0] + b[2] * i / l.cells, b[1] + b[3]); ctx.stroke(); } });
     if (l.seam) { // one head over both halves
@@ -450,7 +451,7 @@ function drawLayoutBlueprint(vr, tl, plan) {
       ctx.lineWidth = 4 * u; ctx.beginPath(); ctx.ellipse(x, cy, r, r * 1.22, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.beginPath(); [-0.42, 0.42].forEach(k => { ctx.moveTo(x + r * k + r * 0.16, cy - r * 0.2); ctx.ellipse(x + r * k, cy - r * 0.2, r * 0.16, r * 0.08, 0, 0, Math.PI * 2); }); ctx.stroke();
     }
-    if (l.mode === 's' && !l.cells && !l.seam) { sketch(px(l.hero), L.kinds?.[0]); if (l.second && ['twin', 'trace'].includes(l.family)) sketch(px(l.second), L.kinds?.[1]); }
+    if (l.mode === 's' && !l.cells && !l.seam && !plan.plates?.length && slots.hero) { sketch(px(l.hero), L.kinds?.[0]); if (l.second && ['twin', 'trace'].includes(l.family)) sketch(px(l.second), L.kinds?.[1]); }
     if (l.link) { const a = px(l.second), c2 = px(l.hero), ltr = a[0] < c2[0], ex = ltr ? a[0] + a[2] * 0.7 : a[0] + a[2] * 0.3, ey = a[1] + a[3] * 0.72, rr = Math.min(a[2], a[3]) * 0.12; ctx.lineWidth = 4 * u; ctx.beginPath(); ctx.arc(ex, ey, rr, 0, Math.PI * 2); ctx.moveTo(ex + (ltr ? rr : -rr), ey); ctx.lineTo(ltr ? c2[0] : c2[0] + c2[2], ey - a[3] * 0.1); ctx.stroke(); }
     if (l.torn) { const b = px(l.second); ctx.lineWidth = 4 * u; ctx.beginPath(); const y = b[1] + b[3] * 0.82; ctx.moveTo(b[0], y); for (let i = 1; i <= 8; i++) ctx.lineTo(b[0] + b[2] * i / 8, y + (i % 2 ? -1 : 1) * b[3] * 0.035); ctx.stroke(); }
     if (l.arrow && l.mode === 's' && l.second) {
