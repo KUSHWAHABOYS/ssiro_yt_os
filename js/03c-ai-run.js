@@ -7,7 +7,7 @@
 const RUN_CODES = ['A', 'B', 'C'];
 const RUN_LIVE = ['prep', 'load', 'up', 'click', 'making', 'made', 'take'];
 const RUN_LABEL = { wait: 'Waiting', prep: 'Preparing', load: 'Opening chat', up: 'Adding photos', click: 'Sending', making: 'Sent, being made', away: 'Being made in its chat', maybe: 'Picture ready?', made: 'Picture ready', take: 'Bringing picture', done: 'Brought', err: 'Needs you' };
-const AI_SHIM_V = 262; // the helper in the page (exe_shim.js) must be of the same version
+const AI_SHIM_V = 263; // the helper in the page (exe_shim.js) must be of the same version
 const RUN_LOG = []; // the last steps, for Copy report: times and states only
 const RUN_WHY = {
   limit: ['Limit reached', (n) => `${n} की लिमिट पूरी हुई। लिमिट खुलने पर Resume दबाएँ`],
@@ -140,7 +140,10 @@ function aiRunEvent(t, r0) {
   const name = aiDockName(t), more = { boot: r0.boot || it.boot };
   if (r0.info) AI_BOARD.info = { ...(AI_BOARD.info || {}), [t]: r0.info };
   if (r0.st === 'stopped' || r0.st === 'late') { // the answer to Skip / Cancel
-    if (!it.drop) return;
+    if (!it.drop) { // asked after the app was loaded again: the page had already sent it, so it only has to be collected
+      if (r0.st === 'late' && it.st === 'wait') runSet(t, it.code, { st: 'away', chat: r0.chat || it.chat });
+      return;
+    }
     if (r0.st === 'late') { it.st = 'making'; if (r0.chat) it.chat = r0.chat; }
     aiRunDrop(t, it); return;
   }
@@ -445,7 +448,8 @@ function aiRunWake() {
   ['chatgpt', 'gemini'].forEach(t => {
     const r = runOf(t); if (!r) return;
     runItems(r).forEach(x => {
-      if (['prep', 'load', 'up'].includes(x.st)) { x.st = 'wait'; r.paused = 'restart'; }
+      // the ChatGPT page lives on while the app is loaded again (an update): it is told to stop, and says if Send was already pressed
+      if (['prep', 'load', 'up'].includes(x.st)) { x.st = 'wait'; r.paused = 'restart'; if (EXE_AI) runTell(t, { cmd: 'stop', id: x.id, code: x.code }); }
       else if (x.st === 'wait') r.paused = r.paused || 'restart';
       else if (x.st === 'making' && x.chat) { x.st = 'away'; r.paused = 'restart'; }
       else if (x.st === 'away') r.paused = r.paused || 'restart';

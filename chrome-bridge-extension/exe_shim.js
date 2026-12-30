@@ -49,11 +49,12 @@
   // ---- v261: one design = one job with a name. Every step is told to the app, so nothing fails silently and nothing goes twice. ----
   // The app puts [[ssiro:{...}]] in front of the prompt: {cmd: send|take|watch, id, code, chat, skip}
   const readMeta = (p) => { const m = /^\[\[ssiro:(\{.*?\})\]\]\n/.exec(p || ''); if (!m) return null; try { return { ...JSON.parse(m[1]), text: p.slice(m[0].length) }; } catch (e) { return null; } };
-  const SHIM_V = 262; // raise it together with AI_SHIM_V in js/03c-ai-run.js: a page that still runs an older copy is loaded again
+  const SHIM_V = 263; // raise it together with AI_SHIM_V in js/03c-ai-run.js: a page that still runs an older copy is loaded again
   const BOOT = Math.random().toString(36).slice(2, 8);
   const LIMIT = /(reached|hit|exceeded)[^.\n]{0,60}\blimit|\blimit\b[^.\n]{0,40}\b(resets?|will reset|reached)|too many (requests|images|files)|try again (after|tomorrow|in \d+)|upload limit|quota/i;
   const chatPath = () => (/^\/(?:(?:g\/[\w-]+\/)?c|app)\/[\w-]{6,}/.exec(location.pathname) || [''])[0];
   const pause = (ms) => new Promise(r => setTimeout(r, ms));
+  const pressed = new Set(); // designs whose Send was pressed in this page: they are never "not sent"
   let run = null, lastId = ''; // the job this page is busy with
   const say = (st, more = {}) => { if (run) run.st = st; host.event({ kind: 'result', r: { run: run?.id || more.run || '', st, chat: chatPath(), boot: BOOT, ...more } }); };
   // ---- v262: finding the finished picture. ChatGPT puts a made picture outside the parts of the page that are marked as its
@@ -144,7 +145,7 @@
       if (Date.now() - t0 > 240000 || (Date.now() - grew > 90000 && navigator.onLine)) return say('err', { why: S.boxLen() < want * 0.9 ? 'box' : files.length && !have ? 'photos' : 'send', want: files.length, have });
     }
     // the click: said before it happens, so the app never sends this design again by itself after this point
-    say('click', { want: files.length, have });
+    pressed.add(m.id); say('click', { want: files.length, have });
     await pause(150);
     for (let i = 0; i < 2; i++) {
       canSend()?.click();
@@ -231,9 +232,9 @@
     host.onJob((j) => {
       const m0 = readMeta(j.prompt);
       if (m0?.cmd === 'stop') { // Skip / Cancel: before the press of Send nothing goes out any more; after it only the look-out ends
-        const late = run?.id === m0.id && ['click', 'making'].includes(run.st);
+        const late = pressed.has(m0.id) || (run?.id === m0.id && ['click', 'making'].includes(run.st));
         job = null; clearInterval(timer); timer = 0; host.event({ kind: 'taken' });
-        if (!late || m0.drop) run = null;
+        if ((!late || m0.drop) && run?.id === m0.id) run = null;
         host.event({ kind: 'result', r: { run: m0.id, st: late ? 'late' : 'stopped', chat: chatPath(), boot: BOOT } });
         return;
       }
