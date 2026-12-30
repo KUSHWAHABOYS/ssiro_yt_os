@@ -70,7 +70,7 @@ function aiRunNow(t, code) {
   aiBoardDraw(); aiRunPump(t);
 }
 // A main subject has no photo: find it, or go without it. Nothing was sent yet.
-function aiRunAskMissing(target, codes, miss) {
+function aiRunAskMissing(target, codes, miss, go = (sure) => aiRunStart(target, codes, sure)) {
   const names = miss.map(m => m.label && m.label !== m.name ? `${m.label} (${m.name})` : m.name).join(', ');
   openModal('Photo missing', `<div class="tlx" id="runMiss"><p>इनकी फ़ोटो अभी नहीं है: <b>${escapeHtml(names)}</b></p>
     <div class="tlx-row tlx-wrap"><button type="button" class="tlx-btn pri" data-m="find">${tlxIco('search')}<span>Find photo</span></button>
@@ -80,13 +80,13 @@ function aiRunAskMissing(target, codes, miss) {
   const box = document.getElementById('runMiss');
   box?.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b || b.disabled) return;
-    if (b.dataset.m === 'go') { state.thumbLab.missOk = thumbTopicKey(state.thumbLab); closeModal(); aiRunStart(target, codes, true); return; }
+    if (b.dataset.m === 'go') { state.thumbLab.missOk = thumbTopicKey(state.thumbLab); closeModal(); go(true); return; }
     if (b.dataset.m === 'own') { closeModal(); aiDockFull(false); state.thumbLab.photosAccOpen = true; renderAll(); setTimeout(() => document.getElementById('thumbPhotosSection')?.scrollIntoView({ block: 'start' }), 150); return; }
     box.querySelectorAll('button').forEach(x => { x.disabled = true; }); b.querySelector('span').textContent = 'Finding...';
     const key = thumbTopicKey(state.thumbLab), left = await thumbFindMissing(state.thumbLab, miss, codes).catch(() => miss);
     if (thumbTopicKey(state.thumbLab) !== key) { closeModal(); return; }
     try { window.thumbRebuild?.(); } catch (x) {} saveState(); if (state.activeTab === 'thumbnail') renderAll();
-    if (!left.length) { closeModal(); showToast('फ़ोटो मिल गई, अब भेज रहा है'); aiRunStart(target, codes); return; }
+    if (!left.length) { closeModal(); showToast('फ़ोटो मिल गई, अब भेज रहा है'); go(true); return; }
     if (!document.getElementById('runMiss')) return;
     box.querySelector('p').innerHTML = `मुफ़्त वाली पक्की फ़ोटो नहीं मिली: <b>${escapeHtml(left.map(m => m.label || m.name).join(', '))}</b>`;
     b.remove(); box.querySelectorAll('button').forEach(x => { x.disabled = false; });
@@ -292,11 +292,13 @@ function aiRunFix(code, kind, own = '') {
   AI_BOARD.sel = code; aiDockOpen(t); aiBoardDraw(); aiRunPump(t);
 }
 // ---------- his other buttons ----------
-function aiRunAct(act, code) {
+function aiRunAct(act, code, sure = false) {
   const t = AI_DOCK.target, r = runOf(t), it = r?.items[code];
   if (act === 'all') return aiRunStart(t);
   if (act === 'one') return aiRunStart(t, [code]);
   if (act === 'resume' && r) {
+    const left = runItems(r).filter(x => x.kind === 'new' && (x.st === 'wait' || (x.st === 'err' && RUN_AGAIN.includes(x.why)))).map(x => x.code), miss = sure || !left.length ? [] : thumbMissingSubjects(state.thumbLab, left);
+    if (miss.length) { aiRunAskMissing(t, left, miss, () => aiRunAct('resume', '', true)); return; }
     r.paused = '';
     runItems(r).forEach(x => { if (x.st === 'err' && RUN_AGAIN.includes(x.why)) runSet(t, x.code, { st: 'wait', id: runId(), again: 0 }); });
     saveState(); aiBoardDraw(); aiRunPump(t); return;
