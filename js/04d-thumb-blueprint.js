@@ -55,25 +55,28 @@ function thumbColorLine(tl, palette, bk = {}) {
 
 // ---------- Headline: how big can the real letters be inside a box ----------
 let __bpMeasure = null;
-function bpTextWidthPerLetter(text, fam, weight) {
-  // width of the line divided by the height of its letters (top line to base)
+// one line measured in the real font, in units of its letter height (top line to base): width, room above and below the base
+function bpLine(text, fam, weight) {
   try {
     __bpMeasure = __bpMeasure || document.createElement('canvas').getContext('2d');
+    __bpMeasure.textBaseline = 'alphabetic';
     __bpMeasure.font = `${weight || 700} 100px "${fam}", "Noto Sans Devanagari", sans-serif`;
-    const w = __bpMeasure.measureText(String(text)).width, h = __bpMeasure.measureText(hasDeva(text) ? 'क' : 'H').actualBoundingBoxAscent;
-    if (w > 0 && h > 0) return w / h;
+    const m = __bpMeasure.measureText(String(text)), h = __bpMeasure.measureText(hasDeva(text) ? 'क' : 'H').actualBoundingBoxAscent;
+    if (m.width > 0 && h > 0) return { w: m.width / h, up: Math.max(1, m.actualBoundingBoxAscent / h), down: Math.max(0, m.actualBoundingBoxDescent / h) };
   } catch (e) {}
-  return thumbAksharas(text).length * 0.95;
+  return { w: thumbAksharas(text).length * 0.95, up: 1.4, down: 0.35 };
 }
+// base of line 2 below the base of line 1, in line-1 letter heights: no matra ever touches the other line
+const bpLineStep = (a, b) => a.down + 0.1 + b.up * 0.8;
 function bpFitHeadline(box, h1, h2, frame, W, H, fonts) {
   const [mn, tg, mx] = (THUMB_TEXT_SIZE[frame] || THUMB_TEXT_SIZE.wide)[h2 ? 'two' : 'one'];
   const wPx = box[2] / 100 * W * 0.94, hPx = box[3] / 100 * H;
-  let px = mx / 100 * H;
-  if (h1) px = Math.min(px, wPx / bpTextWidthPerLetter(h1, fonts.f1, fonts.w1));
-  if (h2) px = Math.min(px, wPx / (bpTextWidthPerLetter(h2, fonts.f2, fonts.w2) * 0.8));
-  px = Math.min(px, hPx / (h2 ? 2.7 : 1.7)); // two lines + gap + matras above and below
+  const a = bpLine(h1 || 'क', fonts.f1, fonts.w1), b = h2 ? bpLine(h2, fonts.f2, fonts.w2) : null;
+  const step = b ? bpLineStep(a, b) : 0, tallAll = a.up + (b ? step + b.down * 0.8 : a.down);
+  let px = Math.min(mx / 100 * H, wPx / a.w, hPx * 0.94 / tallAll);
+  if (b) px = Math.min(px, wPx / (b.w * 0.8));
   const pct = px / H * 100;
-  return { pct, min: Math.min(mn, pct * 0.92), target: Math.min(tg, pct * 0.97), max: Math.min(mx, pct), goal: tg };
+  return { pct, min: Math.min(mn, pct * 0.92), target: Math.min(tg, pct * 0.97), max: Math.min(mx, pct), goal: tg, up: a.up, step, tallAll, gap: b ? step - 0.8 : 0 };
 }
 
 // ---------- Boxes: [x, y, w, h] in percent of the canvas ----------
@@ -388,9 +391,9 @@ function renderLayoutBlueprintDataUrl(vr, tl) {
       const f = plan.fonts, letter = plan.fit.target / 100 * H, fontPx = (txt, fam, w, hgt) => { ctx.font = `${w} 100px "${fam}", "Noto Sans Devanagari", sans-serif`; const a = ctx.measureText(hasDeva(txt) ? 'क' : 'H').actualBoundingBoxAscent; return hgt / (a || 62) * 100; };
       ctx.textBaseline = 'alphabetic'; ctx.fillStyle = BP_BLUE;
       const pad = 0.03 * t[2], line = (txt, fam, w, hgt, y) => { let s = fontPx(txt, fam, w, hgt); ctx.font = `${w} ${s}px "${fam}", "Noto Sans Devanagari", sans-serif`; const q = `“${txt}”`; const mw = ctx.measureText(q).width; if (mw > t[2] - pad * 2) { s *= (t[2] - pad * 2) / mw; ctx.font = `${w} ${s}px "${fam}", "Noto Sans Devanagari", sans-serif`; } ctx.fillText(q, t[0] + pad, y); };
-      const blockH = letter * (plan.h2 ? 2.62 : 1.62), y1 = t[1] + Math.max(0, (t[3] - blockH) / 2) + letter * 1.38; // room for matras above and below
+      const y1 = t[1] + (t[3] - letter * plan.fit.tallAll) / 2 + letter * plan.fit.up; // the whole block, matras included, sits in the middle
       line(plan.h1, f.f1, f.w1, letter, y1);
-      if (plan.h2) line(plan.h2, f.f2, f.w2, letter * 0.8, y1 + letter * 1.02);
+      if (plan.h2) line(plan.h2, f.f2, f.w2, letter * 0.8, y1 + letter * plan.fit.step);
       ctx.textBaseline = 'top'; const s = 19 * u, ty = t[1] - s * 0.6;
       // the tag sits on the box line, so it never touches the letters
       ctx.font = F(s, 700); const tw = ctx.measureText('[HEADLINE] ').width; ctx.font = F(s); const lw = Math.min(ctx.measureText(L.headline).width, t[2] - tw - 60 * u);
