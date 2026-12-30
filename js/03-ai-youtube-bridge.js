@@ -791,7 +791,7 @@ function openMobileAiSendSheet(target, vr, buildPrompt) {
         <button type="button" id="msendSaveBtn" class="py-2 rounded-xl bg-stone-100 text-ink font-bold ${pack.items.length ? '' : 'opacity-50'}">⬇ Save Photos</button>
         ${target === 'chatgpt' && getBrandKit().enabled && getBrandKit().sendFontFile && pack.aiText ? `<button type="button" id="msendFontBtn" class="col-span-2 py-2 rounded-xl bg-white border border-warmborder text-ink font-bold">⬇ Font file (.ttf) — attach in ChatGPT</button>` : ''}
       </div>
-      ${pack.items.length ? `<div class="grid grid-cols-4 gap-1.5">${pack.items.map(([d, n]) => `<div class="rounded-lg overflow-hidden border border-warmborder bg-stone-100"><img src="${dataUrlToBlobUrl(d)}" class="w-full h-14 object-cover" /><div class="text-[8px] text-muted px-1 truncate">${escapeHtml(n.replace(/^ssiro_\d_/, ''))}</div></div>`).join('')}</div>` : '<p class="text-[11px] text-muted">No photos — prompt only.</p>'}
+      ${pack.items.length ? `<div class="grid grid-cols-4 gap-1.5">${pack.items.map(([d, n]) => `<div class="rounded-lg overflow-hidden border border-warmborder bg-stone-100"><img src="${dataUrlToBlobUrl(d)}" class="w-full h-14 object-cover" /><div class="text-[8px] text-muted px-1 truncate">${escapeHtml(n.replace(/^ssiro_\d+_/, '').replace(/_/g, ' '))}</div></div>`).join('')}</div>` : '<p class="text-[11px] text-muted">No photos — prompt only.</p>'}
     </div>
   `);
   document.querySelectorAll('.msend-mode-btn').forEach(b => b.addEventListener('click', () => {
@@ -908,7 +908,7 @@ function dropThumbResults(tl = state.thumbLab) {
     arenaReview: null, handoffBanner: '', autoSetupDone: false, autoSetupKey: '', docAutoKey: '', intentAuto: '', personSceneContext: null,
     wikiQuery: '', photoSearchStatus: '', wikiImages: keepOwn, selectedWikiUrls: (tl.selectedWikiUrls || []).filter(u => keepUrls.has(u)), wikiDataUrlCache: cache,
     photoMeta: {}, photoMissing: [], photoSubjects: [], photoTopicKey: '', opponentPhoto: null, opponentAiPrompt: '',
-    facePick: null, resultsFor: '', resultsAt: 0, doneAt: 0, topicCard: null
+    facePick: null, bpPick: {}, bpLocks: null, colorPair: 'auto', resultsFor: '', resultsAt: 0, doneAt: 0, topicCard: null
   });
 }
 // Called before the Thumbs tab is drawn: finished work (pushed live) or a changed topic starts clean

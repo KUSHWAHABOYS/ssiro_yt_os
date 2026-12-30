@@ -87,10 +87,10 @@ function getThumbConceptLog() {
   if (!Array.isArray(state.thumbConceptLog)) state.thumbConceptLog = [];
   return state.thumbConceptLog;
 }
-function logThumbConcepts(ids = [], kind = 'offer', ideas = []) {
+function logThumbConcepts(ids = [], kind = 'offer', ideas = [], memo = null) {
   const log = getThumbConceptLog();
   const at = Date.now();
-  ids.forEach((id, i) => { if (id || ideas[i]) log.push({ id: id || '', kind, at, ...(ideas[i] ? { idea: String(ideas[i]).slice(0, 150) } : {}) }); });
+  ids.forEach((id, i) => { if (id || ideas[i]) log.push({ id: id || '', kind, at, ...(ideas[i] ? { idea: String(ideas[i]).slice(0, 150) } : {}), ...(memo || {}) }); });
   if (log.length > THUMB_CONCEPT_LOG_MAX) state.thumbConceptLog = log.slice(-THUMB_CONCEPT_LOG_MAX);
 }
 // Creator feedback on finished thumbnails (spec 21). Kept as his taste, apart from brand rules; used to steer the next ideas.
@@ -129,9 +129,15 @@ window.thumbFeedbackPromptLine = thumbFeedbackPromptLine;
 
 function markThumbConceptUsed(tl = state.thumbLab, vr = null) {
   const c = (vr?.layoutId && tl?.concepts?.find(x => x.layoutId === vr.layoutId)) || tl?.concepts?.[tl.selectedConceptIdx || 0];
-  if (!c?.layoutId || tl._lastUsedLayoutId === c.layoutId) return;
+  if (!c?.layoutId) return;
+  const memo = thumbBlueprintMemo(tl, vr); // where headline, hero and second point sat: the next topics get another layout
+  if (tl._lastUsedLayoutId === c.layoutId) {
+    const last = memo && getThumbConceptLog().filter(e => e.kind === 'used' && e.id === c.layoutId).slice(-1)[0];
+    if (last && JSON.stringify(last.box) !== JSON.stringify(memo.box)) { Object.assign(last, memo); try { saveState(); } catch (e) {} }
+    return;
+  }
   tl._lastUsedLayoutId = c.layoutId;
-  logThumbConcepts([c.layoutId], 'used', [[c.main, c.second].filter(Boolean).join('; ')]);
+  logThumbConcepts([c.layoutId], 'used', [[c.main, c.second].filter(Boolean).join('; ')], memo);
   try { saveState(); } catch (e) {}
 }
 function findThumbConcept(id) {
@@ -213,15 +219,6 @@ function pickThumbConcepts(tl, topicText = '', n = 6, preferIds = []) {
   ranked.forEach(c => { if (out.length < n) take(c); });
   ranked.forEach(c => { if (out.length < n && !out.some(o => o.id === c.id)) out.push(c); });
   return out.slice(0, n);
-}
-// 2D mockup spec for a concept
-function conceptMockSpec(concept, tl, sc = 'A') {
-  if (!concept) return null;
-  const intent = getEffectiveThumbIntent(tl.manualTitle || '', tl.docText || '', tl);
-  const base = inferLayoutSpecFromPrompt(concept.layout, tl.formatId, intent.id, sc, null);
-  const mode = concept.mock || base.mode;
-  const textSide = concept.text === 'right' || concept.text === 'bottom' || concept.text === 'top' ? concept.text : 'left';
-  return { ...base, mode, textSide, subjectSide: mode === 'split_diagonal' || mode === 'podcast_desk' ? 'dual' : (textSide === 'right' ? 'left' : 'right') };
 }
 // Prompt lines for a concept (used by buildProThumbPrompt)
 function conceptPromptLines(concept) {

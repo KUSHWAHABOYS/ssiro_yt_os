@@ -221,8 +221,9 @@ let state = {
     formatId: 'documentary', // 'documentary' | 'debate' | 'podcast' | 'explainer' | 'news' | 'mystery_rev'
     subStyleId: '',
     intent: 'auto', // 'auto' | 'exposing' | 'shock' | 'tribute' | 'debate' | 'documentary'
-    mood: 'auto', // 'auto' | 'curiosity' | 'shock' | 'debate' | 'authority'
-    patternOverride: 'auto', // 'auto' | 'heritage' | 'yellow_split' | 'faceoff'
+    mood: 'auto', // 'auto' | a key of THUMB_EMOTIONS
+    colorPair: 'auto', // 'auto' | a key of THUMB_COLOR_PAIRS
+    bpPick: {}, // layout family picked by hand per variant; none = auto
     debatePhotoMode: 'my_plus_ai',
     hostPhoto: null,
     opponentPhoto: null,
@@ -1947,7 +1948,6 @@ function saveStateNow() {
       subStyleLock: Boolean(state.thumbLab.subStyleLock),
       intent: state.thumbLab.intent,
       mood: state.thumbLab.mood,
-      patternOverride: state.thumbLab.patternOverride,
       lineMode: state.thumbLab.lineMode,
       wikiQuery: (state.thumbLab.wikiQuery || '').slice(0, 140),
       photoCategory: state.thumbLab.photoCategory || 'all',

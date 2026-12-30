@@ -200,7 +200,6 @@ function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
     return {
       id: code, shortCode: code,
       layoutId: lay?.id || cc.layoutId || '',
-      layoutSpec: lay ? conceptMockSpec(lay, tl, code) : null,
       label: `Variant ${code} — ${cc.layoutId && /^ai_/.test(cc.layoutId) ? (cc.subStyleName || fmtObj.name) : (lay?.name || cc.subStyleName || fmtObj.name)}`,
       angle: cc.layout ? `${cc.subStyleName || lay?.name || fmtObj.name}: ${cc.layout}` : lay ? `${lay.name}: ${lay.layout}` : `${cc.subStyleName || fmtObj.name}: ${cc.whatIsShown || ''}`,
       lighting: lay?.light || 'Light chosen to fit the emotion',
@@ -217,6 +216,10 @@ function buildDynamicThreeVariants(topicTitle, factsText, cls, tl) {
       hook1: line1,
       hook2: tl.lineMode === '1line' ? '' : line2
     };
+    // a headline he typed himself stays while its design and its suggested hook are the same
+    const old = (tl.variants || []).find(x => x.id === vr.id);
+    if (old?.typed && old.typed.from === chosenStr && old.layoutId === vr.layoutId) { out.typed = old.typed; out.hook1 = old.hook1; out.hook2 = tl.lineMode === '1line' ? '' : old.hook2; }
+    else out.hookFrom = chosenStr;
     out.prompt = buildVariantPromptFromData(out, cleanTitle, factsText, cls, tl);
     return out;
   });
@@ -920,8 +923,10 @@ function renderThumbnailView() {
     const vr = tl.variants.find(x => x.id === tl.activeVar) || tl.variants[0];
     const genImg = sanitizeImageUrl(tl.generatedImages?.[vr.id] || '');
     const fontFam = getThumbFontName(tl).replace(' Bold', '').split('/')[0].trim();
-    const fontPng = genImg ? '' : renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line');
-    const szRule = YT_THUMB_SIZES_DB[tl.sizeRatio]?.safeZone || '';
+    if (!genImg && !BP_CACHE[vr.id]) { try { vr.prompt = buildVariantPromptFromData(vr, activeTitle, tl.docText || v.transcript || '', tl.detected || {}, tl); } catch (e) {} }
+    const bpFam = thumbLayoutPick(tl, vr.id);
+    const prevPng = genImg ? '' : bpFam === 'off' ? renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, tl.lineMode || '2line') : renderLayoutBlueprintDataUrl(vr, tl);
+    const words = `${vr.hook1 || ''} ${vr.hook2 || ''}`.trim().split(/\s+/).filter(Boolean).length;
     const ready = thumbFinalReady(vr, activeTitle, tl);
     const extActive = typeof document !== 'undefined' && document.documentElement?.dataset?.ssiroBridge === '1';
     return `
@@ -941,14 +946,23 @@ function renderThumbnailView() {
               <a href="${escapeHtml(genImg)}" download="ssiro_thumb_${vr.id}.png" class="tlx-chip">${tlxIco('download')}Save</a>
             </div>
           </div>` : `
-          <div class="tlx-prev">
-            <img id="tlFontPreviewImg" src="${escapeHtml(fontPng)}" alt="Font blueprint" />
-            ${szRule ? `<div class="tlx-prev-note">${escapeHtml(tl.sizeRatio)} · ${escapeHtml(szRule)}</div>` : ''}
-          </div>`}
+          <div class="tlx-prev bp">
+            <img id="tlBlueprintImg" src="${escapeHtml(prevPng || '')}" alt="Layout blueprint ${vr.id}" />
+            ${bpFam === 'off' ? '' : `<div class="tlx-prev-bar">
+              <button type="button" data-bp-copy="${vr.id}" class="bp-copy-btn tlx-chip" title="Copy blueprint image" aria-label="Copy blueprint image">${tlxIco('copy')}</button>
+              <button type="button" data-bp-save="${vr.id}" class="bp-save-btn tlx-chip" title="Download blueprint PNG" aria-label="Download blueprint PNG">${tlxIco('download')}</button>
+            </div>`}
+          </div>
+          <div class="tlx-bp-pick" role="group" aria-label="Layout">
+            ${BP_FAMILIES.map(([k, l]) => `<button type="button" data-bp-pick="${vr.id}:${k}" class="bp-pick-btn tlx-chip ${bpFam === k ? 'on' : ''}">${l}</button>`).join('')}
+          </div>
+          ${infoToggle('<ul><li>Auto: AI इसी टॉपिक का लेआउट बनाता है और पिछले थंबनेल से अलग रखता है</li><li>काले डिब्बे जगह बताते हैं, नीली लिखावट निर्देश; थंबनेल में ये नहीं छपते</li><li>ब्लूप्रिंट ChatGPT / Gemini को अपने-आप साथ जाता है; Off पर नहीं जाता</li><li>Refine (ब्रश): पहली इमेज में चेहरा, हाथ या रंग बिगड़े तो दबाएँ और कॉपी हुआ प्रॉम्प्ट उसी चैट में पेस्ट करें</li></ul>', 'Layout और Refine')}
+`}
         <div class="tlx-2col">
           <label class="tlx-lbl">Line 1<input data-edit-hook="${vr.id}:hook1" type="text" value="${escapeHtml(vr.hook1 || '')}" class="edit-hook-in tlx-in tlx-strong" /></label>
           <label class="tlx-lbl">Line 2<input data-edit-hook="${vr.id}:hook2" type="text" value="${escapeHtml(vr.hook2 || '')}" class="edit-hook-in tlx-in tlx-strong tlx-accent" /></label>
         </div>
+        <div id="tlWordWarn" class="tlx-warn ${words > 4 ? '' : 'hidden'}">4 से ज़्यादा शब्द: फ़ोन पर छोटे दिखेंगे</div>
         <div class="tlx-seg">
           ${[['hindi', 'Hindi'], ['hinglish', 'Hinglish'], ['english', 'English']].map(([lk, ll]) => `<button type="button" data-var-lang="${vr.id}:${lk}" class="var-lang-btn ${seg((vr.activeLang || 'hindi') === lk)}">${ll}</button>`).join('')}
         </div>
@@ -958,10 +972,11 @@ function renderThumbnailView() {
           ${(tl.photoMissing || []).some(m => m.ai === true) ? `<span title="AI reconstruction">${tlxIco('sparkles')}<b>${Math.min(2, (tl.photoMissing || []).filter(m => m.ai === true).length)}</b></span>` : ''}
         </div>
         <button type="button" data-final-var="${vr.id}" class="final-prompt-btn tlx-btn ${ready ? '' : 'pri tlx-cta'} tlx-full">${tlxIco(ready ? 'check' : 'wand-sparkles')}<span>${ready ? 'Final ready · Rebuild' : tl.finals?.[vr.id] ? 'Update Final Prompt' : 'Final Prompt'}</span></button>
-        ${ready ? `<div class="tlx-acts tlx-ico-acts" style="--n:3">
+        ${ready ? `<div class="tlx-acts tlx-ico-acts" style="--n:4">
           <button type="button" data-copy-var="${vr.id}" class="copy-var-btn tlx-btn" title="Copy prompt" aria-label="Copy prompt">${tlxIco('copy')}</button>
           <button type="button" data-bridge-var="gemini:${vr.id}" class="bridge-var-btn tlx-btn tlx-brand" title="Send to Gemini" aria-label="Send to Gemini">${TLX_GEMINI_SVG(vr.id)}</button>
           <button type="button" data-bridge-var="chatgpt:${vr.id}" class="bridge-var-btn tlx-btn tlx-brand tlx-gpt" title="Send to ChatGPT" aria-label="Send to ChatGPT">${TLX_GPT_SVG}</button>
+          <button type="button" data-refine-var="${vr.id}" class="refine-var-btn tlx-btn" title="Copy Refine prompt (face, hands, colours)" aria-label="Copy Refine prompt">${tlxIco('brush')}</button>
         </div>
         <details class="tlx-mini">
           <summary>Full prompt · ${escapeHtml(fontFam)} · ${escapeHtml(tl.sizeRatio)}</summary>
@@ -1091,14 +1106,15 @@ function renderThumbnailView() {
             ${[['auto', 'Auto'], ['exposing', 'Exposing'], ['shock', 'Shock'], ['tribute', 'Tribute'], ['debate', 'Debate'], ['funny', 'Funny'], ['documentary', 'Documentary']].map(([k, l]) => `<button type="button" data-tl-intent="${k}" class="tl-intent-btn tlx-chip ${(tl.intent || 'auto') === k ? 'on' : ''}">${l}</button>`).join('')}
           </div>
           <details class="tlx-mini">
-            <summary>Advanced · Mood ${escapeHtml(tl.mood || 'auto')} · Pattern ${escapeHtml(tl.patternOverride || 'auto')}</summary>
+            <summary>Advanced · Mood ${escapeHtml(thumbEmotion(tl)?.label || 'Auto')} · Colours ${escapeHtml(THUMB_COLOR_PAIRS[tl.colorPair]?.label || 'Auto')}</summary>
             <div class="tlx-sub">Mood</div>
             <div class="tlx-chips">
-              ${[['auto', 'Auto'], ['curiosity', 'Curiosity'], ['shock', 'Shock'], ['debate', 'Debate'], ['authority', 'Authority'], ['funny', 'Funny']].map(([m, l]) => `<button type="button" data-tl-mood="${m}" class="tl-mood-btn tlx-chip ${(tl.mood || 'auto') === m ? 'on' : ''}">${l}</button>`).join('')}
+              ${[['auto', 'Auto'], ...Object.entries(THUMB_EMOTIONS).map(([k, e]) => [k, e.label])].map(([m, l]) => `<button type="button" data-tl-mood="${m}" class="tl-mood-btn tlx-chip ${(thumbEmotion(tl) ? tl.mood : 'auto') === m ? 'on' : ''}">${l}</button>`).join('')}
             </div>
-            <div class="tlx-sub">Layout pattern</div>
+            <div class="tlx-sub">Colours</div>
             <div class="tlx-chips">
-              ${[['auto', 'Auto'], ['heritage', 'Heritage 3-Layer'], ['yellow_split', 'Yellow Split'], ['faceoff', 'Faceoff']].map(([p, l]) => `<button type="button" data-tl-pattern="${p}" class="tl-pattern-btn tlx-chip ${(tl.patternOverride || 'auto') === p ? 'on' : ''}">${l}</button>`).join('')}
+              <button type="button" data-tl-pair="auto" class="tl-pair-btn tlx-chip ${THUMB_COLOR_PAIRS[tl.colorPair] ? '' : 'on'}">Auto</button>
+              ${Object.entries(THUMB_COLOR_PAIRS).map(([k, c]) => `<button type="button" data-tl-pair="${k}" class="tl-pair-btn tlx-chip tlx-pair ${tl.colorPair === k ? 'on' : ''}" title="${c.label}" aria-label="${c.label}"><i style="background:${c.bg}"></i><i style="background:${c.accent}"></i></button>`).join('')}
             </div>
             ${infoToggle('<ul><li>Auto पर AI टॉपिक देखकर खुद चुनता है</li><li>आप जो चुनेंगे, AI उसे नहीं बदलेगा</li></ul>', 'Auto vs Manual')}
           </details>

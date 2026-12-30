@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v255';
+const APP_VERSION = 'v256';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -1377,16 +1377,46 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       window.scrollTo(0, y);
     });
   });
-  document.querySelectorAll('.tl-pattern-btn').forEach(btn => {
+  document.querySelectorAll('.tl-pair-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const y = window.scrollY;
-      state.thumbLab.patternOverride = btn.getAttribute('data-tl-pattern') || 'auto';
-      rebuildThumbVariantsIfReady();
-      saveState();
-      renderAll();
-      window.scrollTo(0, y);
+      state.thumbLab.colorPair = btn.getAttribute('data-tl-pair') || 'auto';
+      rebuildThumbVariantsIfReady(); saveState(); renderAll(); window.scrollTo(0, y);
     });
   });
+  document.querySelectorAll('.bp-pick-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const y = window.scrollY, [vid, fam] = btn.getAttribute('data-bp-pick').split(':');
+      state.thumbLab.bpPick = { ...(state.thumbLab.bpPick || {}), [vid]: fam };
+      rebuildThumbVariantsIfReady(); saveState(); renderAll(); window.scrollTo(0, y);
+    });
+  });
+  const blueprintPng = async (vid) => {
+    const tl = state.thumbLab, vr = tl.variants.find(x => x.id === vid);
+    if (!vr) return '';
+    buildStrictPrompt(vr);
+    await thumbFontsReady();
+    return renderLayoutBlueprintDataUrl(vr, tl) || '';
+  };
+  const saveBlueprint = (d, vid) => { const a = document.createElement('a'); a.href = d; a.download = `ssiro_layout_${vid}.png`; document.body.appendChild(a); a.click(); a.remove(); };
+  document.querySelectorAll('.bp-copy-btn').forEach(btn => btn.addEventListener('click', async () => {
+    const vid = btn.getAttribute('data-bp-copy');
+    try {
+      // the promise goes in at once: Safari allows an image copy only inside the tap itself
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blueprintPng(vid).then(d => { if (!d) throw new Error('no image'); return dataUrlToPngBlob(d); }) })]);
+      showToast('✅ Blueprint कॉपी हुआ, चैट में पेस्ट करें');
+    } catch (e) { const d = await blueprintPng(vid); if (d) saveBlueprint(d, vid); showToast(d ? 'यहाँ इमेज कॉपी नहीं होती, इसलिए PNG डाउनलोड किया' : 'Blueprint नहीं बना', d ? 'info' : 'error'); }
+  }));
+  document.querySelectorAll('.bp-save-btn').forEach(btn => btn.addEventListener('click', async () => {
+    const vid = btn.getAttribute('data-bp-save'), d = await blueprintPng(vid);
+    if (d) { saveBlueprint(d, vid); showToast('✅ Blueprint PNG सेव हुआ'); } else showToast('Blueprint नहीं बना', 'error');
+  }));
+  document.querySelectorAll('.refine-var-btn').forEach(btn => btn.addEventListener('click', () => {
+    const tl = state.thumbLab, vr = tl.variants.find(x => x.id === btn.getAttribute('data-refine-var'));
+    if (!vr) return;
+    buildStrictPrompt(vr);
+    copyText(thumbRefinePrompt(vr, tl), 'Refine prompt कॉपी हुआ, उसी चैट में पेस्ट करें');
+  }));
   document.getElementById('dlFontSpecBtn')?.addEventListener('click', () => {
     const tl = state.thumbLab;
     const activeVr = tl.variants?.[0];
@@ -1578,7 +1608,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
         const ranked = await ssiroRankDocPhotos(tlD, docPhotos, `${file.name}\n${ssiroDevaClean(extracted).replace(/\s+/g, ' ').slice(0, 600)}`);
         const order = ranked ? [...docPhotos].sort((a, b) => (b.rel || 0) - (a.rel || 0)) : docPhotos;
         tlD.wikiImages = order;
-        const pickN = Math.min(4, THUMB_PHOTO_MAX);
+        const pickN = Math.min(4, thumbPhotoMax(state.thumbLab));
         tlD.selectedWikiUrls = order.filter(d => !ranked || (d.rel || 0) >= 6).slice(0, pickN).map(d => d.url);
         if (!tlD.selectedWikiUrls.length && order.length) tlD.selectedWikiUrls = order.slice(0, Math.min(2, pickN)).map(d => d.url);
         tlD.photoTopicKey = '';
@@ -1861,7 +1891,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       tl.photoTopicKey = runKey;
     }
     // too many: only auto-found photos give way, never one the creator gave
-    while ((tl.selectedWikiUrls || []).length > THUMB_PHOTO_MAX) {
+    while ((tl.selectedWikiUrls || []).length > thumbPhotoMax(state.thumbLab)) {
       const i = tl.selectedWikiUrls.map(u => thumbIsUserPhoto(tl, u)).lastIndexOf(false);
       if (i < 0) break;
       tl.selectedWikiUrls.splice(i, 1);
@@ -1945,7 +1975,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     } catch (e) { pj?.fail('⚠️ ' + String(e?.message || e).slice(0, 80)); showToast(String(e?.message || e).slice(0, 120), 'error'); }
   })));
 
-  // Live Editable Line 1 / Line 2 -> live-update 2D Canvas & Prompt
+  // Live Editable Line 1 / Line 2 -> live-update blueprint & prompt
   document.querySelectorAll('.edit-hook-in').forEach(inp => {
     inp.addEventListener('input', () => {
       const [vid, field] = inp.getAttribute('data-edit-hook').split(':');
@@ -1956,18 +1986,13 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       vr.prompt = buildVariantPromptFromData(vr, topicTitle, sourceFacts, state.thumbLab.detected || cls, state.thumbLab);
       const pEl = document.getElementById(`varPromptText_${vid}`);
       if (pEl) pEl.textContent = vr.prompt;
-      const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '').split('/')[0].trim();
-      const fpImg = document.getElementById('tlFontPreviewImg');
-      if (fpImg) fpImg.src = renderFontBlueprintDataUrl(`${vr.hook1} | ${vr.hook2}`, fontFam, state.thumbLab.lineMode || '2line');
+      vr.typed = { from: vr.typed?.from || vr.hookFrom || '' };
+      const words = `${vr.hook1 || ''} ${vr.hook2 || ''}`.trim().split(/\s+/).filter(Boolean).length;
+      document.getElementById('tlWordWarn')?.classList.toggle('hidden', words <= 4);
+      clearTimeout(window.__bpT);
+      window.__bpT = setTimeout(() => { const im = document.getElementById('tlBlueprintImg'); if (im && thumbLayoutPick(state.thumbLab, vid) !== 'off') im.src = renderLayoutBlueprintDataUrl(vr, state.thumbLab) || im.src; try { saveState(); } catch (e) {} }, 200);
     });
   });
-
-  // Render 2D Blueprint Canvases for Variants without generated AI images
-  if (state.activeTab === 'thumbnail') {
-    state.thumbLab.variants.forEach(vr => {
-      if (!state.thumbLab.generatedImages?.[vr.id]) drawVariant2DCanvas(vr, state.thumbLab);
-    });
-  }
 
   // Multi-Source Free-Domain Image Search & Selection
   const wikiIn = document.getElementById('wikiSearchInput');
@@ -2002,7 +2027,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     const files = all.slice(0, thumbPhotoRoom(tl));
     const left = all.length - files.length;
     e.target.value = '';
-    if (!files.length) { if (left) showToast(`${THUMB_PHOTO_MAX} फ़ोटो पूरी हैं — कोई हटाकर जोड़ें`, 'error'); return; }
+    if (!files.length) { if (left) showToast(`${thumbPhotoMax(state.thumbLab)} फ़ोटो पूरी हैं — कोई हटाकर जोड़ें`, 'error'); return; }
     if (!Array.isArray(tl.wikiImages)) tl.wikiImages = [];
     if (!tl.wikiDataUrlCache) tl.wikiDataUrlCache = {};
     try {
@@ -2015,7 +2040,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (!tl.photoTopicKey) tl.photoTopicKey = thumbTopicKey(tl);
       try { saveState(); } catch (err) {}
       rebuildThumbVariantsIfReady();
-      showToast(left ? `${files.length} फ़ोटो जुड़ी; ${left} नहीं जुड़ी — ${THUMB_PHOTO_MAX} तक जाती हैं` : `✅ ${files.length} फ़ोटो जुड़ी — कुल ${tl.selectedWikiUrls.length}, सब थंबनेल में लगेंगी`, left ? 'error' : 'success');
+      showToast(left ? `${files.length} फ़ोटो जुड़ी; ${left} नहीं जुड़ी — ${thumbPhotoMax(state.thumbLab)} तक जाती हैं` : `✅ ${files.length} फ़ोटो जुड़ी — कुल ${tl.selectedWikiUrls.length}, सब थंबनेल में लगेंगी`, left ? 'error' : 'success');
       renderAll();
     } catch (err) { showToast('Photo error: ' + err.message, 'error'); }
   });
@@ -2053,16 +2078,16 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       const pos = arr.indexOf(img.url);
       if (pos >= 0) { arr.splice(pos, 1); showToast(`Photo removed (${arr.length} selected)`, 'info'); }
       else {
-        if (arr.length >= THUMB_PHOTO_MAX) { showToast(`${THUMB_PHOTO_MAX} फ़ोटो पूरी हैं — पहले कोई हटाएँ`, 'error'); return; }
+        if (arr.length >= thumbPhotoMax(state.thumbLab)) { showToast(`${thumbPhotoMax(state.thumbLab)} फ़ोटो पूरी हैं — पहले कोई हटाएँ`, 'error'); return; }
         arr.push(img.url);
         rememberPhotoMeta(state.thumbLab, img.url);
         // picked by hand = his photo, never trimmed away
         const pm = state.thumbLab.photoMeta || {};
         if (pm[img.url]) pm[img.url] = { ...pm[img.url], p: 1 };
         state.thumbLab.photoTopicKey = thumbTopicKey(state.thumbLab);
-        showToast(`✓ Photo selected (${arr.length}/${THUMB_PHOTO_MAX})`, 'info');
+        showToast(`✓ Photo selected (${arr.length}/${thumbPhotoMax(state.thumbLab)})`, 'info');
         urlToCompressedDataUrl(img.url, 900).then(d => {
-          if (d) { state.thumbLab.wikiDataUrlCache = { ...(state.thumbLab.wikiDataUrlCache || {}), [img.url]: d }; showToast(`✓ Photo ${arr.length}/${THUMB_PHOTO_MAX} ready`); }
+          if (d) { state.thumbLab.wikiDataUrlCache = { ...(state.thumbLab.wikiDataUrlCache || {}), [img.url]: d }; showToast(`✓ Photo ${arr.length}/${thumbPhotoMax(state.thumbLab)} ready`); }
           else showToast('Download failed — pick another', 'error');
         }).catch(() => showToast('Download failed — pick another', 'error'));
       }
@@ -2088,12 +2113,12 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     const f = e.target.files?.[0], tl = state.thumbLab, m = (tl.photoMissing || [])[Number(inp.getAttribute('data-miss-add'))];
     if (!f || !m) return;
     try {
-      if (!thumbPhotoRoom(tl) && !(tl.selectedWikiUrls || []).some(u => !thumbIsUserPhoto(tl, u))) { showToast(`${THUMB_PHOTO_MAX} फ़ोटो पूरी हैं — पहले कोई हटाएँ`, 'error'); return; }
+      if (!thumbPhotoRoom(tl) && !(tl.selectedWikiUrls || []).some(u => !thumbIsUserPhoto(tl, u))) { showToast(`${thumbPhotoMax(state.thumbLab)} फ़ोटो पूरी हैं — पहले कोई हटाएँ`, 'error'); return; }
       const d = await compressImageFile(f, 1000, 0.88), y = window.scrollY;
       tl.wikiDataUrlCache = { ...(tl.wikiDataUrlCache || {}), [d]: d };
       tl.wikiImages = [{ url: d, thumb: d, title: m.name, source: 'My photo', subject: m.name, addedAt: Date.now() }, ...(tl.wikiImages || [])];
       tl.selectedWikiUrls = [d, ...(tl.selectedWikiUrls || [])];
-      while (tl.selectedWikiUrls.length > THUMB_PHOTO_MAX) { const i = tl.selectedWikiUrls.map(u => thumbIsUserPhoto(tl, u)).lastIndexOf(false); if (i < 0) break; tl.selectedWikiUrls.splice(i, 1); }
+      while (tl.selectedWikiUrls.length > thumbPhotoMax(state.thumbLab)) { const i = tl.selectedWikiUrls.map(u => thumbIsUserPhoto(tl, u)).lastIndexOf(false); if (i < 0) break; tl.selectedWikiUrls.splice(i, 1); }
       tl.photoMissing = tl.photoMissing.filter(x => x !== m);
       if (!tl.photoTopicKey) tl.photoTopicKey = thumbTopicKey(tl);
       saveState(); rebuildThumbVariantsIfReady(); renderAll(); window.scrollTo(0, y);
@@ -2197,11 +2222,15 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     return thumbPhotoProblem(tl, vr, buildStrictPrompt(vr), needData);
   };
   const thumbSendOk = (vr, needData = false) => { const m = thumbSendBlocked(vr, needData); if (m) showToast('⚠️ ' + m, 'error'); return !m; };
+  // the lettering card and the blueprint are drawn in the real font only once that font is loaded (else they showed a plain font)
+  const thumbFontsReady = () => {
+    const fam = (() => { try { const bk = getBrandKit(); return bk.enabled ? [bk.hindiFont, bk.englishFont] : [getThumbFontName(state.thumbLab).replace(' Bold', '')]; } catch (e) { return ['Khand']; } })();
+    const jobs = [...fam.map(f => document.fonts?.load?.(`${fontMeta(f).weight || 700} 80px "${f}"`, 'अआक AB')), document.fonts?.load?.('600 24px Poppins', 'AB')];
+    return Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, 2500))]).catch(() => {});
+  };
   // sending: download every photo first, then check that all of them go
   const thumbSendReady = async (vr) => {
-    // the lettering card is drawn in the real font only once that font is loaded (else the card showed a plain font)
-    const fam = (() => { try { const bk = getBrandKit(); return bk.enabled ? [bk.hindiFont, bk.englishFont] : [getThumbFontName(state.thumbLab).replace(' Bold', '')]; } catch (e) { return ['Khand']; } })();
-    await Promise.all([ensureThumbPhotoData(state.thumbLab).catch(() => {}), Promise.race([Promise.all(fam.map(f => document.fonts?.load?.(`700 80px "${f}"`, 'अआक AB') || null)), new Promise(r => setTimeout(r, 2500))]).catch(() => {})]);
+    await Promise.all([ensureThumbPhotoData(state.thumbLab).catch(() => {}), thumbFontsReady()]);
     return thumbSendOk(vr, true);
   };
 
@@ -2227,100 +2256,6 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (vr && thumbSendOk(vr)) copyText(buildStrictPrompt(vr), `Variant ${vr.id} Pro Prompt copied!`);
     });
   });
-
-  const openBridgeDispatchModal = (target, vr, fullP, imgsPromise) => {
-    const label = target === 'gemini' ? 'Gemini' : 'ChatGPT';
-    const targetUrl = target === 'gemini'
-      ? 'https://gemini.google.com/app'
-      : chatgptLinkFor(fullP);
-    openModal(`Send to ${label}`, `
-      <div class="space-y-3 text-xs">
-        <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">
-          ✅ Prompt copied to clipboard.
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" id="bdCopyPromptBtn" class="px-3 py-1.5 rounded-xl bg-ink text-white font-bold text-[11px]">📋 Copy Prompt</button>
-          <a href="${escapeHtml(targetUrl)}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-crimson text-white font-bold text-[11px]">↗ Open ${label}</a>
-          <button type="button" id="bdCopySheetImgBtn" class="px-3 py-1.5 rounded-xl bg-emeraldpro text-white font-bold text-[11px]">🖼️ Copy All Photos</button>
-        </div>
-        <div id="bdPhotosGrid" class="space-y-2">
-          <div class="text-[11px] text-muted">⏳ Preparing reference photos...</div>
-        </div>
-        <details class="desk-only p-2 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] text-muted">
-          <summary class="cursor-pointer font-bold text-ink">Chrome Bridge Extension Setup</summary>
-          <p class="mt-1 leading-relaxed">Open <code>chrome://extensions</code> → enable Developer Mode → click <strong>Load unpacked</strong> and select the <code>chrome-bridge-extension</code> folder to auto-attach prompts and photos inside ChatGPT and Gemini.</p>
-        </details>
-      </div>
-    `);
-    document.getElementById('bdCopyPromptBtn')?.addEventListener('click', () => copyText(fullP, 'Prompt copied!'));
-
-    const renderImgsInModal = async () => {
-      const imgs = await imgsPromise;
-      sendToChromeBridgeExtension(target, fullP, [...imgs]);
-      const grid = document.getElementById('bdPhotosGrid');
-      const sheetBtn = document.getElementById('bdCopySheetImgBtn');
-      if (sheetBtn) {
-        sheetBtn.onclick = async () => {
-          if (!imgs.length) { showToast('No photos attached yet', 'info'); return; }
-          try {
-            const c = document.createElement('canvas');
-            c.width = Math.min(1600, imgs.length * 420); c.height = 420;
-            const ctx = c.getContext('2d');
-            ctx.fillStyle = '#111827'; ctx.fillRect(0, 0, c.width, c.height);
-            const cellW = Math.floor(c.width / imgs.length);
-            await Promise.all(imgs.map((dUrl, i) => new Promise(res => {
-              const im = new Image();
-              im.onload = () => {
-                const sc = Math.min((cellW - 16) / im.width, 380 / im.height);
-                ctx.drawImage(im, i * cellW + (cellW - im.width * sc) / 2, 20 + (380 - im.height * sc) / 2, im.width * sc, im.height * sc);
-                res();
-              };
-              im.onerror = res; im.src = dUrl;
-            })));
-            const blob = await new Promise(res => c.toBlob(res, 'image/png'));
-            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-            showToast(`✅ ${imgs.length} photos copied — Ctrl+V in ${label}`);
-          } catch (e) {
-            showToast('Clipboard blocked — copy individually', 'info');
-          }
-        };
-      }
-      if (!grid) return;
-      if (!imgs.length) {
-        grid.innerHTML = `<div class="text-[11px] text-muted">No photos attached</div>`;
-        return;
-      }
-      grid.innerHTML = `
-        <div class="text-[11px] font-bold text-ink">Attached photos (${imgs.length})</div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          ${imgs.map((dUrl, i) => `
-            <div class="p-1.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1">
-              <img src="${escapeHtml(dUrl)}" class="w-full h-20 object-contain rounded-lg bg-zinc-900" />
-              <div class="flex gap-1">
-                <button type="button" data-bd-copy-img="${i}" class="flex-1 py-1 rounded bg-ink text-white text-[10px] font-bold">Copy</button>
-                <a href="${escapeHtml(dUrl)}" download="ssiro_ref_${i + 1}.jpg" class="px-2 py-1 rounded bg-white border border-warmborder text-ink text-[10px] font-bold">⬇</a>
-              </div>
-            </div>
-          `).join('')}
-        </div>
-      `;
-      grid.querySelectorAll('[data-bd-copy-img]').forEach(cb => {
-        cb.addEventListener('click', async () => {
-          const dUrl = imgs[Number(cb.getAttribute('data-bd-copy-img'))];
-          try {
-            const img = new Image();
-            await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = dUrl; });
-            const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-            c.getContext('2d').drawImage(img, 0, 0);
-            const blob = await new Promise(res => c.toBlob(res, 'image/png'));
-            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-            showToast('Image copied! Paste (Ctrl+V) in ChatGPT/Gemini.');
-          } catch (e) { showToast('Click ⬇ to save & drop into chat', 'info'); }
-        });
-      });
-    };
-    renderImgsInModal();
-  };
 
   window.thumbAutoResend = async (idx) => {
     const tl = state.thumbLab;
@@ -2357,7 +2292,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
         if (fi !== undefined) tl.refine.target = [fi];
       }
       // only pictures are sent: photos + the lettering card (which carries the font, colours and shadow in writing)
-      const imgs = thumbSendDataUrls(tl, vr).map(x => x.d);
+      const sendList = thumbSendDataUrls(tl, vr), imgs = sendList.map(x => x.d);
 
       // Check the extension really answers; a disconnected one used to swallow the prompt silently
       const alive = isMobile && document.documentElement.dataset.ssiroBridge !== '1' ? false : await bridgeAlive();
@@ -2395,30 +2330,34 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (!hasBridge && imgs.length && navigator.clipboard?.write) {
         // no bridge on a PC: the prompt is in the box (or clipboard) and all photos go to the clipboard as one picture
         try {
+          // the photos go as one sheet with their IMAGE numbers; the blueprint stays its own full-size picture
+          const photos = sendList.map((x, i) => ({ ...x, n: i + 1 })).filter(x => x.kind !== 'blueprint'), bp = sendList.find(x => x.kind === 'blueprint');
+          if (bp) { saveBlueprint(bp.d, vr.id); window.__ssiroBpSaved = true; }
           const c = document.createElement('canvas');
-          c.width = Math.min(1600, imgs.length * 420); c.height = 420;
+          c.width = Math.min(3200, Math.max(1, photos.length) * 420); c.height = 460;
           const ctx = c.getContext('2d');
           ctx.fillStyle = '#111827'; ctx.fillRect(0, 0, c.width, c.height);
-          const cellW = Math.floor(c.width / imgs.length);
-          await Promise.all(imgs.map((dUrl, i) => new Promise(res => {
+          const cellW = Math.floor(c.width / Math.max(1, photos.length));
+          await Promise.all(photos.map((x, i) => new Promise(res => {
             const im = new Image();
             im.onload = () => {
               const sc = Math.min((cellW - 16) / im.width, 380 / im.height);
-              ctx.drawImage(im, i * cellW + (cellW - im.width * sc) / 2, 20 + (380 - im.height * sc) / 2, im.width * sc, im.height * sc);
+              ctx.drawImage(im, i * cellW + (cellW - im.width * sc) / 2, 60 + (380 - im.height * sc) / 2, im.width * sc, im.height * sc);
+              ctx.fillStyle = '#FFFFFF'; ctx.font = '700 28px Poppins, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(`IMAGE ${x.n}`, (i + 0.5) * cellW, 40);
               res();
             };
-            im.onerror = res; im.src = dUrl;
+            im.onerror = res; im.src = x.d;
           })));
           const blob = await new Promise(res => c.toBlob(res, 'image/png'));
           // v232: when the prompt rides in the link, the photos go to the clipboard; when the prompt is in the clipboard
           // (long prompt, or Gemini), the photos are saved as one picture to Downloads so neither overwrites the other
           if (blob && target === 'chatgpt' && targetUrl !== 'https://chatgpt.com/') await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          else if (blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ssiro-photos-${vr.id}.png`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); window.__ssiroPhotosSaved = imgs.length; }
+          else if (blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ssiro-photos-${vr.id}.png`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); window.__ssiroPhotosSaved = photos.length; }
         } catch (e) {}
       }
       go(targetUrl);
       if (hasBridge) showToast(`✅ ${imgs.length} फ़ोटो + पूरा prompt ${label} को दिया — बनी थंबनेल अपने-आप स्लॉट में आएगी`);
-      else if (window.__ssiroPhotosSaved) { showToast(`✅ पूरा prompt कॉपी (Ctrl+V) · ${window.__ssiroPhotosSaved} फ़ोटो Downloads में ssiro-photos-${vr.id}.png — ${label} में खींचकर डालें`); window.__ssiroPhotosSaved = 0; }
+      else if (window.__ssiroPhotosSaved) { showToast(`✅ पूरा prompt कॉपी (Ctrl+V) · ${window.__ssiroPhotosSaved} फ़ोटो Downloads में ssiro-photos-${vr.id}.png${window.__ssiroBpSaved ? ` और लेआउट ssiro_layout_${vr.id}.png` : ''} — ${label} में खींचकर डालें`); window.__ssiroPhotosSaved = 0; window.__ssiroBpSaved = false; }
       else showToast(target === 'chatgpt' && targetUrl !== 'https://chatgpt.com/' ? `✅ Prompt ChatGPT में · ${imgs.length} फ़ोटो कॉपी — Ctrl+V करें` : `✅ पूरा prompt कॉपी — ${label} में Ctrl+V करें, फिर फ़ोटो जोड़ें`);
     });
   });

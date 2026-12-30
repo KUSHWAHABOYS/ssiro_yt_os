@@ -1,202 +1,6 @@
 // ============================================================================
-// 2D VISUAL CONCEPT MOCKUP CANVAS + WIKIMEDIA FREE PHOTO FINDER
+// WIKIMEDIA FREE PHOTO FINDER + THUMBNAIL ENGINE
 // ============================================================================
-function inferLayoutSpecFromPrompt(promptText = '', fmtId = 'documentary', intentId = 'auto', sc = 'A', customSpec = null) {
-  if (customSpec && customSpec.mode) return customSpec;
-  const p = String(promptText || '').toLowerCase();
-  const isTribute = intentId === 'tribute';
-  const isExposing = intentId === 'exposing' || /\b(exposing|exposed|fake|scam|lie|myth|पर्दाफाश|झूठ)\b/i.test(p);
-  const isPodcast = fmtId === 'podcast' || /\b(podcast|mic|microphone|interview|host.*guest|studio)\b/i.test(p);
-  const isExplainer = fmtId === 'explainer' || /\b(explainer|diagram|timeline|map|infographic|breakdown|chart|step)\b/i.test(p);
-  const isDebate = fmtId === 'debate' || intentId === 'debate' || /\b(split|diagonal|vs\b|face-off|opposing|clash)\b/i.test(p);
-
-  let mode = sc === 'B' ? 'split_diagonal' : (sc === 'C' ? 'imax_depth' : 'spotlight_hero');
-  if (isPodcast) mode = 'podcast_desk';
-  else if (isExplainer) mode = 'explainer_diagram';
-  else if (isExposing) mode = 'exposing_red_alert';
-  else if (isDebate) mode = 'split_diagonal';
-
-  const textSide = /\b(text on right|right-aligned text|headline right)\b/i.test(p) ? 'right'
-    : /\b(bottom scrim|text at bottom|lower third)\b/i.test(p) ? 'bottom'
-    : /\b(top headline|upper text)\b/i.test(p) ? 'top' : 'left';
-  const subjectSide = textSide === 'right' ? 'left' : (mode === 'split_diagonal' || mode === 'podcast_desk' ? 'dual' : 'right');
-
-  const bgPalette = isTribute ? ['#1c1405', '#3b2808']
-    : isExposing ? ['#1a0509', '#2b0912']
-    : isPodcast ? ['#0b0f19', '#1f162e']
-    : isExplainer ? ['#061622', '#0e2d3f']
-    : ['#071020', '#12223d'];
-
-  const accent = isTribute ? '#FFD700' : isExposing ? '#EF4444' : isPodcast ? '#F59E0B' : isExplainer ? '#00D4FF' : '#FFD700';
-  const badge = isExposing ? 'EXPOSED' : isPodcast ? 'PODCAST' : isDebate ? 'VS' : isExplainer ? 'EXPLAINER' : (sc === 'C' ? 'IMAX 3D' : '');
-
-  return { mode, textSide, subjectSide, bgPalette, accent, depth3d: true, badge };
-}
-
-function draw3DPerspectiveCard(ctx, img, x, y, w, h, tilt = 0, accent = '#FFD700') {
-  ctx.save();
-  ctx.translate(x + w / 2, y + h / 2);
-  if (tilt) ctx.transform(1, tilt, 0, 1, 0, 0);
-  // 3D depth shadow
-  ctx.shadowColor = 'rgba(0,0,0,0.75)';
-  ctx.shadowBlur = 22;
-  ctx.shadowOffsetX = 8;
-  ctx.shadowOffsetY = 12;
-  ctx.fillStyle = '#0b1220';
-  ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 14); ctx.fill();
-  ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
-  if (img) {
-    ctx.save();
-    ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 14); ctx.clip();
-    const scF = Math.max(w / img.width, h / img.height);
-    ctx.drawImage(img, (-img.width * scF) / 2, (-img.height * scF) / 2, img.width * scF, img.height * scF);
-    ctx.restore();
-  } else {
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 14); ctx.fill();
-  }
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 14); ctx.stroke();
-  ctx.restore();
-}
-
-function drawVariant2DCanvas(vr, tl) {
-  const canvas = document.getElementById(`var2dCanvas_${vr.id}`);
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  const W = canvas.width, H = canvas.height;
-  const fontFam = getThumbFontName(state.thumbLab).replace(' Bold', '').split('/')[0].trim();
-  const intent = getEffectiveThumbIntent(tl.manualTitle || '', tl.docText || '', tl);
-  const sc = (vr.shortCode || vr.id || 'A').toUpperCase();
-  const spec = inferLayoutSpecFromPrompt(vr.prompt || vr.angle, tl.formatId, intent.id, sc, vr.layoutSpec);
-
-  const drawScene = async (img1, img2) => {
-    try { if (document.fonts?.ready) await document.fonts.ready; } catch (e) {}
-    ctx.clearRect(0, 0, W, H);
-    const isVert = H > W;
-
-    // 3D Atmospheric Background + Volumetric Depth Grid
-    const g = ctx.createLinearGradient(0, 0, W, H);
-    g.addColorStop(0, spec.bgPalette[0]);
-    g.addColorStop(1, spec.bgPalette[1]);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-
-    // Subtle 3D perspective floor grid / volumetric glow
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 6; i++) {
-      const y = H * 0.55 + i * (H * 0.08);
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
-    }
-    const rad = ctx.createRadialGradient(W * 0.65, H * 0.42, 18, W * 0.65, H * 0.42, W * 0.6);
-    rad.addColorStop(0, `${spec.accent}33`);
-    rad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = rad;
-    ctx.fillRect(0, 0, W, H);
-    ctx.restore();
-
-    if (spec.mode === 'split_diagonal' || spec.mode === 'exposing_red_alert') {
-      ctx.fillStyle = spec.mode === 'exposing_red_alert' ? 'rgba(239,68,68,0.16)' : 'rgba(16,185,129,0.14)';
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(W * 0.54, 0); ctx.lineTo(W * 0.44, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
-      if (img1) draw3DPerspectiveCard(ctx, img1, 16, 20, Math.round(W * 0.42), isVert ? Math.round(H * 0.34) : Math.round(H * 0.66), -0.02, spec.accent);
-      if (img2 || img1) draw3DPerspectiveCard(ctx, img2 || img1, Math.round(W * 0.53), 20, Math.round(W * 0.42), isVert ? Math.round(H * 0.34) : Math.round(H * 0.66), 0.02, '#FFFFFF');
-      ctx.strokeStyle = spec.accent; ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.moveTo(W * 0.54, 0); ctx.lineTo(W * 0.44, H); ctx.stroke();
-      if (spec.badge) {
-        ctx.fillStyle = '#E63946'; ctx.beginPath(); ctx.roundRect(W * 0.49 - 38, H * 0.36, 76, 28, 14); ctx.fill();
-        ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 12px Inter, sans-serif';
-        ctx.fillText(spec.badge, W * 0.49 - (spec.badge.length * 3.5), H * 0.36 + 18);
-      }
-      const scrimY = isVert ? Math.round(H * 0.56) : H - 94;
-      ctx.fillStyle = 'rgba(7,12,24,0.88)'; ctx.fillRect(0, scrimY, W, 94);
-      ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 10;
-      ctx.fillStyle = '#FFD700'; ctx.font = `bold ${isVert ? 26 : 32}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-      ctx.fillText(String(vr.hook1 || '').slice(0, 22), 20, scrimY + 38);
-      if (vr.hook2) {
-        ctx.fillStyle = '#FFFFFF'; ctx.font = `bold ${isVert ? 24 : 28}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-        ctx.fillText(String(vr.hook2 || '').slice(0, 22), 20, scrimY + 74);
-      }
-      ctx.shadowBlur = 0;
-    } else if (spec.mode === 'podcast_desk') {
-      // 3D Podcast Studio Framing (Host + Guest + Mic silhouettes + Top/Bottom Hook)
-      draw3DPerspectiveCard(ctx, img1, 18, isVert ? Math.round(H * 0.24) : 44, Math.round(W * 0.44), isVert ? Math.round(H * 0.32) : Math.round(H * 0.62), -0.015, '#F59E0B');
-      draw3DPerspectiveCard(ctx, img2 || img1, Math.round(W * 0.53), isVert ? Math.round(H * 0.24) : 44, Math.round(W * 0.44), isVert ? Math.round(H * 0.32) : Math.round(H * 0.62), 0.015, '#00D4FF');
-      // Studio Mic indicators
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.beginPath(); ctx.roundRect(W * 0.24 - 8, H - 56, 16, 26, 8); ctx.fill();
-      ctx.beginPath(); ctx.roundRect(W * 0.75 - 8, H - 56, 16, 26, 8); ctx.fill();
-      ctx.fillStyle = 'rgba(7,10,18,0.86)'; ctx.fillRect(0, H - 82, W, 82);
-      ctx.fillStyle = '#FFD700'; ctx.font = `bold ${isVert ? 26 : 32}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-      ctx.fillText(String(vr.hook1 || '').slice(0, 22), 20, H - 46);
-      if (vr.hook2) {
-        ctx.fillStyle = '#FFFFFF'; ctx.font = `bold ${isVert ? 22 : 27}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-        ctx.fillText(String(vr.hook2 || '').slice(0, 22), 20, H - 16);
-      }
-    } else if (spec.mode === 'explainer_diagram') {
-      // 3D Explainer Floating Board + Evidence Arrow
-      const cardX = spec.textSide === 'right' ? 20 : Math.round(W * 0.48);
-      draw3DPerspectiveCard(ctx, img1, cardX, isVert ? Math.round(H * 0.18) : 34, isVert ? W - 40 : Math.round(W * 0.48), isVert ? Math.round(H * 0.34) : Math.round(H * 0.74), -0.025, '#00D4FF');
-      if (img2) draw3DPerspectiveCard(ctx, img2, cardX + 18, isVert ? Math.round(H * 0.40) : Math.round(H * 0.56), Math.round(W * 0.20), Math.round(H * 0.28), 0.03, '#FFD700');
-      const tx = spec.textSide === 'right' ? Math.round(W * 0.54) : 24;
-      ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 12;
-      ctx.fillStyle = '#00D4FF'; ctx.font = 'bold 11px Inter, sans-serif';
-      ctx.fillText('3D EXPLAINER BLUEPRINT', tx, isVert ? Math.round(H * 0.58) : Math.round(H * 0.28));
-      ctx.fillStyle = '#FFD700'; ctx.font = `bold ${isVert ? 28 : 38}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-      ctx.fillText(String(vr.hook1 || '').slice(0, 17), tx, isVert ? Math.round(H * 0.67) : Math.round(H * 0.46));
-      if (vr.hook2) {
-        ctx.fillStyle = '#FFFFFF'; ctx.font = `bold ${isVert ? 26 : 34}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-        ctx.fillText(String(vr.hook2 || '').slice(0, 17), tx, isVert ? Math.round(H * 0.76) : Math.round(H * 0.62));
-      }
-      ctx.shadowBlur = 0;
-    } else {
-      // Spotlight Hero / IMAX 3D Depth
-      const ix = spec.textSide === 'right' ? 22 : Math.round(W * 0.48);
-      const iw = isVert ? W - 44 : Math.round(W * 0.48);
-      const ih = isVert ? Math.round(H * 0.34) : Math.round(H * 0.80);
-      draw3DPerspectiveCard(ctx, img1, ix, isVert ? Math.round(H * 0.19) : 24, iw, ih, spec.mode === 'imax_depth' ? 0.02 : -0.02, spec.accent);
-      if (img2) draw3DPerspectiveCard(ctx, img2, ix - 14, Math.round(H * 0.56), Math.round(W * 0.20), Math.round(H * 0.28), -0.03, '#FFFFFF');
-      const tx = spec.textSide === 'right' ? Math.round(W * 0.54) : 24;
-      const textY1 = isVert ? Math.round(H * 0.62) : Math.round(H * 0.42);
-      const textY2 = isVert ? Math.round(H * 0.71) : Math.round(H * 0.58);
-      ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 12;
-      ctx.fillStyle = '#FFD700';
-      ctx.font = `bold ${isVert ? 30 : 40}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-      ctx.fillText(String(vr.hook1 || '').slice(0, 18), tx, textY1);
-      if (vr.hook2) {
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold ${isVert ? 28 : 36}px "${fontFam}", "Noto Sans Devanagari", sans-serif`;
-        ctx.fillText(String(vr.hook2 || '').slice(0, 18), tx, textY2);
-      }
-      ctx.shadowBlur = 0;
-    }
-
-    ctx.fillStyle = 'rgba(7,16,32,0.88)'; ctx.fillRect(14, 12, 210, 22);
-    ctx.fillStyle = spec.accent; ctx.font = 'bold 10px Inter, sans-serif';
-    ctx.fillText(`VAR ${sc} • ${spec.mode.replace(/_/g, ' ').toUpperCase()}`, 20, 27);
-    ctx.fillStyle = 'rgba(0,0,0,0.88)'; ctx.fillRect(W - 82, H - 32, 68, 20);
-    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 11px monospace'; ctx.fillText('18:42', W - 64, H - 18);
-  };
-
-  const rawSrc1 = (spec.subjectSide === 'dual') ? (tl.hostPhoto || tl.selectedWikiUrls[0]) : (tl.selectedWikiUrls[0] || tl.hostPhoto);
-  const rawSrc2 = (spec.subjectSide === 'dual') ? (tl.opponentPhoto || tl.selectedWikiUrls[1] || tl.selectedWikiUrls[0]) : (tl.selectedWikiUrls[1] || null);
-  const loadSafeImg = async (src) => {
-    if (!src) return null;
-    const cached = String(src).startsWith('data:image/') ? src : (tl.wikiDataUrlCache?.[src] || await urlToCompressedDataUrl(src, 800));
-    const loadSrc = cached || src;
-    return new Promise((res) => {
-      const i = new Image();
-      if (!String(loadSrc).startsWith('data:')) i.crossOrigin = 'anonymous';
-      i.onload = () => res(i);
-      i.onerror = () => res(null);
-      i.src = loadSrc;
-    });
-  };
-  Promise.all([loadSafeImg(rawSrc1), loadSafeImg(rawSrc2)]).then(([i1, i2]) => drawScene(i1, i2));
-}
-
 const PHOTO_CATEGORY_HINTS = {
   all: '',
   sculpture: 'sculpture statue stone carving',
@@ -797,13 +601,6 @@ const YT_INTENT_RULES = {
   tribute: { id: 'tribute', label: '🙏 Tribute / प्रशंसा', mood: 'authority', fmt: 'documentary', rule: 'Respectful celebration of heritage, scripture, or historical achievement (ZERO red debunk arrows or clash frames).' },
   debate: { id: 'debate', label: '⚔️ Debate / Reply', mood: 'debate', fmt: 'debate', rule: 'Direct point-by-point reply or ideological clash between two viewpoints.' },
   documentary: { id: 'documentary', label: '📚 Knowledge / Doc', mood: 'curiosity', fmt: 'documentary', rule: 'In-depth educational storytelling and forensic analytical breakdown.' }
-};
-
-const YT_MOOD_DIRECTIVES = {
-  curiosity: '99% identical facial bone structure from IMAGE #1, animated with INVESTIGATIVE CURIOSITY: one eyebrow raised, sharp analytical eyes locked on lens, slight 8-degree head tilt gesturing toward proof.',
-  shock: '99% identical facial bone structure from IMAGE #1 (zero distortion), animated with UNMISTAKABLE SHOCK & REVELATION: eyebrows raised high, eyes wide with bright catchlights, parted lips in genuine disbelief, leaning forward.',
-  debate: '99% identical facial bone structure from IMAGE #1 (and 2nd person if attached), animated with SHARP DEBATE INTENSITY: knitted furrowed eyebrows, challenging stare into lens, firm assertive expression, pointing hand gesture.',
-  authority: '99% identical facial bone structure from IMAGE #1, animated with COMMANDING DOCUMENTARY GRAVITAS: intense focused eyes, calm determined brow, poised 3/4 chest-up stance.'
 };
 
 // Filler hooks that never earn a click (also blocked in the AI prompt)
@@ -1737,7 +1534,7 @@ async function smartAutoFetchBestWebPhotos(rawTitle, rawDetails, tl, explicitQue
   if (!Array.isArray(tl.selectedWikiUrls)) tl.selectedWikiUrls = [];
   pickedIndices.forEach(i => {
     const u = finalList[i]?.url;
-    if (u && !tl.selectedWikiUrls.includes(u) && tl.selectedWikiUrls.length < Math.min(4, THUMB_PHOTO_MAX)) { tl.selectedWikiUrls.push(u); rememberPhotoMeta(tl, u); }
+    if (u && !tl.selectedWikiUrls.includes(u) && tl.selectedWikiUrls.length < Math.min(4, thumbPhotoMax(tl))) { tl.selectedWikiUrls.push(u); rememberPhotoMeta(tl, u); }
   });
   tl.photoSearchStatus = `${neededNames.join(' | ')} • ${tl.wikiImages.length} photos${tl.photoMissing.length ? ` • not found: ${tl.photoMissing.map(m => m.label || m.name).join(', ')}` : ''}`;
   return tl.wikiImages;
@@ -1792,7 +1589,7 @@ Return STRICT JSON ONLY:
 }
 STRICT RULES:
 0. FACT LOCK & TOPIC LOCK: hooks, titles, and concepts may ONLY use names, numbers, places, dates and claims present in the Title / Description & Video Context. NEVER drift off-topic or invent years, counts, inscriptions or discoveries. If no number exists in the material, use no number. No concept shows readable writing other than the headline: an inscription or page appears only as an attached photo, never as new letters or script. A manuscript, page, inscription or coin may be KEY POINT 1 only when its real photo is attached; otherwise make KEY POINT 1 something else and keep such objects small, closed or out of focus. Every headline word is spelled exactly as in the Title or material (check each matra, e.g. बौद्ध, not बोध). Plan at most 3 things per concept (hero, one proof, headline) and no decorative props.
-1. STYLE = MOOD ONLY: the chosen Format (and Sub-Style, if the user picked one) sets the feel, light and finish of every concept, never one fixed composition. Decide each layout yourself from THIS topic's own story and key evidence, so two videos in the same style never look the same. Strictly respect the user's chosen Brand Font, Mood, Pattern, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected! Items listed under "to be AI-made" have no real photo: plan them as AI-created visuals, never as attached photos.
+1. STYLE = MOOD ONLY: the chosen Format (and Sub-Style, if the user picked one) sets the feel, light and finish of every concept, never one fixed composition. Decide each layout yourself from THIS topic's own story and key evidence, so two videos in the same style never look the same. Strictly respect the user's chosen Brand Font, Mood, Host Face, and Attached Internet Photos. Build every concept around the exact assets the user selected! Items listed under "to be AI-made" have no real photo: plan them as AI-created visuals, never as attached photos.
 2. "concepts" MUST have EXACTLY 6 items, each with its own clearly different layout. The LAYOUT IDEAS menu is only inspiration (ordered fresh-first for this channel): borrow one only when it truly fits this topic, and at least 3 of the 6 must be new layouts you design from this topic's evidence (layoutId "new"). Always fill "layout" with the composition for THIS video. Never describe a generic "face on one side, text on the other" scene. YouTube penalises channels whose thumbnails all look alike, so the 6 must look clearly different from each other.
 3. HOOKS = the words written ON the thumbnail (YouTube Mobile Standard). ${THUMB_HEADLINE_RULE} Target 2-4 words total (ideal 2-3 words, <=15 characters per line) so it is massive and instantly readable on a phone. Write like a real Hindi YouTuber speaking plainly, NOT like an AI or a news channel. Each hook is 1 line or 2 ultra-short lines "Line 1 | Line 2", every line a complete phrase (never end on का/की/के/में). Line 1 names the concrete core subject of THIS video (exact person, place, object, or number from the Title/Context); Line 2, if any, is the sharp question or contrast the video actually answers. Never produce generic or tangential filler. Good pattern (use the real facts): "अशोक का शिलालेख | क्या लिखा है?", "दशरथ जातक | रामायण से पुराना?", "सिंधु लिपि | पढ़ी गई?". Bad: long sentences, off-topic hooks, "इतिहासकार चुप क्यों?", "सबसे बड़ा खुलासा", anything not directly about THIS video's core subject.
 4. Concept "title" = what the viewer SEES, in plain words (5-9 words, e.g. "शिलालेख के सामने गंभीर मुद्रा में मैं"), NEVER a style name and NEVER a copy of the hook.
@@ -1804,7 +1601,7 @@ STRICT RULES:
 Size Ratio: ${tl.sizeRatio || '16:9'} | Line Mode: ${tl.lineMode || '2line'}
 Format: ${fmtObj.name}
 Style mood (not a layout): ${typeof THUMB_FORMAT_LOOK !== 'undefined' ? (THUMB_FORMAT_LOOK[fmtObj.id] || '') : ''}${typeof thumbSubStyleHint === 'function' && thumbSubStyleHint(tl) ? ` ${thumbSubStyleHint(tl)}` : ''}
-Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${tl.mood || 'auto'} | Pattern: ${tl.patternOverride || 'auto'}
+Intent: ${intentObj.label} (${intentObj.rule}) | Mood: ${thumbEmotion(tl) ? `${tl.mood} (${thumbEmotion(tl).scene})` : 'auto'}
 Brand Font: ${selectedFontName}
 Niche: ${cls.niche}
 Available Photos: creator_face=${hasHost ? `YES (expression: ${hostPick?.tag || tl.expressionOverride || 'auto'})` : 'NO'}, second_person=${tl.opponentPhoto ? 'YES (uploaded)' : (thumbOppWanted(tl) && tl.debatePhotoMode !== 'symbolic' ? `AI (${tl.opponentAiPrompt || 'a fictional opponent'})` : 'NO — do not add any opponent, stranger or second person; besides the creator use only real objects, texts, inscriptions, places or symbols')}, ${targetNames.length ? `target=YES [${targetNames.join(', ')}] (the creator or channel this video talks about, attached as a photo or logo: in EVERY concept it is one of the two key points, large and clear, opposite the creator), ` : ''}attached_topic_photos=${wikiTitles.length}${wikiTitles.length ? ` [${wikiTitles.join(', ')}]` : ''}${aiMakeNames.length ? `, artistic AI reconstruction allowed (no real photo exists)=[${aiMakeNames.join(', ')}]` : ''}${realSrcNames.length ? `, no photo attached, show only from a real source (statue, inscription, painting, site) or leave out=[${realSrcNames.join(', ')}]` : ''}.
@@ -1981,7 +1778,7 @@ async function handoffVideoToThumbnailLab(video) {
 
 // 100-point QC (spec 12): the judge gives parts; the score is their sum, and a hard fail caps it at 49
 const THUMB_QC_PARTS = [['topic', 10, 'Topic'], ['concept', 15, 'Concept'], ['relevance', 10, 'Relevance'], ['composition', 15, 'Composition'], ['typography', 10, 'Text'], ['color', 10, 'Color'], ['mobile', 10, 'Mobile'], ['clarity', 10, 'Clarity'], ['accuracy', 10, 'Accuracy']];
-const THUMB_QC_FAILS = { wrong_topic: 'विषय गलत', misleading: 'भ्रामक', fake_text: 'नकली/बिगड़ी लिखावट', garbled_headline: 'हेडलाइन बिगड़ी', text_over_face: 'टेक्स्ट चेहरे पर', unreadable_small: 'फ़ोन पर पढ़ा नहीं जाता', too_much_text: 'ज़्यादा टेक्स्ट', reference_changed: 'आपकी फ़ोटो बदली', cluttered: 'भीड़-भाड़' };
+const THUMB_QC_FAILS = { wrong_topic: 'विषय गलत', misleading: 'भ्रामक', fake_text: 'नकली/बिगड़ी लिखावट', garbled_headline: 'हेडलाइन बिगड़ी', text_over_face: 'टेक्स्ट चेहरे पर', unreadable_small: 'फ़ोन पर पढ़ा नहीं जाता', too_much_text: 'ज़्यादा टेक्स्ट', blueprint_marks: 'ब्लूप्रिंट के निशान छप गए', reference_changed: 'आपकी फ़ोटो बदली', cluttered: 'भीड़-भाड़' };
 function thumbQcNormalize(x = {}) {
   const out = { ...x };
   const p = x.parts && typeof x.parts === 'object' ? x.parts : null;
@@ -2020,6 +1817,7 @@ const THUMB_QC_FIX = {
   text_over_face: 'Keep faces and the key subject on one side; leave the other 45% of the frame calm and dark for the headline.',
   unreadable_small: 'Make the main subject much bigger and simpler so it still reads at phone size.',
   too_much_text: 'No text in the picture except the given headline.',
+  blueprint_marks: 'The layout blueprint is only a plan: no black guide boxes or lines, no blue notes and no bracket labels in the picture.',
   reference_changed: 'Keep the attached person exactly the same person (same face, age, features) and the logo unchanged; only the expression and pose may change.',
   cluttered: 'One main subject and at most two supporting things on a plain background; remove the rest.'
 };
@@ -2167,7 +1965,8 @@ ${refs.length ? `3. Any person or logo matching a REFERENCE is the same one, not
 ` : ''}${hasTarget ? `4. The target from the REFERENCE is a large, clear key point (about a quarter of the frame or more), not small, faded or in a corner.
 ` : ''}${mustNot ? `Must not be shown wrongly: ${mustNot}
 ` : ''}SCORE each candidate in these parts (the parts add up to the score): topic 0-10 (right subject, era, place), concept 0-15 (one clear idea), relevance 0-10 (every picture belongs to this video), composition 0-15 (one clear focus, nothing important cut or crowded), typography 0-10 (headline readable, spelled right, not over a face or the key subject), color 0-10 (contrast and light), mobile 0-10 (still clear at phone size), clarity 0-10 (understood in 2 seconds), accuracy 0-10 (nothing false or misleading).
-HARD FAILS (list every one that applies; any hard fail caps the score at 49): wrong_topic, misleading, fake_text, garbled_headline, text_over_face, unreadable_small, too_much_text, reference_changed, cluttered.
+HARD FAILS (list every one that applies; any hard fail caps the score at 49): wrong_topic, misleading, fake_text, garbled_headline, text_over_face, unreadable_small, too_much_text, blueprint_marks, reference_changed, cluttered.
+blueprint_marks means layout guides are printed in the picture: black outline boxes, blue instruction text, or labels in square brackets.
 reference_changed means the person is no longer the same person (different face, age or features) or a logo was redrawn. A new expression, pose, angle or lighting on the SAME face is wanted, not a fail.
 Return STRICT JSON ONLY:
 {

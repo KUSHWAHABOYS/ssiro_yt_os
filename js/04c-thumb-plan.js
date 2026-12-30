@@ -9,7 +9,6 @@
 
 // ---------- Funny (debates and topics with an absurd claim) ----------
 YT_INTENT_RULES.funny = { id: 'funny', label: '😂 Funny / मज़ेदार', mood: 'funny', fmt: 'funny', rule: 'The claim is absurd: show it literally, as if it really happened, and let the reaction carry the joke.' };
-YT_MOOD_DIRECTIVES.funny = 'Comic timing: big clear reactions, playful energy, one absurd sight that makes the viewer laugh and click.';
 THUMB_EXPRESSION_BY_INTENT.funny = 'disbelief: wide eyes, half-smile, "what did he just say?"';
 THUMB_INTENT_TO_TAG.funny = 'shock';
 THUMB_PALETTES.funny = ['bright sky blue + sunny yellow + white', 'hot coral + turquoise + white', 'lime green + deep purple + white', 'tangerine + royal blue + cream'];
@@ -161,15 +160,16 @@ function thumbStyleLines(tl, p = {}) {
   const hint = thumbSubStyleHint(tl);
   return `STYLE MOOD (${fmt.name}; sets the feel, light and finish only, not the layout)
 ${THUMB_FORMAT_LOOK[fmt.id] || ''}${hint ? `\n${hint}` : ''}
-The composition comes from THIS topic: the canvas grid and the layers in this prompt.
+The composition comes from THIS topic: the layout boxes and the layers in this prompt.
 ${people}`;
 }
 
 // ---------- Photos the creator gives: every one goes into the thumbnail, none is dropped ----------
-// ChatGPT / Gemini take 10 pictures in one message: face + second person + lettering card leave room for 7 photos
+// ChatGPT / Gemini take 10 pictures in one message: face + lettering card + layout blueprint leave room for 7 photos, 6 when a second person's photo goes too
 const THUMB_PHOTO_MAX = 7;
+function thumbPhotoMax(tl) { return THUMB_PHOTO_MAX - (tl?.opponentPhoto ? 1 : 0); }
 function thumbPhotoUrls(tl) { return (tl.selectedWikiUrls || []).slice(0, THUMB_PHOTO_MAX); }
-function thumbPhotoRoom(tl) { return Math.max(0, THUMB_PHOTO_MAX - (tl.selectedWikiUrls || []).length); }
+function thumbPhotoRoom(tl) { return Math.max(0, thumbPhotoMax(tl) - (tl.selectedWikiUrls || []).length); }
 // own upload, a photo from his file, or a photo he picked by hand (auto-found photos are not his)
 function thumbIsUserPhoto(tl, u) {
   if (String(u || '').startsWith('data:')) return true;
@@ -252,7 +252,7 @@ async function ensureThumbPhotoData(tl) {
 // Check before sending: every photo is attached and the prompt asks for all of them
 function thumbPhotoProblem(tl, vr, promptText, needData = true) {
   const urls = tl.selectedWikiUrls || [];
-  if (urls.length > THUMB_PHOTO_MAX) return `${urls.length} फ़ोटो हैं, ${THUMB_PHOTO_MAX} तक जाती हैं — कुछ हटाएँ`;
+  if (urls.length > thumbPhotoMax(tl)) return `${urls.length} फ़ोटो हैं, ${thumbPhotoMax(tl)} तक जाती हैं — कुछ हटाएँ`;
   if (!urls.length) return '';
   const sent = thumbSendImages(tl, vr).filter(x => x.kind === 'photo');
   if (needData) {
@@ -279,11 +279,13 @@ function thumbSendImages(tl, vr, intentId = null) {
   // every photo he gave is listed, downloaded or not, so the prompt counts all of them
   thumbPhotoUrls(tl).forEach((u, i) => list.push({ kind: 'photo', role: thumbPhotoRole(tl, u), url: u, d: tl.wikiDataUrlCache?.[u] || (String(u).startsWith('data:image/') ? u : ''), name: `ssiro_${5 + i}_photo` }));
   if (thumbTextMode(tl) === 'ai') list.push({ kind: 'font', name: 'ssiro_20_typography', hook: `${vr?.hook1 || ''} | ${vr?.hook2 || ''}` });
+  // always last, so the numbers of the other pictures never change
+  if (vr && thumbLayoutPick(tl, vr.id) !== 'off') list.push({ kind: 'blueprint', name: 'ssiro_21_layout_blueprint' });
   return list;
 }
 function thumbSendDataUrls(tl, vr) {
   const font = getThumbFontName(tl).replace(' Bold', '');
-  return thumbSendImages(tl, vr).map(x => ({ ...x, d: x.d || renderFontBlueprintDataUrl(x.hook, font, tl.lineMode || '2line') })).filter(x => String(x.d || '').startsWith('data:image/'));
+  return thumbSendImages(tl, vr).map(x => ({ ...x, d: x.d || (x.kind === 'font' ? renderFontBlueprintDataUrl(x.hook, font, tl.lineMode || '2line') : x.kind === 'blueprint' ? renderLayoutBlueprintDataUrl(vr, tl) : '') })).filter(x => String(x.d || '').startsWith('data:image/'));
 }
 function thumbPhotoName(tl, u) {
   const m = photoMetaFor(tl, u);
@@ -299,55 +301,33 @@ function thumbAksharas(t) {
   try { return [...new Intl.Segmenter('hi', { granularity: 'grapheme' }).segment(s)].map(x => x.segment).filter(x => x.trim()); }
   catch (e) { return s.match(/[\u0900-\u097F][\u093A-\u094F\u0951-\u0957\u0962\u0963\u0900-\u0903]*(?:\u094D[\u0915-\u0939\u0958-\u095F][\u093A-\u094F\u0900-\u0903]*)*|\S/g) || []; }
 }
-// ---------- v228: a designer's grid: where the headline, the hero and the proof sit, in % of the canvas ----------
-// side = left | right | top | bottom (from the art director, the concept or the layout); frame = wide | square | tall
+// frame = wide | square | tall; the places of all elements come from js/04d-thumb-blueprint.js
 function thumbFrameKind(w, h) { const r = Number(w) / Number(h || 1); return r < 0.8 ? 'tall' : r <= 1.25 ? 'square' : 'wide'; }
-function thumbTextSide(side, frame) {
-  const s = String(side || '').toLowerCase();
-  if (frame !== 'wide') return s === 'bottom' ? 'bottom' : 'top'; // a narrow frame has no room for side text
-  return ['left', 'right', 'top', 'bottom'].includes(s) ? s : 'left';
-}
-const THUMB_GRID = {
-  wide: {
-    left: { text: 'x 5-45%, y 7-60%', hero: 'x 42-95%, full height, eyes or key detail on the upper third line', second: 'x 5-40%, y 60-92% (under the headline), or a framed inset beside the hero', align: 'left-aligned', maxW: 40 },
-    right: { text: 'x 55-95%, y 7-60%', hero: 'x 5-58%, full height, eyes or key detail on the upper third line', second: 'x 55-78%, y 60-90% (under the headline, clear of the time-stamp corner)', align: 'right-aligned', maxW: 40 },
-    top: { text: 'x 8-82%, y 5-33%, centred', hero: 'x 25-75%, y 30-95%, centred', second: 'a framed inset at the left or right edge, y 40-85%', align: 'centred', maxW: 72 },
-    bottom: { text: 'x 5-75%, y 66-93%', hero: 'x 20-80%, y 5-66%', second: 'a framed inset at the left or right edge, y 10-55%', align: 'left-aligned', maxW: 68 }
-  },
-  square: {
-    top: { text: 'x 6-94%, y 5-30%, centred', hero: 'x 10-90%, y 28-95%', second: 'a framed inset at one side, y 45-85%', align: 'centred', maxW: 86 },
-    bottom: { text: 'x 6-78%, y 70-94%', hero: 'x 10-90%, y 5-70%', second: 'a framed inset at one side, y 10-55%', align: 'left-aligned', maxW: 72 }
-  },
-  tall: {
-    top: { text: 'x 6-94%, y 12-34%, centred', hero: 'x 8-92%, y 34-80%', second: 'a framed inset at one side, y 50-78%', align: 'centred', maxW: 88 },
-    bottom: { text: 'x 6-94%, y 56-79%, centred', hero: 'x 8-92%, y 12-56%', second: 'a framed inset at one side, y 14-50%', align: 'centred', maxW: 88 }
-  }
-};
 // letter height (top line to the base of the letters, lower matras not counted) as % of the canvas height: [min, target, max]
 const THUMB_TEXT_SIZE = { wide: { one: [15, 16.5, 18], two: [13, 14.5, 16] }, square: { one: [11, 12.5, 14], two: [9.5, 11, 12] }, tall: { one: [6.5, 7.5, 8.5], two: [5.5, 6.5, 7.5] } };
-function thumbGrid(frame, side) { return (THUMB_GRID[frame] || THUMB_GRID.wide)[side] || THUMB_GRID.wide.left; }
 
 // The headline as the image AI must write it: exact words, letter by letter, font, exact zone, size range, proportions, colour, glow
-function thumbHeadlineSpec({ h1 = '', h2 = '', bk = {}, typo = '', fontIdx = -1, tall = false, frame = '', side = '', h = 1080 }) {
-  const fr = frame || (tall ? 'tall' : 'wide');
-  const sd = thumbTextSide(side, fr), g = thumbGrid(fr, sd);
+function thumbHeadlineSpec({ h1 = '', h2 = '', bk = {}, typo = '', fontIdx = -1, plan, h = 1080 }) {
+  const box = plan.layout.text, mid = Math.abs(box[0] + box[2] / 2 - 50) < 6;
+  const align = mid ? 'centred' : plan.side === 'right' ? 'right-aligned' : 'left-aligned';
   const fm = typeof fontMeta === 'function' ? fontMeta(bk.enabled ? bk.hindiFont : String(typo).replace(/ Bold$/, '')) : null;
   const fontLine = bk.enabled ? typo : `"${fm?.id || typo}" (${fm?.spec || 'Bold 700'}; free font: ${typeof GF === 'function' ? GF(fm?.id || typo) : ''})`;
   const c1 = bk.enabled ? bk.line1Color : '#FFD700', c2 = bk.enabled ? bk.line2Color : '#FFFFFF', sh = bk.strokeColor || '#000000';
   const spell = (t) => thumbAksharas(t).join(' · ');
   const lines = h2 ? `Line 1: "${h1}"\nLine 2: "${h2}"` : `One line: "${h1}"`;
-  const [mn, tg, mx] = (THUMB_TEXT_SIZE[fr] || THUMB_TEXT_SIZE.wide)[h2 ? 'two' : 'one'];
+  // measured with the real font, so these letters really fit into the box
+  const [mn, tg, mx] = [plan.fit.min, plan.fit.target, plan.fit.max].map(v => Math.round(v * 10) / 10);
   const px = (v) => Math.round(Number(h) * v / 100);
   return `HEADLINE: write exactly these Hindi words and no other text anywhere in the picture
 ${lines}
 Letter by letter (check every matra and half letter): ${h2 ? `Line 1 = ${spell(h1)} | Line 2 = ${spell(h2)}` : spell(h1)}
 Font: ${fontLine}${fontIdx >= 0 ? `; copy the letter shapes and their width-to-height proportions from the lettering sample (IMAGE ${fontIdx + 1})` : ''}. Heavy bold Devanagari.
-Zone: the headline sits only inside the TEXT ZONE (${g.text}, in percent of the canvas), ${g.align}, with ${h2 ? 'Line 2 directly under Line 1' : 'the words on one line'}.
+Zone: the headline sits only inside the TEXT ZONE (${bpZone(box)}, in percent of the canvas), ${align}, with ${h2 ? 'Line 2 directly under Line 1' : 'the words on one line'}.
 Size: ${h2 ? 'Line 1' : 'the'} letter height (from the top line down to the base of the letters, lower matras not counted) is ${tg}% of the picture height (about ${px(tg)} px), never below ${mn}% (${px(mn)} px) and never above ${mx}% (${px(mx)} px).${h2 ? ` Line 2 is 80% of Line 1's height (about ${px(tg * 0.8)} px), same font and weight. Gap between the lines: about 15% of Line 1's height.` : ''}
-Width: the whole headline block is at most ${g.maxW}% of the picture width. Pick the size inside the range above so it fits. If the words are short, leave empty space around them.
+Width: the whole headline block is at most ${Math.round(box[2] * 0.96)}% of the picture width. Pick the size inside the range above so it fits. If the words are short, leave empty space around them.
 Proportions: NEVER stretch, squash, widen, condense, slant, curve, warp or put the letters in perspective to fill the zone. Every letter keeps the font's natural width and height, exactly as in the sample. Even, normal letter spacing; the same scale across each line; straight horizontal baselines.
 Colour: ${h2 ? `Line 1 ${c1}, Line 2 ${c2}` : c1}, flat solid fill; a soft ${sh} glow behind the letters (about 25% of the letter height wide, 55% opacity, slightly down) so they read on any background; no box, no hard outline, no gradient, no bevel, no 3D. If the area behind the headline is bright or busy, darken only that area with a soft gradient, never a solid panel.
-Keep clear: the headline never touches a face, the eyes or the main proof, never goes into the bottom-right time-stamp corner, and no letter is cut by the edge or the 5% margin.
+Keep clear: the headline never touches a face, the eyes or the main proof, never goes into the bottom-right time-stamp corner, and no letter is cut by the edge or the 4% margin.
 Devanagari: one unbroken top line (shirorekha) over each word, every matra on the right letter, no missing, extra or mirrored letters, no English letters.`;
 }
 // Which of the AI-made items (no real photo found) a concept actually shows, matched by name or kind in its layers
@@ -369,7 +349,7 @@ function thumbPickedParts(vr, title, facts, tl) {
   const fmtObj = YT_THUMB_FORMATS_DB[tl.formatId] || YT_THUMB_FORMATS_DB.documentary;
   const intent = getEffectiveThumbIntent(title, facts, tl);
   const concept = (tl.concepts || []).find(c => c.layoutId && c.layoutId === vr.layoutId) || tl.concepts?.[tl.selectedConceptIdx || 0] || null;
-  const lay = (tl.patternOverride && tl.patternOverride !== 'auto') ? null : findThumbConcept(vr.layoutId || concept?.layoutId);
+  const lay = findThumbConcept(vr.layoutId || concept?.layoutId);
   const imgs = thumbSendImages(tl, vr, intent.id);
   const host = imgs.some(x => x.kind === 'host' || x.kind === 'chart' || x.role === 'me');
   const targets = imgs.filter(x => x.role === 'target');
@@ -385,30 +365,36 @@ function thumbPickedParts(vr, title, facts, tl) {
 function thumbFinalSig(vr, title, tl) {
   const k = (d) => d ? `${String(d).length}:${String(d).slice(-24)}` : '';
   const c = (tl.concepts || []).find(x => x.layoutId === vr.layoutId) || {};
-  return JSON.stringify([String(title || '').trim(), vr.layoutId, c.main || c.title, tl.formatId, tl.subStyleId, tl.intent, tl.intentAuto, tl.mood, tl.patternOverride, tl.sizeRatio, tl.debatePhotoMode, tl.opponentAiPrompt, k(tl.opponentPhoto), k(getThumbHostPick(tl, null, vr).photo), thumbPhotoUrls(tl).map(u => String(u).slice(-40) + thumbPhotoRole(tl, u) + thumbTargetName(tl, u)), (tl.photoMissing || []).map(m => [m.name, m.ai === true ? 'ai' : m.ai === false ? 'off' : 'real'])]);
+  return JSON.stringify([String(title || '').trim(), vr.layoutId, c.main || c.title, tl.formatId, tl.subStyleId, tl.intent, tl.intentAuto, thumbEmotion(tl) ? tl.mood : 'auto', tl.sizeRatio, tl.debatePhotoMode, tl.opponentAiPrompt, k(tl.opponentPhoto), k(getThumbHostPick(tl, null, vr).photo), thumbPhotoUrls(tl).map(u => String(u).slice(-40) + thumbPhotoRole(tl, u) + thumbTargetName(tl, u)), (tl.photoMissing || []).map(m => [m.name, m.ai === true ? 'ai' : m.ai === false ? 'off' : 'real'])]);
 }
 const thumbFinalReady = (vr, title, tl) => Boolean(vr && tl.finals?.[vr.id] && tl.finals[vr.id].sig === thumbFinalSig(vr, title, tl));
 async function buildThumbFinal(vr, title, facts, tl) {
   const sig = thumbFinalSig(vr, title, tl);
   const p = thumbPickedParts(vr, title, facts, tl);
   const sense = thumbSense(tl, title);
-  const imgTxt = p.imgs.map((x, i) => `IMAGE ${i + 1}: ${x.kind === 'host' || x.kind === 'chart' ? 'the creator' : x.kind === 'opponent' ? 'the second person' : x.kind === 'font' ? 'lettering sample (not part of the scene)' : x.role === 'me' ? "the creator (his own photo)" : x.role === 'target' ? `TARGET: ${thumbTargetLabel(tl, x.url)}` : thumbPhotoName(tl, x.url)}`).join('\n');
+  const emo = thumbEmotion(tl);
+  const extras = Math.max(0, p.imgs.filter(x => !['font', 'blueprint'].includes(x.kind)).length - 2);
+  const [fw, fh] = thumbFrame(tl);
+  const seen = [...bpRecent(tl).slice(-6), ...['A', 'B', 'C'].filter(id => id < vr.id).map(id => tl.bpLocks?.[id]?.layout).filter(Boolean)].map(o => `headline ${bpZone(o.text)}; hero ${bpZone(o.hero)}${o.second ? `; second ${bpZone(o.second)}` : ''}`);
+  const imgTxt = p.imgs.filter(x => x.kind !== 'blueprint').map((x, i) => `IMAGE ${i + 1}: ${x.kind === 'host' || x.kind === 'chart' ? 'the creator' : x.kind === 'opponent' ? 'the second person' : x.kind === 'font' ? 'lettering sample (not part of the scene)' : x.role === 'me' ? "the creator (his own photo)" : x.role === 'target' ? `TARGET: ${thumbTargetLabel(tl, x.url)}` : thumbPhotoName(tl, x.url)}`).join('\n');
   const tgtN = p.imgs.map((x, i) => x.role === 'target' ? `IMAGE ${i + 1}` : '').filter(Boolean);
   let art = null, by = '';
   const res = await runMasterAI({
-    taskType: 'reasoning', json: true, maxTokens: 900, temperature: 0.6, deadlineMs: 45000,
+    taskType: 'reasoning', json: true, maxTokens: 1200, temperature: 0.6, deadlineMs: 45000,
     systemPrompt: `You are the art director who locks the final plan of ONE YouTube thumbnail. Everything is already chosen; fit it into three layers and keep it simple enough to read in one second on a phone.
 Return STRICT JSON only, plain English, each value at most 35 words:
-{"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood","textZone":"left | right | top | bottom: the calm area for the headline","depth":"which element is sharp in front, which is a framed inset, which is blurred, darkened or blended into the background, and how strongly"}
+{"main":"KEY POINT 1: the one thing the eye hits first, what it does, its expression","second":"KEY POINT 2: the one thing that answers or clashes with it","background":"one quiet setting that tells where we are, nothing competing","placement":"where main, second and headline sit in the frame","light":"light and colour that fit the mood","textZone":"left | right | top | bottom: the calm area for the headline","depth":"which element is sharp in front, which is a framed inset, which is blurred, darkened or blended into the background, and how strongly","boxes":{"headline":[x,y,w,h],"hero":[x,y,w,h],"second":[x,y,w,h]${extras ? ',"extras":[x,y,w,h]' : ''}}}
+"boxes" = numbers in percent of a ${fw}x${fh} canvas (x,y = top left corner; w,h = size). Draw the layout that fits THIS idea best: a clash gets two big equal sides, one great proof gets most of the frame, a person beside a proof gets both large. No box overlaps another; 4% margin; nothing but the hero in the bottom-right corner (x over 84 and y over 80); the headline box is wide enough for its words; hero at least 25% of the area${extras ? '; "extras" is one free area for the other photos as small cards' : ''}. It must look clearly different from the earlier layouts listed.
+
 Rules: the Style sets only the mood, light and finish; the layout is the chosen concept's own composition for this topic, so follow that concept.${p.noSecondPerson ? ' No second person, opponent or stranger: the only person is the creator (if attached); the second point is an object, text, inscription, map or symbol.' : ''} Every attached photo MUST be clearly visible in the picture; name each one as IMAGE n. If there are more photos than two layers can hold, each extra photo gets its own clear inset panel or framed card; none is dropped, hidden, blurred away or replaced. Items to create are used too. Nothing else is added: no extra people, props or symbols. Never plan readable writing other than the headline: no invented inscription, letters, script or numbers on stones, coins, pages or signs; an inscription appears only as an attached photo. The main point may be a manuscript, page, inscription or coin only when its real photo is attached. No decorative props (pots, herbs, candles, extra books); the background is one quiet, dark setting. Insets sit in one tidy column away from the headline and out of the bottom-right time-stamp corner.${tgtN.length ? ` ${tgtN.join(' and ')} ${tgtN.length > 1 ? 'are' : 'is'} the TARGET (who the video talks about): ${p.twoKey ? 'main and second are the creator and the target on opposite sides, both large and clear' : 'the target is the main point, large and clear'}; topic photos sit between, behind or as panels.` : ''} Only facts from the material; ${p.intent.id === 'funny' ? 'the absurd claim may be shown literally, as comedy about the claim itself, never about a person, faith, deity or community, and nothing sexual.' : 'no invented facts.'}`,
-    userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.concept?.layout ? p.concept.layout : p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id, tl.patternOverride)}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}${tl.deepBrief?.mustNotMisrepresent ? `\nDo not show wrongly: ${tl.deepBrief.mustNotMisrepresent}` : ''}${p.concept?.composition ? `\nComposition idea: ${p.concept.composition}` : ''}${p.concept?.palette ? `\nColours idea: ${p.concept.palette}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
+    userPrompt: `Title: ${title}\n${thumbTopicCardLine(thumbTopicCard(tl))}\nUnderstood: ${sense?.understood || String(facts || '').slice(0, 500)}${sense?.claim ? `\nClaim: ${sense.claim}` : ''}${sense?.literal && p.intent.id === 'funny' ? `\nClaim shown literally: ${sense.literal}` : ''}\nMood: ${emo ? `${emo.label} (chosen by the creator): ${emo.face}; ${emo.scene}` : sense?.mood || p.intent.label}\nStyle: ${thumbStyleLines(tl, p).split('\n').slice(1).join(' ')}\nChosen concept: ${p.concept ? [p.concept.main || p.concept.whatIsShown, p.concept.second, p.concept.background].filter(Boolean).join(' | ') : '-'}\nLayout: ${p.concept?.layout ? p.concept.layout : p.lay ? `${p.lay.name}. ${p.lay.layout}` : getThumbPosePatternSpec(vr.shortCode || 'A', p.fmtObj.id, null, p.intent.id)}${seen.length ? `\nEarlier layouts, do not repeat: ${seen.join(' | ')}` : ''}\nHeadline: ${vr.hook1}${vr.hook2 ? ` / ${vr.hook2}` : ''}${tl.deepBrief?.mustNotMisrepresent ? `\nDo not show wrongly: ${tl.deepBrief.mustNotMisrepresent}` : ''}${p.concept?.composition ? `\nComposition idea: ${p.concept.composition}` : ''}${p.concept?.palette ? `\nColours idea: ${p.concept.palette}` : ''}\nAttached:\n${imgTxt || 'none'}\nCreate (no photo found): ${p.make.map(m => m.name).join(', ') || 'none'}${p.aiOpp ? `\nOpponent to create: ${thumbOpponentLook(tl, title)}` : ''}`,
     demoFallbackFn: () => '{}'
   });
   if (aiOk(res)) {
     try {
       const j = extractJsonFromAI(res.text) || {};
       const s = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 320);
-      if (s(j.main) && s(j.background)) { const tz = String(j.textZone || '').toLowerCase().trim(); art = { main: s(j.main), second: s(j.second), background: s(j.background), placement: s(j.placement), light: s(j.light), textZone: ['left', 'right', 'top', 'bottom'].includes(tz) ? tz : '', depth: s(j.depth) }; by = res.providerUsed || 'AI'; }
+      if (s(j.main) && s(j.background)) { const tz = String(j.textZone || '').toLowerCase().trim(); art = { main: s(j.main), second: s(j.second), background: s(j.background), placement: s(j.placement), light: s(j.light), textZone: ['left', 'right', 'top', 'bottom'].includes(tz) ? tz : '', depth: s(j.depth), boxes: j.boxes && typeof j.boxes === 'object' ? Object.fromEntries(['headline', 'hero', 'second', 'extras'].filter(k => Array.isArray(j.boxes[k])).map(k => [k, j.boxes[k].slice(0, 4).map(Number)])) : null }; by = res.providerUsed || 'AI'; }
     } catch (e) {}
   }
   if (sig !== thumbFinalSig(vr, title, tl)) return { changed: true };
@@ -520,7 +506,6 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   let sz = YT_THUMB_SIZES_DB[tl.sizeRatio] || YT_THUMB_SIZES_DB['16:9'];
   if (tl.sizeRatio === 'custom') { const [cw, ch] = thumbFrame(tl); const gd = (a, b) => (b ? gd(b, a % b) : a), g = gd(cw, ch); sz = { ratio: `${cw / g}:${ch / g}`, res: `${cw}x${ch}`, safeZone: 'Keep text and faces inside 6% margins.' }; }
   const [w, h] = String(sz.res || '1920x1080').split('x');
-  const tall = Number(h) > Number(w);
   const overlay = thumbTextMode(tl) === 'overlay';
   const bk = getBrandKit();
   const typo = bk.enabled ? brandTypographyLine() : `${getThumbFontName(tl, cls).replace(' Bold', '')} Bold`;
@@ -540,15 +525,42 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const back = art?.background || c.background || 'one simple real setting of the topic, softly out of focus';
   const palette = c.palette || lay?.palette || (THUMB_PALETTES[intent.id] || THUMB_PALETTES.documentary)[0];
   const light = art?.light || lay?.light || 'one clear key light on the main point';
-  const placement = (tgtN && p.twoKey ? 'The creator and the target face each other from opposite sides; the topic or proof sits between or behind them. ' : '') + (art?.placement || [c.layout, c.composition].filter(Boolean).map(x => String(x).trim().replace(/[.;,]$/, '')).join('. ') || lay?.layout || getThumbPosePatternSpec(vr.shortCode || 'A', fmtObj.id, cls, intent.id, tl.patternOverride));
+  const placement = (tgtN && p.twoKey ? 'The creator and the target face each other from opposite sides; the topic or proof sits between or behind them. ' : '') + (art?.placement || [c.layout, c.composition].filter(Boolean).map(x => String(x).trim().replace(/[.;,]$/, '')).join('. ') || lay?.layout || getThumbPosePatternSpec(vr.shortCode || 'A', fmtObj.id, cls, intent.id));
 
   // v225: topic photos get their own layer: a place goes behind, a proof (inscription, book, statue, deity, person) in front
   const secondIsPerson = Boolean(p.twoFaces || tgtN || hasOpp || aiOpp || host);
   const lp = p.twoFaces || tgtN ? { main: 0, second: 0, back: 0, inset: [] } : thumbPhotoLayerPlan(tl, imgs, secondIsPerson);
-  const useImg = (n) => n ? ` (use IMAGE ${n}, the real photo, unchanged)` : '';
+  // v256: every picture gets its own box; the same plan is drawn as the blueprint picture
+  const emo = thumbEmotion(tl);
+  const feel = emo ? `${emo.label}: ${emo.face}` : sense?.mood ? `${sense.mood} / ${intent.label}` : intent.label;
+  const twoBig = p.twoKey || p.twoFaces;
+  const isFace = (n, t) => { const x = imgs[n - 1]; return x ? x.kind !== 'photo' || x.role === 'me' || (x.role === 'target' && tl.oppInfo?.[x.url]?.kind === 'face') : personLike.test(t) || /\b(creator|presenter|face|portrait)\b/i.test(t); };
+  const [fw, fh] = thumbFrame(tl), frame = thumbFrameKind(fw, fh);
+  const slots = bpSlotMap({ imgs, main, second, back, twoSided: twoBig, lp, nameOf: (x) => thumbPhotoName(tl, x.url) });
+  // the creator stands in a box whose words speak of something else: say so, instead of calling him that thing
+  const isMe = (n) => { const x = imgs[n - 1]; return x && (x.kind === 'host' || x.kind === 'chart' || x.role === 'me'); };
+  const withMe = (n, t, doing) => isMe(n) && !/\b(creator|presenter|host)\b/i.test(t) ? `the creator, ${doing}${t ? `; with ${t}` : ''}` : t;
+  const mainT = withMe(slots.hero, main, 'face large and sharp'), secondT = withMe(slots.second, second, 'reacting to the main point');
+  const plan = thumbBlueprintPlan(tl, vr, {
+    slots, second: secondT, heroPerson: isFace(slots.hero, mainT), secondPerson: isFace(slots.second, secondT), twoSided: twoBig, h1, h2, overlay, ai: art?.boxes || null,
+    pref: {
+      side: frame === 'wide' ? String(art?.textZone || c.textZone || lay?.text || '').toLowerCase() : '',
+      families: twoBig ? ['compare', 'split'] : lay?.mock === 'explainer_diagram' ? ['card'] : lay?.mock === 'split_diagonal' || lay?.mock === 'podcast_desk' ? ['compare', 'split'] : host && nOf(x => x.kind === 'host' || x.role === 'me') && /\b(creator|presenter)\b/i.test(main) ? ['split'] : ['card', 'center']
+    },
+    labels: {}
+  });
+  plan.labels = {
+    heroPerson: isFace(slots.hero, mainT), secondPerson: isFace(slots.second, secondT),
+    hero: [bpShort(mainT, 14), isFace(slots.hero, mainT) ? (emo ? emo.face : /^[\x20-\x7e]+$/.test(sense?.mood || '') ? `expression: ${bpShort(sense.mood, 8)}` : '') : slots.hero ? 'whole and sharp, unchanged' : ''],
+    second: [bpShort(secondT, 12), isFace(slots.second, secondT) && emo && imgs[slots.second - 1]?.kind === 'host' ? emo.face : ''],
+    back: bpShort(slots.back ? 'real place, soft and darker' : back, 9),
+    headline: `${getThumbFontName(tl).replace(' Bold', '')} Bold, ${bk.enabled ? bk.line1Color : '#FFD700'}${h2 ? ` + ${bk.enabled ? bk.line2Color : '#FFFFFF'}` : ''}`
+  };
+  const useImg = (n) => !n ? '' : imgs[n - 1]?.kind === 'photo' && imgs[n - 1].role === 'topic' ? ` (use IMAGE ${n}, the real photo, unchanged)` : ` (use IMAGE ${n})`;
   const imgLines = imgs.map((x, i) => {
     const n = `IMAGE ${i + 1}`;
-    const expHint = sense?.mood ? ` (${sense.mood} / ${intent.label})` : ` (${intent.label})`;
+    const expHint = ` (${feel})`;
+    if (x.kind === 'blueprint') return `- ${n} = the layout blueprint (black boxes, blue notes). A plan only: follow it, never show it.`;
     if (x.kind === 'host') return `- ${n} = the creator. Keep his exact facial identity, bone structure, hair and glasses 100% faithful to this photo, BUT adapt his facial expression, eye intensity, head angle and upper-body language/gesture to genuinely fit this topic's emotion${expHint} (e.g., wide-eyed curiosity for mystery, sharp intensity for debate/exposing, warm authority for documentary). Cut out cleanly, light and colour-match.`;
     if (x.kind === 'chart') return `- ${n} = many photos of the creator. Use his exact face and adapt his expression and body language to fit this topic${expHint}; never show the grid.`;
     if (x.kind === 'opponent') return `- ${n} = the second person. Same facial identity as in the photo, expression fitting the clash.`;
@@ -561,12 +573,8 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   // the creator's rule: every photo he gives is used, all of them
   const photoNums = imgs.map((x, i) => x.kind === 'photo' ? i + 1 : 0).filter(Boolean);
   const nPhotos = photoNums.length;
-  const topicNums = imgs.map((x, i) => x.kind === 'photo' && x.role === 'topic' ? i + 1 : 0).filter(Boolean);
-  // when people hold main and second (creator + target, or two faces), topic photos never push them out
-  const where = p.twoFaces
-    ? (topicNums.length ? ` Main and second are the people; the topic photo${topicNums.length > 1 ? 's' : ''} (IMAGE ${topicNums.join(', IMAGE ')}) sit${topicNums.length > 1 ? '' : 's'} between or behind them${topicNums.length > 1 ? ', extra ones as clear inset panels at least 12% of the frame' : ''}.` : '')
-    : (lp.inset.length ? ` IMAGE ${lp.inset.join(', IMAGE ')} ${lp.inset.length > 1 ? 'sit together as one tidy column of framed cards' : 'sits as one framed card'} on the side away from the headline, ${lp.inset.length > 1 ? 'each ' : ''}at least 12% of the frame, same thin light border and soft shadow${lp.inset.length > 1 ? ', small even gaps, never overlapping' : ''}. The lowest card ends above y 80%, so the bottom-right time-stamp corner stays empty.` : '');
-  const photoRule = nPhotos ? `Use ALL ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} (IMAGE ${photoNums.join(', IMAGE ')}). Every one must be clearly visible and recognisable in the final thumbnail. None may be dropped, merged away, hidden, blurred away or replaced by something invented${lp.back ? ` (IMAGE ${lp.back} is the background: darker and a little softer, but still clearly the same place)` : ''}.${where} Count them before you finish: ${nPhotos} photo${nPhotos > 1 ? 's' : ''} in, ${nPhotos} visible.\n` : 'Use every attached scene image.\n';
+  const where = slots.inset.length ? ` IMAGE ${slots.inset.join(', IMAGE ')} ${slots.inset.length > 1 ? 'go' : 'goes'} into the SMALL CARD box${slots.inset.length > 1 ? 'es' : ''} of section 1: the whole photo, uncropped, thin light border, soft shadow.` : '';
+  const photoRule = nPhotos ? `Use ALL ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} (IMAGE ${photoNums.join(', IMAGE ')}). Every one must be clearly visible and recognisable in the final thumbnail. None may be dropped, merged away, hidden, blurred away or replaced by something invented${slots.back ? ` (IMAGE ${slots.back} is the background: darker and a little softer, but still clearly the same place)` : ''}.${where} Count them before you finish: ${nPhotos} photo${nPhotos > 1 ? 's' : ''} in, ${nPhotos} visible.\n` : 'Use every attached scene image.\n';
   // only what this concept's three layers show is created; the other missing photos belong to other concepts
   const layerText = `${main} ${second} ${back}`;
   const makeHere = thumbMakeForLayers(make, layerText);
@@ -580,53 +588,45 @@ function buildProThumbPrompt(vr, concept, fmtObjIn, cls, title, facts, tl) {
   const weakTitle = Boolean(tCheck?.score && tCheck.score < 7);
 
   // v228: one fixed designer-grade structure, the same for ChatGPT, Gemini or any image AI
-  const frame = thumbFrameKind(w, h);
-  const side = thumbTextSide(art?.textZone || c.textZone || lay?.text || '', frame);
-  const g = thumbGrid(frame, side);
   const db = tl.deepBrief && String(tl.deepBrief.title || '').trim() === String(title || '').trim() ? tl.deepBrief : null;
   const fontIdx = imgs.findIndex(x => x.kind === 'font');
   const headBlock = overlay
-    ? `HEADLINE\nWrite no text at all: no letters, script or numbers anywhere, also not on stones, coins or pages. Keep the TEXT ZONE (${g.text}, in percent of the canvas) calm and dark; the real font is added later.`
-    : thumbHeadlineSpec({ h1, h2, bk, typo, fontIdx, tall, frame, side, h });
+    ? `HEADLINE\nWrite no text at all: no letters, script or numbers anywhere, also not on stones, coins or pages. Keep the TEXT ZONE (${bpZone(plan.layout.text)}, in percent of the canvas) calm and dark; the real font is added later.`
+    : thumbHeadlineSpec({ h1, h2, bk, typo, fontIdx, plan, h });
   const typeLine = db?.topicType ? `Topic type: ${db.topicType}${db.typeWhy ? ` (${db.typeWhy})` : ''}.\n` : '';
   const heroLine = db?.hero || db?.keyEvidence ? `Hero (the one thing the eye must hit first): ${db.hero || db.keyEvidence}.\n` : '';
   const qLine = db?.viewerQuestion ? `Question it must raise in the viewer's mind: ${db.viewerQuestion}\n` : '';
-  const twoBig = p.twoKey || p.twoFaces;
   const depth = art?.depth ? `Depth plan: ${art.depth}\n` : '';
-  const timeCorner = tall ? 'top 12% and bottom 20% of the canvas' : 'bottom-right corner (x 80-100%, y 82-100%), where YouTube shows the time stamp';
 
   return `Create ONE finished, ULTRA-HIGH-CTR clickable YouTube thumbnail now. ${sz.ratio}, ${w}x${h} px. No questions or options before the image; after it, write only the short notes asked at the end.
 Work like a senior YouTube thumbnail designer & Photoshop compositor: deeply understand the topic below, choose the most clickable visual hierarchy for THIS exact subject, and build a clean composite of real photographic layers + crisp headline. The result must look like a professionally retouched viral YouTube thumbnail, not an AI illustration.
 
-1. CANVAS GRID (percent of the canvas; x from the left, y from the top)
-- Safe margin: 5% on every side; nothing important outside it.
-- TEXT ZONE: ${g.text}.
-- HERO ZONE: ${g.hero}.
-- SECOND POINT: ${twoBig ? 'opposite the hero, as large and clear as the hero' : g.second}.
-- KEEP EMPTY: the ${timeCorner}.
-- Eye path in one second: hero, then headline, then the second point.
+1. LAYOUT BLUEPRINT
+${thumbBlueprintText(plan, imgs)}
+- Safe margin: 4% on every side. Eye path in one second: hero, then headline, then the second point.
 
 2. ${headBlock}
 
 3. DESIGN BRIEF
 Title: "${String(title || '').slice(0, 120)}"
-${thumbPromptTopicLines(tl)}${typeLine}${heroLine}${qLine}${sense?.claim ? `Claim: ${sense.claim}\n` : ''}${db?.mustNotMisrepresent ? `Do not show wrongly: ${db.mustNotMisrepresent}\n` : ''}${thumbFeedbackPromptLine()}Feeling in one second: ${sense?.mood || intent.label}. ${intent.rule}
+${thumbPromptTopicLines(tl)}${typeLine}${heroLine}${qLine}${sense?.claim ? `Claim: ${sense.claim}\n` : ''}${db?.mustNotMisrepresent ? `Do not show wrongly: ${db.mustNotMisrepresent}\n` : ''}${thumbFeedbackPromptLine()}Feeling in one second: ${emo ? `${emo.label} (the creator's choice; ${emo.scene})` : sense?.mood || intent.label}. ${intent.rule}
 ${thumbStyleLines(tl, p)}
 
 4. LAYERS, from back to front (like Photoshop layers; nothing else in the picture${nPhotos > 2 ? ' except the photo panels listed under ATTACHED IMAGES' : ''})
-L1 BACKGROUND, full canvas: ${lp.back ? 'the real place in the attached photo' : back}${useImg(lp.back)}. Smooth f/1.8 depth-of-field bokeh or clean deep studio gradient with rich colour depth (deep obsidian, midnight navy, or rich jewel-tone — NEVER muddy grey or washed out), kept darker and cleaner than the hero so the hero and headline pop dramatically. No competing clutter.
-L2 SECOND POINT, ${twoBig ? 'about 35% of the canvas, sharp, opposite side' : 'about 20-25% of the canvas, sharp and well-lit'}: ${second || (lp.second ? 'the second real proof' : 'none; leave the space calm')}${useImg(lp.second)}.${!twoBig && (lp.second || /photo|inscription|coin|seal|manuscript|page|map/i.test(String(second || ''))) ? ' Shown as a clean framed card: crisp light border, soft drop shadow, at most a 3 degree tilt.' : ''}
-L3 HERO, ${p.twoFaces ? 'about 40%' : 'about 40-50%'} of the canvas, the sharpest, brightest and most vivid element: ${main}${useImg(lp.main)}. Cut out cleanly with razor-sharp edges, bright clean studio key light, high micro-contrast, a vivid glowing rim light on the edge to separate it in 3D from the background, and a soft contact shadow. A face here: tack-sharp eyes with crisp catchlights, luminous natural skin texture, genuine high-energy expression fitting the topic.
+L1 BACKGROUND, full canvas: ${slots.back ? 'the real place in the attached photo' : back}${useImg(slots.back)}. Smooth f/1.8 depth-of-field bokeh or clean deep studio gradient with rich colour depth (deep obsidian, midnight navy, or rich jewel-tone — NEVER muddy grey or washed out), kept darker and cleaner than the hero so the hero and headline pop dramatically. No competing clutter.
+L2 SECOND POINT, fills its box in section 1, ${twoBig ? 'as large and sharp as the hero' : 'sharp and well-lit'}: ${secondT || (slots.second ? 'the second real proof' : 'none; leave the space calm')}${useImg(slots.second)}.${!twoBig && !plan.labels.secondPerson && (slots.second || /photo|inscription|coin|seal|manuscript|page|map/i.test(String(second || ''))) ? ' Shown as a clean framed card: crisp light border, soft drop shadow, at most a 3 degree tilt.' : ''}
+L3 HERO, fills the HERO ZONE, the sharpest, brightest and most vivid element: ${mainT}${useImg(slots.hero)}. Cut out cleanly with razor-sharp edges, bright clean studio key light, high micro-contrast, a vivid glowing rim light on the edge to separate it in 3D from the background, and a soft contact shadow. A face here: tack-sharp eyes with crisp catchlights, luminous natural skin texture, genuine high-energy expression fitting the topic.
 L4 HEADLINE on top, as section 2 says.
-Placement: ${placement}
+Scene idea (places and sizes come from section 1): ${placement}
 ${depth}
 5. ${imgLines.length ? `ATTACHED IMAGES, in order\n${imgLines.join('\n')}\n${photoRule}` : 'ATTACHED IMAGES\nNo image is attached.\n'}${makeLines.length ? `\nREAL-SOURCE GROUNDING & OPPONENT\n${makeLines.join('\n')}\n` : ''}${skip.length ? `\nLeave out: ${skip.join(', ')}.\n` : ''}${!host ? '\nDo not invent a presenter.\n' : ''}
 STRICT IMAGE SOURCE RULE: Use ALL attached images cleanly merged and presented for maximum CTR. If a crucial real-world topic image (artifact, place, historical figure, document) is missing and would boost thumbnail quality, find/ground it from its authentic real-world source — STRICTLY DO NOT invent or AI-generate fake topic objects, scenes, or artifacts on your own. The ONLY person you may generate on your own is a fictional debater/opponent in a Debate/Face-off topic.
 6. FINISH AND COLOUR GRADING (the same high level for every topic)
 ${funny ? 'Comedy with a premium film look: real textures, big clear expressions, playful. Objects of the claim may have expressive faces. The joke is the absurd claim itself, never a person, faith, deity or community; nothing sexual.' : 'Photorealistic, like one real photograph: one light direction on every layer, matched colour and grain, clean edges.'}
 Light for this picture: ${light}. Colours for this picture: ${palette}.
+${thumbColorLine(tl, palette, bk)}
 ${thumbFinishBlock(fmtObj.id, funny, funny ? 'funny' : (db?.topicType || ''))}
-Make it look different from a standard "face left, gold text right, blue background" thumbnail.
+Make the finish look fresh for this topic, not like a stock template.
 
 7. WHAT TOP THUMBNAILS DO NOW (follow all)
 - One clear focal point that reads in one second at 160 px wide on a phone.
@@ -634,7 +634,7 @@ Make it look different from a standard "face left, gold text right, blue backgro
 - A real face, when one is attached, fills about a quarter to a third of the frame with a genuine expression; eyes sharp.
 - Strong depth: sharp subject, soft background, clean separation.
 - Show the proof, not the answer, so the viewer has to click.
-- At most one small arrow or circle, only on the key detail.
+- At most one small arrow or circle in all, only on the key detail.
 - Keep faces and the headline away from the edges, which phones may crop.
 
 8. AVOID THE "AI LOOK"
@@ -647,7 +647,7 @@ TEXT: ${overlay ? 'none at all' : 'the headline is the only text you write'}. No
 FACES AND LOGOS: every attached face stays the same person and every attached logo stays the same; never redraw, swap, fade, shrink or hide them. ${funny ? '' : intent.id === 'tribute' ? 'Dignified tone, no arrows or crosses. ' : ''}${THUMB_SENSITIVITY_RULES}
 
 10. CHECK BEFORE YOU FINISH
-${overlay ? '' : `Headline: exact words and spelling, inside the TEXT ZONE, letter height inside the size range, natural proportions with no stretch, fully readable at phone size. `}Hero sharp and brightest; background soft and darker; ${nPhotos ? `all ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} visible and unchanged; ` : ''}time-stamp corner empty (no card, logo or letter in it); every photo graded like the rest; no pretend writing on any page or stone; no extra props; deep blacks and a crisp, detailed hero; nothing in the picture looks AI-made.
+${overlay ? '' : `Headline: exact words and spelling, inside the TEXT ZONE, letter height inside the size range, natural proportions with no stretch, fully readable at phone size. `}Hero sharp and brightest; background soft and darker; ${nPhotos ? `all ${nPhotos} attached photo${nPhotos > 1 ? 's' : ''} visible and unchanged; ` : ''}time-stamp corner empty (no card, logo or letter in it); ${imgs.some(x => x.kind === 'blueprint') ? 'every element sits in its blueprint box and no black guide line, blue note or bracket label is left in the picture; ' : ''} every photo graded like the rest; no pretend writing on any page or stone; no extra props; deep blacks and a crisp, detailed hero; nothing in the picture looks AI-made.
 
 === AFTER THE IMAGE ===
 ${thumbAfterImageAsk(fmtObj, tl)}${weakTitle ? `
@@ -788,7 +788,7 @@ function thumbPhotoPersistSoon() {
 }
 // v232: the ideas, designs, returned thumbnails and the brief survive a reload too (phone PWA is often closed while he is in ChatGPT).
 // Kept on this device only, next to the photos, for the same topic; a new topic still starts clean.
-const THUMB_KEEP_FIELDS = ['aiSummary', 'sense', 'finals', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'hookLocked', 'lockedHookIdx', 'concepts', 'selectedConceptIdx', 'regenCount', 'variants', 'activeVar', 'slots', 'slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'refine', 'sideTried', 'lastSide', 'slotCodes', 'winnerSlot', 'arenaReview', 'autoSetupDone', 'autoSetupKey', 'intentAuto', 'personSceneContext', 'facePick', 'topicCard', 'resultsFor', 'resultsAt', 'docText', 'docGarbled', 'handoffVideoId', 'handoffBanner'];
+const THUMB_KEEP_FIELDS = ['aiSummary', 'sense', 'finals', 'detected', 'researchInsights', 'hooksPreview', 'customLockedHook', 'hookLocked', 'lockedHookIdx', 'concepts', 'selectedConceptIdx', 'regenCount', 'variants', 'activeVar', 'slots', 'slotsRaw', 'slotsComposed', 'textSide', 'slotHistory', 'refine', 'sideTried', 'lastSide', 'slotCodes', 'winnerSlot', 'arenaReview', 'autoSetupDone', 'autoSetupKey', 'intentAuto', 'personSceneContext', 'facePick', 'bpPick', 'bpLocks', 'colorPair', 'topicCard', 'resultsFor', 'resultsAt', 'docText', 'docGarbled', 'handoffVideoId', 'handoffBanner'];
 const THUMB_BIG_FIELDS = ['slots', 'slotsRaw', 'slotsComposed', 'slotHistory'];
 let __thumbWorkSig = '', __thumbWorkTimer = 0;
 function thumbWorkSig(tl) {
