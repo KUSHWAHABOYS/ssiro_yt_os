@@ -2301,3 +2301,6 @@ body.dark-mode .ak-line.lk-bad { color: #FCA5A5; }
 .lk-sf { display: flex; align-items: center; gap: 10px; flex: 1 1 180px; min-width: 0; }
 .lk-sf b { display: block; font-size: 12.5px; color: var(--text-ink); }
 .lk-sf em { display: block; font-size: 11px; line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
+.lk-h { font-size: 13px; font-weight: 700; color: var(--text-ink); }
+.lk-th.lk-sq { object-fit: contain; }
+.lk-pre s { color: var(--text-muted); }

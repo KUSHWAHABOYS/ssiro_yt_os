@@ -71,3 +71,11 @@
 - Input: `*.ssiro-pack.json` delivered with each edit (`ssiro_pack: 1`, stable `id`, rising `rev`). PC Engine reads only such files from Downloads / Desktop (`GET /api/locker/inbox`, this PC only). Packs never go into this public repo.
 - Linking: length, title and credited names together. Add link works for any channel (public data through any signed-in channel, else oEmbed) and other sites; when that channel is connected later its videos are recognised by id, no second record.
 - Credits check per place: read-only, 1 unit per 50 videos. Writing to YouTube only on his click, only adds lines, and only the lines he has seen.
+
+## Auto Credits (`js/07n-credits.js`, v270), third tab of Video Locker
+- Job `credits` in the 24x7 runner, every 6 min, all signed-in channels, on by default, one switch per channel (`uapCh(id).credits`). Order: waiting writes, new uploads, most watched, live streams last (four 8-minute parts).
+- Gemini lists pictures made by others (low resolution), Commons search gives up to 7 candidates, Gemini compares twice in a different order at normal resolution. Both >= 85 and the same photo = sure. Only one of them = asked in the tab. Author and licence come from the Commons page only.
+- Limits per day: 70 AI questions, 170 of Gemini's free video minutes (shared counter `SSIRO_VideoTime.use`), 5 writes a day for 3 days, then 15, 12 minutes apart, background quota, Channel Worker's brake.
+- Writes: only adds lines (his credit block, else a new block above links), `DescKeep.lost()` must be empty, `metaLock`, the change is kept in `r.cl` for Undo. Added once (`p.ad`): if he deletes the lines they are not added again. Undone = `p.na`, never touched again.
+- Corrections: a line with a CC / public domain licence is compared with its Commons page (link, curid, a known source, or the exact file name with the right author). A licence found among the page's licence categories is right (files with several licences).
+- Not possible, on purpose not guessed: music by sound, film / TV / other creators' clips (a credit gives no permission), photos that are not on Commons.

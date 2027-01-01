@@ -292,7 +292,8 @@ window.SSIRO_VideoTime = (() => {
       throw e;
     }
   }
-  return { left, fits, read, used: () => get().min };
+  const use = (min) => { const o = get(); o.min += min; put(o); }; // minutes watched by Auto Credits count on the same free hours
+  return { left, fits, read, use, used: () => get().min };
 })();
 
 // ---------- 3. title / description / tags / hashtags ----------

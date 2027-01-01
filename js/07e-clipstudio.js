@@ -94,7 +94,7 @@ Return STRICT JSON only:
     const m = String(txt || '').match(/"retryDelay"\s*:\s*"([\d.]+)s"/) || String(txt || '').match(/retry in ([\d.]+)s/i);
     return m ? Math.ceil(parseFloat(m[1]) * 1000) : 0;
   }
-  async function geminiGenerate(parts, { video = false, label = '' } = {}) {
+  async function geminiGenerate(parts, { video = false, hi = false, label = '' } = {}) {
     const prov = state.providers.find(p => p.id === 'gemini');
     if (!prov?.apiKey) throw Object.assign(new Error('Add your Gemini API key first (AI Keys in Settings).'), { status: 401 });
     const models = gemModels();
@@ -104,7 +104,7 @@ Return STRICT JSON only:
       let maxOut = 16384, quota429 = 0;
       for (let k = 0; k < 4; k++) {
         const body = { contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3, maxOutputTokens: maxOut } };
-        if (video) body.generationConfig.mediaResolution = 'MEDIA_RESOLUTION_LOW';
+        if (video && !hi) body.generationConfig.mediaResolution = 'MEDIA_RESOLUTION_LOW';
         const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 10 * 60000);
         let status = 0, eb = '';
         try {
@@ -142,6 +142,8 @@ Return STRICT JSON only:
 
   // Shared with Thumbnail Lab (topic from a video link) so there is one Gemini video reader
   window.SSIRO_geminiVideoJson = (url, prompt) => geminiGenerate([{ fileData: { fileUri: url } }, { text: prompt }], { video: true });
+
+  window.SSIRO_gemini = (parts, opt) => geminiGenerate(parts, opt); // Auto Credits: several parts (clips + photos) in one question
 
   async function geminiCall(url, a, b, total) {
     const id = vid(url);

@@ -395,6 +395,7 @@
     Object.entries(by).forEach(([id, b]) => {
       const w = [];
       if (b.seo) w.push(`${b.seo} वीडियो के डिस्क्रिप्शन और टैग पूरे किए`);
+      if (b.credit) w.push(`${b.credit} वीडियो में फ़ोटो के क्रेडिट जोड़े या सुधारे`);
       if (b.pl_add) w.push(`${b.pl_add} वीडियो सही प्लेलिस्ट में रखे`);
       if (b.pl_remove) w.push(`${b.pl_remove} वीडियो गलत प्लेलिस्ट से हटाए`);
       if (b.pl_create) w.push(`${b.pl_create} नई प्लेलिस्ट बनाई`);
@@ -581,7 +582,7 @@
   setTimeout(boot, 3000);
 
   window.SSIRO_Worker = {
-    cardHtml, paint, note, brief, start, undo, run, on: isOn, active, inventory: inv, takeStock, target, daysLeft, needs, briefText, nextWhy, onAir, fillOne,
+    cardHtml, paint, note, brief, start, undo, run, on: isOn, active, inventory: inv, takeStock, target, daysLeft, needs, briefText, nextWhy, onAir, fillOne, refused, braked: () => S.brake || null,
     // Daily Fix waits while this channel still has unfinished videos, so one channel never gets two lines of edits
     holdsFix: (chId) => isOn(chId) && (!INV[chId]?.at || dueList(chId).length > 0),
     pool: (chId) => Object.values(INV[chId]?.v || {}).filter(r => r.pub).map(r => ({ id: r.id, title: r.t, views: r.vw, type: r.kind === 'short' ? 'Short' : 'Video', tags: [] })),

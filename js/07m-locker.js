@@ -10,7 +10,7 @@
 //  - The same video on another channel, Facebook or Instagram: its link is kept under the same record (Add link).
 // Data: IndexedDB `ssiro_locker` on the device + its own encrypted file in his account (`ssiro_locker.json` / Firestore `locker`),
 // joined record by record, never replaced, and a readable copy in the PC folder 04_Video_Locker.
-// "Clean Up" must never touch it. Nothing is written to YouTube without his click on "Add to YouTube".
+// "Clean Up" must never touch it. Credits reach YouTube by his click here or through Auto Credits (07n-credits.js), which he can switch off per channel.
 // ============================================================================
 (function () {
   'use strict';
@@ -200,7 +200,7 @@
     if (old && quiet && rev <= (old.rev || 0)) return { r: old, same: true }; // an old file found on another PC never replaces newer work or brings back a deleted one
     const use = [];
     list(p.sources, 300).forEach(s => { const k = addAsset(obj(s)); if (k && !use.some(u => u.a === k)) use.push({ a: k, f: str(obj(s).used_for, 160) }); });
-    (keep?.use || []).forEach(u => { if (u.own && !use.some(x => x.a === u.a)) use.push(u); }); // sources he added himself stay
+    (keep?.use || []).forEach(u => { if ((u.own || u.fd) && !use.some(x => x.a === u.a)) use.push(u); }); // sources he added himself stay
     const ch = chans().find(c => flat(c.title) === flat(p.channel)) || chans().find(c => p.channel && flat(c.title).includes(flat(p.channel)));
     const r = D.r[id] = touch({
       ...(keep || {}), id, pid: str(p.id, 120), k: 'pack', rev, t: str(p.title, 200), cn: (keep?.vid && keep.cn) || str(p.channel, 100), ch: keep?.ch || ch?.id || '', vid: keep?.vid || (isVid(p.youtube_id) ? p.youtube_id : ''),
@@ -236,13 +236,13 @@
   const SEEN = {}; // id -> full text read from YouTube in this session
   function videos() {
     const o = [], s = new Set();
-    chans().forEach(c => (c.videos || []).forEach(v => { if (isVid(v?.id) && !s.has(v.id)) { s.add(v.id); const f = SEEN[v.id]; o.push({ id: v.id, t: f?.t || v.title || '', d: f ? f.d : v.description || '', full: !!f, sec: f?.sec || secs(v.duration), ch: c.id, pub: f?.pub || v.publishedAt || '', ty: v.type || 'Video' }); } }));
+    chans().forEach(c => (c.videos || []).forEach(v => { if (isVid(v?.id) && !s.has(v.id)) { s.add(v.id); const f = SEEN[v.id]; o.push({ id: v.id, t: f?.t || v.title || '', d: f ? f.d : v.description || '', full: !!f, sec: f?.sec || secs(v.duration), ch: c.id, pub: f?.pub || v.publishedAt || '', ty: v.type || 'Video', vw: Number(v.views) || 0 }); } }));
     return o;
   }
   // the first place becomes the main link, every further one is added below it
   function attach(r, v) {
     const auto = live().find(x => x.k === 'auto' && key(x) === (v.id || v.u) && x.id !== r.id);
-    if (auto) { auto.del = Date.now(); touch(auto); if (auto.no && !r.no) r.no = auto.no; }
+    if (auto) { auto.del = Date.now(); touch(auto); if (auto.no && !r.no) r.no = auto.no; (auto.use || []).forEach(u => { if ((u.own || u.fd) && !(r.use || []).some(x => x.a === u.a)) r.use = [...(r.use || []), u]; }); ['sc', 'rv', 'rn', 'cl'].forEach(k => { if (auto[k] && !r[k]) r[k] = auto[k]; }); }
     const p = r.vid || r.u ? {} : r;
     if (v.id) p.vid = v.id; else p.u = v.u;
     p.pub = v.pub || ''; p.ty = v.ty || ''; if (v.ch) p.ch = v.ch; if (v.cn) p.cn = str(v.cn, 100); if (v.t) p.yt = str(v.t, 200);
@@ -279,11 +279,11 @@
     const id = 'v' + v.id, was = D.r[id]; if (was && was.del) return null;
     let cr = '', lic = [];
     try { const P = SSIRO_DescKeep.parse(v.d); cr = [...P.src, ...(P.src.length && P.lic.length ? [''] : []), ...P.lic].join('\n').trim(); lic = P.lic; } catch (e) {}
-    const use = was?.use ? was.use.filter(u => u.own) : [];
+    const use = was?.use ? was.use.filter(u => u.own || u.fd) : [];
     [...lic, ...cr.split('\n')].forEach(l => { const m = String(l).match(LINE); if (!m) return; const k = addAsset({ name: m[1], author: m[2], licence: m[3], type: 'other' }); if (k && !use.some(u => u.a === k)) use.push({ a: k, f: '' }); });
     const n = { id, k: 'auto', t: str(v.t, 200), ch: v.ch, cn: v.cn || was?.cn || '', vid: v.id, pub: v.pub, ty: v.ty, dur: v.sec, cr: str(cr, 5000), use, no: was?.no || '', files: [] };
     if (was && ['t', 'cr', 'pub', 'ty'].every(k => (was[k] || '') === (n[k] || '')) && JSON.stringify(was.use) === JSON.stringify(n.use)) return was;
-    return D.r[id] = touch({ ...n, at: was?.at || 0 });
+    return D.r[id] = touch({ ...(was || {}), ...n, at: was?.at || 0 });
   }
 
   // ---------- 24x7 job ----------
@@ -491,14 +491,14 @@
     return `${typeof moduleHeader === 'function' ? moduleHeader('locker', `<button type="button" class="ak-btn ak-btn-dark" data-lk="addlink">${ic('link')}Add link</button><button type="button" class="ak-btn" data-lk="import">${ic('file-down')}Import</button><button type="button" class="ak-btn lk-b" data-lk="check" title="Check now" aria-label="Check now">${ic('refresh-cw')}</button>`) : ''}
     <div id="lockerRoot" class="lk">
       <input type="file" id="lkFile" accept=".json,application/json" multiple hidden>
-      <div class="ak-stats">${st('archive', 'Videos saved', L.length)}${st('clapperboard', 'Edited packs', pk)}${st('images', 'Sources', as)}${st(bad ? 'circle-alert' : 'shield-check', 'Credits missing', bad, bad ? 'is-bad' : 'is-ok')}</div>
-      <div class="ak-tabs lk-tabs">${[['videos', 'Videos'], ['assets', 'Source library']].map(([k, l]) => `<button type="button" class="ak-tab ${UI.tab === k ? 'is-on' : ''}" data-lk="tab" data-k="${k}">${l}</button>`).join('')}</div>
-      <input id="lkQ" class="ak-input" type="search" value="${esc(UI.q)}" placeholder="Search video, photo, book, author" aria-label="Search">
+      ${UI.tab === 'credits' ? '' : `<div class="ak-stats">${st('archive', 'Videos saved', L.length)}${st('clapperboard', 'Edited packs', pk)}${st('images', 'Sources', as)}${st(bad ? 'circle-alert' : 'shield-check', 'Credits missing', bad, bad ? 'is-bad' : 'is-ok')}</div>`}
+      <div class="ak-tabs lk-tabs">${[['videos', 'Videos'], ['assets', 'Source library'], ['credits', 'Auto credits']].map(([k, l]) => `<button type="button" class="ak-tab ${UI.tab === k ? 'is-on' : ''}" data-lk="tab" data-k="${k}">${l}</button>`).join('')}</div>
+      ${UI.tab === 'credits' && window.SSIRO_Credits ? SSIRO_Credits.html() : `<input id="lkQ" class="ak-input" type="search" value="${esc(UI.q)}" placeholder="Search video, photo, book, author" aria-label="Search">
       ${UI.tab === 'videos' && folders().length > 1 ? `<div class="lk-f">${[['', 'All channels'], ...folders().map(([n, c]) => [n, n, c])].map(([k, l, c]) => `<button type="button" class="ak-pill ${(UI.ch || '') === k ? 'is-on' : ''}" data-lk="folder" data-k="${esc(k)}">${esc(l)}${c ? ` ${c}` : ''}</button>`).join('')}</div>` : ''}
       ${UI.tab === 'videos' ? `<div class="lk-f">${FILT.map(([k, l]) => `<button type="button" class="ak-pill ${UI.f === k ? 'is-on' : ''}" data-lk="filter" data-k="${k}">${l}</button>`).join('')}</div>` : ''}
-      <div id="lkList" class="lk-list">${listHtml()}</div>
+      <div id="lkList" class="lk-list">${listHtml()}</div>`}
       <div id="lkSafe">${safeHtml()}</div>
-      ${typeof helpToggle === 'function' ? helpToggle('locker', '<ul class="fa-bullets"><li>PC पर pack फ़ाइल Downloads में आते ही अपने-आप यहाँ सेव होती है, फ़ोन पर Import दबाएँ</li><li>वीडियो चैनल पर आते ही उसका लिंक अपने-आप जुड़ता है</li><li>दूसरे चैनल, Facebook या Instagram पर डालें तो Add link में उसका लिंक डालें</li><li>ज़रूरी क्रेडिट डिस्क्रिप्शन से हटे तो लाल निशान दिखता है</li><li>Claim kit सिर्फ़ तब इस्तेमाल करें जब क्लेम सच में ग़लत हो</li></ul>') : ''}
+      ${UI.tab !== 'credits' && typeof helpToggle === 'function' ? helpToggle('locker', '<ul class="fa-bullets"><li>PC पर pack फ़ाइल Downloads में आते ही अपने-आप यहाँ सेव होती है, फ़ोन पर Import दबाएँ</li><li>वीडियो चैनल पर आते ही उसका लिंक अपने-आप जुड़ता है</li><li>दूसरे चैनल, Facebook या Instagram पर डालें तो Add link में उसका लिंक डालें</li><li>ज़रूरी क्रेडिट डिस्क्रिप्शन से हटे तो लाल निशान दिखता है</li><li>Claim kit सिर्फ़ तब इस्तेमाल करें जब क्लेम सच में ग़लत हो</li></ul>') : ''}
     </div>`;
   };
   function assetRowsCount() { const s = new Set(); live().forEach(r => (r.use || []).forEach(u => { if (D.a[u.a]) s.add(u.a); })); return s.size; }
@@ -541,6 +541,7 @@
       ${fold('Tags', '', r.tg ? `<div class="lk-pre">${esc(r.tg)}</div><button type="button" class="ak-btn ak-btn-sm" data-lk="tags" data-id="${esc(id)}">${ic('copy')}Copy</button>` : '')}
       ${fold('Files', r.files?.length, (r.files || []).map(f => `<div class="lk-s"><b>${esc(f.n)}</b><span>${f.s ? kb(f.s) : ''}</span></div>`).join(''))}
       ${fold('Add a source', '', `<div class="lk-form"><input class="ak-input" id="lkN" placeholder="Name"><input class="ak-input" id="lkBy" placeholder="Author"><input class="ak-input" id="lkL" placeholder="Licence, e.g. CC BY 4.0"><input class="ak-input" id="lkU" placeholder="Source link" inputmode="url"><select class="ak-input" id="lkTy">${Object.entries(KINDS).map(([k, x]) => `<option value="${k}">${x}</option>`).join('')}</select><button type="button" class="ak-btn ak-btn-dark" data-lk="srcadd" data-id="${esc(id)}">Add</button></div>`)}
+      ${window.SSIRO_Credits && r.sc ? `<div class="ak-sub">${esc(SSIRO_Credits.brief(r))}</div>` : ''}
       <label class="lk-lb">Notes<textarea class="ak-input" rows="2" data-lk-note="${esc(id)}">${esc(r.no || '')}</textarea></label>
       <div class="ak-row"><span class="ak-sub">${esc([r.made && 'Made ' + day(r.made), r.pub && 'Published ' + day(r.pub), r.chk && 'Checked ' + day(r.chk)].filter(Boolean).join(' · '))}</span><button type="button" class="ak-btn ak-btn-sm ak-btn-danger lk-b" data-lk="del" data-id="${esc(id)}" title="Delete" aria-label="Delete">${ic('trash-2')}</button></div>
     </div>`);
@@ -641,5 +642,5 @@
   // a pack downloaded while the app is open is picked up within a minute
   setInterval(() => { if (ready && pcOk() && document.visibilityState === 'visible') pullPc(false).catch(() => {}); }, 60000);
 
-  window.SSIRO_Locker = { importText, addLink, tick, cloud, loaded, data: () => D, _test: { CL, filePc, places, ytId, wire, badOf, allHtml, allCsv, backup, merge, score, missing, claimText, claimWay, autoRec, readPack, matchAll, licUrl, needsName, creditsText, csv, proofHtml, packOut, live, SEEN } };
+  window.SSIRO_Locker = { api: { esc, flat, str, ic, data: () => D, live, places, key, assets, missing, addAsset, creditLine, touch, save, paint, hasLogin, videos, SEEN }, importText, addLink, tick, cloud, loaded, data: () => D, _test: { CL, filePc, places, ytId, wire, badOf, allHtml, allCsv, backup, merge, score, missing, claimText, claimWay, autoRec, readPack, matchAll, licUrl, needsName, creditsText, csv, proofHtml, packOut, live, SEEN } };
 })();
