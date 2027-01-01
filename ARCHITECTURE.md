@@ -63,3 +63,10 @@
 - `ssiroUpdateNow()` is the only update path: EXE → `/__ssiro_desktop/update`; page served by PC Engine → `POST /api/app-update`; then it compares the served `sw.js` version. It reports success only when the version rose.
 - PC Engine looks at the version on GitHub every 10 min and downloads only when it is newer. Changes in `server.py` itself start working at the next engine start.
 - EXE older than 4.7 shows whatever PC Engine serves on port 5050; from 4.7 on it serves its own code.
+
+## Video Locker (`js/07m-locker.js`, v268)
+- One permanent record per video: YouTube link, sources with licence and author, credits, titles, tags, file fingerprints, notes. Data: IndexedDB `ssiro_locker` + sync part `lk` (joined record by record, newest wins, deletes are tombstones). "Clean Up" must never touch it. Plain link-only records are not synced; each device makes them itself.
+- Input is a pack `*.ssiro-pack.json` delivered with each edit (`ssiro_pack: 1`, stable `id`, rising `rev`, `title`, `channel`, `duration_sec`, `sources[]`, `files[]`, …). PC Engine reads only such files from Downloads / Desktop (`GET /api/locker/inbox`, this PC only). Packs never go into this public repo.
+- `POST /api/locker/save` keeps a folder per video in `<sync root>/04_Video_Locker` (four fixed file names).
+- Linking: length, title and credited names together; an unclear match is left for him to choose.
+- Credits check: read-only, 1 unit per 50 videos. Writing to YouTube only on his click, only adds lines, and only the lines he has seen.

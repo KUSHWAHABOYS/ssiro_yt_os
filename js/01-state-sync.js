@@ -52,6 +52,7 @@ const AGENT_MODULES = [
   { id: 'planner', label: 'Planner', sub: 'Video & live calendar', icon: 'calendar-days', status: 'New', hindi: 'आने वाले वीडियो, Shorts और लाइव की लिस्ट — क्या बनाना है, किस दिन, और काम कहाँ तक पहुँचा।' },
   { id: 'uploads', label: 'Upload Autopilot', sub: 'All videos · new + old', icon: 'rocket', status: 'New', hindi: 'नए वीडियो तैयार करके शेड्यूल करता है, और पुराने सभी वीडियो पर नज़र रखकर कमज़ोर वाले रोज़ थोड़े-थोड़े सुधारता है।' },
   { id: 'playlists', label: 'Playlist Manager', sub: 'Smart topic playlists', icon: 'list-video', status: 'New', hindi: 'ज़्यादा से ज़्यादा 10-12 छोटी English नाम वाली प्लेलिस्ट: विषय वाली + 1 Shorts + 1 Live। हर वीडियो सही एक प्लेलिस्ट में; फ़ालतू प्लेलिस्ट आपकी मंज़ूरी से हटती हैं; नए वीडियो अपने-आप जुड़ते हैं; फ़ोन-PC एक साथ।' },
+  { id: 'locker', label: 'Video Locker', sub: 'Links, licences & credits', icon: 'archive', status: 'New', hindi: 'हर वीडियो का YouTube लिंक, इस्तेमाल हुई हर फ़ोटो/किताब/संगीत का लाइसेंस और क्रेडिट हमेशा के लिए सुरक्षित। क्रेडिट हटे तो चेतावनी, ग़लत कॉपीराइट क्लेम पर तैयार जवाब।' },
   { id: 'research', label: 'Research', sub: 'Evidence & Debate', icon: 'library', status: 'New', hindi: 'अपने प्रमाणों का Vault, बहस की तैयारी और स्क्रिप्ट के दावों की जाँच।' },
   { id: 'radar', label: 'Trend Radar', sub: 'Competitor Spy', icon: 'radar', status: 'AI', hindi: 'आपके निश में ट्रेंडिंग टॉपिक्स, कॉम्पिटिटर गैप और हाई-सर्च वीडियो आइडिया ढूँढ़ता है।' },
   { id: 'script', label: 'Script Architect', sub: 'Hooks & Outline', icon: 'file-text', status: 'AI', hindi: '30-सेकंड का दमदार हुक, हिंदी/हिंग्लिश स्टोरीलाइन, पैटर्न इंटरप्ट्स और B-Roll क्यूज़ तैयार करता है।' },
@@ -1695,7 +1696,7 @@ async function cloudSyncPullData({ silent = true } = {}) {
           if (!(k in remote.data)) return;
           const lh = syncHash(JSON.stringify(local[k] ?? null)), rh = syncHash(JSON.stringify(remote.data[k] ?? null));
           if (lh === rh) return;
-          if (k === 'plb') { syncSet(k, remote.data[k]); if (!syncSame(syncGet(k), remote.data[k])) keptLocal = true; return; } // joined, never replaced
+          if (k === 'plb' || k === 'lk') { syncSet(k, remote.data[k]); if (!syncSame(syncGet(k), remote.data[k])) keptLocal = true; return; } // joined, never replaced
           if (localDirty && m.base[k] && lh !== m.base[k] && rh === m.base[k]) { keptLocal = true; return; }
           // both devices changed this section: join them item by item instead of dropping this device's edits
           if (localDirty && m.base[k] && lh !== m.base[k] && rh !== m.base[k] && k !== 'place') {

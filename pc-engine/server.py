@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """SSIRO Studio OS v4.5 — Hardened Local PC Engine (UI + FFmpeg/yt-dlp Server)."""
-import http.server, ipaddress, json, mimetypes, os, re, secrets, shutil, socket, socketserver, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request, uuid, zipfile
+import hashlib, http.server, ipaddress, json, mimetypes, os, re, secrets, shutil, socket, socketserver, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request, uuid, zipfile
 from pathlib import Path
 
 ENGINE_DIR = Path(__file__).resolve().parent
@@ -344,6 +344,66 @@ def get_lan_ip():
 
 def safe_name(name):
     return re.sub(r"[^A-Za-z0-9_\-\.]+", "_", name.strip()).strip("._") or "clip"
+
+
+LOCKER_FILES = ("pack.json", "license-log.csv", "credits.txt", "proof-sheet.html")
+
+
+def locker_dir():
+    d = SYNC_ROOT / "04_Video_Locker"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def locker_inbox():
+    """New video packs (*.ssiro-pack.json) from Downloads, Desktop and the Video Locker folder. Only these files are ever read."""
+    home, seen, out = Path.home(), set(), []
+    places = [home / "Downloads", home / "Desktop", home / "OneDrive" / "Desktop", SYNC_ROOT / "04_Video_Locker"]
+    for d in places:
+        try:
+            found = [p for p in d.glob("*.ssiro-pack*.json") if p.is_file() and not p.is_symlink()]
+        except OSError:
+            continue
+        for p in found:
+            try:
+                st = p.stat()
+                if st.st_size > 2 * 1024 * 1024 or len(out) >= 60:
+                    continue
+                txt = p.read_text(encoding="utf-8-sig")
+                sig = hashlib.sha256(txt.encode("utf-8")).hexdigest()[:24]
+                if sig in seen or '"ssiro_pack"' not in txt:
+                    continue
+                seen.add(sig)
+                out.append({"name": p.name, "sig": sig, "mtime": int(st.st_mtime), "text": txt})
+            except (OSError, UnicodeDecodeError):
+                continue
+    out.sort(key=lambda x: x["mtime"])
+    return out
+
+
+def locker_save(d):
+    """One folder per video with its licence log, credits and proof sheet (Google Drive folder when it is mounted)."""
+    name = re.sub(r'[\x00-\x1f<>:"/\\|?*]+', " ", str((d or {}).get("folder") or ""))
+    name = re.sub(r"\s+", " ", name).strip(" .")[:80].strip(" .")
+    files = (d or {}).get("files")
+    if not name or not isinstance(files, dict):
+        return None
+    root = locker_dir().resolve()
+    folder = (root / name).resolve()
+    if folder.parent != root:
+        return None
+    folder.mkdir(exist_ok=True)
+    for k in LOCKER_FILES:
+        v = files.get(k)
+        if not isinstance(v, str):
+            continue
+        b, f = v.encode("utf-8"), folder / k
+        if f.is_file() and f.read_bytes() == b:
+            continue
+        tmp = folder / (k + ".tmp")
+        tmp.write_bytes(b)
+        os.replace(tmp, f)
+    return str(folder)
 
 
 def is_valid_youtube_url(url):
@@ -1253,6 +1313,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json({"error": "Unauthorized (send valid X-SSIRO-PIN header)"}, 401)
             return
 
+        if parsed.path == "/api/locker/inbox":
+            if not self._local_trusted():
+                self._json({"error": "Only from this PC"}, 403)
+                return
+            self._json({"ok": True, "packs": locker_inbox()})
+            return
         if parsed.path == "/api/bridge/get" or parsed.path == "/api/bridge/back":
             it = bridge_item(urllib.parse.parse_qs(parsed.query).get("id", [""])[0]) if self._local_trusted() else None
             if not it:
@@ -1409,6 +1475,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json({"error": "Unauthorized (send valid X-SSIRO-PIN header)"}, 401)
             return
 
+        if parsed.path == "/api/locker/save":
+            if not self._local_trusted():
+                self._json({"error": "Only from this PC"}, 403)
+                return
+            try:
+                where = locker_save(self._read_json())
+            except OSError as e:
+                self._json({"error": f"Folder not writable: {e}"[:200]}, 500)
+                return
+            self._json({"ok": True, "folder": where} if where else {"error": "Nothing to save"}, 200 if where else 400)
+            return
         if parsed.path in ("/api/bridge/put", "/api/bridge/back", "/api/bridge/chrome"):
             if not self._local_trusted():
                 self._json({"error": "Only from this PC"}, 403)
