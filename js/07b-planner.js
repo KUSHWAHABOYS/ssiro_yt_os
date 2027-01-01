@@ -1,4 +1,4 @@
-// ===== Planner (video/live calendar), Idea Bank (Trend Radar), Weekly Report (Full Audit) =====
+// ===== Planner (video/live calendar + saved ideas), Weekly Report (Full Audit) =====
 // Saved items keep the old numeric stage (0 Idea,1 Script,2 Edit,3 Thumb,4 Upload,5 Live) so nothing
 // saved earlier is lost; the screen groups them into 4 plain steps (PL_GROUPS).
 const PL_STAGES = ['Idea', 'Script', 'Edit', 'Thumb', 'Upload', 'Live'];
@@ -54,7 +54,6 @@ function plItemCard(it, today) {
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-1">${PL_GROUPS.map((G, i) => `<button data-pl-act="stage" data-id="${it.id}" data-stage="${G.stage}" class="py-1.5 rounded-lg text-[10px] font-bold ${i === g ? (i === 3 ? 'bg-emerald-600 text-white' : 'bg-crimson text-white') : i < g ? 'bg-red-50 text-crimson' : 'bg-stone-100 text-muted'}">${G.icon} ${plT(G.hi, G.en)}</button>`).join('')}</div>
     </div>
     <div class="flex flex-wrap gap-1.5">
-      <button data-pl-act="script" data-id="${it.id}" class="${btn}">📝 ${plT('इसकी स्क्रिप्ट लिखें', 'Write its script')}</button>
       <button data-pl-act="thumb" data-id="${it.id}" class="${btn}">🎨 ${plT('इसका थंबनेल बनाएँ', 'Make its thumbnail')}</button>
     </div>
   </div>`;
@@ -101,8 +100,8 @@ function renderPlannerView() {
       <h2 class="text-sm font-bold text-ink">➕ ${plT('नया वीडियो / लाइव जोड़ें', 'Add a new video / live')}</h2>
       <div class="flex gap-1.5">${Object.keys(PL_KINDS).map(k => `<button data-pl-act="kind" data-k="${k}" class="px-3 py-1 rounded-full text-[11px] font-bold ${PL_UI.kind === k ? 'bg-crimson text-white' : 'bg-white border border-warmborder text-ink'}">${PL_KINDS[k].icon} ${plT(PL_KINDS[k].hi, PL_KINDS[k].en)}</button>`).join('')}</div>
       <input id="plTitle" type="text" placeholder="${plT('विषय लिखें — जैसे: अशोक के शिलालेख में धम्म', 'Topic — e.g. Dhamma in the Ashoka edicts')}" class="w-full px-3 py-2 rounded-xl border border-warmborder text-xs" />
-      <div class="flex flex-wrap items-center gap-2">
-        <label class="text-[11px] font-bold text-muted">📅 ${plT('किस दिन?', 'Which day?')}</label>
+      <div data-m-skip class="flex flex-wrap items-center gap-2">
+        <label class="basis-full sm:basis-auto text-[11px] font-bold text-muted">📅 ${plT('किस दिन?', 'Which day?')}</label>
         <input id="plDate" type="date" value="${PL_UI.day || plAddDays(today, 1)}" class="flex-1 min-w-[8rem] px-3 py-2 rounded-xl border border-warmborder text-xs" />
         <button data-pl-act="quick-date" data-n="0" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-ink">${plT('आज', 'Today')}</button>
         <button data-pl-act="quick-date" data-n="1" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-white border border-warmborder text-ink">${plT('कल', 'Tomorrow')}</button>
@@ -126,27 +125,25 @@ function renderPlannerView() {
       ${shown.length ? shown.map(it => plItemCard(it, today)).join('') : `<div class="bento-card p-5 text-center space-y-1.5">
         <div class="text-2xl">🗓️</div>
         <div class="text-xs font-bold text-ink">${emptyMsg}</div>
-        <div class="text-[11px] text-muted leading-relaxed">${openAll.length ? plT('दूसरे दिनों का काम देखने के लिए ऊपर "सब आने वाले" दबाएँ।', 'Tap "All upcoming" above to see other days.') : plT('ऊपर अपने अगले वीडियो या आज के लाइव का विषय लिखें, तारीख़ चुनें और "लिस्ट में जोड़ें" दबाएँ। Trend Radar के Idea Bank से भी विषय यहाँ भेज सकते हैं।', 'Type the topic of your next video or today\'s live above, pick a date and press "Add to list". You can also send topics here from the Trend Radar Idea Bank.')}</div>
+        <div class="text-[11px] text-muted leading-relaxed">${openAll.length ? plT('दूसरे दिनों का काम देखने के लिए ऊपर "सब आने वाले" दबाएँ।', 'Tap "All upcoming" above to see other days.') : plT('ऊपर अपने अगले वीडियो या आज के लाइव का विषय लिखें, तारीख़ चुनें और "लिस्ट में जोड़ें" दबाएँ।', 'Type the topic of your next video or today\'s live above, pick a date and press "Add to list".')}</div>
       </div>`}
       ${doneItems.length ? `<button data-pl-act="done-tog" class="w-full py-2 rounded-xl text-[11px] font-bold bg-[#F1F0EC] text-ink">${PL_UI.showDone ? '▾' : '▸'} ✅ ${plT('पूरे हो चुके', 'Completed')} (${doneItems.length})</button>
       ${PL_UI.showDone ? doneItems.slice(0, 30).map(it => `<div class="p-2.5 rounded-xl bg-white border border-warmborder flex items-center gap-2"><span class="text-emerald-600 text-xs">✓</span><div class="flex-1 min-w-0 text-[11px] font-semibold text-ink truncate">${escapeHtml(it.title)}</div><span class="text-[10px] text-muted shrink-0">${escapeHtml(it.date || '')}</span><button data-pl-act="stage" data-id="${it.id}" data-stage="4" title="${plT('वापस बाकी काम में डालें', 'Move back to pending')}" class="text-[10px] font-bold text-muted hover:text-ink shrink-0">↺ ${plT('वापस', 'Undo')}</button><button data-pl-act="del" data-id="${it.id}" title="${plT('हटाएँ', 'Delete')}" class="text-muted hover:text-crimson text-xs shrink-0">✕</button></div>`).join('') : ''}` : ''}
-    </div>`;
+    </div>
+    ${renderSavedIdeas()}`;
 }
 
-function renderIdeaBankCard() {
+// Ideas he saved earlier: shown only while some are left, folded, to plan or delete
+function renderSavedIdeas() {
   const bank = ibList();
-  return `
-    <div class="bento-card p-4 sm:p-5 space-y-3">
-      <h2 class="text-sm font-bold text-ink">💡 Idea Bank · ${bank.length}</h2>
-      <div class="flex gap-2">
-        <input id="ibInput" type="text" placeholder="New idea" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-warmborder text-xs" />
-        <button data-pl-act="ib-add" class="px-4 py-2 rounded-full text-xs font-bold bg-ink text-white shrink-0">+ Save</button>
-      </div>
-      ${bank.map(it => `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex items-center gap-2">
-        <div class="flex-1 min-w-0"><div class="text-[11px] font-bold text-ink leading-snug">${escapeHtml(it.title)}</div><div class="text-[9px] text-muted">${escapeHtml(it.src || 'manual')}</div></div>
-        <button data-pl-act="ib-plan" data-id="${it.id}" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-crimson text-white shrink-0">→ Planner</button>
-        <button data-pl-act="ib-del" data-id="${it.id}" class="text-muted hover:text-crimson text-xs shrink-0">✕</button></div>`).join('')}
-    </div>`;
+  if (!bank.length) return '';
+  return `<details class="bento-card p-3.5" ${keepOpen('pl_ideas')}>
+      <summary class="text-xs font-bold text-ink cursor-pointer">💡 ${plT('सेव किए आइडिया', 'Saved ideas')} (${bank.length})</summary>
+      <div class="space-y-1.5 mt-2.5">${bank.map(it => `<div class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder flex items-center gap-2">
+        <div class="flex-1 min-w-0 text-[11px] font-bold text-ink leading-snug">${escapeHtml(it.title)}</div>
+        <button data-pl-act="ib-plan" data-id="${it.id}" title="${plT('लिस्ट में डालें', 'Add to the list')}" aria-label="${plT('लिस्ट में डालें', 'Add to the list')}" class="w-8 h-8 flex items-center justify-center rounded-lg bg-crimson text-white shrink-0"><i data-lucide="calendar-plus" class="w-4 h-4"></i></button>
+        <button data-pl-act="ib-del" data-id="${it.id}" title="${plT('हटाएँ', 'Delete')}" aria-label="${plT('हटाएँ', 'Delete')}" class="text-muted hover:text-crimson text-xs shrink-0 px-1">✕</button></div>`).join('')}</div>
+    </details>`;
 }
 
 function weeklyReportData() {
@@ -241,12 +238,6 @@ if (!window.__plannerBound) {
     else if (act === 'help') { try { localStorage.setItem(PL_HELP_KEY, plHelpHidden() ? '0' : '1'); } catch (err) {} renderAll(); }
     else if (act === 'day') { PL_UI.day = PL_UI.day === b.getAttribute('data-d') ? '' : (b.getAttribute('data-d') || ''); renderAll(); }
     else if (act === 'done-tog') { PL_UI.showDone = !PL_UI.showDone; renderAll(); }
-    else if (act === 'script') {
-      const it = plList().find(x => x.id === id); if (!it) return;
-      state.scriptBp = { ...(state.scriptBp || {}), topic: it.title, angle: it.angle || '', refVideoId: null, refTitle: '', refChannel: '', guide: null };
-      if (it.stage < 1) it.stage = 1;
-      state.activeTab = 'script'; done(plT('स्क्रिप्ट सेक्शन में खुला — विषय भर दिया गया', 'Opened in Script — topic filled in'));
-    }
     else if (act === 'thumb') {
       // Planner -> Thumbnail Lab with this topic (the "Thumb" stage had no way to get there)
       const it = plList().find(x => x.id === id); if (!it) return;
@@ -262,19 +253,11 @@ if (!window.__plannerBound) {
       if (!confirm(plT('इसे लिस्ट से हटाएँ?\n', 'Remove this from the list?\n') + (it.title || ''))) return;
       state.planner = plList().filter(x => x.id !== id); done(plT('हटा दिया', 'Removed'));
     }
-    else if (act === 'ib-add') {
-      const t = (document.getElementById('ibInput')?.value || '').trim(); if (!t) return;
-      ibList().unshift({ id: plId(), title: t, src: 'manual' }); done('Saved');
-    } else if (act === 'ib-del') { state.ideaBank = ibList().filter(x => x.id !== id); done(); }
+    else if (act === 'ib-del') { const it = ibList().find(x => x.id === id); if (!it || !confirm(plT('यह आइडिया हटाएँ?\n', 'Delete this idea?\n') + (it.title || ''))) return; state.ideaBank = ibList().filter(x => x.id !== id); done(plT('हटा दिया', 'Removed')); }
     else if (act === 'ib-plan') {
       const it = ibList().find(x => x.id === id); if (!it) return;
       plList().push({ id: plId(), title: it.title, angle: it.angle || '', date: plAddDays(plToday(), 2), stage: 1 });
       state.ideaBank = ibList().filter(x => x.id !== id); done(plT('Planner में भेजा (परसों की तारीख़) — वहाँ तारीख़ बदल सकते हैं', 'Sent to Planner (day after tomorrow) — change the date there'));
-    } else if (act === 'ib-save') {
-      const it = (state.radarResults || [])[Number(b.getAttribute('data-i'))]; if (!it) return;
-      const title = String(it.topic || '').trim();
-      if (!title || ibList().some(x => x.title === title)) { showToast('Already saved', 'info'); return; }
-      ibList().unshift({ id: plId(), title, angle: it.angle || '', src: 'radar' }); done('Saved to Idea Bank');
     } else if (act === 'wr-copy') { try { navigator.clipboard.writeText(weeklyReportText((state.savedChannels || []).find(x => x.id === state.selectedChannel)?.realAnalytics)); showToast('Copied'); } catch (err) {} }
   });
   document.addEventListener('change', (e) => {

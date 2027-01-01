@@ -1158,7 +1158,7 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         <label class="plm-sel"><span>New playlists</span><select data-plm-cfg="privacy"><option value="public" ${c.privacy === 'public' ? 'selected' : ''}>Public</option><option value="unlisted" ${c.privacy === 'unlisted' ? 'selected' : ''}>Unlisted</option><option value="private" ${c.privacy === 'private' ? 'selected' : ''}>Private</option></select></label>
         <label class="plm-sel"><span>Daily budget</span><select data-plm-cfg="budget">${[1000, 2500, 4000, 6000].map(n => `<option value="${n}" ${c.budget === n ? 'selected' : ''}>${nf(n)}/day</option>`).join('')}</select></label>
       </div>
-      ${hiList(['Max playlists में वीडियो, लाइव और 1 Shorts — सब गिने जाते हैं।', 'Daily budget: एक बदलाव = 50 units। ज़्यादा budget = जल्दी पूरा, पर लाइव/कमेंट के लिए कोटा कम।', 'बदलाव के बाद Remake दबाएँ।'])}
+      ${hiList(['Max playlists में वीडियो, लाइव और 1 Shorts — सब गिने जाते हैं।', 'Daily budget: एक बदलाव = 50 units। ज़्यादा budget = जल्दी पूरा, पर दूसरे कामों के लिए कोटा कम।', 'बदलाव के बाद Remake दबाएँ।'])}
     </details>`;
     const help = `<details class="plm-det"><summary>How it works</summary>${hiList([
       'हर वीडियो अपने विषय की एक प्लेलिस्ट में; असली लाइव स्ट्रीम अलग Live विषय-प्लेलिस्ट में; सारे Shorts एक Shorts प्लेलिस्ट में।',

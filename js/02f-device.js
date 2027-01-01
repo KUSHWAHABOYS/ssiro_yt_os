@@ -182,7 +182,7 @@
     return `<div class="sdv-notice" role="note">
       <div class="sdv-notice-t">💻 ${T(`${f} — PC पर होगा`, `${fe} — runs on the PC`)}</div>
       <div>${T('इसके लिए आपका PC चालू हो और उस पर SSIRO ऐप (या <b>pc-engine/Start_PC_Engine.bat</b>) चल रहा हो। फ़ोन वीडियो काट या डाउनलोड नहीं कर सकता।', 'Your PC must be on with the SSIRO app (or <b>pc-engine/Start_PC_Engine.bat</b>) running. A phone cannot cut or download video files.')}</div>
-      <div class="sdv-notice-ok">📱 ${T('फ़ोन पर अभी कर सकते हैं: AI से क्लिप ढूँढना, टाइटल-डिस्क्रिप्शन, कमेंट, प्लानर, अपलोड ऑटोपायलट। सब Sync से PC पर पहुँच जाता है।', 'On the phone you can still: find clips with AI, titles and descriptions, comments, planner, Upload Autopilot. Sync carries it to the PC.')}</div>
+      <div class="sdv-notice-ok">📱 ${T('फ़ोन पर अभी कर सकते हैं: AI से क्लिप ढूँढना, टाइटल-डिस्क्रिप्शन, प्लानर, अपलोड ऑटोपायलट। सब Sync से PC पर पहुँच जाता है।', 'On the phone you can still: find clips with AI, titles and descriptions, planner, Upload Autopilot. Sync carries it to the PC.')}</div>
       <details class="sdv-more"><summary>${T('PC Engine क्या है? PC बंद हो तो?', 'What is the PC Engine? What if the PC is off?')}</summary>
         <div>${T('PC Engine आपके PC पर चलने वाला छोटा हेल्पर है। भारी काम (वीडियो काटना, YouTube से डाउनलोड, लोकल AI) वही करता है। PC बंद हो तब भी यह ऐप फ़ोन पर पूरा चलता है — सिर्फ़ वीडियो फ़ाइल वाले काम PC चालू होने पर होते हैं।', 'The PC Engine is a small helper on your PC that does the heavy work (cutting video, downloading from YouTube, local AI). With the PC off the app still works fully on the phone — only video-file work waits for the PC.')}</div>
       </details>

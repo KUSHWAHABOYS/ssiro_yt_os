@@ -77,9 +77,10 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v271';
+const APP_VERSION = 'v272';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
+  if (!AGENT_MODULES.some(m => m.id === state.activeTab)) state.activeTab = 'dashboard'; // a tool that no longer exists (old save, other device)
   if (window.__tabReady) {
     try { localStorage.setItem('ssiro_tab', state.activeTab); } catch (e) {}
     // v226: a section you open here is shown on your other device too (not the one restored at start)
@@ -104,11 +105,6 @@ function renderAll() {
     clipper: renderClipperView,
     thumbnail: renderThumbnailView,
     planner: renderPlannerView,
-    research: renderResearchView,
-    radar: renderRadarView,
-    script: renderScriptView,
-    comments: renderCommentsView,
-    ssiro_smart: renderSsiroSmartView,
     repurpose: renderRepurposeView,
     chat: renderChatView,
     autopilot: renderAutopilotView,
@@ -128,17 +124,6 @@ function renderAll() {
   main.querySelectorAll('.clean-open-btn').forEach(b => b.addEventListener('click', () => openCleanConfirm(b.getAttribute('data-clean-scope'))));
   document.getElementById('autoCleanCb')?.addEventListener('change', e => { state.autoClean = e.target.checked; saveState(); showToast(e.target.checked ? 'Auto-clean on' : 'Auto-clean off', 'info'); });
   document.getElementById('runAutoCleanNowBtn')?.addEventListener('click', () => { const wasOff = state.autoClean === false; state.autoClean = true; const r = autoSenseClean(); if (wasOff) state.autoClean = false; renderAll(); if (!r?.done?.length) showToast(`🧹 Cleaned — ${fmtBytes(r?.freed || 0)} freed`); });
-}
-
-function stopSsiroSmartLoops() {
-  if (window.__ssiroSmartPollTimer) {
-    clearInterval(window.__ssiroSmartPollTimer); clearTimeout(window.__ssiroSmartPollTimer);
-    window.__ssiroSmartPollTimer = null;
-  }
-  if (window.__ssiroSmartRec) {
-    try { window.__ssiroSmartRec.stop(); } catch (e) {}
-    window.__ssiroSmartRec = null;
-  }
 }
 
 function bindViewEvents() {
@@ -2552,309 +2537,17 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     }
   }));
 
-  // Radar events
-  // Trend Reader + Competitor Watch events
-  const radarIn = document.getElementById('radarNicheInput');
-  if (radarIn) radarIn.addEventListener('input', e => { state.radarQuery = e.target.value; });
-  const runRad = document.getElementById('runRadarBtn');
-  if (runRad) runRad.addEventListener('click', () => withButtonLoading(runRad, rdT('स्कैन हो रहा है…', 'Scanning…'), async () => {
-    try {
-      const out = await scanNicheTrends((radarIn?.value || state.radarQuery || '').trim() || MY_NICHE_DEFAULT);
-      saveState(); renderAll();
-      showToast(rdT(`${out.count} विषय तैयार (${out.refs} ट्रेंड वीडियो से)`, `${out.count} topics ready (from ${out.refs} trend videos)`));
-    } catch (e) { showToast(String(e.message || e).slice(0, 160), 'error'); }
-  }));
-  const compCard = document.getElementById('compRadarCard');
-  const compCompactBar = document.getElementById('compCompactBar');
-  if (window.__compScrollHandler) {
-    window.removeEventListener('scroll', window.__compScrollHandler);
-    window.__compScrollHandler = null;
-  }
-  if (compCard) {
-    const hdrEl = document.querySelector('header');
-    if (hdrEl) document.documentElement.style.setProperty('--ssiro-hdr-h', `${hdrEl.offsetHeight + 4}px`);
-    let lastY = window.scrollY || 0;
-    let lockUntil = 0;
-    const setCollapsed = (collapsed) => {
-      if (compCard.classList.contains('is-collapsed') === collapsed) return;
-      lockUntil = Date.now() + 300;
-      compCard.classList.toggle('is-collapsed', collapsed);
-    };
-    compCompactBar?.addEventListener('click', () => setCollapsed(false));
-    window.__compScrollHandler = () => {
-      if (window.innerWidth < 640) return;
-      if (!document.body.contains(compCard)) return;
-      const y = window.scrollY || 0;
-      const delta = y - lastY;
-      lastY = y;
-      if (Date.now() < lockUntil) return;
-      if (y > 100 && delta > 6) setCollapsed(true);
-      else if (y <= 40 || delta < -14) setCollapsed(false);
-    };
-    window.addEventListener('scroll', window.__compScrollHandler, { passive: true });
-  }
-  const compAdd = document.getElementById('compAddBtn');
-  if (compAdd) compAdd.addEventListener('click', () => withButtonLoading(compAdd, '...', async () => {
-    try {
-      state.competitors = state.competitors || [];
-      if (state.competitors.length >= 8) { showToast('Max 8 competitors', 'error'); return; }
-      const ch = await resolveCompetitorChannel(document.getElementById('compAddInput')?.value);
-      if (state.competitors.some(c => c.id === ch.id)) { showToast('Already added', 'info'); return; }
-      state.competitors.push(ch);
-      saveState(); renderAll();
-      showToast(`${ch.title} added`);
-    } catch (e) { showToast(e.message, 'error'); }
-  }));
-  document.querySelectorAll('.comp-del-btn').forEach(btn => btn.addEventListener('click', () => {
-    const id = btn.getAttribute('data-comp-del');
-    state.competitors = (state.competitors || []).filter(c => c.id !== id);
-    state.compVideos = (state.compVideos || []).filter(v => v.channelId !== id);
-    saveState(); renderAll();
-  }));
-  const compList = document.getElementById('compListBtn');
-  if (compList) compList.addEventListener('click', () => { COMP_UI.list = !COMP_UI.list; renderAll(); });
-  const compManage = document.getElementById('compManageBtn');
-  if (compManage) compManage.addEventListener('click', () => { COMP_UI.manage = !COMP_UI.manage; renderAll(); });
-  const compStrip = document.getElementById('compStrip'), compBar = document.getElementById('compStripBar');
-  if (compStrip && compBar) {
-    const upd = () => { const max = compStrip.scrollWidth - compStrip.clientWidth; compBar.style.transform = `translateX(${max > 0 ? (compStrip.scrollLeft / max) * 100 : 0}%)`; compBar.style.width = max > 0 ? '50%' : '100%'; };
-    compStrip.addEventListener('scroll', upd, { passive: true }); upd();
-  }
-  const scanComp = document.getElementById('scanCompBtn');
-  if (scanComp) scanComp.addEventListener('click', () => withButtonLoading(scanComp, 'Reading…', async () => {
-    await scanCompetitors();
-    saveState(); renderAll();
-    showToast(`${(state.compVideos || []).length} videos found`);
-  }));
-  const findVideoById = (id) => (state.compVideos || []).find(v => v.id === id)
-    || (() => { const r = (state.radarResults || []).find(it => it.ref?.id === id)?.ref; return r ? { ...r } : null; })();
-  const openCompVideoModal = (v) => {
-    if (!v) return;
-    const x = state.videoXray?.[v.id];
-    openModal(v.channel || 'Competitor Video', `
-      <div class="space-y-4">
-        <div class="relative aspect-video w-full rounded-2xl overflow-hidden bg-black border border-warmborder shadow-sm">
-          ${ytThumbImg(v.id, v.thumb, { lazy: false, cls: 'w-full h-full object-cover' })}
-          ${v.duration && v.duration !== '0:00' ? `<span class="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/85 text-white text-[11px] font-bold">${escapeHtml(v.duration)}</span>` : ''}
-        </div>
-        <div class="space-y-2">
-          <h3 class="text-sm sm:text-base font-bold text-ink leading-snug">${escapeHtml(v.title)}</h3>
-          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span class="px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder font-semibold text-ink">${escapeHtml(v.channel || 'Channel')}</span>
-            <span class="px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-muted">${fmtCount(v.views)} views</span>
-            <span class="px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-warmborder text-muted">${v.ageDays}d ago</span>
-            ${v.isViral ? `<span class="px-2.5 py-0.5 rounded-full bg-red-50 border border-red-200 text-crimson font-bold">🔥 ${v.outlier}x Viral</span>` : ''}
-            ${v.isRecent ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold">🆕 Recent</span>` : ''}
-          </div>
-        </div>
-        <div class="doc-acts is-two">
-          <button type="button" id="modalCompXrayBtn" class="doc-act ${x ? 'is-done' : 'is-primary'}"><i data-lucide="${x ? 'check-circle-2' : 'sparkles'}"></i><span>${x ? 'X-Ray Ready' : 'AI X-Ray'}</span></button>
-          <a href="${escapeHtml(ytOpenUrl(v.id))}" target="_blank" rel="noopener noreferrer" class="doc-act"><i data-lucide="external-link"></i><span>${ytOpenLabel(v.id)}</span></a>
-        </div>
-        ${x ? `<div class="pt-3 border-t border-warmborder">${renderXrayHtml(v, x)}</div>` : ''}
-      </div>
-    `);
-    document.querySelector('.xray-to-script-btn')?.addEventListener('click', () => {
-      const first = (x?.replyAngles || [])[0] || {};
-      state.scriptBp = { ...(state.scriptBp || {}), topic: first.titleHindi || v.title, format: 'reply', minutes: 10, refVideoId: v.id, refTitle: v.title, refChannel: v.channel, guide: null };
-      state.activeTab = 'script';
-      closeModal?.();
-      saveState(); renderAll();
-    });
-    const xBtn = document.getElementById('modalCompXrayBtn');
-    if (xBtn) xBtn.addEventListener('click', () => withButtonLoading(xBtn, 'Analyzing…', async () => {
-      let xr = state.videoXray?.[v.id];
-      if (!xr) {
-        showToast('Analyzing video…', 'info');
-        xr = await xrayVideo(v);
-        if (!xr) { showToast('X-Ray failed — check Gemini key', 'error'); return; }
-        state.videoXray = { ...(state.videoXray || {}), [v.id]: xr };
-        saveState();
-      }
-      openCompVideoModal(v);
-    }));
-  };
-  document.querySelectorAll('.comp-vid-thumb-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const v = findVideoById(btn.getAttribute('data-comp-vid-modal'));
-      openCompVideoModal(v);
-    });
+  // WhatsApp alerts (AI Pool & 24/7 Kit → More)
+  document.getElementById('waPhoneIn')?.addEventListener('change', e => waSet({ phone: e.target.value.trim() }));
+  document.getElementById('waKeyIn')?.addEventListener('change', e => waSet({ key: e.target.value.trim() }));
+  document.getElementById('waOnCb')?.addEventListener('change', e => { waSet({ on: e.target.checked, all: true }); renderAll(); });
+  document.getElementById('waTestBtn')?.addEventListener('click', async () => {
+    waSet({ phone: (document.getElementById('waPhoneIn')?.value || '').trim(), key: (document.getElementById('waKeyIn')?.value || '').trim() });
+    const w = waCfg();
+    if (!w.phone || !w.key) { showToast(akT('फ़ोन और key डालें', 'Enter the phone number and key'), 'error'); return; }
+    await waNotify('✅ SSIRO YT OS connected. Alerts will arrive here.', { force: true });
+    showToast(akT('टेस्ट भेजा: WhatsApp देखें', 'Test sent: check WhatsApp'));
   });
-  document.querySelectorAll('.xray-btn').forEach(btn => btn.addEventListener('click', () => withButtonLoading(btn, 'Analyzing…', async () => {
-    const id = btn.getAttribute('data-xray-vid');
-    const v = findVideoById(id);
-    if (!v) return;
-    let x = state.videoXray?.[id];
-    if (!x) {
-      showToast('Analyzing video…', 'info');
-      x = await xrayVideo(v);
-      if (!x) { showToast('X-Ray failed — check Gemini key', 'error'); return; }
-      state.videoXray = { ...(state.videoXray || {}), [id]: x };
-      saveState();
-    }
-    openModal(`🔍 X-Ray: ${String(v.title).slice(0, 60)}`, renderXrayHtml(v, x));
-    document.querySelector('.xray-to-script-btn')?.addEventListener('click', () => {
-      const first = (x.replyAngles || [])[0] || {};
-      state.scriptBp = { ...(state.scriptBp || {}), topic: first.titleHindi || v.title, format: 'reply', minutes: 10, refVideoId: v.id, refTitle: v.title, refChannel: v.channel, guide: null };
-      state.activeTab = 'script';
-      closeModal?.();
-      saveState(); renderAll();
-    });
-    renderAll();
-  })));
-  document.querySelectorAll('.idea-script-btn').forEach(btn => btn.addEventListener('click', () => {
-    const it = (state.radarResults || [])[Number(btn.getAttribute('data-idea-script'))];
-    if (!it) return;
-    const fmt = (typeof SCRIPT_FORMATS !== 'undefined' && SCRIPT_FORMATS[it.format]) ? it.format : (it.kind === 'reply' ? 'reply' : (state.scriptBp?.format || 'documentary'));
-    const isReply = it.kind === 'reply' && it.ref;
-    state.scriptBp = { ...(state.scriptBp || {}), topic: it.topic, format: fmt, minutes: (SCRIPT_FORMATS[fmt] || {}).min || 10, angle: [it.angle, it.evidence ? `प्रमाण: ${it.evidence}` : ''].filter(Boolean).join('\n'), refVideoId: isReply ? it.ref.id : null, refTitle: isReply ? it.ref.title : '', refChannel: isReply ? it.ref.channel : '', guide: null, guideErr: '' };
-    state.scriptTopic = it.topic;
-    state.activeTab = 'script';
-    saveState(); renderAll();
-    showToast(rdT('Script Architect में भेजा — "स्क्रिप्ट ढाँचा बनाएँ" दबाएँ', 'Sent to Script Architect — press "Build script structure"'));
-  }));
-
-  // Script Architect events → bindScriptViewEvents() in js/07-views-studio.js
-  if (typeof bindScriptViewEvents === 'function') bindScriptViewEvents();
-
-  // Comment Monitor (live feed, tabs, replies, auto-reply settings)
-  if (state.activeTab === 'comments' && typeof bindCommentsViewEvents === 'function') bindCommentsViewEvents();
-
-  // SSIRO Smart Live Moderator & Voice-Linked Bot handlers
-  const smBotIn = document.getElementById('smBotNameIn');
-  if (smBotIn) smBotIn.addEventListener('input', e => { state.ssiroSmart.botName = e.target.value; });
-  const smLiveIn = document.getElementById('smLiveVideoIn');
-  if (smLiveIn) smLiveIn.addEventListener('input', e => { state.ssiroSmart.liveVideoInput = e.target.value; });
-  document.getElementById('smPromoIn')?.addEventListener('input', e => { state.ssiroSmart.promoText = e.target.value; saveState(); });
-  document.getElementById('smEndNowBtn')?.addEventListener('click', smEndNow);
-  document.getElementById('smBudgetSel')?.addEventListener('change', e => { state.ssiroSmart.quotaBudget = Number(e.target.value); saveState(); });
-  document.getElementById('smAutoEndSel')?.addEventListener('change', e => { state.ssiroSmart.autoEndMins = Number(e.target.value); saveState(); });
-  document.getElementById('smQuickIn')?.addEventListener('input', e => { state.ssiroSmart.quickText = e.target.value; saveState(); });
-  const smBanCb = document.getElementById('smAutoBanCb');
-  if (smBanCb) smBanCb.addEventListener('change', e => { state.ssiroSmart.autoBanOnRepeat = e.target.checked; });
-  const smVoiceCb = document.getElementById('smVoiceListenCb');
-  if (smVoiceCb) smVoiceCb.addEventListener('change', e => { state.ssiroSmart.voiceListen = e.target.checked; saveState(); });
-
-  const smConnBtn = document.getElementById('smConnectBotBtn');
-  if (smConnBtn) smConnBtn.addEventListener('click', () => {
-    const cid = (state.oauth.clientId || '').trim();
-    if (!cid) { showToast('पहले मुख्य Google login करें', 'error'); return; }
-    if (!window.google?.accounts?.oauth2) { showToast('Google Sign-In loading...', 'info'); return; }
-    if (state.oauth.clientSecret) { smBotCodeLogin(cid); return; }
-    const cl = google.accounts.oauth2.initTokenClient({
-      client_id: cid,
-      scope: 'https://www.googleapis.com/auth/youtube.force-ssl',
-      prompt: 'select_account consent',
-      callback: (resp) => {
-        if (resp?.access_token) {
-          state.ssiroSmart.botToken = resp.access_token;
-          state.ssiroSmart.botTokenExp = Date.now() + Math.max(300, Number(resp.expires_in) || 3500) * 1000;
-          showToast('Moderator Bot OAuth Connected!');
-          renderAll();
-        }
-      }
-    });
-    cl.requestAccessToken();
-  });
-
-  // Permanent bot login (code flow + refresh token) when a Client Secret is saved.
-  function smBotCodeLogin(cid, retried = false) {
-    const cl = google.accounts.oauth2.initCodeClient({
-      client_id: cid, scope: 'https://www.googleapis.com/auth/youtube.force-ssl', ux_mode: 'popup', select_account: true,
-      error_callback: (err) => { if (err?.type === 'popup_failed_to_open') showToast('Popup blocked — tap Bot Login again', 'error'); },
-      callback: async (resp) => {
-        if (!resp?.code) { showToast('Bot sign-in cancelled', 'error'); return; }
-        try {
-          const r = await fetch('https://oauth2.googleapis.com/token', {
-            method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({ code: resp.code, client_id: cid, client_secret: state.oauth.clientSecret, redirect_uri: 'postmessage', grant_type: 'authorization_code' })
-          });
-          const j = await r.json();
-          if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || r.status);
-          if (!j.refresh_token && !retried) { // no fresh consent: drop the old grant and ask once more
-            let botCh = '';
-            try { const cr = await __origFetch('https://www.googleapis.com/youtube/v3/channels?part=id&mine=true', { headers: { Authorization: `Bearer ${j.access_token}` } }); botCh = (await cr.json())?.items?.[0]?.id || ''; } catch (e) {}
-            // Never revoke the channel owner's own grant (that would sign the main account out).
-            if (botCh && botCh !== state.selectedChannel) {
-              try { google.accounts.oauth2.revoke(j.access_token, () => smBotCodeLogin(cid, true)); return; } catch (e) {}
-            }
-          }
-          const sm = state.ssiroSmart;
-          sm.botToken = j.access_token;
-          sm.botTokenExp = Date.now() + Math.max(300, Number(j.expires_in) || 3500) * 1000;
-          sm.botSetUpAt = sm.botSetUpAt || Date.now();
-          if (j.refresh_token) sm.botRefreshToken = j.refresh_token;
-          saveState();
-          showToast(sm.botRefreshToken ? '✅ Moderator bot signed in permanently' : 'Moderator bot connected');
-          renderAll();
-        } catch (e) { showToast(`❌ Bot login: ${e.message || e}`, 'error'); }
-      }
-    });
-    cl.requestCode();
-  }
-
-  const smDetectBtn = document.getElementById('smDetectLiveBtn');
-  if (smDetectBtn) smDetectBtn.addEventListener('click', () => withButtonLoading(smDetectBtn, 'Checking...', async () => {
-    const tok = state.oauth.accessToken || state.ssiroSmart.botToken;
-    if (!tok) { showToast('Connect OAuth first!', 'error'); return; }
-    try {
-      let b = null;
-      const manualId = (state.ssiroSmart.liveVideoInput || '').trim();
-      const vidMatch = manualId.match(/(?:v=|youtu\.be\/|live\/)([A-Za-z0-9_-]{11})/) || (manualId.length === 11 ? [null, manualId] : null);
-      if (vidMatch && vidMatch[1]) {
-        const vr = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails,snippet&id=${encodeURIComponent(vidMatch[1])}`, {
-          headers: { 'Authorization': `Bearer ${tok}` }
-        });
-        if (!vr.ok) throw new Error(`YouTube ${vr.status}${vr.status === 401 ? ' — login expired, reconnect' : ''}`);
-        const vd = await vr.json();
-        const item = vd.items?.[0];
-        if (item?.liveStreamingDetails?.activeLiveChatId) {
-          b = { id: item.id, snippet: { title: item.snippet?.title || 'Live', liveChatId: item.liveStreamingDetails.activeLiveChatId } };
-        }
-      } else {
-        const res = await fetch('https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&mine=true', {
-          headers: { 'Authorization': `Bearer ${tok}` }
-        });
-        if (!res.ok) throw new Error(`YouTube ${res.status}${res.status === 401 ? ' — login expired, reconnect' : ''}`);
-        const d = await res.json();
-        b = d.items?.[0];
-      }
-      if (b?.snippet?.liveChatId) {
-        state.ssiroSmart.liveChatId = b.snippet.liveChatId;
-        state.ssiroSmart.liveVideoInput = b.id;
-        state.ssiroSmart.nextPageToken = '';
-        showToast(`Active Live Found: ${b.snippet.title}`);
-        renderAll();
-      } else {
-        showToast('No live stream found', 'info');
-      }
-    } catch (e) { showToast(`Detect error: ${e.message}`, 'error'); }
-  }));
-
-  document.getElementById('smPollNowBtn')?.addEventListener('click', (e) => withButtonLoading(e.currentTarget, '...', () => smPollOnce().catch(err => showToast(err.message, 'error'))));
-  const smTestBtn = document.getElementById('smTestReplyBtn');
-  if (smTestBtn) smTestBtn.addEventListener('click', () => withButtonLoading(smTestBtn, '...', async () => {
-    const txt = (document.getElementById('smTestCommentIn')?.value || '').trim();
-    if (!txt) return;
-    await smProcessMessage('ViewerTest', txt, null, { test: true });
-    smRerender();
-  }));
-  document.querySelectorAll('.sm-mode-btn').forEach(b => b.addEventListener('click', () => { state.ssiroSmart.mode = b.getAttribute('data-sm-mode'); saveState(); smRerender(); }));
-  document.getElementById('smClearPendingBtn')?.addEventListener('click', () => { state.ssiroSmart.pending = []; smRerender(); });
-  document.querySelectorAll('.sm-skip-btn').forEach(b => b.addEventListener('click', () => { const id = b.getAttribute('data-sm-skip'); state.ssiroSmart.pending = (state.ssiroSmart.pending || []).filter(x => x.id !== id); smRerender(); }));
-  document.querySelectorAll('.sm-ok-btn').forEach(b => b.addEventListener('click', () => withButtonLoading(b, '...', async () => {
-    const sm = state.ssiroSmart; const id = b.getAttribute('data-sm-ok');
-    const pd = (sm.pending || []).find(x => x.id === id); if (!pd) return;
-    const text = (document.querySelector(`[data-sm-edit="${id}"]`)?.value || pd.reply).trim();
-    if (pd.test) { sm.pending = sm.pending.filter(x => x.id !== id); showToast('यह टेस्ट जवाब था, लाइव में नहीं भेजा', 'info'); smRerender(); return; } // v232
-    const ok = pd.kind === 'ban' ? await smTimeout(pd.channelId) : await smPostChat(text);
-    if (!ok) { showToast('Not sent — is the live on?', 'error'); return; }
-    sm.pending = sm.pending.filter(x => x.id !== id);
-    sm.modLogs = [{ viewer: pd.viewer, comment: pd.comment, reply: pd.kind === 'ban' ? '⏱ timeout' : text, kind: pd.kind }, ...(sm.modLogs || [])].slice(0, 60);
-    smRerender();
-  })));
-
-  document.getElementById('smToggleRunBtn')?.addEventListener('click', () => { if (state.ssiroSmart.running) { smStop(); showToast('Live assistant stopped'); } else smStart(); });
 
   // Shorts & Social events (v238: platform tabs, preview, edit, copy & open)
   if (state.activeTab === 'repurpose' && v) {
@@ -3469,13 +3162,13 @@ function renderDesktopStatusBar() {
 
 function openQuickJumpModal() {
   openModal('Quick Jump (Ctrl+K)', `
-    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-      ${(typeof orderedAgentModules === 'function' ? orderedAgentModules() : AGENT_MODULES).map(m => `
-        <button type="button" data-qjump="${m.id}" class="qjump-btn p-2.5 rounded-xl border border-warmborder bg-[#F7F6F2] hover:border-crimson text-left transition">
+    <div class="space-y-2.5">${NAV_GROUPS.map(([g, name]) => { const list = navGroupModules(g); return `
+      ${name ? `<div class="nav-group-h">${name}</div>` : ''}
+      <div class="grid gap-2 ${list.length === 1 ? 'grid-cols-1' : list.length === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}">${list.map(m => `
+        <button type="button" data-qjump="${m.id}" class="qjump-btn p-2.5 rounded-xl border border-warmborder bg-[#F7F6F2] hover:border-crimson text-left transition min-w-0">
           <div class="text-xs font-bold text-ink truncate">${escapeHtml(m.label)}</div>
           <div class="text-[10px] text-muted truncate">${escapeHtml(m.sub)}</div>
-        </button>
-      `).join('')}
+        </button>`).join('')}</div>`; }).join('')}
     </div>
   `);
   document.querySelectorAll('.qjump-btn').forEach(b => {

@@ -334,7 +334,7 @@ let __aiBusyCount = 0;
 // Plain-Hindi names for the live progress panel (js/02b-ai-progress.js) when a caller opened no job of its own
 const AI_TASK_LABEL = { seo: { hi: 'AI लिख रहा है', en: 'AI is writing' }, vision: { hi: 'AI फ़ोटो देख रहा है', en: 'AI is looking at the image' }, transcript: { hi: 'AI वीडियो/टेक्स्ट पढ़ रहा है', en: 'AI is reading the video/text' }, reasoning: { hi: 'AI सोच-समझ रहा है', en: 'AI is thinking it through' }, general: { hi: 'AI काम कर रहा है', en: 'AI is working' } };
 const AI_TASK_STEP = { seo: { hi: 'टाइटल/टेक्स्ट तैयार कर रहा है', en: 'Preparing title/text' }, vision: { hi: 'तस्वीर जाँच रहा है', en: 'Checking the image' }, transcript: { hi: 'सामग्री पढ़ रहा है', en: 'Reading the content' }, reasoning: { hi: 'जानकारी जोड़कर जवाब बना रहा है', en: 'Putting the answer together' }, general: { hi: 'जवाब बना रहा है', en: 'Writing the answer' } };
-const AI_TAB_LABEL = { dashboard: { hi: 'डैशबोर्ड', en: 'Dashboard' }, impact: 'Impact', full_audit: { hi: 'चैनल ऑडिट', en: 'Channel Audit' }, doctor: 'Channel Doctor', seo: 'SEO', clipper: { hi: 'क्लिपर', en: 'Clipper' }, thumbnail: { hi: 'थंबनेल लैब', en: 'Thumbnail Lab' }, planner: 'Planner', research: { hi: 'रिसर्च', en: 'Research' }, radar: { hi: 'ट्रेंड रडार', en: 'Trend Radar' }, script: { hi: 'स्क्रिप्ट', en: 'Script' }, comments: { hi: 'कमेंट्स', en: 'Comments' }, ssiro_smart: 'SSIRO Smart', repurpose: 'Repurpose', chat: { hi: 'चैट', en: 'Chat' }, autopilot: 'Autopilot', uploads: 'Upload Autopilot' };
+const AI_TAB_LABEL = { dashboard: { hi: 'डैशबोर्ड', en: 'Dashboard' }, impact: 'Impact', full_audit: { hi: 'चैनल ऑडिट', en: 'Channel Audit' }, doctor: 'Channel Doctor', seo: 'SEO', clipper: { hi: 'क्लिपर', en: 'Clipper' }, thumbnail: { hi: 'थंबनेल लैब', en: 'Thumbnail Lab' }, planner: 'Planner', repurpose: 'Repurpose', chat: { hi: 'चैट', en: 'Chat' }, autopilot: 'Autopilot', uploads: 'Upload Autopilot' };
 const aiTr = (x) => (window.SSIRO_Progress && SSIRO_Progress.t) ? SSIRO_Progress.t(x) : (x && typeof x === 'object' ? (x.hi || x.en || '') : String(x ?? ''));
 const aiBi = (hi, en) => ({ hi, en });
 const aiAutoLabel = (taskType) => { const tab = AI_TAB_LABEL[(typeof state !== 'undefined' && state.activeTab) || '']; const base = AI_TASK_LABEL[taskType] || AI_TASK_LABEL.general; if (!tab) return base; return { hi: `${aiTr2(tab, 'hi')} · ${base.hi}`, en: `${aiTr2(tab, 'en')} · ${base.en}` }; };
@@ -531,9 +531,8 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
 // ============================================================================
 function buildBridgePrompt(video, purpose = 'Full Diagnosis & SEO Fix') {
   if (!video) video = { title: state.thumbLab?.manualTitle || 'My YouTube Channel', type: 'Video', duration: 'N/A', views: 0, ctr: 0, avgRetention: 0, issues: [], description: '', tags: [], transcript: state.clipperLab?.customTranscript || '' };
-  // Same channel links, hashtag count and niche positioning as the in-app SEO writer
+  // Same channel links and hashtag count as the in-app SEO writer
   const kb = typeof getChannelLinkBlocks === 'function' ? getChannelLinkBlocks() : null;
-  const peers = typeof getNichePeerVideos === 'function' ? getNichePeerVideos(video, 5) : [];
   const trText = String(video.transcript || '');
   return `You are my YouTube Editorial Strategist & Scriptwriter (Claude-style natural, thoughtful human writer — NEVER sound like robotic ChatGPT/AI).
 Task: ${purpose}
@@ -545,7 +544,7 @@ Current Description:
 ${video.description}
 
 Current Tags: ${(video.tags || []).join(', ')}
-${peers.length ? `Top niche videos on this topic (place my video next to them: reuse the search phrases they share that my video truly covers; never copy titles or use their channel names):\n${peers.map(p => `- "${p.title}" (${p.channel || ''})${p.tags?.length ? ` tags: ${p.tags.slice(0, 8).join(', ')}` : ''}`).join('\n')}\n` : ''}Transcript Excerpt:
+Transcript Excerpt:
 ${trText.length > 20000 ? trText.slice(0, 20000) + '\n…' : trText}
 
 WRITING RULES (100% HUMANIZED, ZERO AI VIBES):
@@ -721,7 +720,7 @@ async function exeBridgeWatch(id) {
     }
   }
 }
-// Text-only sends (SEO, chat, script). Resolves { ok, via, opened }: opened = the ChatGPT / Gemini tab is taken care of.
+// Text-only sends (SEO, chat). Resolves { ok, via, opened }: opened = the ChatGPT / Gemini tab is taken care of.
 async function aiBridgeSend(target, prompt, images = [], opts = {}) {
   if (IS_EXE) { const r = await exeBridgeSend(target, prompt, images, opts); return { ...r, opened: r.ok }; }
   const alive = await bridgeAlive(), v = parseFloat(document.documentElement.dataset.ssiroBridgeVersion || '0');
@@ -919,8 +918,9 @@ function openMobileAiSendSheet(target, vr, buildPrompt, why = '') {
 
 // ============================================================================
 // CLEAN ENGINE — "काम पूरा → साफ़": removes OUR work data, never YouTube data
-// KEEP: channels, videos & stats, analytics, OAuth, API keys, settings, expression bank, competitors, impact history
-// CLEAN: thumbnail drafts/slots/photos, SEO drafts, script/trend/X-ray results, chat & logs, caches
+// KEEP: channels, videos & stats, analytics, OAuth, API keys, settings, expression bank, impact history,
+//       and the saved work of tools removed in v272 (see RETIRED TOOLS in js/01-state-sync.js)
+// CLEAN: thumbnail drafts/slots/photos, SEO drafts, chat & logs, caches
 // ============================================================================
 function lightThumbUrl(vid) {
   const u = vid?.thumbUrl || '';
@@ -955,7 +955,7 @@ function measureWork(scope) {
   const tl = state.thumbLab;
   if (scope === 'thumbnail') return cleanBytes(Object.fromEntries(THUMB_WORK_FIELDS.map(f => [f, tl[f]]))) + cleanBytes(state.customThumbPreview) + allVideoLists().flat().reduce((n, v) => n + (String(v.thumbUrl || '').startsWith('data:') ? v.thumbUrl.length : 0), 0);
   if (scope === 'seo') return allVideoLists().flat().reduce((n, v) => n + cleanBytes(SEO_WORK_FIELDS.map(f => v[f])) - 60, 0) + cleanBytes([state.abTitles, state.chapterPinResult, state.playlistClusters, state.seoPushSuccess]);
-  return cleanBytes([state.scriptResult, state.scriptBp, state.radarResults, state.videoXray, state.compVideos, state.repurposeResult, state.chatMessages, state.logs, state.fullAuditReport, state.clipperLab?.storyboards, state.clipperLab?.customTranscript, state.ssiroSmart?.modLogs, state.ssiroSmart?.seenMsgIds, state.pcEngine?.jobLogs]);
+  return cleanBytes([state.repurposeResult, state.chatMessages, state.logs, state.fullAuditReport, state.clipperLab?.storyboards, state.clipperLab?.customTranscript, state.pcEngine?.jobLogs]);
 }
 function clearThumbWork({ removeFace = false } = {}) {
   const tl = state.thumbLab;
@@ -1027,10 +1027,9 @@ function clearSeoWork(mode = 'video', videoId = null) {
 }
 function clearOtherWork() {
   const before = measureWork('other');
-  Object.assign(state, { scriptTopic: '', scriptResult: '', scriptBp: null, radarResults: [], videoXray: {}, compVideos: [], compScannedAt: 0, repurposeResult: null, fullAuditReport: null, logs: [] });
+  Object.assign(state, { repurposeResult: null, fullAuditReport: null, logs: [] });
   state.chatMessages = (state.chatMessages || []).slice(0, 1);
   if (state.clipperLab) { state.clipperLab.storyboards = {}; state.clipperLab.customTranscript = ''; state.clipperLab.previewRange = null; }
-  if (state.ssiroSmart) { state.ssiroSmart.modLogs = []; state.ssiroSmart.seenMsgIds = []; state.ssiroSmart.strikes = {}; }
   if (state.pcEngine) state.pcEngine.jobLogs = [];
   const cut = Date.now() - 60 * 86400000;
   Object.keys(state.fixHistory || {}).forEach(k => { const r = state.fixHistory[k]; const t = new Date(r?.fixedAt || r?.date || Date.now()).getTime(); if (t >= cut) return; if (getVideoFixStatus(null, r).verdict === 'improved') { r.dailySnapshots = []; if (r.impact) r.impact.daily = []; r.cycles = []; } else delete state.fixHistory[k]; });
@@ -1053,7 +1052,6 @@ function autoSenseClean({ silent = false } = {}) {
   if (tl.doneAt && Date.now() - tl.doneAt > 30 * 60000) { freed += clearThumbWork(); done.push('published thumbnail draft'); }
   const sel = new Set(tl.selectedWikiUrls || []);
   Object.keys(tl.wikiDataUrlCache || {}).forEach(k => { if (!sel.has(k)) { freed += tl.wikiDataUrlCache[k].length; delete tl.wikiDataUrlCache[k]; } });
-  Object.entries(state.videoXray || {}).forEach(([k, x]) => { if (x?.at && Date.now() - x.at > 30 * 86400000) delete state.videoXray[k]; });
   state.lastAutoCleanAt = Date.now();
   if (freed > 2048 || done.length) {
     saveState();
@@ -1067,7 +1065,7 @@ function openCleanConfirm(scope) {
   const cfg = {
     thumbnail: { title: '🧹 Clear thumbnail work', remove: ['Title/document, concepts, A/B/C variants', 'Arena slot images', 'Web photos', 'Saved thumbnail images (YouTube link kept)'], keep: ['Expression bank & font settings', 'YouTube channel, videos, stats', 'API keys & login'], extra: `<label class="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" id="cleanFaceCb" class="rounded"> Also remove my face photo (IMAGE #1)</label>` },
     seo: { title: '🧹 Clear SEO work', remove: [`${v ? `"${escapeHtml(String(v.title).slice(0, 40))}"` : 'selected video'} title/description/tag drafts`, 'A/B titles, chapters, push report'], keep: ['Live YouTube title/description/tags', 'Views, CTR, stats', '14-day impact records'], extra: `<label class="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" id="cleanSeoAllCb" class="rounded"> Clear SEO drafts of all videos</label>` },
-    fresh: { title: '✨ पूरा ऐप फ्रेश करें', remove: ['थंबनेल और सभी वीडियो के SEO ड्राफ़्ट', 'स्क्रिप्ट ब्लूप्रिंट, ट्रेंड, X-Ray, कॉम्पिटिटर वीडियो लिस्ट', 'चैट हिस्ट्री, लॉग, Clipper/Live-Mod के पुराने लॉग', 'पुराना ऐप cache और 60 दिन से पुराना Impact रिकॉर्ड'], keep: ['YouTube चैनल, सारे वीडियो, आँकड़े, Analytics', 'API keys, लॉगिन, सभी सेटिंग', 'Expression Bank, कॉम्पिटिटर चैनल लिस्ट'], extra: '' }
+    fresh: { title: '✨ पूरा ऐप फ्रेश करें', remove: ['थंबनेल और सभी वीडियो के SEO ड्राफ़्ट', 'चैट हिस्ट्री, लॉग, Clipper के पुराने लॉग', 'पुराना ऐप cache और 60 दिन से पुराना Impact रिकॉर्ड'], keep: ['YouTube चैनल, सारे वीडियो, आँकड़े, Analytics', 'API keys, लॉगिन, सभी सेटिंग', 'Expression Bank'], extra: '' }
   }[scope];
   openModal(cfg.title, `
     <div class="space-y-3 text-xs">
@@ -1107,12 +1105,12 @@ function renderCleanCard(scope) {
     </div>`;
 }
 function renderAppHealthCard() {
-  const parts = [['🖼️ Thumbnail', measureWork('thumbnail')], ['🔎 SEO', measureWork('seo')], ['📝 Script · Trends · Logs', measureWork('other')]];
+  const parts = [['🖼️ Thumbnail', measureWork('thumbnail')], ['🔎 SEO', measureWork('seo')], ['📝 Other · Logs', measureWork('other')]];
   const yt = cleanBytes(state.savedChannels) + cleanBytes(state.videos);
   const work = parts.reduce((n, p) => n + p[1], 0);
   return `
     <div class="bento-card p-3 sm:p-4 flex flex-wrap items-center gap-2">
-      <h2 class="text-sm font-bold text-ink mr-auto whitespace-nowrap" title="Drafts ${fmtBytes(work)} · YouTube data ${fmtBytes(yt)}">✨ Health <span class="text-[11px] font-semibold text-muted">${fmtBytes(work)}</span></h2>
+      <h2 class="text-sm font-bold text-ink mr-auto whitespace-nowrap" title="Drafts ${fmtBytes(work)} · YouTube data ${fmtBytes(yt)}">✨ Health <span class="hidden sm:inline text-[11px] font-semibold text-muted">${fmtBytes(work)}</span></h2>
       <label class="shrink-0 flex items-center gap-1 text-[11px] font-bold text-ink cursor-pointer"><input type="checkbox" id="autoCleanCb" ${state.autoClean !== false ? 'checked' : ''} class="rounded"> Auto</label>
       <button type="button" id="runAutoCleanNowBtn" class="shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold bg-white border border-warmborder text-ink">🧹 Clean</button>
       <button type="button" data-clean-scope="fresh" class="clean-open-btn shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600">✨ Fresh</button>
@@ -1127,10 +1125,6 @@ const AI_ICONS = {
 };
 // v232: Gemini / ChatGPT buttons are icon-only everywhere (the static sidebar ones get their icon here)
 try { const fill = () => document.querySelectorAll('[data-ai-ico]').forEach(b => { if (!b.firstElementChild) b.innerHTML = AI_ICONS[b.getAttribute('data-ai-ico')] || ''; }); if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fill); else fill(); } catch (e) {}
-function aiSendButtons(cls, attr, disabled = false) {
-  const b = [['claude', 'Claude', 'bg-[#D97757] text-white border-[#D97757]'], ['chatgpt', 'ChatGPT', 'bg-white text-ink border-warmborder'], ['gemini', 'Gemini', 'bg-white text-ink border-warmborder'], ['copy', 'Copy', 'bg-ink text-white border-ink']];
-  return `<div class="grid grid-cols-4 gap-1.5">${b.map(([id, l, c]) => `<button type="button" ${attr}="${id}" title="${l}" aria-label="${l}" class="${cls} flex items-center justify-center py-2.5 rounded-xl border ${c} ${disabled ? 'opacity-40 pointer-events-none' : ''}">${AI_ICONS[id]}</button>`).join('')}</div>`;
-}
 function infoToggle(html, label = 'कैसे इस्तेमाल करें') {
   const key = 'info_' + String(html).replace(/<[^>]+>/g, '').slice(0, 24).replace(/[^\w\u0900-\u097F]+/g, '_');
   return (typeof helpToggle === 'function') ? helpToggle(key, html, label === 'Help' ? 'कैसे इस्तेमाल करें' : label)

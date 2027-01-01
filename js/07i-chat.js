@@ -11,7 +11,6 @@ const CHAT_AGENTS = [
   { re: /(thumb|थंबनेल|ctr|photo|फोटो)/i, id: 'thumb', hi: 'थंबनेल एजेंट', en: 'Thumbnail agent', task: 'general', role: 'Thumbnail Lab Agent' },
   { re: /(seo|title|desc|tag|टाइटल|टैग|डिस्क्रिप्शन)/i, id: 'seo', hi: 'SEO एजेंट', en: 'SEO agent', task: 'seo', role: 'SEO Surgeon Agent' },
   { re: /(clip|short|debate|कट|शॉर्ट्स|डिबेट|क्लिप)/i, id: 'clip', hi: 'क्लिप एजेंट', en: 'Clip agent', task: 'general', role: 'Live Clipper Agent' },
-  { re: /(script|hook|स्क्रिप्ट|हुक)/i, id: 'script', hi: 'स्क्रिप्ट एजेंट', en: 'Script agent', task: 'general', role: 'Script Architect Agent' },
   { re: /(audit|retention|doctor|रिटेंशन|व्यू|views)/i, id: 'doctor', hi: 'चैनल डॉक्टर', en: 'Channel doctor', task: 'reasoning', role: 'Channel Doctor Agent' }
 ];
 const CHAT_MAIN_AGENT = { id: 'main', hi: 'SSIRO मैनेजर', en: 'SSIRO manager', task: 'general', role: 'Master Manager Agent' };

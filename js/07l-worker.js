@@ -157,9 +157,9 @@
     if (m?.plan && Date.now() - m.plan.at < 12 * 3600000 && m.plan.tv === b.tv) return { s: 'approve', n: (m.plan.cards || []).filter(x => x.on && x.act !== 'keep').length };
     return { s: 'plan' };
   }
-  function dayUnits() { // units a day all background work may use (live and his own clicks stay reserved)
+  function dayUnits() { // units a day all background work may use (his own clicks stay reserved)
     const Q = window.SSIRO_Quota; if (!Q) return 5300;
-    return Math.max(0, Q.capFor('background') - (Q.usage().lanes.live || 0));
+    return Math.max(0, Q.capFor('background'));
   }
   // how many of the next videos fit into one day's units (and Gemini's free video hours)
   function quotaCap(playlistsBusy, chIds) {
@@ -415,9 +415,8 @@
     nd.forEach(x => parts.push(x.hi + '।'));
     return { text: parts.join(' '), has: did || nd.length > 0, nd };
   }
-  // never talk over a live stream: the bot is running, or it is his live time (15 min before to 3 h 15 min after)
+  // never talk over a live stream: quiet in his live time (15 min before to 3 h 15 min after)
   function onAir() {
-    if (state.ssiroSmart?.running) return true;
     const now = new Date(Date.now() + 5.5 * 3600000), m = now.getUTCHours() * 60 + now.getUTCMinutes();
     return active().some(id => { const [h, mm] = String(uapCh(id).liveTime || '20:45').split(':').map(Number); const d = (m - (h * 60 + mm) + 1440) % 1440; return d <= 195 || d >= 1425; });
   }

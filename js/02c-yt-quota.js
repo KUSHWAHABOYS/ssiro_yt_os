@@ -3,9 +3,8 @@
    Pacific time = 1:30 PM IST in winter, 12:30 PM IST in summer). Every YouTube Data API call in the
    app goes through window.fetch, so this file wraps fetch once and:
      - counts units per Cloud project, per lane and per channel (saved in localStorage per quota day)
-     - keeps a reserve for live work and for your own clicks; background jobs stop at their share:
-         live (chat polling, bot)  >  manual (your clicks)  >  upload (new-upload autopilot)
-         >  background (daily fix, comment monitor, scans)
+     - keeps a reserve for your own clicks; background jobs stop at their share:
+         manual (your clicks)  >  upload (new-upload autopilot)  >  background (daily fix, playlists, credits, scans)
      - answers quotaExceeded from Google with one clear message and no more calls until reset
      - serves repeated identical reads from a short cache (no units spent)
    Callers can tag a call with fetch(url, { ..., ssiroLane: 'background' }) and can ask first with
@@ -14,12 +13,12 @@
   if (window.SSIRO_Quota) return;
   const LS = 'ssiro_yt_quota_v1';
   const MANUAL_RESERVE = 1000, UPLOAD_RESERVE = 700, CACHE_MS = 60000;
-  const LANES = ['live', 'manual', 'upload', 'background'];
+  const LANES = ['manual', 'upload', 'background'];
   const LANE_TXT = {
-    live: { hi: 'लाइव', en: 'Live' }, manual: { hi: 'आपके काम', en: 'Your actions' },
-    upload: { hi: 'नए अपलोड', en: 'New uploads' }, background: { hi: 'डेली फ़िक्स/कमेंट/स्कैन', en: 'Daily fix/comments/scans' }
+    manual: { hi: 'आपके काम', en: 'Your actions' },
+    upload: { hi: 'नए अपलोड', en: 'New uploads' }, background: { hi: 'बैकग्राउंड काम', en: 'Background work' }
   };
-  const LANE_COL = { live: '#E63946', manual: '#52525B', upload: '#0EA5E9', background: '#F59E0B' };
+  const LANE_COL = { manual: '#52525B', upload: '#0EA5E9', background: '#F59E0B' };
   const tr = (x) => (window.SSIRO_Progress && SSIRO_Progress.t) ? SSIRO_Progress.t(x) : (x && typeof x === 'object' ? x.hi : String(x ?? ''));
   const L = () => (window.SSIRO_Progress && SSIRO_Progress.lang && SSIRO_Progress.lang() === 'en') ? 'en' : 'hi';
   const en0 = () => L() === 'en';
@@ -29,20 +28,15 @@
   const SEARCH_DAY = 100;
   function costOf(method, path) {
     const p = path.replace(/^\/+/, '').split('?')[0];
-    const res = p.split('/')[0] === 'liveChat' ? 'liveChat/' + (p.split('/')[1] || '') : p.split('/')[0];
+    const res = p.split('/')[0];
     const m = (method || 'GET').toUpperCase();
     if (m === 'GET') {
       if (res === 'search') return 1;                            // own bucket: 100 searches a day (SEARCH_DAY)
       if (res === 'captions') return p.includes('/') ? 200 : 50; // download : list
-      if (res === 'liveChat/messages') return 5;
-      if (res === 'liveChat/moderators') return 50;
       return 1;
     }
     if (res === 'videos' && m === 'POST') return 1;              // upload: own bucket, 100 a day
     if (res === 'captions') return m === 'DELETE' ? 50 : 400;
-    if (res === 'liveChat/bans' || res === 'liveChat/moderators') return 200;
-    if (res === 'liveChat/messages') return 20;
-    if (res === 'liveBroadcasts' || res === 'liveStreams') return 1;
     return 50; // update / insert / delete / rate / thumbnails.set / setModerationStatus
   }
 
@@ -92,17 +86,12 @@
     return s.projects[pid];
   }
   const limit = () => Math.max(1000, Number(load().limit) || 10000);
-  function liveReserve() {
-    try { const b = Number(state?.ssiroSmart?.quotaBudget) || 3000; return Math.min(b, limit() * 0.4); } catch (e) { return 3000; }
-  }
   // the most a lane may bring today's total up to
   function capFor(lane, pid = 'oauth') {
-    const p = proj(pid), lim = limit();
-    const liveLeft = Math.max(0, liveReserve() - totalLane(p, pid, 'live'));
-    if (lane === 'live') return lim - 50;
-    if (lane === 'manual') return lim - liveLeft * 0.5 - 50;
-    if (lane === 'upload') return lim - liveLeft - MANUAL_RESERVE;
-    return lim - liveLeft - MANUAL_RESERVE - UPLOAD_RESERVE; // background
+    const lim = limit();
+    if (lane === 'manual') return lim - 50;
+    if (lane === 'upload') return lim - MANUAL_RESERVE;
+    return lim - MANUAL_RESERVE - UPLOAD_RESERVE; // background
   }
   function canSpend(units = 1, lane = 'manual', pid = 'oauth') {
     const p = proj(pid);
@@ -128,7 +117,6 @@
     try {
       const tok = auth.replace(/^Bearer /, '');
       if (!tok) return 'api-key';
-      if (state?.ssiroSmart?.botToken && tok === state.ssiroSmart.botToken) return 'bot';
       const c = (state.savedChannels || []).find(x => x && x.accessToken === tok);
       if (c) return c.id;
       if (tok === state?.oauth?.accessToken) return state.selectedChannel || 'main';
@@ -136,7 +124,6 @@
     return 'main';
   }
   function chName(id) {
-    if (id === 'bot') return 'Bot';
     if (id === 'api-key') return 'API key';
     try { return ((state.savedChannels || []).find(c => c.id === id)?.title) || (id === state.selectedChannel ? state.oauth.channelTitle : '') || 'Channel'; } catch (e) { return 'Channel'; }
   }
@@ -150,7 +137,7 @@
 
   // ---------- short read cache (identical GET within a minute costs nothing) ----------
   const cache = new Map(), inflight = new Map();
-  const cacheable = (path) => !/^(liveChat|liveBroadcasts|captions)/.test(path);
+  const cacheable = (path) => !/^captions/.test(path);
 
   let warnedAt = 0;
   function warn(msg) {
@@ -167,8 +154,8 @@
     if (exhausted(p, pid))
       return L() === 'en' ? `YouTube daily quota is used up — calls resume ${resetText()}` : `YouTube का आज का कोटा खत्म — ${resetText()} के बाद फिर चलेगा`;
     if (lane === 'background' || lane === 'upload')
-      return L() === 'en' ? `Background YouTube work paused for today to keep quota for live and your actions (resets ${resetText()})` : `लाइव और आपके काम के लिए कोटा बचाने को बैकग्राउंड YouTube काम आज के लिए रुका (${resetText()} पर रीसेट)`;
-    return L() === 'en' ? `Quota kept for live — this action would use it up (resets ${resetText()})` : `यह काम लाइव के लिए बचा कोटा खा जाता, इसलिए रोका (${resetText()} पर रीसेट)`;
+      return L() === 'en' ? `Background YouTube work paused for today to keep quota for your actions (resets ${resetText()})` : `आपके काम के लिए कोटा बचाने को बैकग्राउंड YouTube काम आज के लिए रुका (${resetText()} पर रीसेट)`;
+    return L() === 'en' ? `Not enough YouTube quota left today for this action (resets ${resetText()})` : `आज का बचा कोटा इस काम के लिए कम है (${resetText()} पर रीसेट)`;
   }
 
   const realFetch = window.fetch.bind(window);
@@ -184,7 +171,7 @@
       const auth = authOf(init);
       const pid = projectOf(url, auth);
       let lane = init && init.ssiroLane;
-      if (!LANES.includes(lane)) lane = /^(liveChat|liveBroadcasts|liveStreams)/.test(path) ? 'live' : 'manual';
+      if (!LANES.includes(lane)) lane = 'manual';
       const key = method === 'GET' && cacheable(path) ? url + '|' + auth.slice(-16) : '';
       if (key) {
         const c = cache.get(key);
@@ -248,15 +235,15 @@
     const p = { used: u.used, lanes: u.lanes, chans: p0.chans, exhaustedUntil: exhausted(p0, 'oauth') ? Math.max(p0.exhaustedUntil || 0, remote().exhaustedUntil || 0) : 0 };
     const pct = (n) => Math.max(0, Math.min(100, n / lim * 100)).toFixed(1);
     const bars = LANES.map(l => p.lanes[l] ? `<div class="h-full" style="background:${LANE_COL[l]};width:${pct(p.lanes[l])}%" title="${tr(LANE_TXT[l])}: ${nf(p.lanes[l])}"></div>` : '').join('');
-    const bgCap = capFor('background'), liveLeft = Math.max(0, liveReserve() - (p.lanes.live || 0));
+    const bgCap = capFor('background');
     const legend = LANES.map(l => `<span class="inline-flex items-center gap-1"><i class="inline-block w-2 h-2 rounded-full" style="background:${LANE_COL[l]}"></i>${tr(LANE_TXT[l])} ${nf(p.lanes[l] || 0)}</span>`).join('');
     const devLine = u.others ? `<div class="text-[10px] text-muted">${en0() ? `This device ${nf(u.here)} · other devices ${nf(u.others)} (one shared quota)` : `यह डिवाइस ${nf(u.here)} · दूसरे डिवाइस ${nf(u.others)} (कोटा एक ही है)`}</div>` : '';
     const chans = Object.entries(p.chans).sort((a, b) => b[1] - a[1]).map(([id, n]) => `${chName(id).replace(/[<>&"]/g, '')} ${nf(n)}`).join(' · ');
     const en = L() === 'en';
     let status;
     if (p.exhaustedUntil && Date.now() < p.exhaustedUntil) status = `<span class="text-crimson font-bold">${blockMsg('manual', 'oauth')}</span>`;
-    else if (p.used >= bgCap) status = `<span class="text-amber-700 font-semibold">${en ? `Background work paused; ${nf(lim - p.used)} units left for live and your actions` : `बैकग्राउंड काम रुका; लाइव और आपके काम के लिए ${nf(lim - p.used)} यूनिट बचे`}</span>`;
-    else status = en ? `Background can use ${nf(bgCap - p.used)} more · ${nf(liveLeft)} kept for live` : `बैकग्राउंड अभी ${nf(bgCap - p.used)} और ले सकता है · लाइव के लिए ${nf(liveLeft)} सुरक्षित`;
+    else if (p.used >= bgCap) status = `<span class="text-amber-700 font-semibold">${en ? `Background work paused; ${nf(lim - p.used)} units left for your actions` : `बैकग्राउंड काम रुका; आपके काम के लिए ${nf(lim - p.used)} यूनिट बचे`}</span>`;
+    else status = en ? `Background can use ${nf(bgCap - p.used)} more` : `बैकग्राउंड अभी ${nf(bgCap - p.used)} और ले सकता है`;
     const others = Object.entries(s.projects).filter(([k, v]) => k !== 'oauth' && v.used).map(([k, v]) => `${k.replace('key:', 'API key …')}: ${nf(v.used)}`).join(' · ');
     const hist = (s.hist || []).slice(-7); const avg = hist.length ? hist.reduce((a, h) => a + h.used, 0) / hist.length : 0;
     return `<div data-ytq-meter class="p-2.5 rounded-xl bg-[#F7F6F2] border border-warmborder space-y-1.5">

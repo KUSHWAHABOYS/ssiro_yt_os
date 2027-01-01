@@ -8,9 +8,9 @@
 - **Paid App Bridge (`window.postMessage` + Clipboard):** Dispatches `SSIRO_CHATGPT_SEND` / `SSIRO_GEMINI_SEND` / `SSIRO_DISPATCH_AI` and accepts sanitized `SSIRO_RETURN_THUMBNAILS` when an optional browser bridge extension is installed, with full clipboard fallback built in.
 
 ## 2. Core Engines Inside `index.html`
-- **Encrypted Sync & Vault Backup:** Exported Vault JSON backups and PC ↔ Mobile Sync codes use Web Crypto `AES-256-GCM` (`PBKDF2` 100k iterations, `AESv2:`). OAuth `accessToken` and `ssiroSmart.botToken` remain strictly in volatile RAM; PC Engine PIN uses `sessionStorage`.
+- **Encrypted Sync & Vault Backup:** Exported Vault JSON backups and PC ↔ Mobile Sync codes use Web Crypto `AES-256-GCM` (`PBKDF2` 100k iterations, `AESv2:`). OAuth `accessToken` remains strictly in volatile RAM; PC Engine PIN uses `sessionStorage`.
 - **Dynamic Master Manager (`runMasterAI`, `autoDiscoverBestFreeModel`, `callSingleProvider`):** Automatically discovers the best/fastest free model from `/models` (Gemini native `generateContent`, Groq, OpenRouter, NVIDIA NIM, GitHub Models) and self-heals on `404`.
-- **YouTube Integration & SSIRO Smart:** GIS OAuth (`youtube.force-ssl`, `yt-analytics.readonly`, `userinfo.email`), paginated video sync (up to 150 videos), Studio CSV import, live `videos.update`, `thumbnails.set`, `commentThreads`/`comments.insert`, and `SSIRO Smart` real-time `liveChat/messages` polling + quota guard + auto-timeout/ban.
+- **YouTube Integration:** GIS OAuth (`youtube.force-ssl`, `yt-analytics.readonly`, `userinfo.email`), paginated video sync (up to 150 videos), Studio CSV import, live `videos.update`, `thumbnails.set` and `commentThreads` (the optional pinned comment of a fix).
 - **Agentic 3-Slot Thumbnail Studio:** Title / PDF / Word / Channel Video input -> free-domain photo finder -> 3 designs (`A`, `B`, `C`), each with a **Layout Blueprint** (`js/04d-thumb-blueprint.js`: one box plan per design, drawn as a PNG with black boxes + blue notes and written into the prompt in percent) -> prompt, photos, lettering card and blueprint go to ChatGPT / Gemini in one send -> 3-Slot Test Arena.
 
 ## 3. Security Hardening (Dec 2026)
@@ -33,7 +33,7 @@
 
 ## 4. Channel Worker (`js/07l-worker.js`, v251)
 - 24x7 job `worker` in `02e-runner.js`: once a day lists every public video (about 80 units for 1,300 videos), then completes missing descriptions/tags one video at a time (min. 20 min apart). Off until Start is pressed on a channel.
-- Day target = smaller of the chosen 5/10/15 and `(background quota − playlist share) / 302 units`. Background quota = 10,000 − live reserve − 1,700.
+- Day target = smaller of the chosen 5/10/15 and `(background quota − playlist share) / 302 units`. Background quota = 10,000 − 1,700 (the live reserve went with the live bot in v272).
 - Reuses Upload Autopilot's writer and checks (`uapWriteSeo`, `seoCompleteness`, `metaPolicyCheck`, `uapApplyMeta`); no transcript = no write; near-identical text is rejected; old text of each video is kept in IndexedDB `ssiro_worker/old` for Undo.
 - Daily Fix waits while a channel's worker still has due videos. Playlist Manager reports confirmed changes through `SSIRO_Worker.note()`.
 - Briefing is built only from recorded events (`briefText`), spoken through `SSIRO_MANAGER.speak`; silent during live time. The desktop shell fires `ssiro-user-back` on unlock / wake / first touch after 20 min.
@@ -57,7 +57,6 @@
 - Brake: a 403 that is not about quota (or five refusals in a row) stops Channel Worker and pauses playlist work until he resumes it.
 - Slow start: 5 videos a day for 3 days, 15 until day 7, then the chosen pace.
 - Background work reads videos only through the captions API or Gemini; PC Engine (yt-dlp) runs only on his own click.
-- The live assistant never answers "are you a bot / AI?"; the question goes to him.
 
 ## 9. Updates (v255)
 - `ssiroUpdateNow()` is the only update path: EXE → `/__ssiro_desktop/update`; page served by PC Engine → `POST /api/app-update`; then it compares the served `sw.js` version. It reports success only when the version rose.
@@ -89,3 +88,9 @@
 - Google Drive is a backup: `ssiro_backup_<weekday>.json` once a day (data + Video Locker, no keys or logins). Restore adds what is missing and deletes nothing.
 - Not shared on purpose: channel logins of extra channels, theme, files on the PC.
 
+## Removed tools and the menu (v272)
+- Removed at the owner's wish, because they were not used: **SSIRO Smart** (live chat bot), **Comment Monitor**, **Script Architect**, **Trend Radar** (with competitor scan and Video X-Ray) and **Research** (Evidence Vault, debate, fact-check). The last commit that has all five is `951bd82` (v271): `git show 951bd82:js/07g-comment-monitor.js`, `js/07d-research.js`, `js/07-views-studio.js` (Trend Reader, Script Architect, SSIRO Smart), `js/05-comment-repurpose-nav.js` (Comment Brain), `js/08-app-init.js` (their buttons).
+- Their saved work is neither used nor deleted. It stays in the saved state and keeps travelling in the sync (list: RETIRED TOOLS in `js/01-state-sync.js`), so a device never wipes it for the other one. Clean Up no longer touches it. Comment Monitor's comment store stays in each browser's IndexedDB.
+- Gone with them: the 24x7 jobs `comments` and `vault`, the `live` quota lane and its reserve (background work may now use up to 8,300 units a day; the pace each job has chosen is unchanged), and the competitor titles in the SEO prompt (they came only from a Trend Radar scan).
+- Moved: WhatsApp alerts are in AI Pool & 24/7 Kit → More (still stored in `commentBrain.wa`). Ideas saved in the old Idea Bank show folded at the bottom of Planner while any are left.
+- Menu: `NAV_GROUPS` + `g` of each tool in `AGENT_MODULES`. Order inside a group can be dragged (`uiLayout.nav_<group>`); an order saved before v272 (`uiLayout.nav`) still counts inside each group. `renderAll` sends any unknown tab to Command Home.

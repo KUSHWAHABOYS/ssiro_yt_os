@@ -1818,23 +1818,6 @@ function getRelevantChannelVideos(v, maxCount = 4) {
   }));
 }
 
-// Top videos in the niche (Competitor Watch scan) that share this video's topic.
-// Their shared search phrases help YouTube place this video next to them as "related".
-function getNichePeerVideos(v, n = 6) {
-  const stop = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'video', 'full', 'part', 'live', 'हैं', 'है', 'और', 'का', 'की', 'के', 'में', 'से', 'को', 'क्या', 'कैसे', 'क्यों', 'ने', 'पर', 'यह', 'वह']);
-  const tok = (x) => String(x || '').toLowerCase().replace(/[^\w\u0900-\u097f\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !stop.has(w));
-  const target = new Set([...tok(v?.title), ...tok((v?.tags || []).join(' ')), ...tok(String(v?.description || '').slice(0, 300))]);
-  if (!target.size) return [];
-  const pool = [...(state.compVideos || []), ...(Array.isArray(state.radarResults) ? state.radarResults.map(r => r?.ref) : [])].filter(x => x && x.id && x.title && x.id !== v?.id);
-  const seen = new Set();
-  return pool.map(x => {
-    let hits = 0;
-    new Set(tok(`${x.title} ${(x.tags || []).join(' ')}`)).forEach(w => { if (target.has(w)) hits++; });
-    return { x, hits, score: hits * 100 + Math.log10(Number(x.views || 0) + 1) * 8 + Math.min(10, Number(x.outlier || 0)) * 3 };
-  }).filter(r => r.hits >= 2 && !seen.has(r.x.id) && seen.add(r.x.id))
-    .sort((a, b) => b.score - a.score).slice(0, n).map(r => r.x);
-}
-
 // Most-said words of a transcript (Hindi + English), to check that title/description/tags talk about what the video really says
 const SEO_TR_STOP = new Set('है हैं और के की का को में से कि यह वह जो तो भी एक नहीं हम आप ये वो था थे थी पर लिए कर रहे रहा रही होता होती होते गया गई गए बात दोस्तों अब जब तब कुछ सब बहुत अपने अपना अपनी उनके उनकी उनका इस उस कोई क्या कैसे क्यों वाले वाला वाली देखिए देखो लेकिन साथ यहाँ वहाँ ऐसे वैसे मतलब बिल्कुल सकते सकता सकती हमारे हमारी हमारा आपके आपकी आपका किया करते करना करें कहा कहते कहना बोल बोला बोलते रहें जाता जाती जाते लोग लोगों चीज़ ठीक हाँ अगर इसमें उसमें इसको उसको इसके उसके इसकी उसकी वीडियो चैनल लाइक सब्सक्राइब नमस्ते नमस्कार लिखे लिखा लिखी दिया दिए दी हुआ हुई हुए जी दावा बाद पहले कहीं यानी the and for with this that from have was were are you your they them what which there their about will would into just like video channel subscribe'.split(' '));
 function seoTranscriptKeywords(tr = '', n = 12) {
@@ -1882,7 +1865,6 @@ function buildProSeoPrompts(v, curTitle, curDesc, curTags, surgicalOnly = false,
   }
 
   const linkBlocks = getChannelLinkBlocks();
-  const peers = getNichePeerVideos(v, 6);
   const tr = realTranscript(v);
   const timedTr = /\b\d{1,2}:\d{2}\b/.test(tr.slice(0, 600));
   const oldChapters = existingChapterLines(curDesc || v.description);
@@ -1945,11 +1927,6 @@ ${linkBlocks.disclaimer}
 HASHTAGS JSON key: exactly 3 specific hashtags in English letters matching Block 9.
 COMMENT JSON key: the same thought-provoking Hindi question from Block 4 (max 200 characters).`);
   }
-  if (peers.length) {
-    sections.push(`NICHE POSITIONING (top videos YouTube already recommends for this topic are listed by the user)
-- Find the search phrases these videos share that THIS video truly covers; use them in the title's first ${SEO_RULES.kwWithin} characters, in Block 1-2 of the description and as tags, in the same word order people search.
-- Goal: YouTube should see this video as a close match and suggest it next to them. Do not copy their titles, and never use another channel's name or brand as a title word, tag or hashtag.`);
-  }
   if (trAll) {
     sections.push(`TRANSCRIPT FIRST (most important rule)
 - Read the whole transcript before writing anything. Every title, description line and tag must describe what is really said in this video: its main question, the names, texts, places, inscriptions and evidence it discusses.
@@ -1981,7 +1958,6 @@ Current edited title: ${curTitle} (score ${curAud.titleScore}/100${needTitle ? (
 Duration: ${v.duration || '-'}
 ${needDesc ? `Current description:\n${String(curDesc || '').slice(0, 3500)}\n${oldChapters.length >= 3 ? `\nExisting chapters:\n${oldChapters.join('\n')}\n` : ''}\nRelated Channel Videos (select 3-4 most relevant for "🎥 Watch More Videos:"):\n${relatedVideosContext}\n` : `Description summary: ${String(curDesc || '').slice(0, 400)} (STRONG — skip)`}
 ${needTags ? `Current tags: ${curTags.join(', ') || '-'}` : ''}
-${peers.length ? `Top niche videos on this topic:\n${peers.map(p => `- "${p.title}" (${p.channel || 'channel'}, ${p.views || 0} views)${p.tags?.length ? ` tags: ${p.tags.slice(0, 8).join(', ')}` : ''}`).join('\n')}` : ''}
 ${tr ? `Video transcript (what is really said in the video; read all of it):\n${typeof uapFitTranscript === 'function' ? uapFitTranscript(tr, trMax || (needDesc ? 9000 : 6000)) : tr.slice(0, trMax || (needDesc ? 9000 : 6000))}` : ''}`.trim();
 
   return { curAud, needTitle, needDesc, needTags, allGood: false, systemPrompt, userPrompt, chaptersOk, durSec };

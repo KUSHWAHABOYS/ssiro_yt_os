@@ -380,7 +380,7 @@ function revActions(data, rows) {
     add({ id: 'mid', icon: '⏱', title: RT('लंबे वीडियो 8 मिनट से ऊपर रखें', 'Keep long videos above 8 minutes'),
       why: RT(`8+ मिनट वाले वीडियो का RPM ${revMoney(rO)} है, छोटे वालों का ${revMoney(rU)}। 8 मिनट के बाद बीच में ऐड (mid-roll) लग पाते हैं।`, `Videos of 8+ min earn ${revMoney(rO)} per 1,000 views, shorter ones ${revMoney(rU)}. Mid-roll ads are allowed only from 8 minutes.`),
       steps: [RT('अगला लंबा वीडियो 8-15 मिनट का बनाएँ', 'Make the next long video 8-15 minutes'), RT('YouTube Studio → Monetization → Ad breaks: mid-roll "Auto" चालू करें', 'YouTube Studio → Monetization → Ad breaks: turn mid-rolls on (Auto)'), RT('ऐड ब्रेक सीन बदलने की जगह पर रखें, बीच वाक्य में नहीं', 'Put breaks at scene changes, never mid-sentence')],
-      gain: v28 / 28 * 30 / 1000 * (rO - rU) * 0.7, go: 'script' });
+      gain: v28 / 28 * 30 / 1000 * (rO - rU) * 0.7, go: 'planner' });
   }
   // 2. Live ads
   if (kr.live > 0 && kr.long > 0 && kr.live < kr.long * 0.8 && split.live.v > 0) {
@@ -388,7 +388,7 @@ function revActions(data, rows) {
     add({ id: 'live', icon: '🔴', title: RT('लाइव में ऐड ठीक से चलाएँ', 'Run ads properly in lives'),
       why: RT(`लाइव का RPM ${revMoney(kr.live)} है, लंबे वीडियो का ${revMoney(kr.long)}। लाइव में लोग देर तक रुकते हैं, ऐड की जगह बनती है।`, `Lives earn ${revMoney(kr.live)} per 1,000 views vs ${revMoney(kr.long)} for long videos. Viewers stay long in lives, so there is room for ads.`),
       steps: [RT('लाइव शुरू करने से पहले Monetization टैब में pre-roll और mid-roll चालू करें', 'Before going live, turn on pre-roll and mid-roll in the Monetization tab'), RT('हर 15-20 मिनट पर, सवाल-जवाब के बीच, "Insert ad" दबाएँ', 'Press "Insert ad" every 15-20 minutes, between questions'), RT('लाइव खत्म होने पर रिप्ले के लिए भी mid-roll रखें', 'Keep mid-rolls on the replay too')],
-      gain: liveMonthV / 1000 * (kr.long * 0.8 - kr.live) * 0.6, go: 'ssiro_smart' });
+      gain: liveMonthV / 1000 * (kr.long * 0.8 - kr.live) * 0.6 });
   }
   // 3. Shorts → long videos
   if (split.shorts.vShare > 25 && split.shorts.rShare < split.shorts.vShare / 3) {
@@ -433,7 +433,7 @@ function revActions(data, rows) {
   add({ id: 'fan', icon: '💛', title: RT('Super Chat, Super Thanks और Membership जाँचें', 'Check Super Chat, Super Thanks and Memberships'),
     why: RT('ये कमाई इस रिपोर्ट में नहीं आती, पर रोज़ लाइव वाले चैनल के लिए अच्छी हो सकती है।', 'This income is not in this report, but it can be strong for a channel that goes live daily.'),
     steps: [RT('YouTube Studio → Earn → Supers और Memberships चालू हैं?', 'YouTube Studio → Earn → are Supers and Memberships on?'), RT('लाइव में Super Chat वालों का नाम लेकर धन्यवाद', 'Thank Super Chat senders by name in the live'), RT('Membership के लिए 1-2 खास फ़ायदे (PDF, सवाल पहले)', '1-2 member perks (PDFs, questions first)')],
-    gain: 0, go: 'ssiro_smart' });
+    gain: 0 });
   if (!/store|ebook|shop|kitab|book|pdf|instamojo|razorpay|gumroad|cosmofeed|payhip/.test(kitTxt)) {
     add({ id: 'store', icon: '📚', title: RT('डिस्क्रिप्शन में अपनी ebook/स्टोर का लिंक', 'Add your ebook/store link to descriptions'),
       why: RT('आपकी ebook की माँग अच्छी रही है; चैनल किट में स्टोर का लिंक नहीं मिला।', 'Your ebooks sell well; no store link was found in the channel kit.'),

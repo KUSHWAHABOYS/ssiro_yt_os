@@ -59,7 +59,7 @@
       `• ${shownName()} (this manager, floating AI button): voice + text assistant; drag the button or panel anywhere; Settings has name, voice, speed, Hands-free, Call by name, memory.`,
       '• Channels sheet (header): switch, add (same or other Google ID), sync, log out.',
       '• Light / Dark theme, Ctrl+K Quick Jump (PC), Update Software button.',
-      '• PC Engine (local, port 5050): FFmpeg cutting, heavy jobs on the PC; Chrome Bridge extension: paid ChatGPT/Gemini web bridge and bot login.',
+      '• PC Engine (local, port 5050): FFmpeg cutting, heavy jobs on the PC; Chrome Bridge extension: paid ChatGPT/Gemini web bridge.',
       '• Phone ⇄ PC sync: live through the user\'s own Firebase (encrypted, same Gmail on both devices); Google Drive keeps a daily encrypted backup; 24x7 runner: background jobs while the app is open.'
     ].join('\n');
     const chans = (state.savedChannels || []).filter(Boolean);
@@ -70,7 +70,6 @@
     let jobs = '';
     try { const st = window.SSIRO_24x7 && SSIRO_24x7.status(); if (st) jobs = Object.entries(st.jobs || {}).slice(0, 10).map(([id, j]) => `${id}: ${j.ok ? 'ok' : 'failed'}${j.msg ? ' (' + String(j.msg).slice(0, 50) + ')' : ''}`).join('; ') + (st.paused ? ' [paused]' : ''); } catch (e) {}
     const plan = (state.planner || []).filter(Boolean).slice(0, 6).map(p => `${p.title || p.topic || p.name || 'item'}${p.date ? ' (' + String(p.date).slice(0, 10) + ')' : ''}${p.status ? ' [' + p.status + ']' : ''}`).join('; ');
-    const comments = Array.isArray(state.comments) ? state.comments.length : 0;
     const audit = String(((state.savedChannels || []).find(c => c.id === state.selectedChannel) || {}).auditReport || '').replace(/\s+/g, ' ').slice(0, 1400);
     // Upload Autopilot's Creator Memory (recurring weak points found while it checks every video) + its watch progress
     const ids = chans.length ? chans.map(c => [c.id, c.title || 'Channel']) : [[state.selectedChannel, (state.oauth && state.oauth.channelTitle) || 'Channel']];
@@ -84,7 +83,7 @@
       date: today(), at: Date.now(),
       features: mods + '\n' + extra,
       channels: chBlock,
-      status: `YouTube: ${state.oauth && state.oauth.connected ? 'connected' : 'not connected'}; AI keys working: ${keys.join(', ') || 'none'}; 24x7 jobs: ${jobs || 'none'}; comments loaded: ${comments}.`,
+      status: `YouTube: ${state.oauth && state.oauth.connected ? 'connected' : 'not connected'}; AI keys working: ${keys.join(', ') || 'none'}; 24x7 jobs: ${jobs || 'none'}.`,
       planner: plan || 'empty',
       audit: audit || 'no audit yet',
       creator: creator || 'not built yet (Upload Autopilot adds weak points as it checks videos)'

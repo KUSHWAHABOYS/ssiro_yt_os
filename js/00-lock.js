@@ -32,7 +32,6 @@
     setNight(on, from, to) { const g = get(); if (g) { g.n = { on: !!on, from: Number(from), to: Number(to) }; localStorage.setItem(K, JSON.stringify(g)); } },
     inNight() { const n = L.night(); if (!n.on) return false; const h = new Date().getHours(); return n.from > n.to ? (h >= n.from || h < n.to) : (h >= n.from && h < n.to); },
     limit() { return L.inNight() ? Math.min(L.minutes(), 3) : L.minutes(); }, // night = lock after 3 idle minutes
-    busy() { try { return !!state.ssiroSmart?.running; } catch (e) { return false; } }, // live bot running hands-free → don't lock out the screen
     lockedAt: 0,
     async set(pin, minutes) { const g = get() || {}, salt = b64(crypto.getRandomValues(new Uint8Array(16))); localStorage.setItem(K, JSON.stringify({ ...g, salt, h: await hashPin(pin, salt), m: minutes || g.m || 5 })); localStorage.removeItem(KA); },
     linked: () => !!get()?.u, // lock password is the same as the Sync password
@@ -85,9 +84,9 @@
   document.addEventListener('visibilitychange', () => {
     if (!L.enabled()) return;
     if (document.hidden) L.hiddenAt = Date.now();
-    else if (L.hiddenAt && !L.busy() && Date.now() - L.hiddenAt > L.limit() * 60000) L.show();
+    else if (L.hiddenAt && Date.now() - L.hiddenAt > L.limit() * 60000) L.show();
   });
-  setInterval(() => { if (L.enabled() && !L.busy() && Date.now() - L.last > L.limit() * 60000) L.show(); }, 20000);
+  setInterval(() => { if (L.enabled() && Date.now() - L.last > L.limit() * 60000) L.show(); }, 20000);
   if (L.enabled()) { if (document.body) L.show(); else document.addEventListener('DOMContentLoaded', () => L.show()); }
 })();
 

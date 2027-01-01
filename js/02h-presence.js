@@ -1,6 +1,6 @@
 /* ===== SSIRO Presence (v231): phone + PC work as one =====
    Google's YouTube quota is ONE per Cloud project, and phone + PC are separate browsers. Before this,
-   each device counted its own quota and each ran every 24x7 job, so comments got two replies and a
+   each device counted its own quota and each ran every 24x7 job, so the same work was done twice and a
    video's title could be changed twice.
    Now every device writes a tiny, plain status file in the Drive app folder (same Google account as
    Drive Sync, nothing secret in it) once a minute:

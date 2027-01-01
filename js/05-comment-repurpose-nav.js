@@ -1,303 +1,19 @@
-// ============ COMMENT BRAIN — shared memory across channels + reply drafting + auto-reply settings + WhatsApp ============
-// The live feed, video previews, tabs and the auto-reply queue live in js/07g-comment-monitor.js.
-const CB_DEFAULT = { audience: '', style: '', faq: [], mySamples: [], people: {}, learnedAt: 0, auto: 'off', everyMin: 30, dailyCap: 25, hourCap: 6, dayKey: '', dayCount: 0, lastRunAt: 0, postTimes: [], sent: [], wa: { phone: '', key: '', on: false, all: true }, activity: [] };
-function cb() {
-  if (!state.commentBrain || typeof state.commentBrain !== 'object') state.commentBrain = JSON.parse(JSON.stringify(CB_DEFAULT));
-  const b = state.commentBrain;
-  for (const k of Object.keys(CB_DEFAULT)) if (b[k] === undefined) b[k] = JSON.parse(JSON.stringify(CB_DEFAULT[k]));
-  return b;
-}
-function cbPerson(id, name) {
-  const b = cb(); const key = id || `n:${String(name || '').toLowerCase()}`;
-  if (!b.people[key]) b.people[key] = { name: name || 'Viewer', stance: '', strikes: 0, closed: false, notes: '', seen: 0, chats: 0 };
-  const p = b.people[key]; if (name) p.name = name; p.seen = Date.now();
-  const keys = Object.keys(b.people);
-  if (keys.length > 500) keys.sort((a, c) => (b.people[a].seen || 0) - (b.people[c].seen || 0)).slice(0, keys.length - 500).forEach(k => delete b.people[k]);
-  return p;
-}
-// Your own real replies (typed by you on YouTube or here) are the voice the AI copies
-function cbAddSample(text) {
-  const t = String(text || '').replace(/\s+/g, ' ').trim();
-  if (t.length < 25) return;
-  const b = cb(); if (b.mySamples.includes(t.slice(0, 300))) return;
-  b.mySamples = [t.slice(0, 300), ...b.mySamples].slice(0, 40);
-}
-function cbActivity(kind, who, text, extra = '', more = {}) {
-  const b = cb();
-  b.activity = [{ at: Date.now(), kind, who, text: String(text || '').slice(0, 220), extra, ...more }, ...b.activity].slice(0, 80);
-}
-function cbToday() {
-  const b = cb(); const n = new Date(); const d = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; // local day, not UTC
-  if (b.dayKey !== d) { b.dayKey = d; b.dayCount = 0; }
-  return b;
+// ============ WHATSAPP ALERTS (SEO / thumbnail changes made live) — set in AI Pool & 24/7 Kit → More ============
+// Kept inside state.commentBrain.wa, where it was first saved, so a phone number and key he entered earlier still work.
+const waCfg = () => ({ phone: '', key: '', on: false, all: true, ...(state.commentBrain?.wa || {}) });
+function waSet(patch) {
+  state.commentBrain = { ...(state.commentBrain || {}), wa: { ...waCfg(), ...patch } };
+  saveState();
 }
 async function waNotify(text, { force = false } = {}) {
-  const w = cb().wa;
-  if (!force && (!w.on || !w.phone || !w.key)) return false;
-  if (!w.phone || !w.key) return false;
+  const w = waCfg();
+  if (!w.phone || !w.key || (!force && !w.on)) return false;
   const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(w.phone.replace(/\s+/g, ''))}&text=${encodeURIComponent(String(text).slice(0, 1200))}&apikey=${encodeURIComponent(w.key)}`;
   try { await fetch(url, { mode: 'no-cors' }); } catch (e) { return false; }
   try { if (document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification('SSIRO YT OS', { body: String(text).slice(0, 180) }); } catch (e) {}
   return true;
 }
-function waNotifyChange(text) { const w = cb().wa; if (w.on && w.all) waNotify(text); }
-
-function cbPromptContext() {
-  const b = cb();
-  return `Channel audience: ${b.audience || 'Hindi-speaking viewers interested in ancient Indian history, archaeology and inscriptions; many debate religious/historical claims.'}
-Creator's reply style: ${b.style || 'calm, respectful, evidence-first, short, uses viewer\'s language.'}
-Frequent viewer questions: ${(b.faq || []).slice(0, 8).join(' | ') || '-'}
-Real replies the creator wrote (copy this voice: rhythm, words he likes, how he cites a source; never copy whole sentences):
-${(b.mySamples || []).slice(0, 12).map(s => `- ${s}`).join('\n') || '-'}`;
-}
-
-// Draft replies for a batch (shared by manual + auto). Each comment carries the matching entries of the
-// Evidence Vault (built from your own video transcripts) so facts come from your sources, never invented.
-async function generateSmartRepliesForComments(commentsBatch = [], { includeLowSignal = false, quiet = false } = {}) {
-  const targetList = (commentsBatch || []).filter(c => {
-    if (c.threadStatus === 'answered' || c.replied) return false;
-    if (c.category === 'spam' || c.triage === 'closed') return false;
-    return includeLowSignal ? true : c.needsReply !== false;
-  });
-  if (!targetList.length) return commentsBatch;
-  const recentSent = (cb().sent || []).slice(0, 10).map(s => String(s).slice(0, 60));
-  for (let i = 0; i < targetList.length; i += 8) {
-    const chunk = targetList.slice(i, i + 8);
-    // a poll can add a newer viewer message to the same thread while the AI is writing: such a draft would answer the old message
-    const snap = new Map(chunk.map(c => [c, `${c.lastAt || ''}|${(c.thread || []).length}`]));
-    const payload = chunk.map(c => {
-      const p = cbPerson(c.replyTo?.id || c.authorId, c.replyTo?.name || c.author);
-      const ev = typeof rsMatch === 'function' ? rsMatch(`${c.videoTitle || ''} ${c.replyTo?.text || c.text}`, 3) : [];
-      return {
-        id: c.id, video: c.videoTitle,
-        thread: (c.thread || [{ who: 'viewer', author: c.author, text: c.text }]).slice(-8).map(t => `${t.who === 'me' ? 'ME' : t.author}: ${String(t.text).slice(0, 400)}`),
-        replyTo: c.replyTo?.name || c.author,
-        person: { stance: p.stance || 'unknown', notes: p.notes || '', abuseStrikesBefore: p.strikes || 0, pastChats: p.chats || 0 },
-        myEvidence: ev.map(e => `${e.title} — ${e.source}${e.ref ? ', ' + e.ref : ''}`)
-      };
-    });
-    const res = await runMasterAI({
-      taskType: 'general', json: true, maxTokens: 2400, quiet, progressLabel: quiet ? '' : 'कमेंट के जवाब लिख रहा है',
-      systemPrompt: `You write YouTube comment replies AS the creator of "${state.oauth.channelTitle || 'this channel'}" (Hindi channel on ancient Indian history, archaeology, inscriptions), in his own voice.
-${cbPromptContext()}
-
-RULES
-- Read the whole thread. Reply ONLY to the latest message of "replyTo". Do not repeat what ME already said.
-- Same language and script as that viewer (Hindi, Hinglish or English). Natural spoken Hindi like the creator's real replies, not formal or textbook.
-- Short: 1-3 sentences (debate: up to 4). Vary how you start; don't open with the viewer's name every time; no generic openers like "धन्यवाद आपके कमेंट के लिए" or "बहुत अच्छा सवाल".
-- No hashtags, no markdown, no links or URLs, at most one emoji, no promises of money or meetings, never ask for personal details.
-- kind = question | debate | praise | feedback | abuse | spam | none
-- question: answer directly if you are sure. "simple": true only if the answer is short and plain (a fact from myEvidence, the video itself, or common knowledge on the topic). Otherwise say he will cover it / point to the video, and simple false.
-- debate (factual disagreement): respectful and firm. Cite ONLY sources listed in myEvidence or very well-established ones (named inscription, text, excavation, scholar) you are sure of; ask for their primary source; invite them to continue on evidence.
-- abuse (insults/gaali): never insult back, no threats of violence or legal action.
-   abuseStrikesBefore 0 → calm but firm warning + invite back to facts.
-   1 → firmer: abusive comments get removed and the account may be blocked; still invite evidence-based discussion.
-   2 or more → one short closing line: the conversation ends here, come back with evidence and respect.
-- If the viewer asks whether the replies are written by AI, a bot or automatically: set asksBot true and leave reply empty (the creator answers that himself).
-- spam / none (nothing to answer) → shouldReply false.
-- NEVER invent dates, numbers, quotes, page numbers, book names or links. If unsure of any fact, confidence "low".
-Already used recently (don't reuse these openings): ${JSON.stringify(recentSent)}
-Return STRICT JSON array: [{"id":"","kind":"","confidence":"high|low","simple":false,"asksBot":false,"shouldReply":true,"reply":"","stance":"supporter|curious|debater|critic|abusive","note":"max 12 words about this viewer"}]`,
-      userPrompt: JSON.stringify(payload),
-      demoFallbackFn: () => ''
-    });
-    if (!aiOk(res)) { if (!i && !quiet) showToast('AI अभी उपलब्ध नहीं: थोड़ी देर बाद', 'info'); break; }
-    let arr; try { arr = extractJsonFromAI(res.text); } catch (e) { arr = null; }
-    if (!Array.isArray(arr)) continue;
-    const byId = {}; arr.forEach(r => { if (r && r.id) byId[String(r.id)] = r; });
-    chunk.forEach(c => {
-      const m = byId[c.id]; if (!m) return;
-      if (snap.get(c) !== `${c.lastAt || ''}|${(c.thread || []).length}` || c.replied) return;
-      const p = cbPerson(c.replyTo?.id || c.authorId, c.replyTo?.name || c.author);
-      if (m.stance) p.stance = String(m.stance).slice(0, 20);
-      if (m.note) p.notes = String(m.note).slice(0, 90);
-      c.kind = String(m.kind || '').toLowerCase();
-      c.confidence = m.confidence === 'high' ? 'high' : 'low';
-      c.simple = m.simple === true;
-      c.asksBot = m.asksBot === true;
-      if (c.asksBot) { c.needsReply = true; c.draftReply = ''; c.hold = 'पूछ रहे हैं कि जवाब AI/ऑटो है: यह जवाब आप खुद दें'; return; }
-      if (m.shouldReply === false || !m.reply) { c.needsReply = false; c.triage = 'heart_only'; c.draftReply = ''; return; }
-      c.draftReply = String(m.reply).replace(/\*{2,}/g, '').replace(/https?:\/\/\S+/g, '').trim().slice(0, 1200);
-      if (c.kind === 'abuse') c.category = 'abuse';
-      else if (['question', 'praise', 'feedback'].includes(c.kind)) c.category = c.kind;
-      else if (c.kind === 'debate') c.category = 'criticism';
-    });
-  }
-  return commentsBatch;
-}
-
-// Posts on the comment's own channel (never mixes two channels). Returns the new reply id (or true) on success.
-async function cbPostReply(cm, text, { auto = false } = {}) {
-  const t = String(text || '').trim();
-  if (!t || !cm.topLevelId) return false;
-  let replyId = '';
-  // v231: an automatic reply first asks YouTube (1 unit) whether this channel already answered after the viewer's
-  // last message (from another device or from YouTube Studio), so a comment never gets two replies
-  if (auto && cm.chId && typeof cmxApi === 'function') {
-    try {
-      const lastViewer = (cm.thread || []).filter(m => m && m.who !== 'me').map(m => String(m.at || '')).sort().pop() || String(cm.at || cm.publishedAt || '');
-      const j = await cmxApi(cm.chId, 'GET', 'comments', { part: 'snippet', parentId: cm.topLevelId, maxResults: 100, textFormat: 'plainText' }, null, 1, { manual: false });
-      const mine = (j.items || []).find(r => String(r.snippet?.authorChannelId?.value || '') === cm.chId && String(r.snippet?.publishedAt || '') > lastViewer);
-      if (mine) {
-        Object.assign(cm, { draftReply: '', replied: true, status: 'answered', threadStatus: 'answered', lastCreatorReply: String(mine.snippet?.textOriginal || ''), needsReply: false, hold: '' });
-        return false;
-      }
-    } catch (e) { /* could not check: post as before */ }
-  }
-  try {
-    if (cm.chId && typeof cmxApi === 'function') {
-      const j = await cmxApi(cm.chId, 'POST', 'comments', { part: 'snippet' }, { snippet: { parentId: cm.topLevelId, textOriginal: t } }, 50, { manual: !auto });
-      replyId = j?.id || '';
-    } else {
-      const r = await fetch('https://www.googleapis.com/youtube/v3/comments?part=snippet', {
-        method: 'POST', headers: { Authorization: `Bearer ${state.oauth.accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ snippet: { parentId: cm.topLevelId, textOriginal: t } })
-      });
-      if (!r.ok) return false;
-      replyId = (await r.json().catch(() => ({})))?.id || '';
-    }
-  } catch (e) { return false; }
-  const key = cm.topLevelId || cm.id;
-  state.repliedComments = state.repliedComments || {};
-  state.repliedComments[key] = { threadId: cm.id, topLevelId: cm.topLevelId, videoId: cm.videoId || '', author: cm.author, lastReplyText: t, repliedAt: new Date().toISOString(), knownReplyCount: Number(cm.totalReplyCount || 0) + 1 };
-  const at = new Date().toISOString();
-  (cm.thread = cm.thread || []).push({ id: replyId, who: 'me', author: 'me', authorId: cm.chId || '', text: t, at });
-  cm.totalReplyCount = Number(cm.totalReplyCount || 0) + 1;
-  cm.lastAt = at;
-  Object.assign(cm, { draftReply: '', replied: true, status: 'answered', threadStatus: 'answered', lastCreatorReply: t, needsReply: false, hold: '' });
-  const p = cbPerson(cm.replyTo?.id || cm.authorId, cm.replyTo?.name || cm.author);
-  p.chats = (p.chats || 0) + 1;
-  if (cm.kind === 'abuse' || cm.category === 'abuse') { p.strikes = (p.strikes || 0) + 1; if (p.strikes >= 3) p.closed = true; }
-  const b = cbToday();
-  if (!auto) cbAddSample(t);
-  b.sent = [t.slice(0, 240), ...(b.sent || [])].slice(0, 40);
-  b.dayCount++;
-  cbActivity(auto ? 'auto' : 'manual', cm.replyTo?.name || cm.author, t, cm.kind || cm.category || '', { chId: cm.chId || '', threadId: cm.id, replyId });
-  addLog('Comment Miner', `${auto ? 'Auto-replied' : 'Replied'} to ${cm.replyTo?.name || cm.author}`, 'emerald');
-  saveState();
-  return replyId || true;
-}
-
-// Learn audience + style from recent comments and real replies (cheap: max once / 3 days unless forced)
-async function cbLearn({ force = false } = {}) {
-  const b = cb();
-  if (!force && Date.now() - (b.learnedAt || 0) < 3 * 86400000) return false;
-  const viewerTexts = (state.comments || []).flatMap(c => (c.thread || []).filter(t => t.who === 'viewer').map(t => t.text)).slice(0, 80);
-  if (viewerTexts.length < 8 && !b.mySamples.length) { if (force) showToast('पहले कुछ कमेंट आने दें', 'info'); return false; }
-  const res = await runMasterAI({
-    taskType: 'reasoning', json: true, maxTokens: 900, quiet: !force,
-    systemPrompt: `You study a YouTube channel's comment section to help the creator reply in his own voice. Return STRICT JSON: {"audience":"2-3 sentences: who comments, their language mix, typical attitudes","style":"3-4 sentences describing how the creator replies (tone, length, language and script, favourite words, how he answers with facts and names sources, how he handles critics), based only on his real replies","faq":["up to 8 recurring viewer questions/claims, short"]}. Merge with the previous profile; keep what is still true.`,
-    userPrompt: `Previous profile: ${JSON.stringify({ audience: b.audience, style: b.style, faq: b.faq })}\n\nCreator's real replies:\n${b.mySamples.slice(0, 30).join('\n')}\n\nRecent viewer comments:\n${viewerTexts.map(t => t.slice(0, 200)).join('\n')}`,
-    demoFallbackFn: () => ''
-  });
-  if (!aiOk(res)) { if (force) showToast('AI उपलब्ध नहीं', 'error'); return false; }
-  try {
-    const j = extractJsonFromAI(res.text);
-    if (j.audience) b.audience = String(j.audience).slice(0, 600);
-    if (j.style) b.style = String(j.style).slice(0, 700);
-    if (Array.isArray(j.faq)) b.faq = j.faq.map(x => String(x).slice(0, 120)).slice(0, 8);
-    b.learnedAt = Date.now(); saveState();
-    if (force) showToast('🧠 आपका अंदाज़ अपडेट हुआ');
-    return true;
-  } catch (e) { return false; }
-}
-
-// Kept for older callers: one auto cycle now lives in the Comment Monitor
-function cbAutoRun(opts = {}) { return typeof cmxAutoCycle === 'function' ? cmxAutoCycle(opts) : null; }
-
-const CB_MODE_HELP = {
-  off: 'Off: कमेंट लगातार आते और दिखते रहेंगे, पर अपने-आप कोई जवाब नहीं जाएगा। AI ड्राफ़्ट आप माँगें तो बनेगा, पोस्ट आप करेंगे।',
-  safe: 'Safe: AI हर नए कमेंट का ड्राफ़्ट बनाएगा, पर ख़ुद सिर्फ़ आसान वाले पोस्ट करेगा: तारीफ़/धन्यवाद, और सीधे सवाल जिनका जवाब पक्का है। बहस, गाली, पैसा, लिंक, निजी या संवेदनशील बात, लंबी बातचीत और जिसमें AI को भरोसा न हो, वो "⏸ AI ने रोका" में आपके लिए रुकेंगे।',
-  full: 'Full: Safe के साथ बहस/आपत्ति वाले कमेंट का जवाब भी ख़ुद देगा, पर सिर्फ़ तब जब AI को तथ्य पर पक्का भरोसा हो। गाली, कानूनी, लिंक, पैसा, निजी बात और "क्या ये AI है" जैसे सवाल फिर भी आपके लिए रुकेंगे।'
-};
-function renderCommentBrainCard() {
-  const b = cbToday();
-  const people = Object.values(b.people);
-  const closed = people.filter(p => p.closed).length;
-  const ago = (t) => { if (!t) return 'कभी नहीं'; const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${m} मिनट पहले` : m < 2880 ? `${Math.round(m / 60)} घंटे पहले` : `${Math.round(m / 1440)} दिन पहले`; };
-  const pill = (val, label, cls) => `<button type="button" data-cb-auto="${val}" class="cb-auto-btn px-3 py-1.5 rounded-lg ${b.auto === val ? cls : 'text-muted'}">${label}</button>`;
-  const autos = (b.activity || []).filter(a => a.kind === 'auto');
-  return `
-    <div class="bento-card p-3.5 sm:p-4 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="min-w-0">
-          <div class="text-sm font-bold text-ink whitespace-nowrap">🤖 ऑटो जवाब</div>
-          <div class="text-[11px] text-muted">${b.mySamples.length} आपके असली जवाब सीखे · अंदाज़ ${ago(b.learnedAt)} अपडेट · ${people.length} दर्शक याद${closed ? ` · ${closed} बंद` : ''}</div>
-        </div>
-        <button type="button" id="cbLearnBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink" title="आपके पुराने जवाबों से आपका लिखने का अंदाज़ फिर से सीखे">🧠 Learn my style</button>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F7F6F2] border border-warmborder text-[11px] font-bold">
-          ${pill('off', 'Off', 'bg-ink text-white')}${pill('safe', '🛡 Safe', 'bg-emeraldpro text-white')}${pill('full', '⚡ Full', 'bg-crimson text-white')}
-        </div>
-        <button type="button" id="cbRunNowBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-ink text-white" title="अभी नए कमेंट लाकर ड्राफ़्ट बनाए; Safe/Full में पोस्ट करने लायक़ जवाब कतार में डाले">▶ Run Now</button>
-        <span class="text-[11px] text-muted">आज ${b.dayCount}/${b.dailyCap} जवाब</span>
-        <span id="cmxQueueTxt" class="text-[11px] font-semibold text-ink">${typeof cmxQueueLabel === 'function' ? escapeHtml(cmxQueueLabel()) : ''}</span>
-      </div>
-      <div class="cmx-help">${escapeHtml(CB_MODE_HELP[b.auto] || CB_MODE_HELP.off)}</div>
-      <details class="text-[11px]">
-        <summary class="cursor-pointer font-semibold text-ink">⚙️ सेटिंग और ये कैसे काम करता है</summary>
-        <div class="mt-2 space-y-2">
-          <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 max-w-sm">
-            <label class="text-muted">AI कितनी देर में जवाब देखे</label>
-            <select id="cbEverySel" class="px-2 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white">${[15, 30, 60, 120].map(m => `<option value="${m}" ${b.everyMin === m ? 'selected' : ''}>हर ${m < 60 ? m + ' मिनट' : m / 60 + ' घंटे'}</option>`).join('')}</select>
-            <label class="text-muted">घंटे में अधिकतम</label>
-            <select id="cbHourSel" class="px-2 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white">${[3, 6, 10].map(n => `<option value="${n}" ${(b.hourCap || 6) === n ? 'selected' : ''}>${n} जवाब</option>`).join('')}</select>
-            <label class="text-muted">दिन में अधिकतम</label>
-            <select id="cbCapSel" class="px-2 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white">${[10, 25, 40].map(n => `<option value="${n}" ${b.dailyCap === n ? 'selected' : ''}>${n} जवाब</option>`).join('')}</select>
-          </div>
-          <ul class="list-disc pl-4 space-y-1 text-muted">
-            <li><b class="text-ink">कमेंट आना:</b> यह सेक्शन खुला हो तो हर 60 सेकंड में नए कमेंट आते हैं, बाक़ी समय हर 10 मिनट में (दोनों चैनल)। ऐप खुला रहना चाहिए। सारे कमेंट इसी डिवाइस में सेव रहते हैं।</li>
-            <li><b class="text-ink">${escapeHtml(CB_MODE_HELP.off)}</b></li>
-            <li>${escapeHtml(CB_MODE_HELP.safe)}</li>
-            <li>${escapeHtml(CB_MODE_HELP.full)}</li>
-            <li><b class="text-ink">Run Now:</b> इंतज़ार किए बिना अभी एक राउंड चलाता है: नए कमेंट लाना, ड्राफ़्ट बनाना, और Safe/Full में पोस्ट करने लायक़ जवाब कतार में डालना। Off में सिर्फ़ ड्राफ़्ट बनते हैं।</li>
-            <li><b class="text-ink">रफ़्तार:</b> कतार से जवाब एक-एक करके 45 से 150 सेकंड के फ़ासले पर जाते हैं, घंटे और दिन की सीमा के भीतर। एक जैसे जवाब दोहराए नहीं जाते, लिंक कभी नहीं जाता। ये YouTube के स्पैम नियमों में रहने के लिए है।</li>
-            <li><b class="text-ink">अंदाज़:</b> AI आपके चैनल पर आपके लिखे असली जवाब और Evidence Vault (आपके वीडियो से निकले सबूत) देखकर लिखता है। स्रोत ख़ुद नहीं गढ़ता; भरोसा न हो तो रोक देता है।</li>
-            <li><b class="text-ink">वापस लेना:</b> "⚡ ऑटो जवाब" टैब में हर ऑटो जवाब पर "वापस लें" है: जवाब YouTube से हट जाता है।</li>
-          </ul>
-        </div>
-      </details>
-      <details class="text-[11px]">
-        <summary class="cursor-pointer font-semibold text-ink">🟢 WhatsApp सूचना</summary>
-        <div class="flex flex-wrap items-center gap-2 mt-2">
-          <input id="cbWaPhone" value="${escapeHtml(b.wa.phone)}" placeholder="+91 98xxxxxx" class="w-36 px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white" />
-          <input id="cbWaKey" type="password" value="${escapeHtml(b.wa.key)}" placeholder="CallMeBot key" class="w-32 px-2.5 py-1.5 rounded-lg border border-warmborder text-[11px] bg-white" />
-          <label class="flex items-center gap-1 text-[11px] font-bold text-ink"><input id="cbWaOn" type="checkbox" ${b.wa.on ? 'checked' : ''} class="rounded"> On</label>
-          <label class="flex items-center gap-1 text-[11px] text-muted" title="SEO / थंबनेल बदलाव की सूचना भी"><input id="cbWaAll" type="checkbox" ${b.wa.all ? 'checked' : ''} class="rounded"> सारे बदलाव</label>
-          <button type="button" id="cbWaTestBtn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-ink">Test</button>
-          <a href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank" rel="noopener" class="text-[11px] font-bold text-crimson">Key लें ↗</a>
-        </div>
-      </details>
-      ${b.audience ? `<details class="text-[11px] text-muted"><summary class="cursor-pointer font-semibold text-ink">🧠 AI ने आपके बारे में क्या सीखा</summary><div class="mt-1.5 space-y-1"><div><b class="text-ink">दर्शक:</b> ${escapeHtml(b.audience)}</div><div><b class="text-ink">आपका अंदाज़:</b> ${escapeHtml(b.style)}</div>${b.faq.length ? `<div><b class="text-ink">अक्सर पूछा जाता है:</b> ${escapeHtml(b.faq.join(' · '))}</div>` : ''}</div></details>` : ''}
-      ${autos.length ? `<div class="text-[11px] text-muted">${autos.filter(a => Date.now() - a.at < 86400000).length} ऑटो जवाब पिछले 24 घंटे में · पूरी सूची "⚡ ऑटो जवाब" टैब में</div>` : ''}
-    </div>`;
-}
-function bindCommentBrainEvents() {
-  const b = cb();
-  document.querySelectorAll('.cb-auto-btn').forEach(x => x.addEventListener('click', () => {
-    b.auto = x.getAttribute('data-cb-auto');
-    if (b.auto === 'off') { if (typeof CMX === 'object') CMX.queue = []; }
-    else { b.lastRunAt = Date.now() - b.everyMin * 60000 + 5000; try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {} }
-    saveState(); renderAll();
-    showToast(b.auto === 'off' ? 'ऑटो जवाब बंद' : `ऑटो जवाब: ${b.auto === 'safe' ? 'Safe' : 'Full'}`);
-  }));
-  document.getElementById('cbEverySel')?.addEventListener('change', e => { b.everyMin = Number(e.target.value) || 30; saveState(); });
-  document.getElementById('cbHourSel')?.addEventListener('change', e => { b.hourCap = Number(e.target.value) || 6; saveState(); });
-  document.getElementById('cbCapSel')?.addEventListener('change', e => { b.dailyCap = Number(e.target.value) || 25; saveState(); });
-  document.getElementById('cbRunNowBtn')?.addEventListener('click', e => withButtonLoading(e.currentTarget, 'चल रहा है…', () => cbAutoRun({ manual: true })));
-  document.getElementById('cbLearnBtn')?.addEventListener('click', e => withButtonLoading(e.currentTarget, 'सीख रहा है…', async () => { await cbLearn({ force: true }); renderAll(); }));
-  document.getElementById('cbWaPhone')?.addEventListener('change', e => { b.wa.phone = e.target.value.trim(); saveState(); });
-  document.getElementById('cbWaKey')?.addEventListener('change', e => { b.wa.key = e.target.value.trim(); saveState(); });
-  document.getElementById('cbWaOn')?.addEventListener('change', e => { b.wa.on = e.target.checked; saveState(); });
-  document.getElementById('cbWaAll')?.addEventListener('change', e => { b.wa.all = e.target.checked; saveState(); });
-  document.getElementById('cbWaTestBtn')?.addEventListener('click', async () => {
-    b.wa.phone = (document.getElementById('cbWaPhone')?.value || '').trim(); b.wa.key = (document.getElementById('cbWaKey')?.value || '').trim(); saveState();
-    if (!b.wa.phone || !b.wa.key) { showToast('फ़ोन और key डालें', 'error'); return; }
-    await waNotify('✅ SSIRO YT OS connected — notifications will arrive here.', { force: true });
-    showToast('टेस्ट भेजा: WhatsApp देखें');
-  });
-}
+function waNotifyChange(text) { const w = waCfg(); if (w.on && w.all) waNotify(text); }
 
 function escapeHtml(str = '') {
   return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -1684,8 +1400,6 @@ window.fetch = async function (input, init) {
   // A token that belongs to another connected channel must stay as-is, or calls for that channel would hit the active one.
   const tokNow = getAuth(init.headers).slice(7);
   if ((state.savedChannels || []).some(c => c && c.id !== state.selectedChannel && c.accessToken && c.accessToken === tokNow)) return __origFetch(input, init);
-  // Moderator bot token must stay as-is (never swapped for the channel token).
-  if (state?.ssiroSmart?.botToken && getAuth(init.headers) === `Bearer ${state.ssiroSmart.botToken}`) return __origFetch(input, init);
   await ensureFreshToken();
   let res = await __origFetch(input, { ...init, headers: setAuth(init.headers, `Bearer ${state.oauth.accessToken}`) });
   if (res.status === 401 && await ensureFreshToken(true)) res = await __origFetch(input, { ...init, headers: setAuth(init.headers, `Bearer ${state.oauth.accessToken}`) });
@@ -1901,7 +1615,6 @@ function switchToSavedChannel(cid, { closeDialog = false, showSwitchToast = fals
   state.oauth.connected = tokOk || Boolean(ch.refreshToken);
   if (!tokOk && ch.refreshToken) ensureFreshToken(true).then(ok => { if (ok) { try { renderHeaderAndPoolStatus(); } catch (e) {} } });
   state.oauth.channelTitle = ch.title;
-  state.comments = [];
   state.abTitles = [];
   state.chapterPinResult = null;
   state.playlistClusters = [];
@@ -1924,7 +1637,6 @@ function removeSavedChannel(cid) {
     state.oauth.accessToken = '';
     state.oauth.connected = false;
     state.oauth.channelTitle = '';
-    state.comments = [];
     state.playlistClusters = [];
   }
   saveState();
@@ -2334,19 +2046,21 @@ function isMobileDevice() {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 768;
 }
 
-function orderedAgentModules() {
-  const ids = window.SSIRO_Layout ? SSIRO_Layout.order('nav', AGENT_MODULES.map(m => m.id)) : AGENT_MODULES.map(m => m.id);
-  return ids.map(id => AGENT_MODULES.find(m => m.id === id)).filter(Boolean);
+// Menu order: NAV_GROUPS (js/01), and inside a group his own order. An order saved before v272 (one long list, kind "nav")
+// still decides the places inside each group until he moves something there.
+function navGroupModules(g) {
+  const ids = AGENT_MODULES.filter(m => m.g === g).map(m => m.id), L8 = window.SSIRO_Layout;
+  const out = L8 ? L8.order(L8.isCustom('nav_' + g) ? 'nav_' + g : 'nav', ids) : ids;
+  return out.map(id => AGENT_MODULES.find(m => m.id === id)).filter(Boolean);
 }
 function renderSidebarNav() {
-  // Dots show real state only: red = videos waiting for a fix, green = live bot running.
+  // A red dot shows real state only: videos waiting for a fix.
   let fixN = 0; try { fixN = getAutoFixQueueVideos(state.videos).length; } catch (e) {}
-  // Your own order: press and drag (mouse) or hold and slide (touch); new tabs from updates appear in their default place.
+  // Your own order inside a group: press and drag (mouse) or hold and slide (touch); new tabs from updates appear in their default place.
   const L8 = window.SSIRO_Layout;
-  const navMods = orderedAgentModules();
-  const html = navMods.map(m => {
+  const item = (m) => {
     const isActive = state.activeTab === m.id;
-    const dotColor = (m.id === 'seo' || m.id === 'dashboard') && fixN ? 'bg-crimson' : m.id === 'ssiro_smart' && state.ssiroSmart?.running ? 'bg-emeraldpro' : 'bg-transparent';
+    const dotColor = (m.id === 'seo' || m.id === 'dashboard') && fixN ? 'bg-crimson' : 'bg-transparent';
     return `
       <button data-nav-id="${m.id}" data-ssl-id="${m.id}" title="${m.label}" class="nav-item ssl-nav-item ${isActive ? 'active' : 'text-muted hover:bg-stone-100 hover:text-ink'} w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left">
         <div class="flex items-center gap-2.5 min-w-0">
@@ -2359,14 +2073,15 @@ function renderSidebarNav() {
         <span class="w-1.5 h-1.5 rounded-full ${dotColor} shrink-0"></span>
       </button>
     `;
-  }).join('');
+  };
+  const html = NAV_GROUPS.map(([g, name]) => `${name ? `<div class="nav-group-h">${name}</div>` : ''}<div class="ssl-group ssl-compact" data-ssl-group="nav_${g}">${navGroupModules(g).map(item).join('')}</div>`).join('');
   ['desktopNavList', 'mobileNavList'].forEach(idN => {
     const el = document.getElementById(idN);
     if (!el) return;
-    el.innerHTML = `<div class="ssl-group ssl-compact" data-ssl-group="nav">${html}</div>`;
+    el.innerHTML = html;
     if (L8) L8.bind(el);
   });
-  if (L8) L8._after.nav = () => { renderSidebarNav(); try { if (window.lucide) lucide.createIcons(); } catch (e) {} };
+  if (L8) NAV_GROUPS.forEach(([g]) => { L8._after['nav_' + g] = () => { renderSidebarNav(); try { if (window.lucide) lucide.createIcons(); } catch (e) {} }; });
   const sqB = document.getElementById('squadCountBadge'); if (sqB) sqB.textContent = `${AGENT_MODULES.length} Active`;
 
   document.querySelectorAll('[data-nav-id]').forEach(btn => {

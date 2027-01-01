@@ -1,5 +1,5 @@
 /* ===== SSIRO 24x7 Runner: all daily background work runs inside the app (no GitHub, no cloud) =====
-   One small scheduler for every background job (Upload Autopilot, comments, Evidence Vault, tracking).
+   One small scheduler for every background job (Upload Autopilot, Channel Worker, playlists, credits, tracking).
    - Only ONE open tab/window runs the jobs (Web Locks leader; localStorage heartbeat as fallback),
      so two windows never edit the same video or spend quota/tokens twice.
    - One job at a time, never overlapping. Each job has its own gap; failures back off (x2, max 3 h).
@@ -27,6 +27,7 @@
     let s = {};
     try { s = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) {}
     s.jobs = s.jobs || {}; s.log = Array.isArray(s.log) ? s.log : [];
+    ['comments', 'vault'].forEach(id => { delete s.jobs[id]; s.log = s.log.filter(x => x.id !== id); }); // run records of two jobs removed in v272
     s.ai = s.ai || { day: dayKey(), calls: 0 };
     if (s.ai.day !== dayKey()) s.ai = { day: dayKey(), calls: 0 };
     if (!Number(s.aiBudget)) s.aiBudget = 80;
@@ -196,7 +197,7 @@
       return `<div class="ak-job">
         <span class="w-2 h-2 rounded-full shrink-0 ${dot}"></span>
         <div class="min-w-0 flex-1">
-          <div class="ak-key-name truncate">${esc(tr(j.label))}</div>
+          <div class="ak-key-name leading-snug">${esc(tr(j.label))}</div>
           <div class="ak-key-sub truncate" title="${esc(st.msg || '')}">${en ? 'Next' : 'अगला'} ${esc(nextTxt)} · ${en ? 'every' : 'हर'} ${every} · ${en ? 'today' : 'आज'} ${todayN}${st.ok === false && st.msg ? ` · <span class="text-crimson">${esc(st.msg)}</span>` : ''}</div>
         </div>
         ${j.external ? '' : `<button data-r247-run="${esc(id)}" class="ak-btn ak-btn-sm shrink-0" ${isRun || running ? 'disabled' : ''}>${'Run'}</button>`}

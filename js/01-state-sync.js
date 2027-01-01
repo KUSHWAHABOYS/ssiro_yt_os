@@ -40,27 +40,29 @@ const REVENUE_RPM_PRESETS = {
   }
 };
 
+// The menu in five groups: [key, heading]. Each tool below names its group in `g`; inside a group the order below is the default.
+const NAV_GROUPS = [['home', ''], ['channel', 'Channel'], ['create', 'Create'], ['publish', 'Publish'], ['setup', 'AI & Settings']];
+// RETIRED TOOLS (v272): SSIRO Smart, Comment Monitor, Script Architect, Trend Radar and Research were removed at the owner's wish.
+// Last commit that has them: 951bd82 (v271). Their saved work is not used any more but is kept and synced untouched, in case they are
+// built again: evidence, evidenceScanned, scriptTopic, scriptResult, scriptBp, radarQuery, radarResults, competitors, compVideos,
+// compScannedAt, videoXray, repliedComments, commentScope, commentBrain (its `wa` part is live: WhatsApp alerts), ssiroSmart;
+// on each device also the IndexedDB of Comment Monitor. Never clear them in a clean-up.
 const AGENT_MODULES = [
-  { id: 'dashboard', label: 'Command Home', sub: 'Overview', icon: 'layout-grid', status: 'Live', hindi: 'यहाँ आपके पूरे चैनल की हेल्थ, कमज़ोर वीडियो के फ़िक्स, लाइव स्ट्रीम कट्स और 24/7 एजेंट की रिपोर्ट एक साथ दिखती है।' },
-  { id: 'impact', label: 'Impact & Fixed', sub: 'CTR, ROI & Wait Log', icon: 'trending-up', status: 'ROI', hindi: 'यहाँ उन सभी वीडियो का स्थायी रिकॉर्ड दिखता है जिन पर सॉफ्टवेयर ने काम किया है — 14-दिन का वेट पीरियड, पहले vs बाद का CTR, व्यूज़ और परफॉर्मेंस स्कोर।' },
-  { id: 'revenue', label: 'Revenue & Growth', sub: 'Earnings & RPM', icon: 'indian-rupee', status: 'New', hindi: 'चैनल की असली कमाई (YouTube से): RPM, CPM, हर वीडियो की कमाई और स्थिति, Live/Long/Shorts का हिसाब, आगे की कमाई का अनुमान, कौन से टॉपिक ज़्यादा पैसा देते हैं और कमाई बढ़ाने के ठोस कदम।' },
-  { id: 'full_audit', label: 'Channel Full Audit', sub: 'Weekly report & growth plan', icon: 'clipboard-check', status: 'Live', hindi: 'पूरे चैनल की हालत: हफ़्ते की रिपोर्ट, 28 दिन के नंबर, वीडियो हेल्थ और AI का Growth Plan।' },
-  { id: 'doctor', label: 'Channel Doctor', sub: 'Retention X-Ray', icon: 'stethoscope', status: 'Active', hindi: 'हर वीडियो का Health Score, Retention Drop-off और Views Velocity देखकर बताता है कि वीडियो क्यों नहीं चल रहा।' },
-  { id: 'seo', label: 'SEO Surgeon', sub: 'Manual edit · one video', icon: 'wand-2', status: '3 Ready', hindi: 'एक वीडियो खुद चुनकर टाइटल, डिस्क्रिप्शन, टैग बदलें। अपने-आप सुधार Upload Autopilot करता है।' },
-  { id: 'clipper', label: 'Live Clipper', sub: 'Cut & FFmpeg', icon: 'scissors', status: 'Live', hindi: 'लंबी लाइव स्ट्रीम से बेकार/बोरिंग हिस्से हटाने और बेस्ट वायरल शॉर्ट्स काटने के सटीक टाइमस्टैम्प + PC FFmpeg स्क्रिप्ट देता है।' },
-  { id: 'thumbnail', label: 'Thumbnail Lab', sub: 'Vision A/B Test', icon: 'image', status: 'Vision', hindi: 'थंबनेल की कमियाँ (टेक्स्ट, रंग, चेहरा) पकड़ता है और हाई-CTR नए थंबनेल कॉन्सेप्ट व AI प्रॉम्प्ट बनाता है।' },
-  { id: 'planner', label: 'Planner', sub: 'Video & live calendar', icon: 'calendar-days', status: 'New', hindi: 'आने वाले वीडियो, Shorts और लाइव की लिस्ट — क्या बनाना है, किस दिन, और काम कहाँ तक पहुँचा।' },
-  { id: 'uploads', label: 'Upload Autopilot', sub: 'All videos · new + old', icon: 'rocket', status: 'New', hindi: 'नए वीडियो तैयार करके शेड्यूल करता है, और पुराने सभी वीडियो पर नज़र रखकर कमज़ोर वाले रोज़ थोड़े-थोड़े सुधारता है।' },
-  { id: 'playlists', label: 'Playlist Manager', sub: 'Smart topic playlists', icon: 'list-video', status: 'New', hindi: 'ज़्यादा से ज़्यादा 10-12 छोटी English नाम वाली प्लेलिस्ट: विषय वाली + 1 Shorts + 1 Live। हर वीडियो सही एक प्लेलिस्ट में; फ़ालतू प्लेलिस्ट आपकी मंज़ूरी से हटती हैं; नए वीडियो अपने-आप जुड़ते हैं; फ़ोन-PC एक साथ।' },
-  { id: 'locker', label: 'Video Locker', sub: 'Links, licences & credits', icon: 'archive', status: 'New', hindi: 'हर वीडियो का YouTube लिंक, इस्तेमाल हुई हर फ़ोटो/किताब/संगीत का लाइसेंस और क्रेडिट हमेशा के लिए सुरक्षित। क्रेडिट हटे तो चेतावनी, ग़लत कॉपीराइट क्लेम पर तैयार जवाब।' },
-  { id: 'research', label: 'Research', sub: 'Evidence & Debate', icon: 'library', status: 'New', hindi: 'अपने प्रमाणों का Vault, बहस की तैयारी और स्क्रिप्ट के दावों की जाँच।' },
-  { id: 'radar', label: 'Trend Radar', sub: 'Competitor Spy', icon: 'radar', status: 'AI', hindi: 'आपके निश में ट्रेंडिंग टॉपिक्स, कॉम्पिटिटर गैप और हाई-सर्च वीडियो आइडिया ढूँढ़ता है।' },
-  { id: 'script', label: 'Script Architect', sub: 'Hooks & Outline', icon: 'file-text', status: 'AI', hindi: '30-सेकंड का दमदार हुक, हिंदी/हिंग्लिश स्टोरीलाइन, पैटर्न इंटरप्ट्स और B-Roll क्यूज़ तैयार करता है।' },
-  { id: 'comments', label: 'Comment Monitor', sub: 'Live comments & replies', icon: 'message-square', status: 'Live', hindi: 'दोनों चैनल के कमेंट अपने-आप लगातार आते हैं, हर कमेंट के साथ उसका वीडियो, पूरी बातचीत, और आपके अंदाज़ में जवाब (Off / Safe / Full)।' },
-  { id: 'ssiro_smart', label: 'SSIRO Smart', sub: 'Live Mod & Fact Bot', icon: 'shield-alert', status: 'Live', hindi: 'अलग मॉडरेटर ID से आपकी लाइव चैट संभालता है: स्पैम को वार्निंग/बैन, गलत तथ्यों का स्रोतों सहित सुधार और आपकी लाइव आवाज़ सुनकर वीडियो लिंक पोस्ट करता है।' },
-  { id: 'repurpose', label: 'Shorts & Social', sub: 'Posts for every platform', icon: 'share-2', status: 'AI', hindi: 'एक वीडियो से YouTube, Facebook, Instagram, WhatsApp, X और Threads के लिए आपके अंदाज़ की अलग-अलग पोस्ट और YouTube पोल।' },
-  { id: 'chat', label: 'AI Command Chat', sub: 'Multi-AI + Bridge', icon: 'bot', status: 'Master', hindi: 'अपने चैनल के डेटा के साथ सीधे Gemini, Groq, NVIDIA या पेड ChatGPT/Gemini ब्रिज से कोई भी काम लें।' },
-  { id: 'autopilot', label: 'AI Pool & 24/7 Kit', sub: 'Keys, OAuth', icon: 'cpu', status: 'Setup', hindi: '1 से 10 फ़्री API Keys जोड़ें, Google OAuth सेट करें और PC FFmpeg क्लिपर स्क्रिप्ट डाउनलोड करें। 24x7 काम इसी ऐप में चलता है।' }
+  { id: 'dashboard', g: 'home', label: 'Command Home', sub: 'Overview', icon: 'layout-grid', status: 'Live', hindi: 'यहाँ आपके पूरे चैनल की हेल्थ, कमज़ोर वीडियो के फ़िक्स, लाइव स्ट्रीम कट्स और 24/7 एजेंट की रिपोर्ट एक साथ दिखती है।' },
+  { id: 'full_audit', g: 'channel', label: 'Channel Full Audit', sub: 'Weekly growth plan', icon: 'clipboard-check', status: 'Live', hindi: 'पूरे चैनल की हालत: हफ़्ते की रिपोर्ट, 28 दिन के नंबर, वीडियो हेल्थ और AI का Growth Plan।' },
+  { id: 'doctor', g: 'channel', label: 'Channel Doctor', sub: 'Retention X-Ray', icon: 'stethoscope', status: 'Active', hindi: 'हर वीडियो का Health Score, Retention Drop-off और Views Velocity देखकर बताता है कि वीडियो क्यों नहीं चल रहा।' },
+  { id: 'impact', g: 'channel', label: 'Impact & Fixed', sub: 'CTR, ROI & Wait Log', icon: 'trending-up', status: 'ROI', hindi: 'यहाँ उन सभी वीडियो का स्थायी रिकॉर्ड दिखता है जिन पर सॉफ्टवेयर ने काम किया है — 14-दिन का वेट पीरियड, पहले vs बाद का CTR, व्यूज़ और परफॉर्मेंस स्कोर।' },
+  { id: 'revenue', g: 'channel', label: 'Revenue & Growth', sub: 'Earnings & RPM', icon: 'indian-rupee', status: 'New', hindi: 'चैनल की असली कमाई (YouTube से): RPM, CPM, हर वीडियो की कमाई और स्थिति, Live/Long/Shorts का हिसाब, आगे की कमाई का अनुमान, कौन से टॉपिक ज़्यादा पैसा देते हैं और कमाई बढ़ाने के ठोस कदम।' },
+  { id: 'planner', g: 'create', label: 'Planner', sub: 'Video & live calendar', icon: 'calendar-days', status: 'New', hindi: 'आने वाले वीडियो, Shorts और लाइव की लिस्ट — क्या बनाना है, किस दिन, और काम कहाँ तक पहुँचा।' },
+  { id: 'clipper', g: 'create', label: 'Live Clipper', sub: 'Cut & FFmpeg', icon: 'scissors', status: 'Live', hindi: 'लंबी लाइव स्ट्रीम से बेकार/बोरिंग हिस्से हटाने और बेस्ट वायरल शॉर्ट्स काटने के सटीक टाइमस्टैम्प + PC FFmpeg स्क्रिप्ट देता है।' },
+  { id: 'thumbnail', g: 'create', label: 'Thumbnail Lab', sub: 'Vision A/B Test', icon: 'image', status: 'Vision', hindi: 'थंबनेल की कमियाँ (टेक्स्ट, रंग, चेहरा) पकड़ता है और हाई-CTR नए थंबनेल कॉन्सेप्ट व AI प्रॉम्प्ट बनाता है।' },
+  { id: 'repurpose', g: 'create', label: 'Shorts & Social', sub: 'Posts for all apps', icon: 'share-2', status: 'AI', hindi: 'एक वीडियो से YouTube, Facebook, Instagram, WhatsApp, X और Threads के लिए आपके अंदाज़ की अलग-अलग पोस्ट और YouTube पोल।' },
+  { id: 'uploads', g: 'publish', label: 'Upload Autopilot', sub: 'All videos · new + old', icon: 'rocket', status: 'New', hindi: 'नए वीडियो तैयार करके शेड्यूल करता है, और पुराने सभी वीडियो पर नज़र रखकर कमज़ोर वाले रोज़ थोड़े-थोड़े सुधारता है।' },
+  { id: 'seo', g: 'publish', label: 'SEO Surgeon', sub: 'Manual edit · one video', icon: 'wand-2', status: '3 Ready', hindi: 'एक वीडियो खुद चुनकर टाइटल, डिस्क्रिप्शन, टैग बदलें। अपने-आप सुधार Upload Autopilot करता है।' },
+  { id: 'playlists', g: 'publish', label: 'Playlist Manager', sub: 'Smart topic playlists', icon: 'list-video', status: 'New', hindi: 'ज़्यादा से ज़्यादा 10-12 छोटी English नाम वाली प्लेलिस्ट: विषय वाली + 1 Shorts + 1 Live। हर वीडियो सही एक प्लेलिस्ट में; फ़ालतू प्लेलिस्ट आपकी मंज़ूरी से हटती हैं; नए वीडियो अपने-आप जुड़ते हैं; फ़ोन-PC एक साथ।' },
+  { id: 'locker', g: 'publish', label: 'Video Locker', sub: 'Links, licences & credits', icon: 'archive', status: 'New', hindi: 'हर वीडियो का YouTube लिंक, इस्तेमाल हुई हर फ़ोटो/किताब/संगीत का लाइसेंस और क्रेडिट हमेशा के लिए सुरक्षित। क्रेडिट हटे तो चेतावनी, ग़लत कॉपीराइट क्लेम पर तैयार जवाब।' },
+  { id: 'chat', g: 'setup', label: 'AI Command Chat', sub: 'Multi-AI + Bridge', icon: 'bot', status: 'Master', hindi: 'अपने चैनल के डेटा के साथ सीधे Gemini, Groq, NVIDIA या पेड ChatGPT/Gemini ब्रिज से कोई भी काम लें।' },
+  { id: 'autopilot', g: 'setup', label: 'AI Pool & 24/7 Kit', sub: 'Keys, OAuth', icon: 'cpu', status: 'Setup', hindi: '1 से 10 फ़्री API Keys जोड़ें, Google OAuth सेट करें और PC FFmpeg क्लिपर स्क्रिप्ट डाउनलोड करें। 24x7 काम इसी ऐप में चलता है।' }
 ];
 
 const DEFAULT_VIDEOS = [
@@ -167,20 +169,6 @@ const DEFAULT_VIDEOS = [
   }
 ];
 
-const DEFAULT_COMMENTS = [
-  { id: 'cm1', videoId: 'vid_01', author: 'Aarav Verma', text: 'सर क्या ब्राह्मी और खरोष्ठी लिपि के अंतर पर भी एक अलग वीडियो बनाएँगे? बहुत कन्फ्यूजन है।', category: 'question', draftReply: 'बिल्कुल आरव जी! ब्राह्मी और खरोष्ठी लिपि के असली शिलालेखों के साथ अगला पार्ट तैयार कर रहे हैं—चैनल पर बने रहिए!', replied: false },
-  { id: 'cm2', videoId: 'vid_01', author: 'Priya Sharma', text: 'शुरू के 2 मिनट थोड़े धीमे थे, लेकिन अशोक के शिलालेख वाला हिस्सा जबरदस्त था!', category: 'feedback', draftReply: 'बहुत सही फीडबैक प्रिया जी! अगली वीडियो से हम सीधे मेन पॉइंट से ही शुरुआत करेंगे। जुड़ने के लिए धन्यवाद!', replied: false },
-  { id: 'cm3', videoId: 'vid_02', author: 'Vikram Singh', text: '1 घंटे की लाइव स्ट्रीम देखना मुश्किल है, कृपया समरांगण सूत्रधार वाला हिस्सा अलग से 10 मिनट के वीडियो में डाल दें।', category: 'question', draftReply: 'आपकी बात नोट कर ली विक्रम जी! हम इसी लाइव से मुख्य 10 मिनट का क्लीन हाईलाइट और शॉर्ट्स अलग से पब्लिश कर रहे हैं।', replied: false },
-  { id: 'cm4', videoId: 'vid_01', author: 'CryptoPromoBot99', text: 'Earn $500 daily click my profile link now!!!', category: 'spam', draftReply: '', replied: false }
-];
-
-const DEFAULT_LOGS = [
-  { time: '03:15 AM', agent: 'Channel Doctor', msg: 'Scanned 3 videos — flagged 2 low-CTR videos for immediate SEO fix.', tone: 'amber' },
-  { time: '04:00 AM', agent: 'SEO Surgeon', msg: 'Prepared Before/After Title, Chapters & 6 high-volume tags for Pali vs Sanskrit.', tone: 'emerald' },
-  { time: '05:30 AM', agent: 'Live Clipper', msg: 'Detected 00:00–04:12 dead air & extracted 2 viral Shorts (96% score) from Live Q&A.', tone: 'crimson' },
-  { time: '07:10 AM', agent: 'Comment Miner', msg: 'Grouped 4 new comments — extracted 2 high-demand video topic ideas.', tone: 'ink' }
-];
-
 const AI_PROVIDERS_CATALOG = [
   { id: 'gemini', name: 'Google Gemini (AI Studio)', skill: 'Vision + Long Context (1M)', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-4-hydrogen', freeNote: 'Free Tier (No Card)', badge: 'Vision + Transcript' },
   { id: 'groq', name: 'Groq Cloud', skill: 'Ultra-Fast SEO & Replies', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile', freeNote: 'Generous Free Tier', badge: 'Fastest Speed' },
@@ -201,7 +189,6 @@ let state = {
   dailySafeCap: 4,
   scheduleHours: 6,
   videos: [],
-  comments: [],
   logs: [],
   providers: AI_PROVIDERS_CATALOG.map(p => ({ ...p, apiKey: '', enabled: true, status: 'idle' })),
   customLogo: null,
@@ -285,7 +272,6 @@ let state = {
   chapterPinResult: null,
   playlistClusters: [],
   commentScope: 'channel',
-  commentFilter: 'pending',
   repliedComments: {},
   fixHistory: {},
   videoStats: {},
@@ -917,7 +903,7 @@ function applySavedStateObj(saved) {
   if (typeof saved.refAutoCollect === 'boolean') state.refAutoCollect = saved.refAutoCollect;
   if (saved.refAutoAt) state.refAutoAt = Number(saved.refAutoAt) || 0;
   if (typeof saved.refNicheQuery === 'string') state.refNicheQuery = saved.refNicheQuery;
-  if (saved.commentBrain && typeof saved.commentBrain === 'object') { state.commentBrain = { ...saved.commentBrain, wa: { ...(saved.commentBrain.wa || {}), key: vdec(saved.commentBrain.wa?.key || '', 'cb_wa') } }; cb(); }
+  if (saved.commentBrain && typeof saved.commentBrain === 'object') { state.commentBrain = { ...saved.commentBrain, wa: { ...(saved.commentBrain.wa || {}), key: vdec(saved.commentBrain.wa?.key || '', 'cb_wa') } }; }
   if (saved.repliedComments && typeof saved.repliedComments === 'object') state.repliedComments = { ...state.repliedComments, ...saved.repliedComments };
   if (saved.commentScope) state.commentScope = saved.commentScope;
   if (saved.revenueNiche) state.revenueNiche = saved.revenueNiche;
@@ -1163,7 +1149,7 @@ const SYNC_PARTS = {
       t.photoRoles = { ...Object.fromEntries(Object.entries(syncObj(t.photoRoles)).filter(([u]) => syncIsData(u))), ...syncObj(v.photoRoles) };
     }
   },
-  // SSIRO Smart (live chat bot) settings — not its login, not today's quota count
+  // SSIRO Smart (removed in v272): its saved settings still travel, so neither device loses them
   ss: {
     get() { const s = state.ssiroSmart || {}; const o = {}; ['botName', 'channelKnowledge', 'quickText', 'promoText', 'liveMins', 'autoEndMins', 'quotaBudget', 'autoBanOnRepeat', 'cooldownSec', 'voiceListen'].forEach(k => { if (s[k] !== undefined) o[k] = s[k]; }); return o; },
     set(v) { Object.assign(state.ssiroSmart, syncObj(v)); }
@@ -1173,10 +1159,10 @@ const SYNC_PARTS = {
     get() { const c = state.clipperLab || {}, o = {}; ['platform', 'sourceUrl', 'clipFormat', 'compressTargetMb', 'voicePolish', 'watermarkText', 'burnCaptions', 'fadeEdges', 'studioTimestamps', 'smartBleep', 'autoRecommendStyle', 'selectedSkills'].forEach(k => { if (c[k] !== undefined) o[k] = c[k]; }); return o; },
     set(v) { Object.assign(state.clipperLab, syncObj(v)); }
   },
-  // Comment brain (people you talk to, reply style) — the WhatsApp key stays on the device
+  // WhatsApp alert settings (wa) + the saved work of Comment Monitor (removed in v272) — the WhatsApp key stays on the device
   cb: {
     get() { const b = state.commentBrain; if (!b || typeof b !== 'object') return null; return { ...b, people: Object.fromEntries(Object.entries(syncObj(b.people)).slice(-300)), wa: { ...syncObj(b.wa), key: '' } }; },
-    set(v) { if (!v || typeof v !== 'object') return; const key = state.commentBrain?.wa?.key || ''; state.commentBrain = { ...v, wa: { ...syncObj(v.wa), key } }; try { cb(); } catch (e) {} }
+    set(v) { if (!v || typeof v !== 'object') return; const key = state.commentBrain?.wa?.key || ''; state.commentBrain = { ...v, wa: { ...syncObj(v.wa), key } }; }
   },
   // Your edits on your own videos (new title, description, tags, fix status, clips)
   ve: {
@@ -1949,7 +1935,7 @@ function saveStateNow() {
     refNicheQuery: state.refNicheQuery || '',
     repliedComments: Object.fromEntries(Object.entries(state.repliedComments || {}).slice(-250)),
     commentScope: state.commentScope || 'channel',
-    commentBrain: (() => { const b = cb(); return { ...b, people: Object.fromEntries(Object.entries(b.people).slice(-500)), wa: { ...b.wa, key: venc(b.wa.key, 'cb_wa') } }; })(),
+    commentBrain: (() => { const b = state.commentBrain; return b && typeof b === 'object' ? { ...b, people: Object.fromEntries(Object.entries(b.people || {}).slice(-500)), wa: { ...(b.wa || {}), key: venc(b.wa?.key || '', 'cb_wa') } } : undefined; })(),
     pcEngineUrl: state.pcEngine.url,
     revenueNiche: state.revenueNiche,
     revenueCurrency: state.revenueCurrency,
