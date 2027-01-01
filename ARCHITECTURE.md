@@ -64,9 +64,10 @@
 - PC Engine looks at the version on GitHub every 10 min and downloads only when it is newer. Changes in `server.py` itself start working at the next engine start.
 - EXE older than 4.7 shows whatever PC Engine serves on port 5050; from 4.7 on it serves its own code.
 
-## Video Locker (`js/07m-locker.js`, v268)
-- One permanent record per video: YouTube link, sources with licence and author, credits, titles, tags, file fingerprints, notes. Data: IndexedDB `ssiro_locker` + sync part `lk` (joined record by record, newest wins, deletes are tombstones). "Clean Up" must never touch it. Plain link-only records are not synced; each device makes them itself.
-- Input is a pack `*.ssiro-pack.json` delivered with each edit (`ssiro_pack: 1`, stable `id`, rising `rev`, `title`, `channel`, `duration_sec`, `sources[]`, `files[]`, …). PC Engine reads only such files from Downloads / Desktop (`GET /api/locker/inbox`, this PC only). Packs never go into this public repo.
-- `POST /api/locker/save` keeps a folder per video in `<sync root>/04_Video_Locker` (four fixed file names).
-- Linking: length, title and credited names together; an unclear match is left for him to choose.
-- Credits check: read-only, 1 unit per 50 videos. Writing to YouTube only on his click, only adds lines, and only the lines he has seen.
+## Video Locker (`js/07m-locker.js`, v268, v269)
+- One permanent record per video: every place it is on (`vid`/`u` + `links[]`), sources with licence and author, credits, titles, tags, file fingerprints, notes. "Clean Up" must never touch it.
+- Kept in three places. Device: IndexedDB `ssiro_locker`. Account: its own gzip + AES file, one in the hidden Drive folder of EVERY signed-in channel (`ssiro_locker_<channel id>.json`, key from client id + channel id) plus the Sync account / Firestore `locker` when used, so any one login brings everything back. PC: `Documents/SSIRO Video Locker` (outside the app folder) and `<Drive>/SSIRO_Studio_Sync/04_Video_Locker` when Drive is mounted, readable without the app; `00 Backup <month>/backup.json` goes into Restore.
+- Joining is record by record, newest wins, equal times are settled by content, deletes are tombstones; `chk` is each device's own and never travels. Writes happen only when something is new. A cloud copy that cannot be opened is renamed, never overwritten. The sync part `lk` is read-only now (v268 data).
+- Input: `*.ssiro-pack.json` delivered with each edit (`ssiro_pack: 1`, stable `id`, rising `rev`). PC Engine reads only such files from Downloads / Desktop (`GET /api/locker/inbox`, this PC only). Packs never go into this public repo.
+- Linking: length, title and credited names together. Add link works for any channel (public data through any signed-in channel, else oEmbed) and other sites; when that channel is connected later its videos are recognised by id, no second record.
+- Credits check per place: read-only, 1 unit per 50 videos. Writing to YouTube only on his click, only adds lines, and only the lines he has seen.

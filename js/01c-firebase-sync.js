@@ -119,7 +119,11 @@
   async function setAside(kind) {
     try {
       const s = await mainDoc(kind).get();
-      if (s.exists) await uidDoc().collection('syncBackup').doc(kind + '_' + Date.now()).set(s.data());
+      if (s.exists) {
+        const ref = uidDoc().collection('syncBackup').doc(kind + '_' + Date.now()), n = (s.data() || {}).chunks || 0;
+        for (let i = 0; i < n; i++) { const c = await mainDoc(kind).collection('parts').doc(String(i)).get(); if (c.exists) await uidDoc().collection('syncBackup').doc(ref.id + '_part' + i).set(c.data()); } // v269: long copies are kept whole
+        await ref.set(s.data());
+      }
     } catch (e) {}
     return true;
   }
@@ -135,6 +139,13 @@
     read: () => readBlob('media'),
     write: (body) => writeBlob('media', body),
     setAside: () => setAside('media')
+  };
+
+  FB.locker = { // Video Locker: its own copy, apart from the daily sync
+    head: async () => { const s = await mainDoc('locker').get(); return s.exists ? String((s.data() || {}).mt || '') : ''; },
+    read: () => readBlob('locker'),
+    write: (body) => writeBlob('locker', body),
+    setAside: () => setAside('locker')
   };
 
   // Only touch the network/SDK when the user has actually chosen Firebase.

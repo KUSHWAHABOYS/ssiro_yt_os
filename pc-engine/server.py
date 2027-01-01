@@ -346,19 +346,26 @@ def safe_name(name):
     return re.sub(r"[^A-Za-z0-9_\-\.]+", "_", name.strip()).strip("._") or "clip"
 
 
-LOCKER_FILES = ("pack.json", "license-log.csv", "credits.txt", "proof-sheet.html")
+LOCKER_FILES = ("pack.json", "license-log.csv", "credits.txt", "proof-sheet.html", "all-videos.html", "all-videos.csv", "backup.json")
 
 
-def locker_dir():
-    d = SYNC_ROOT / "04_Video_Locker"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+def locker_dirs():
+    """Always a folder in Documents (it stays when the app is removed), and one in Google Drive when Drive is mounted."""
+    docs = Path.home() / "Documents"
+    if not docs.is_dir():
+        docs = Path.home() / "OneDrive" / "Documents"
+    if not docs.is_dir():
+        docs = Path.home()
+    out = [docs / "SSIRO Video Locker"]
+    if not SYNC_ROOT.is_relative_to(ENGINE_DIR.resolve()):
+        out.append(SYNC_ROOT / "04_Video_Locker")
+    return out
 
 
 def locker_inbox():
     """New video packs (*.ssiro-pack.json) from Downloads, Desktop and the Video Locker folder. Only these files are ever read."""
     home, seen, out = Path.home(), set(), []
-    places = [home / "Downloads", home / "Desktop", home / "OneDrive" / "Desktop", SYNC_ROOT / "04_Video_Locker"]
+    places = [home / "Downloads", home / "Desktop", home / "OneDrive" / "Desktop", *locker_dirs()]
     for d in places:
         try:
             found = [p for p in d.glob("*.ssiro-pack*.json") if p.is_file() and not p.is_symlink()]
@@ -388,22 +395,32 @@ def locker_save(d):
     files = (d or {}).get("files")
     if not name or not isinstance(files, dict):
         return None
-    root = locker_dir().resolve()
-    folder = (root / name).resolve()
-    if folder.parent != root:
-        return None
-    folder.mkdir(exist_ok=True)
-    for k in LOCKER_FILES:
-        v = files.get(k)
-        if not isinstance(v, str):
-            continue
-        b, f = v.encode("utf-8"), folder / k
-        if f.is_file() and f.read_bytes() == b:
-            continue
-        tmp = folder / (k + ".tmp")
-        tmp.write_bytes(b)
-        os.replace(tmp, f)
-    return str(folder)
+    done, written, err = [], [], None
+    for base in locker_dirs():
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+            root = base.resolve()
+            folder = (root / name).resolve()
+            if folder.parent != root:
+                return None
+            folder.mkdir(exist_ok=True)
+            for k in LOCKER_FILES:
+                v = files.get(k)
+                if not isinstance(v, str):
+                    continue
+                b, f = v.encode("utf-8"), folder / k
+                if not (f.is_file() and f.read_bytes() == b):
+                    tmp = folder / (k + ".tmp")
+                    tmp.write_bytes(b)
+                    os.replace(tmp, f)
+                if k not in written:
+                    written.append(k)
+            done.append(str(root))
+        except OSError as e:
+            err = e
+    if not done:
+        raise err or OSError("no folder")
+    return {"folder": done[0], "drive": len(done) > 1, "written": written}
 
 
 def is_valid_youtube_url(url):
@@ -1480,11 +1497,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json({"error": "Only from this PC"}, 403)
                 return
             try:
-                where = locker_save(self._read_json())
+                where = locker_save(self._read_json(BRIDGE_MAX_BODY))
             except OSError as e:
                 self._json({"error": f"Folder not writable: {e}"[:200]}, 500)
                 return
-            self._json({"ok": True, "folder": where} if where else {"error": "Nothing to save"}, 200 if where else 400)
+            self._json({"ok": True, **where} if where else {"error": "Nothing to save"}, 200 if where else 400)
             return
         if parsed.path in ("/api/bridge/put", "/api/bridge/back", "/api/bridge/chrome"):
             if not self._local_trusted():
