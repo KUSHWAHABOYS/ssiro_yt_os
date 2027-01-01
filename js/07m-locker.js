@@ -100,7 +100,7 @@
   }
   const readOne = async (t, id) => t.id === 'fb' ? SSIRO_FB.locker.read() : (await t.go(`${DRV}/${id}?alt=media`)).json();
   async function write(t, h, body) {
-    if (t.id === 'fb') return String((await SSIRO_FB.locker.write(body)).modifiedTime);
+    if (t.id === 'fb') return String((await SSIRO_FB.locker.write(body, h ? h.mod : '')).modifiedTime);
     const U = 'https://www.googleapis.com/upload/drive/v3/files';
     if (h) { const m = (await (await t.go(`${U}/${h.id}?uploadType=media&fields=modifiedTime`, { method: 'PATCH', headers: JSN, body })).json()).modifiedTime || ''; for (const id of h.more) await t.go(`${DRV}/${id}`, { method: 'DELETE' }); return m; }
     const B = 'ssiro' + Date.now(), part = (x) => `--${B}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${x}\r\n`;
@@ -123,13 +123,15 @@
     CL.busy = true; CL.last = Date.now();
     let good = 0, err = '';
     try {
-      const M = (await dbGet('cloud')) || {}, H = {}, was = wire(D);
-      for (const t of T) {
+      const M = (await dbGet('cloud')) || {}, H = {}, was = wire(D), main = T.some(t => t.id === 'fb');
+      // with Firebase on, the Google Drive copies are a backup: once a day is enough
+      const day = Date.now() - 20 * 3600000, rest = T.filter(t => main && t.id !== 'fb' && (M[t.id]?.t || 0) > day).map(t => t.id);
+      for (const t of T.filter(t => !rest.includes(t.id))) {
         try {
           let h = await head(t), sig = h ? (M[t.id]?.sig || '') : '';
           if (h && h.mod !== M[t.id]?.mod) {
             sig = '';
-            for (const id of [h.id, ...h.more]) { const d = await open(t, id); if (d) { if (!h.more.length) sig = syncHash(wire(merge(null, d))); D = merge(D, d); } else { await aside(t, id); h = null; break; } }
+            for (const id of [h.id, ...h.more]) { const d = await open(t, id); if (d) { if (!h.more.length) sig = syncHash(wire(merge(null, d))); D = merge(D, d); } else { await aside(t, id); if (t.id !== 'fb') h = null; break; } }
           }
           H[t.id] = { h, sig };
         } catch (e) { err = String(e?.message || e); }
@@ -142,8 +144,8 @@
         try {
           let mod = o.h ? o.h.mod : '';
           if (some && (!o.h || o.sig !== now)) { zip = zip || await pack(text); mod = await write(t, o.h, JSON.stringify({ v: 1, updatedAt: Date.now(), enc: await aesEncryptPayload(zip, t.key) })); }
-          M[t.id] = { mod, sig: now }; good++;
-        } catch (e) { err = String(e?.message || e); }
+          M[t.id] = { mod, sig: now, t: Date.now() }; good++;
+        } catch (e) { err = String(e?.message || e); if (e.conflict) cloudSoon(1500); } // another device wrote a moment ago: join and write again
       }
       await dbPut('cloud', M);
     } catch (e) { err = String(e?.message || e); }

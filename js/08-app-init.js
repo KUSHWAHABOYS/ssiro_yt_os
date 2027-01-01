@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v270';
+const APP_VERSION = 'v271';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (window.__tabReady) {
@@ -3166,46 +3166,14 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   window.ssiroForceUpdate = () => ssiroUpdateNow();
   document.getElementById('appUpdateBtn')?.addEventListener('click', () => ssiroForceUpdate());
 
+  // one row for phone ⇄ PC: who is signed in, and the button that fits
   window.ssiroPaintFbBtn = function () {
-    const b = document.getElementById('fbSyncBtn'); if (!b) return;
-    const FB = window.SSIRO_FB;
-    const on = FB && FB.enabled && FB.enabled();
-    const signed = FB && FB.user;
-    b.textContent = !on ? akT('चालू करें', 'Turn on') : (signed ? akT('चालू ✓', 'On ✓') : akT('साइन इन', 'Sign in'));
-    b.className = 'ak-btn ak-btn-sm shrink-0' + (on && signed ? ' ak-btn-dark' : '');
+    const w = document.getElementById('fbWho'), b = document.getElementById('fbConnect'), n = document.getElementById('syncNowBtn'), FB = window.SSIRO_FB; if (!w || !FB) return;
+    const on = FB.active();
+    w.textContent = on ? (FB.user.email || '') : FB.enabled() && FB.ready ? akT('दोबारा साइन इन करें', 'Sign in again') : akT('अभी Google Drive से', 'Using Google Drive for now');
+    [[b, !on], [n, on]].forEach(([x, show]) => { if (!x) return; if (show) x.style.removeProperty('display'); else x.style.setProperty('display', 'none', 'important'); });
   };
-  (function () {
-    const b = document.getElementById('fbSyncBtn'); if (!b) return;
-    ssiroPaintFbBtn();
-    b.addEventListener('click', async () => {
-      const FB = window.SSIRO_FB;
-      if (!FB) { showToast('Firebase not loaded — check connection', 'error'); return; }
-      const on = FB.enabled && FB.enabled();
-      if (on && FB.user) { // already on → offer to turn off (stays on Drive)
-        if (confirm(akT('Firebase सिंक बंद करें? (Drive पर वापस)', 'Turn off Firebase sync? (back to Drive)'))) {
-          FB.setEnabled(false); ssiroPaintFbBtn(); try { paintSyncBtn(); } catch (e) {}
-          showToast(akT('Firebase सिंक बंद — अब Drive से', 'Firebase sync off — using Drive'));
-        }
-        return;
-      }
-      b.textContent = '…';
-      try {
-        FB.setEnabled(true);
-        const u = await FB.signIn();
-        if (!u) { showToast(akT('रीडायरेक्ट से साइन इन हो रहा है…', 'Signing in via redirect…')); return; }
-        ssiroPaintFbBtn();
-        // push this device's current data up to Firebase as the first copy
-        setSyncMeta({ pushedAt: 0 }); if (!syncMeta().at) setSyncMeta({ at: Date.now() });
-        await cloudSyncPull({ silent: false });
-        setSyncMeta({ pushedAt: 0 }); await cloudSyncPush();
-        try { paintSyncBtn(); renderAll(); } catch (e) {}
-        showToast(akT('🔥 Firebase सिंक चालू', '🔥 Firebase sync on'));
-      } catch (e) {
-        FB.setEnabled(false); ssiroPaintFbBtn();
-        showToast('Firebase: ' + (e && e.message || 'sign-in failed'), 'error');
-      }
-    });
-  })();
+  ssiroPaintFbBtn();
   document.getElementById('appLockBtn')?.addEventListener('click', openLockSettings);
   document.getElementById('googleLoginBtn')?.addEventListener('click', () => window.SSIRO_LOGIN?.settings());
   const syncNow = document.getElementById('syncNowBtn');
@@ -3494,7 +3462,7 @@ function renderDesktopStatusBar() {
     const ok = Boolean(state.googleServices?.driveStatus === 'active' || (typeof hasSyncAccount === 'function' && hasSyncAccount()));
     const err = ok && typeof SYNC !== 'undefined' && SYNC.err;
     const lbl = !ok ? 'Idle' : err ? 'Error' : (typeof SYNC !== 'undefined' && SYNC.okAt ? 'Live' : 'Waiting');
-    sbDr.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${!ok ? 'bg-stone-300' : err ? 'bg-red-500' : 'bg-emerald-500'}"></span>Drive Sync: ${lbl}`;
+    sbDr.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${!ok ? 'bg-stone-300' : err ? 'bg-red-500' : 'bg-emerald-500'}"></span>${typeof fbSync === 'function' && fbSync() ? 'Firebase' : 'Drive'} Sync: ${lbl}`;
     sbDr.title = err ? String(SYNC.err).slice(0, 160) : '';
   }
 }
@@ -3583,7 +3551,7 @@ initVaultKey().then(() => { loadState(); try { purgeClipperStubs(); } catch (e) 
   .then(() => { try { ssiroResumeSession(); } catch (e) {} })
   .then(() => (typeof thumbPhotoRestore === 'function' ? thumbPhotoRestore() : false).then(ok => { try { aiRunWake(); } catch (e) {} if (ok && state.activeTab === 'thumbnail') { try { renderAll(); } catch (e) {} } }).catch(() => {}))
   .then(() => thumbTakeShared().catch(() => {}))
-  .then(() => setTimeout(() => cloudSyncPull({ silent: false }), 2500))
+  .then(() => { window.__ssiroLoaded = true; setTimeout(() => cloudSyncPull({ silent: false }), 2500); })
   .then(() => { setTimeout(() => { try { if (typeof testAllProviders === 'function' && (Date.now() - Number(localStorage.getItem('ssiro_keys_tested_at') || 0) > 6 * 3600000 || state.providers.some(p => p.apiKey && p.status !== 'ok'))) testAllProviders({ silent: true }); } catch (e) {} }, 2500); setTimeout(attemptSilentOAuthRefresh, 1200); setTimeout(() => runBackgroundTracking(), 7000); registerWeeklyAuditJob(); if (window.SSIRO_24x7) SSIRO_24x7.register('tracking', { label: { hi: 'वीडियो हेल्थ + फ़िक्स का असर (Analytics)', en: 'Video health + fix impact (Analytics)' }, everyMin: 360, firstDelayMin: 60, when: () => (state.oauth.connected || state.oauth.refreshToken) && state.videos?.length ? true : 'YouTube लॉगिन नहीं', run: async () => { await runBackgroundTracking(); return 'हेल्थ और असर अपडेट'; } }); setTimeout(() => { try { if (autoSenseClean()?.done?.length && ['thumbnail', 'seo', 'autopilot'].includes(state.activeTab)) renderAll(); } catch (e) {} }, 4000); });
 setInterval(() => { if (state.oauth.refreshToken) ensureFreshToken(); }, 10 * 60000);
 // Published drafts (applied SEO, thumbnail 30 min after push) are cleaned while the app stays open, not only at start-up.

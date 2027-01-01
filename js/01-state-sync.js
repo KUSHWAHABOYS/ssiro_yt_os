@@ -1365,14 +1365,14 @@ function cloudSyncMarkDirty() {
   if (h === m.hash) return;
   setSyncMeta({ hash: h, at: Date.now() });
   // v231: edits are gathered for a few seconds (max 20 s) and sent as one upload instead of one per tap
-  if (SYNC.ready) { clearTimeout(SYNC.timer); if (!SYNC.firstDirtyAt) SYNC.firstDirtyAt = Date.now(); const wait = Math.max(500, Math.min(6000, 20000 - (Date.now() - SYNC.firstDirtyAt))); SYNC.timer = setTimeout(() => { SYNC.firstDirtyAt = 0; cloudSyncPush(); }, wait); }
+  if (SYNC.ready) { clearTimeout(SYNC.timer); if (!SYNC.firstDirtyAt) SYNC.firstDirtyAt = Date.now(); const live = fbSync(), wait = Math.max(500, Math.min(live ? 1800 : 6000, (live ? 8000 : 20000) - (Date.now() - SYNC.firstDirtyAt))); SYNC.timer = setTimeout(() => { SYNC.firstDirtyAt = 0; cloudSyncPush(); }, wait); }
 }
 // One fixed "Sync account" (its own Gmail), independent of which channel is selected. Refresh token is vault-encrypted on device.
 const SYNC_AUTH_KEY = 'ssiro_sync_auth';
 const SYNC_TOK = { at: '', exp: 0, ch: '' };
 const syncAuth = () => { try { return JSON.parse(localStorage.getItem(SYNC_AUTH_KEY)) || {}; } catch (e) { return {}; } };
 const hasSyncAccount = () => {
-  try { if (window.SSIRO_FB && SSIRO_FB.active && SSIRO_FB.active()) return true; } catch (e) {}
+  try { if (window.SSIRO_FB && SSIRO_FB.enabled && SSIRO_FB.enabled()) return SSIRO_FB.active(); } catch (e) {} // v271: a Firebase device never falls back to Drive by itself
   const a = syncAuth();
   if (a.email && VAULT_READY) syncEmail();
   if (a.rt) return true;
@@ -1408,7 +1408,7 @@ function setSyncHome(chId) {
 }
 // Short code that is the same on every device that shares one Drive Sync (compare phone and PC).
 function syncCode() {
-  const id = syncAuth().rt ? 'acc|' + String(syncEmail() || '').trim().toLowerCase() : 'ch|' + syncHomeCh();
+  const id = fbSync() ? (SSIRO_FB.user ? 'fb|' + SSIRO_FB.user.uid : '') : syncAuth().rt ? 'acc|' + String(syncEmail() || '').trim().toLowerCase() : 'ch|' + syncHomeCh();
   if (id.length < 5) return '';
   let h = 7; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
   return h.toString(36).toUpperCase().slice(-4).padStart(4, '0');
@@ -1535,7 +1535,7 @@ async function driveSyncFetch(url, opts = {}) {
   const r = await __origFetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${tok}` } });
   if (!r.ok) {
     const t = await r.text().catch(() => '');
-    if (!SYNC.warned && (r.status === 403 || r.status === 401)) {
+    if (!SYNC.warned && !fbSync() && (r.status === 403 || r.status === 401)) {
       SYNC.warned = true;
       showToast(/accessNotConfigured|has not been used|disabled/i.test(t) ? 'Sync off: enable Google Drive API in your Cloud project' : 'Sync off: reconnect Sync account', 'error');
     }
@@ -1565,11 +1565,11 @@ async function driveSyncFileId() {
 }
 // ===== Sync backend switch: user's Firebase (Firestore) when On, else Google Drive =====
 // Firebase is additive and off by default; if it's off or not ready these fall straight through to Drive.
-const fbSync = () => { try { return window.SSIRO_FB && SSIRO_FB.active && SSIRO_FB.active(); } catch (e) { return false; } };
+const fbSync = () => { try { return Boolean(window.SSIRO_FB && SSIRO_FB.enabled && SSIRO_FB.enabled()); } catch (e) { return false; } };
 async function syncFileId() { return fbSync() ? SSIRO_FB.state.fileId() : driveSyncFileId(); }
 async function syncRead(id) { return fbSync() ? SSIRO_FB.state.read() : (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json(); }
-async function syncUpload(id, body) { return fbSync() ? SSIRO_FB.state.write(body) : driveUploadJson(id, SYNC_FILE, body); }
-async function syncSetAside(id) { return fbSync() ? SSIRO_FB.state.setAside() : driveSetAside(id, SYNC_FILE); }
+async function syncUpload(id, body) { return driveUploadJson(id, SYNC_FILE, body); }
+async function syncSetAside(id) { return driveSetAside(id, SYNC_FILE); }
 async function mSyncFileId() { return fbSync() ? SSIRO_FB.media.fileId() : mediaFileId(); }
 async function mSyncRead(id) { return fbSync() ? SSIRO_FB.media.read() : (await driveSyncFetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json(); }
 async function mSyncUpload(id, body) { return fbSync() ? SSIRO_FB.media.write(body) : driveUploadJson(id, SYNC_MEDIA_FILE, body); }
@@ -1634,6 +1634,16 @@ function syncMerge3(base, local, remote, pref) {
 }
 const syncStripSec = (d) => { if (!d || typeof d !== 'object') return d; const o = { ...d }; delete o._sec; return o; };
 function syncSaveBase(d) { try { idbPutKey(SYNC_BASE_KEY, syncStripSec(d)).catch(() => {}); } catch (e) {} }
+// two copies become one: entries of both stay, the newer one decides where both have the same entry (pref decides when there is no date)
+function syncJoin(data, pref) {
+  const local = syncPayload(), none = (v) => v == null || v === '' || (Array.isArray(v) ? !v.length : typeof v === 'object' && !Object.keys(v).length);
+  SYNC_ALL.forEach(k => {
+    if (!data || !(k in data) || none(data[k])) return;
+    if (k === 'plb' || k === 'lk' || none(local[k])) { syncSet(k, data[k]); return; }
+    if (k === 'place') { if (pref === 'R') syncSet(k, data[k]); return; }
+    syncSet(k, syncMerge3(undefined, local[k], data[k], pref));
+  });
+}
 async function cloudSyncPull(opts = {}) { await cloudSyncPullData(opts); try { await cloudMediaPull(); } catch (e) {} try { paintSyncBtn(); } catch (e) {} }
 async function cloudSyncPullData({ silent = true } = {}) {
   if (SYNC.busy || !hasSyncAccount() || !hasSyncPass()) { SYNC.ready = true; return; }
@@ -1661,6 +1671,13 @@ async function cloudSyncPullData({ silent = true } = {}) {
         }
       }
       setSyncMeta({ remoteMod: SYNC.lastMod }); // this device has now read this Drive version
+      if (!m.synced && remote.data && fbSync()) { // v271: this device joins Firebase for the first time. Both sides are kept, entry by entry
+        SYNC.applying = true;
+        syncJoin(remote.data, 'R'); applySyncSecrets(remote.data._sec, false); saveStateNow(); SYNC.applying = false;
+        setSyncMeta({ synced: true, hash: syncHash(JSON.stringify(syncPayload())), at: Date.now(), pushedAt: 0, seen: remote.updatedAt || 0, base: syncKeyHashes(remote.data) });
+        syncSaveBase(remote.data); try { renderAll(); } catch (e) {}
+        SYNC.busy = false; SYNC.ready = true; return cloudSyncPush();
+      }
       if (!m.synced && remote.data) {
         // First sync on this device: merge instead of overwrite, so nothing from either device is lost.
         const empty = v => v == null || v === '' || (Array.isArray(v) ? !v.length : (typeof v === 'object' && !Object.keys(v).length));
@@ -1754,8 +1771,11 @@ async function cloudSyncPush() {
     // Another device wrote the cloud copy since this device last read/wrote it: pull + merge first (the pull pushes after).
     if (id && SYNC.lastMod !== (m.remoteMod || '')) { SYNC.busy = false; return await cloudSyncPullData({ silent: true }); }
     const payload = syncPayload();
-    const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(payload), syncPass()) });
-    const f = await syncUpload(id, body);
+    let body = '', f;
+    if (fbSync()) {
+      try { f = await SSIRO_FB.state.writeParts(payload, m.at, id ? (m.remoteMod || '') : ''); }
+      catch (e) { if (!e.conflict) throw e; SYNC.busy = false; return await cloudSyncPullData({ silent: true }); } // another device was faster: join first
+    } else { body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(payload), syncPass()) }); f = await syncUpload(id, body); }
     setSyncMeta({ pushedAt: m.at, seen: m.at, base: syncKeyHashes(payload), remoteMod: (f && f.modifiedTime) || '', bytes: body.length }); SYNC.okAt = Date.now(); SYNC.err = '';
     syncSaveBase(payload);
   } catch (e) { SYNC.err = syncLog('', e); }
@@ -1827,7 +1847,7 @@ async function cloudMediaPush() {
     // Another device wrote the photos file since this device last read/wrote it: pull + merge first (the pull pushes after).
     if (id && MEDIA_SYNC.lastMod !== (m.remoteMod || '')) { MEDIA_SYNC.busy = false; return await cloudMediaPull(); }
     const body = JSON.stringify({ updatedAt: m.at, enc: await aesEncryptPayload(JSON.stringify(mediaPayload()), syncPass()) });
-    const f = await mSyncUpload(id, body);
+    let f; try { f = await mSyncUpload(id, body); } catch (e) { if (!e.conflict) throw e; MEDIA_SYNC.busy = false; return await cloudMediaPull(); }
     setMMeta({ pushedAt: m.at, seen: m.at, remoteMod: (f && f.modifiedTime) || '', bytes: body.length, ...mediaSnap() });
   } catch (e) { MEDIA_SYNC.err = syncLog('media: ', e); }
   MEDIA_SYNC.busy = false; try { paintSyncBtn(); } catch (e) {}

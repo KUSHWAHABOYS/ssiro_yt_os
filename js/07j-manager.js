@@ -60,7 +60,7 @@
       '• Channels sheet (header): switch, add (same or other Google ID), sync, log out.',
       '• Light / Dark theme, Ctrl+K Quick Jump (PC), Update Software button.',
       '• PC Engine (local, port 5050): FFmpeg cutting, heavy jobs on the PC; Chrome Bridge extension: paid ChatGPT/Gemini web bridge and bot login.',
-      '• Drive Sync: encrypted backup of settings and work to the user\'s own Google Drive; 24x7 runner: background jobs while the app is open.'
+      '• Phone ⇄ PC sync: live through the user\'s own Firebase (encrypted, same Gmail on both devices); Google Drive keeps a daily encrypted backup; 24x7 runner: background jobs while the app is open.'
     ].join('\n');
     const chans = (state.savedChannels || []).filter(Boolean);
     const chBlock = chans.length

@@ -274,7 +274,7 @@ async function createMainWindow() {
   const parseUrl = (u) => { try { return new URL(u); } catch (e) { return null; } };
   const isAuthOrLocal = (u) => {
     const p = parseUrl(u); if (!p) return false;
-    if (p.protocol === 'https:' && ['accounts.google.com', 'oauth2.googleapis.com'].includes(p.hostname)) return true;
+    if (p.protocol === 'https:' && ['accounts.google.com', 'oauth2.googleapis.com', 'ssiro-yt-os.firebaseapp.com'].includes(p.hostname)) return true;
     return p.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(p.hostname);
   };
   const isWebLink = (u) => { const p = parseUrl(u); return !!p && (p.protocol === 'https:' || p.protocol === 'http:'); };

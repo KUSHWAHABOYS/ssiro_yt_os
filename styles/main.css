@@ -2304,3 +2304,13 @@ body.dark-mode .ak-line.lk-bad { color: #FCA5A5; }
 .lk-h { font-size: 13px; font-weight: 700; color: var(--text-ink); }
 .lk-th.lk-sq { object-fit: contain; }
 .lk-pre s { color: var(--text-muted); }
+
+/* ===== Phone and PC sync (v271) ===== */
+.ak-li-s { display: block; font-style: normal; font-weight: 500; font-size: 11px; line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
+.fb-ask { position: fixed; z-index: 60; left: 50%; bottom: 24px; transform: translateX(-50%); width: min(520px, calc(100vw - 24px)); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 14px 16px; border-radius: 18px; background: var(--bg-surface); border: 1px solid var(--border-warm); box-shadow: 0 18px 50px rgba(0, 0, 0, .22); }
+.fb-ask-t { flex: 1 1 200px; min-width: 0; }
+.fb-ask-t b { display: block; font-size: 14px; line-height: 1.5; color: var(--text-ink); }
+.fb-ask-t span { display: block; font-size: 12px; line-height: 1.6; color: var(--text-muted); overflow-wrap: anywhere; }
+.fb-ask-b { display: flex; gap: 8px; flex-shrink: 0; }
+@media (max-width: 767px) { .fb-ask { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); } .fb-ask-b { width: 100%; } .fb-ask-b .ak-btn-dark { flex: 1; min-height: 44px; } .fb-ask-b .ak-btn:last-child { min-width: 44px; } }
+.fb-ask-hide, body:has(#modalBackdrop:not(.hidden)) .fb-ask { display: none; }

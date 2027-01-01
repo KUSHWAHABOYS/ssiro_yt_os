@@ -1833,6 +1833,7 @@ function logoutYouTubeAccount() {
   try { if (typeof SYNC_TOK === 'object') { SYNC_TOK.at = ''; SYNC_TOK.exp = 0; } } catch (e) {}
   saveState();
   addLog('Security', 'Logged out on this device (other devices stay signed in, app locked).', 'amber');
+  try { window.SSIRO_FB?.signOut?.(); localStorage.removeItem('ssiro_fb_ask'); } catch (e) {}
   try { window.SSIRO_AUTH?.logout?.(); } catch (e) {}
   showToast('👋 Signed out — Software hidden');
   renderAll();

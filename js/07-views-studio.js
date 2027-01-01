@@ -2876,14 +2876,15 @@ function renderAkGoogleCard() {
     ${state.savedChannels.length ? `<button type="button" data-open-ch-sheet class="ak-add">＋ ${akT('चैनल जोड़ें / बदलें', 'Add / switch channel')}</button>` : ''}
     ${window.SSIRO_Quota ? SSIRO_Quota.meterHtml() : ''}
     <div class="ak-list">
-      <div class="ak-li"><span>☁ ${akT('फ़ोन ⇄ PC सिंक', 'Phone ⇄ PC sync')}${typeof hasSyncAccount === 'function' && hasSyncAccount() && typeof syncCode === 'function' && syncCode() ? ` <b class="text-[10px] opacity-70">ID ${escapeHtml(syncCode())}</b>` : ''}</span><span class="ak-li-acts">
+      <div class="ak-li"><span class="min-w-0">☁ ${akT('फ़ोन ⇄ PC सिंक', 'Phone ⇄ PC sync')}<em class="ak-li-s" id="fbWho"></em></span><span class="ak-li-acts">
+        <button id="fbConnect" type="button" data-fb="connect" class="ak-btn ak-btn-sm ak-btn-dark shrink-0">${akT('साइन इन', 'Sign in')}</button>
         <button id="syncNowBtn" class="px-3 py-1 rounded-full text-[10px] font-bold text-white bg-slate-500 shrink-0">Sync now</button>
-        ${syncOn ? `<button id="syncOffBtn" class="ak-btn ak-btn-sm shrink-0">${akT('हटाएँ', 'Remove')}</button>` : `<button id="syncConnectBtn" class="ak-btn ak-btn-sm shrink-0">${akT('जोड़ें', 'Connect')}</button>`}
+      </span></div>
+      <div class="ak-li"><span class="min-w-0">🗂 ${akT('Drive बैकअप', 'Drive backup')}<em class="ak-li-s">${window.SSIRO_Backup && SSIRO_Backup.last() ? new Date(SSIRO_Backup.last()).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : akT('रोज़ अपने-आप', 'Daily, by itself')}</em></span><span class="ak-li-acts">
+        <button type="button" data-fb="backup" class="ak-btn ak-btn-sm shrink-0">${akT('अभी लें', 'Back up')}</button>
+        <button type="button" data-fb="restore" class="ak-btn ak-btn-sm shrink-0">${akT('वापस लाएँ', 'Restore')}</button>
       </span></div>
       <div class="ak-li"><span>🔄 ${akT('ऐप अपडेट करें', 'Update app')}</span><button id="appUpdateBtn" class="ak-btn ak-btn-sm shrink-0">${akT('नया लाएँ', 'Get latest')}</button></div>
-      <div class="ak-li"><span>🔥 ${akT('Firebase सिंक', 'Firebase sync')}</span><span class="ak-li-acts">
-        <button id="fbSyncBtn" class="ak-btn ak-btn-sm shrink-0">…</button>
-      </span></div>
       <div class="ak-li"><span>🔒 ${akT('स्क्रीन लॉक', 'Screen lock')}</span><button id="appLockBtn" class="ak-btn ak-btn-sm shrink-0">${lockOn ? akT('चालू', 'On') : akT('बंद', 'Off')}</button></div>
     </div>
     <details class="ak-fold" ${!(state.oauth.clientId || (window.ssiroPubCid && window.ssiroPubCid())) ? 'open' : ''}><summary>⚙️ ${akT('OAuth सेटिंग', 'OAuth settings')}</summary>

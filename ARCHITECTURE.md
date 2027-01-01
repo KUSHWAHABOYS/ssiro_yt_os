@@ -79,3 +79,13 @@
 - Writes: only adds lines (his credit block, else a new block above links), `DescKeep.lost()` must be empty, `metaLock`, the change is kept in `r.cl` for Undo. Added once (`p.ad`): if he deletes the lines they are not added again. Undone = `p.na`, never touched again.
 - Corrections: a line with a CC / public domain licence is compared with its Commons page (link, curid, a known source, or the exact file name with the right author). A licence found among the page's licence categories is right (files with several licences).
 - Not possible, on purpose not guessed: music by sound, film / TV / other creators' clips (a credit gives no permission), photos that are not on Commons.
+
+## Phone and PC sync on Firebase (`js/01c-firebase-sync.js`, v271)
+- Firebase (project `ssiro-yt-os`) is the one shared store. Before v271 it never started: the page's CSP blocked the SDK from gstatic.com and the desktop app sent the sign-in window to the outside browser. The SDK is in `vendor/firebase`; the EXE opens `vendor/firebase/login.html` in its own window, which works in EXE versions already installed.
+- Layout: `users/{uid}/sync/{state2|media|locker|presence}`, text in `.../parts/{name~generation~i}`. Chunks are never changed: a write makes new ones and moves the head document in a transaction that fails if another device wrote first (`conflict` = pull, join, write again). The version before the last is deleted.
+- `state2` holds one entry per sync section (gzip, then AES with the account's uid), so only changed sections travel. Live through `onSnapshot` on the heads, pushes wait 1.8 s (at most 8 s), nothing is redrawn while he types.
+- First time on a device: newest Drive copy, safety copy in IndexedDB `ssiro_before_firebase`, then `syncJoin()` (both sides kept). `ssiro_fb_hint.json` in Drive remembers which Gmail the first device used.
+- A device that uses Firebase never falls back to Drive by itself. Signed out = sync waits and the card asks. Logout signs out of Firebase too. Missing rules = the rules text is shown, the device stays on Drive.
+- Google Drive is a backup: `ssiro_backup_<weekday>.json` once a day (data + Video Locker, no keys or logins). Restore adds what is missing and deletes nothing.
+- Not shared on purpose: channel logins of extra channels, theme, files on the PC.
+

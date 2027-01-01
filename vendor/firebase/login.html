@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com; frame-src https://ssiro-yt-os.firebaseapp.com https://accounts.google.com; connect-src 'self' https:; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>SSIRO YT OS</title>
+<style>body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font-family:Poppins,system-ui,"Nirmala UI",sans-serif;background:#F7F6F2;color:#18181B;text-align:center;padding:24px;box-sizing:border-box}img{width:84px;height:84px;border-radius:20px}b{font-size:17px}p{margin:0;font-size:13px;line-height:1.6;color:#57534E;max-width:320px}button{border:0;border-radius:14px;background:#18181B;color:#fff;font:600 14px Poppins,system-ui;padding:13px 22px;cursor:pointer}button:disabled{opacity:.55}#m{color:#B91C1C;min-height:20px}</style></head>
+<body><img src="../../icon-192.png" alt=""><b>SSIRO YT OS</b><p id="h"></p><button id="go">Continue with Google</button><p id="m"></p>
+<script src="./app.js"></script><script src="./auth.js"></script>
+<script>
+(function () {
+  var cfg = { apiKey: 'AIzaSyBPFNvhaqiRNlOp-PgAiNRfS08ZU3vG3Yo', authDomain: 'ssiro-yt-os.firebaseapp.com', projectId: 'ssiro-yt-os', appId: '1:494530052150:web:f0f01ba7cf0adba535d897' };
+  var hint = ''; try { hint = decodeURIComponent(location.hash.slice(1)); } catch (e) {}
+  var go = document.getElementById('go'), m = document.getElementById('m');
+  document.getElementById('h').textContent = hint ? 'वही Gmail चुनें: ' + hint : 'फ़ोन और PC, दोनों पर एक ही Gmail चुनें';
+  firebase.initializeApp(cfg);
+  var auth = firebase.auth();
+  auth.onAuthStateChanged(function (u) { if (u) { m.style.color = '#047857'; m.textContent = 'जुड़ गया, यह विंडो बंद हो रही है'; setTimeout(function () { window.close(); }, 1500); } });
+  go.onclick = function () {
+    var p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters(hint ? { login_hint: hint } : { prompt: 'select_account' });
+    go.disabled = true; m.textContent = '';
+    auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).then(function () { return auth.signInWithPopup(p); }).catch(function (e) { go.disabled = false; m.textContent = /popup-closed|cancelled/.test(e.code || '') ? '' : (e.message || String(e)); });
+  };
+})();
+</script></body></html>

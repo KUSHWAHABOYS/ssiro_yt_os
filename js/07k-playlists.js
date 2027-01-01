@@ -1011,10 +1011,10 @@ Return STRICT JSON only: {"t":[{"title":"","desc":"","kw":[""]}]}`,
         ${devs.map(([id, d]) => `<span class="plm-chip">${id === me ? '● ' : ''}${kindName(d.kind)} <i>${id === me ? 'this' : ago(d.at)}</i></span>`).join('')}
       </div>
       ${err ? `<div class="plm-muted">⚠ ${esc(String(err).slice(0, 120))}</div>` : ''}
-      ${on && !fixed && list.length > 1 ? `<label class="plm-sel"><span>Sync via</span><select data-plm-synchome>${list.map(c => `<option value="${esc(c.id)}" ${c.id === home ? 'selected' : ''}>${esc(String(c.title || 'Channel').slice(0, 26))}</option>`).join('')}</select></label>` : ''}
+      ${on && !fixed && !(typeof fbSync === 'function' && fbSync()) && list.length > 1 ? `<label class="plm-sel"><span>Sync via</span><select data-plm-synchome>${list.map(c => `<option value="${esc(c.id)}" ${c.id === home ? 'selected' : ''}>${esc(String(c.title || 'Channel').slice(0, 26))}</option>`).join('')}</select></label>` : ''}
       <details class="plm-det plm-det-in"><summary>Help</summary>${hiList([
-        'फ़ोन और PC पर Sync ID एक जैसा होना चाहिए — तभी दोनों एक ही डेटा देखते हैं।',
-        'Sync ID अलग हो तो दोनों पर "Sync via" में एक ही चैनल चुनें (या Settings → Phone ⇄ PC sync → Connect से एक ही Gmail)।',
+        'फ़ोन और PC पर Sync ID एक जैसा होना चाहिए, तभी दोनों एक ही डेटा देखते हैं।',
+        'Sync ID अलग हो तो दोनों पर Phone ⇄ PC sync में एक ही Gmail से साइन इन करें।',
         'दूसरा डिवाइस यहाँ तभी दिखता है जब उस पर ऐप खुला हो (हर मिनट अपडेट)।',
         'प्लेलिस्ट के विषय, हर वीडियो की जगह और मंज़ूर प्लान दोनों पर अपने-आप पहुँचते हैं; अधूरा काम दूसरा डिवाइस आगे बढ़ाता है।'
       ])}</details>

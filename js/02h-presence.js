@@ -57,7 +57,9 @@
     P.fileId = (j.files && j.files[0] && j.files[0].id) || '';
     return P.fileId;
   }
+  const fb = () => { try { return SSIRO_FB.active(); } catch (e) { return false; } }; // v271: on Firebase the status lives there, not in Drive
   async function read() {
+    if (fb()) { const j = await SSIRO_FB.presence.read(); return { devices: (j && j.devices) || {}, lease: (j && j.lease) || null }; }
     const id = await fileId();
     if (!id) return { devices: {}, lease: null };
     try {
@@ -69,6 +71,7 @@
     }
   }
   async function write(pres) {
+    if (fb()) return SSIRO_FB.presence.write(pres);
     const f = await driveUploadJson(P.fileId, FILE, JSON.stringify(pres));
     if (f && f.id) P.fileId = f.id;
   }
