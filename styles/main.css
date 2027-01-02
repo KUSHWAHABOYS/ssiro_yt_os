@@ -2309,4 +2309,6 @@ body.dark-mode .cm-f em b { color: #34D399; }
 .cm-row.is-done .cm-row-ic { color: #10B981; background: rgba(16,185,129,.12); }
 .cm-row-tx { min-width: 0; display: flex; flex-direction: column; line-height: 1.45; } .cm-row-tx b { font-size: 12.5px; color: var(--text-ink); } .cm-row-tx span { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (min-width: 1180px) { .cm .cm-days { display: none; } }
-@media (max-width: 480px) { .cm-go { flex-basis: 100%; max-width: none; } .cm-foot .sx-actions-l { width: 100%; justify-content: space-between; } .cm-foot .sx-ibtn { width: 42px; height: 42px; } .sx-seg.cm-sw { max-width: none; } }
+@media (max-width: 640px) { .cm-go { flex-basis: 100%; max-width: none; } .cm-foot .sx-actions-l { width: 100%; justify-content: space-between; } .cm-foot .sx-ibtn { width: 42px; height: 42px; } .sx-seg.cm-sw { max-width: none; } }
+/* on the phone the round AI button would lie on the copy buttons; the menu still opens the chat */
+@media (max-width: 1023px) { body:has(.cm-post) #floatingChatFab { display: none !important; } }
