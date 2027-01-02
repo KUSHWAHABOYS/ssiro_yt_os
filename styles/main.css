@@ -1905,7 +1905,8 @@ body.dark-mode .wk-best { color: #6ee7b7; }
 @media (min-width: 640px) { .sx-dests { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 .sx-dest { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; background: transparent; }
 .sx-dest-ic { position: relative; width: 46px; height: 46px; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: var(--c); transition: filter .15s, transform .1s; }
-.sx-dest-ic svg { width: 21px; height: 21px; color: #fff !important; }
+.sx-dest-ic svg { width: 21px; height: 21px; }
+body .sx-dest .sx-dest-ic svg, body .sx-actions .sx-go svg { color: #fff !important; } /* stronger than the dark-mode text colours */
 .sx-dest-nm { max-width: 100%; font-size: 11px; line-height: 1.3; font-weight: 600; color: var(--text-ink); white-space: nowrap; }
 .sx-dest:hover .sx-dest-ic { filter: brightness(1.08); }
 .sx-dest:active .sx-dest-ic { transform: scale(.94); }
@@ -1967,7 +1968,7 @@ body.dark-mode .sx-note { background: rgba(217,119,6,.12); color: #FCD34D; borde
 .sx-go:hover { filter: brightness(1.08); }
 .sx-go:active { transform: scale(.95); }
 body.dark-mode .sx-go[style*="#18181B"] { background: #F4F4F5; border-color: #F4F4F5; }
-body.dark-mode .sx-go[style*="#18181B"] svg { color: #18181B !important; }
+body.dark-mode .sx-actions .sx-go[style*="#18181B"] svg { color: #18181B !important; }
 body.dark-mode .sx-tab svg.text-ink, body.dark-mode .sx-card svg.text-ink { color: var(--text-ink); }
 .sx-card[style*="#18181B"] { border-top-color: var(--text-ink); }
 .sx-skel { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
