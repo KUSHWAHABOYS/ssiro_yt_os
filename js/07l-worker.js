@@ -381,6 +381,8 @@
       else if (S.note[id] === 'ai') o.push({ k: 'ai', go: 'autopilot', en: 'No AI key is working', hi: 'कोई ए आई की नहीं चल रही, नई की जोड़नी है' });
       const p = playlistState(id);
       if (p.s === 'approve') o.push({ k: 'plan:' + id, go: 'playlists', ch: id, en: `${nm}: approve the playlist plan (${p.n} changes)`, hi: `${nm} की प्लेलिस्ट का प्लान तैयार है, आपकी मंज़ूरी चाहिए` });
+      let cm = 0; try { cm = SSIRO_Community.brief(id); } catch (e) {}
+      if (cm) o.push({ k: 'cm:' + id, go: 'repurpose', ch: id, en: `${nm}: ${cm} community posts are ready to schedule`, hi: `${nm} की ${cm} कम्युनिटी पोस्ट तैयार हैं, एक बार बैठकर यूट्यूब पर शेड्यूल कर दें` });
       const nt = openList(id).filter(r => r.noTr).length;
       if (nt) o.push({ k: 'notr:' + id, quiet: true, en: `${nm}: ${nt} videos have no captions, so nothing was written`, hi: `${nm} के ${nt} वीडियो में कैप्शन नहीं मिले, उनमें कुछ नहीं लिखा` });
     });
@@ -555,6 +557,7 @@
       const go = b.getAttribute('data-go');
       if (go === 'resume') { if (confirm('YouTube Studio में कोई चेतावनी नहीं है, यह देख लिया?\n\nOK दबाने पर काम फिर शुरू होगा।')) { S.brake = null; S.bad = 0; save(); paint(); } return; }
       if (go === 'login') { try { openChannelConnectModal(); } catch (er) {} return; }
+      if (go === 'repurpose') { try { SSIRO_Community.setView('plan'); const c = b.getAttribute('data-ch'); if (c && c !== state.selectedChannel) switchToSavedChannel(c); } catch (er) {} }
       if (go === 'playlists') { try { const c = JSON.parse(localStorage.getItem('ssiro_plm_cfg') || '{}'); c.ch = b.getAttribute('data-ch'); localStorage.setItem('ssiro_plm_cfg', JSON.stringify(c)); } catch (er) {} }
       state.activeTab = go; renderAll();
     } else if (a === 'undo') {

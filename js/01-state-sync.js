@@ -56,7 +56,7 @@ const AGENT_MODULES = [
   { id: 'planner', g: 'create', label: 'Planner', sub: 'Video & live calendar', icon: 'calendar-days', status: 'New', hindi: 'आने वाले वीडियो, Shorts और लाइव की लिस्ट — क्या बनाना है, किस दिन, और काम कहाँ तक पहुँचा।' },
   { id: 'clipper', g: 'create', label: 'Live Clipper', sub: 'Cut & FFmpeg', icon: 'scissors', status: 'Live', hindi: 'लंबी लाइव स्ट्रीम से बेकार/बोरिंग हिस्से हटाने और बेस्ट वायरल शॉर्ट्स काटने के सटीक टाइमस्टैम्प + PC FFmpeg स्क्रिप्ट देता है।' },
   { id: 'thumbnail', g: 'create', label: 'Thumbnail Lab', sub: 'Vision A/B Test', icon: 'image', status: 'Vision', hindi: 'थंबनेल की कमियाँ (टेक्स्ट, रंग, चेहरा) पकड़ता है और हाई-CTR नए थंबनेल कॉन्सेप्ट व AI प्रॉम्प्ट बनाता है।' },
-  { id: 'repurpose', g: 'create', label: 'Shorts & Social', sub: 'Posts for all apps', icon: 'share-2', status: 'AI', hindi: 'एक वीडियो से YouTube, Facebook, Instagram, WhatsApp, X और Threads के लिए आपके अंदाज़ की अलग-अलग पोस्ट। YouTube कम्युनिटी पोस्ट और पोल अलग-अलग।' },
+  { id: 'repurpose', g: 'create', label: 'Shorts & Social', sub: 'Posts & community plan', icon: 'share-2', status: 'AI', hindi: 'एक वीडियो से YouTube, Facebook, Instagram, WhatsApp, X और Threads के लिए आपके अंदाज़ की अलग-अलग पोस्ट। Community plan: दो हफ़्ते की 7 कम्युनिटी पोस्ट (क्विज़, वीडियो प्रमोशन, सारांश) पहले से तैयार, आप YouTube के Schedule Post से लगाते हैं।' },
   { id: 'uploads', g: 'publish', label: 'Upload Autopilot', sub: 'All videos · new + old', icon: 'rocket', status: 'New', hindi: 'नए वीडियो तैयार करके शेड्यूल करता है, और पुराने सभी वीडियो पर नज़र रखकर कमज़ोर वाले रोज़ थोड़े-थोड़े सुधारता है।' },
   { id: 'seo', g: 'publish', label: 'SEO Surgeon', sub: 'Manual edit · one video', icon: 'wand-2', status: '3 Ready', hindi: 'एक वीडियो खुद चुनकर टाइटल, डिस्क्रिप्शन, टैग बदलें। अपने-आप सुधार Upload Autopilot करता है।' },
   { id: 'playlists', g: 'publish', label: 'Playlist Manager', sub: 'Smart topic playlists', icon: 'list-video', status: 'New', hindi: 'ज़्यादा से ज़्यादा 10-12 छोटी English नाम वाली प्लेलिस्ट: विषय वाली + 1 Shorts + 1 Live। हर वीडियो सही एक प्लेलिस्ट में; फ़ालतू प्लेलिस्ट आपकी मंज़ूरी से हटती हैं; नए वीडियो अपने-आप जुड़ते हैं; फ़ोन-PC एक साथ।' },
@@ -1238,6 +1238,16 @@ const SYNC_PARTS = {
       try { window.SSIRO_PLM && SSIRO_PLM.brainChanged && SSIRO_PLM.brainChanged(); } catch (e) {}
     }
   },
+  // v275: Community plan (the 7 prepared posts, what is scheduled, times): joined post by post, never replaced
+  cmp: {
+    get() { try { const o = JSON.parse(localStorage.getItem(CMP_KEY) || 'null'); return o && typeof o === 'object' && Object.keys(o).length ? o : null; } catch (e) { return null; } },
+    set(v) {
+      if (!v || typeof v !== 'object') return;
+      let cur = null; try { cur = JSON.parse(localStorage.getItem(CMP_KEY) || 'null'); } catch (e) {}
+      try { localStorage.setItem(CMP_KEY, JSON.stringify(cmpMerge(cur, v))); } catch (e) {}
+      try { window.SSIRO_Community && SSIRO_Community.changed(); } catch (e) {}
+    }
+  },
   // The section you were on, so the other device opens the same one
   place: {
     get() { const p = syncPlace(); return p.tab ? p : null; },
@@ -1288,6 +1298,30 @@ function plbMerge(local, remote) {
     let g = !ga ? gb : !gb ? ga : (Number(gb.at) || 0) > (Number(ga.at) || 0) ? gb : (Number(ga.at) || 0) > (Number(gb.at) || 0) ? ga : { ...ga, done: Math.max(Number(ga.done) || 0, Number(gb.done) || 0), run: ((gb.run && gb.run.at) || 0) > ((ga.run && ga.run.at) || 0) ? gb.run : ga.run };
     if (g) o.goal = g;
     o.at = Math.max(Number(a.at) || 0, Number(b.at) || 0);
+    out[ch] = o;
+  });
+  return out;
+}
+// ===== v275: Community plan merge (pure) =====
+// per channel: { cfg:{off,t:{quiz,promo,story},up}, act:{at,n,days,h:[24]}, it:{ id: post }, used:{vid:ts}, hold:{vid:until} }
+const CMP_KEY = 'ssiro_community_v1';
+function cmpMerge(local, remote) {
+  const L = syncObj(local), R = syncObj(remote), out = {}, now = Date.now(), DAY = 86400000;
+  const newer = (a, b, f) => { if (!a) return b; if (!b) return a; const x = Number(a[f]) || 0, y = Number(b[f]) || 0; return y > x ? b : x > y ? a : JSON.stringify(b) > JSON.stringify(a) ? b : a; };
+  const post = (a, b) => { // "scheduled on YouTube" is a fact: a later rewrite or date change on the other device never takes it away, only his own Undo does
+    if (!a || !b) return a || b;
+    if ((a.st === 'done') !== (b.st === 'done')) { const d = a.st === 'done' ? a : b, o = d === a ? b : a; return (Number(o.un) || 0) > (Number(d.doneAt) || 0) ? o : d; }
+    return newer(a, b, 'up');
+  };
+  const most = (a, b) => { const o = { ...syncObj(a) }; Object.entries(syncObj(b)).forEach(([k, t]) => { if ((Number(t) || 0) > (Number(o[k]) || 0)) o[k] = t; }); return o; };
+  [...new Set([...Object.keys(L), ...Object.keys(R)])].forEach(ch => {
+    const a = syncObj(L[ch]), b = syncObj(R[ch]), o = {};
+    const cfg = newer(a.cfg, b.cfg, 'up'), act = newer(a.act, b.act, 'at'); if (cfg) o.cfg = cfg; if (act) o.act = act;
+    o.it = {};
+    const ia = syncObj(a.it), ib = syncObj(b.it);
+    [...new Set([...Object.keys(ia), ...Object.keys(ib)])].sort().forEach(id => { const x = post(ia[id], ib[id]); if (x && !(x.at < now - 45 * DAY)) o.it[id] = x; });
+    o.used = Object.fromEntries(Object.entries(most(a.used, b.used)).filter(([, t]) => t > now - 400 * DAY).sort());
+    o.hold = Object.fromEntries(Object.entries(most(a.hold, b.hold)).filter(([, t]) => t > now).sort());
     out[ch] = o;
   });
   return out;
@@ -1627,7 +1661,7 @@ function syncJoin(data, pref) {
   const local = syncPayload(), none = (v) => v == null || v === '' || (Array.isArray(v) ? !v.length : typeof v === 'object' && !Object.keys(v).length);
   SYNC_ALL.forEach(k => {
     if (!data || !(k in data) || none(data[k])) return;
-    if (k === 'plb' || k === 'lk' || none(local[k])) { syncSet(k, data[k]); return; }
+    if (k === 'plb' || k === 'cmp' || k === 'lk' || none(local[k])) { syncSet(k, data[k]); return; }
     if (k === 'place') { if (pref === 'R') syncSet(k, data[k]); return; }
     syncSet(k, syncMerge3(undefined, local[k], data[k], pref));
   });
@@ -1701,7 +1735,7 @@ async function cloudSyncPullData({ silent = true } = {}) {
           if (!(k in remote.data)) return;
           const lh = syncHash(JSON.stringify(local[k] ?? null)), rh = syncHash(JSON.stringify(remote.data[k] ?? null));
           if (lh === rh) return;
-          if (k === 'plb' || k === 'lk') { syncSet(k, remote.data[k]); if (!syncSame(syncGet(k), remote.data[k])) keptLocal = true; return; } // joined, never replaced
+          if (k === 'plb' || k === 'cmp' || k === 'lk') { syncSet(k, remote.data[k]); if (!syncSame(syncGet(k), remote.data[k])) keptLocal = true; return; } // joined, never replaced
           if (localDirty && m.base[k] && lh !== m.base[k] && rh === m.base[k]) { keptLocal = true; return; }
           // both devices changed this section: join them item by item instead of dropping this device's edits
           if (localDirty && m.base[k] && lh !== m.base[k] && rh !== m.base[k] && k !== 'place') {

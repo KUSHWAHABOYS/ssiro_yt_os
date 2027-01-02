@@ -1198,7 +1198,7 @@ function renderThumbnailView() {
     <!-- 5. TEST & UPLOAD -->
     <section id="thumbArenaSection" class="tlx-card">
       <div class="tlx-head"><h3>${tlxIco('scale')}Test &amp; Upload</h3></div>
-      ${helpToggle('thumb_test', '<ul class="fa-bullets"><li>फ़ोन पर: ChatGPT/Gemini ऐप में बनी तस्वीर → Share → SSIRO YT OS, वह सीधे यहाँ आ जाती है (Android, ऐप Install होना चाहिए)</li><li>AI से बनी इमेज आते ही हेडलाइन असली फ़ॉन्ट में अपने-आप लगती है, चेहरे से दूर वाली तरफ़</li><li>2 इमेज आते ही 100 अंक की जाँच अपने-आप चलती है (Gemini key चाहिए)</li><li>हेडलाइन चेहरे पर हो या पढ़ी न जाए तो वह अपने-आप दूसरी तरफ़ चली जाती है</li><li>इमेज में गलती हो तो सुधार उसी डिज़ाइन के प्रॉम्प्ट में जुड़ जाता है; PC पर Bridge से अपने-आप दोबारा भेजा जाता है (एक टॉपिक में 2 बार तक)</li><li>फ़ोन पर: ऊपर वाले कार्ड से सुधरा प्रॉम्प्ट एक टैप में भेजें</li><li>हर पुरानी इमेज बची रहती है: घड़ी वाला बटन पिछला version लाता है</li><li>Feedback दबाएँ: अगली बार के idea आपकी पसंद-नापसंद से बनेंगे</li></ul>', 'How testing works')}
+      ${helpToggle('thumb_test', '<ul class="fa-bullets"><li>फ़ोन पर: ChatGPT/Gemini ऐप में बनी तस्वीर → Share → SSIRO YT OS, वह सीधे यहाँ आ जाती है (Android, ऐप Install होना चाहिए)</li><li>AI से बनी इमेज आते ही हेडलाइन असली फ़ॉन्ट में अपने-आप लगती है, चेहरे से दूर वाली तरफ़</li><li>2 इमेज आते ही 100 अंक की जाँच अपने-आप चलती है (Gemini key चाहिए)</li><li>हेडलाइन चेहरे पर हो या पढ़ी न जाए तो वह अपने-आप दूसरी तरफ़ चली जाती है</li><li>इमेज में गलती हो तो सुधार उसी डिज़ाइन के प्रॉम्प्ट में जुड़ जाता है; दोबारा भेजना सिर्फ़ आपके बटन से होता है</li><li>फ़ोन पर: ऊपर वाले कार्ड से सुधरा प्रॉम्प्ट एक टैप में भेजें</li><li>हर पुरानी इमेज बची रहती है: घड़ी वाला बटन पिछला version लाता है</li><li>Feedback दबाएँ: अगली बार के idea आपकी पसंद-नापसंद से बनेंगे</li></ul>', 'How testing works')}
       ${(() => {
         const st = tl.autoStatus, rf = tl.refine && tl.refine.topic === thumbTopicKey(tl) ? tl.refine : null;
         const pend = rf ? Object.entries(rf.byVar || {}).filter(([, f]) => (f || []).length) : [];
@@ -1383,10 +1383,13 @@ const SX_ICON = {
   wand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4V2"/><path d="M15 16v-2"/><path d="M8 9h2"/><path d="M20 9h2"/><path d="M17.8 11.8 19 13"/><path d="M15 9h.01"/><path d="M17.8 6.2 19 5"/><path d="m3 21 9-9"/><path d="M12.2 6.2 11 5"/></svg>'
 };
 function renderRepurposeView() {
+  const CM = window.SSIRO_Community; // v275: two views, "Share now" and "Community plan"
+  if (CM && CM.view() === 'plan') return `${moduleHeader('repurpose')}${CM.switchHtml()}${CM.html()}`;
   const v = getSelectedVideo();
   if (!v) {
     return `
       ${moduleHeader('repurpose')}
+      ${CM ? CM.switchHtml() : ''}
       <div class="bento-card p-6 text-center space-y-2">
         <div class="text-sm font-bold text-ink">No Video Loaded</div>
         <p class="text-xs text-muted">Sync your YouTube video first.</p>
@@ -1465,7 +1468,7 @@ function renderRepurposeView() {
 
   return `
     ${moduleHeader('repurpose')}
-
+    ${CM ? CM.switchHtml() : ''}
     <div class="sx-wrap">
      <div class="sx-main">
       <div class="bento-card sx-video">

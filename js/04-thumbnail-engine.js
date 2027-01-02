@@ -1810,8 +1810,8 @@ async function thumbLocalChecks(src) {
 
 // ---------- Automatic loop after the 100-point check (spec 15–16): nothing to do by hand ----------
 // 1. our own headline broke a rule -> it moves to the other side (then the centre) by itself
-// 2. the picture broke a rule -> the fixes go into that design's prompt and it is sent again (up to 2 rounds a topic)
-const THUMB_PASS_SCORE = 70, THUMB_MAX_ROUNDS = 2;
+// 2. the picture broke a rule -> the fixes go into that design's prompt, which waits for his press (v275: never sent by itself)
+const THUMB_PASS_SCORE = 70;
 const THUMB_TEXT_FAILS = ['garbled_headline', 'text_over_face', 'too_much_text', 'unreadable_small'];
 const THUMB_QC_FIX = {
   wrong_topic: 'Show exactly this topic: the right person, place and era from the brief, nothing from another subject.',
@@ -1916,10 +1916,8 @@ async function thumbAutoQc(depth = 0) {
     if (fx.moved && !fx.refine.length && depth < 1) { again = true; return; }
     if (!fx.refine.length) { tl.refine.byVar = {}; thumbAutoSay(`पास: Slot ${['A', 'B', 'C'][tl.winnerSlot ?? 0]} सबसे अच्छा`); return; }
     const worst = fx.refine[0], L = ['A', 'B', 'C'][worst.idx];
-    if (tl.refine.round >= THUMB_MAX_ROUNDS) { thumbAutoSay(`Slot ${L} अभी भी ${worst.score}/100: सुधरा प्रॉम्प्ट तैयार, 2 बार अपने-आप भेज चुका`); return; }
-    const sent = typeof window.thumbAutoResend === 'function' ? await window.thumbAutoResend(worst.idx) : false;
-    if (sent) { tl.refine.round++; tl.refine.target = [worst.idx]; thumbAutoSay(`Slot ${L} ${worst.score}/100: सुधरा प्रॉम्प्ट अपने-आप भेजा (round ${tl.refine.round})`); }
-    else thumbAutoSay(`Slot ${L} ${worst.score}/100: सुधरा प्रॉम्प्ट तैयार, नीचे से भेजें`);
+    tl.refine.target = [worst.idx];
+    thumbAutoSay(`Slot ${L} ${worst.score}/100: सुधरा प्रॉम्प्ट तैयार, नीचे से भेजें`);
   } finally {
     THUMB_AUTO_BUSY = false;
     if (again) thumbAutoQc(depth + 1).catch(() => {});

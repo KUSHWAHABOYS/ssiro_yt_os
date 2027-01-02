@@ -689,7 +689,7 @@ function sxWantsJob(v, mode, tone) {
 }
 // Redraw without taking the cursor out of the Focus box; his open edit box is left alone
 function sxRefresh() {
-  if (state.activeTab !== 'repurpose') return;
+  if (state.activeTab !== 'repurpose' || window.SSIRO_Community?.view() === 'plan') return;
   const a = document.activeElement;
   if (a && a.matches && a.matches('[data-sx-field],[data-sx-poll]')) return;
   const inFocus = a && a.id === 'repFocusIn' ? [a.selectionStart, a.selectionEnd] : null;
@@ -731,6 +731,25 @@ function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKey = fa
   return job.promise;
 }
 
+// His voice, one text for every writer of posts (Shorts & Social and the Community plan)
+const sxVoice = (ch) => `You ghost-write social posts for "${ch}", a Hindi YouTube channel run by an independent researcher of Indian history (archaeology, inscriptions, original texts). The posts must read as if he typed them himself on his phone.
+His voice:
+- First person (मैंने, मेरा, मुझे). Plain spoken Hindi in Devanagari, English words only where people really use them.
+- Line 1 stops the scroll: a sharp claim, a surprising fact from THIS video, or a direct question. Never a greeting, never the video title copied.
+- Short lines, one thought per line, mixing very short lines with normal ones.
+- Name at least one concrete thing from the video: a site, inscription, text, king, date or number.
+- Real feeling said simply (pride, surprise, a little anger at wrong claims). No poetry, no metaphors, no heavy words.
+- End with a natural nudge to watch and to comment, like a person, not a marketer.
+- At most 2 emojis in the whole post. No hashtags, no links, no long dashes, no markdown.
+- Every line in Hindi. Never write an English sentence. Active voice (मैंने दिखाया), never passive report language (किया गया है).
+Never use: आइए जानते हैं, क्या आप जानते हैं, इस वीडियो में हम, दोस्तों, विस्तार से, व्याख्या, प्रकाश डाला, महत्वपूर्ण विषय, रहस्य, अनकही, अनसुनी, धड़कन, यात्रा, सफ़र, गहराई से, रोचक, दिलचस्प, पिरोया, संवेदनशीलता, अद्भुत, अविश्वसनीय, "In today's video".
+His style (example only, never copy its topic or words):
+"""लोग कहते हैं रामायण बाद में लिखी गई और जातक पहले।
+पर क्या किसी ने दोनों की तारीख़ एक साथ रखकर देखी?
+मैंने देखी। और जो निकला, वो बहुत लोगों को चुभेगा।
+भाषा, शिलालेख और कथा, तीनों को एक-एक करके रखा है।
+आधा मत सुनिए, पूरा देखिए। फिर कमेंट में बताइए, ग़लत कहाँ हूँ।"""
+`;
 async function sxWrite(v, mode, tone, focusNote, opts = {}, job = {}) {
   const ch = sxChannelName();
   const title = v.optimizedTitle || v.title || 'YouTube Video';
@@ -766,24 +785,7 @@ async function sxWrite(v, mode, tone, focusNote, opts = {}, job = {}) {
     deadlineMs: extra.only ? 110000 : extra.fix ? 25000 : 45000,
     temperature: 0.85,
     progressLabel: 'Writing posts',
-    systemPrompt: `You ghost-write social posts for "${ch}", a Hindi YouTube channel run by an independent researcher of Indian history (archaeology, inscriptions, original texts). The posts must read as if he typed them himself on his phone.
-His voice:
-- First person (मैंने, मेरा, मुझे). Plain spoken Hindi in Devanagari, English words only where people really use them.
-- Line 1 stops the scroll: a sharp claim, a surprising fact from THIS video, or a direct question. Never a greeting, never the video title copied.
-- Short lines, one thought per line, mixing very short lines with normal ones.
-- Name at least one concrete thing from the video: a site, inscription, text, king, date or number.
-- Real feeling said simply (pride, surprise, a little anger at wrong claims). No poetry, no metaphors, no heavy words.
-- End with a natural nudge to watch and to comment, like a person, not a marketer.
-- At most 2 emojis in the whole post. No hashtags, no links, no long dashes, no markdown.
-- Every line in Hindi. Never write an English sentence. Active voice (मैंने दिखाया), never passive report language (किया गया है).
-Never use: आइए जानते हैं, क्या आप जानते हैं, इस वीडियो में हम, दोस्तों, विस्तार से, व्याख्या, प्रकाश डाला, महत्वपूर्ण विषय, रहस्य, अनकही, अनसुनी, धड़कन, यात्रा, सफ़र, गहराई से, रोचक, दिलचस्प, पिरोया, संवेदनशीलता, अद्भुत, अविश्वसनीय, "In today's video".
-His style (example only, never copy its topic or words):
-"""लोग कहते हैं रामायण बाद में लिखी गई और जातक पहले।
-पर क्या किसी ने दोनों की तारीख़ एक साथ रखकर देखी?
-मैंने देखी। और जो निकला, वो बहुत लोगों को चुभेगा।
-भाषा, शिलालेख और कथा, तीनों को एक-एक करके रखा है।
-आधा मत सुनिए, पूरा देखिए। फिर कमेंट में बताइए, ग़लत कहाँ हूँ।"""
-${modeRule}
+    systemPrompt: `${sxVoice(ch)}${modeRule}
 ${toneRule}
 Return JSON only:
 {"post":"the main post, 60-110 words, 5-9 short lines","short":"2-3 lines, max 230 characters: the strongest hook plus why to watch","poll_line":"one short line that sets up the poll, different from the post, max 120 characters","poll_q":"YouTube poll question, max 100 characters","poll_o":["2 to 4 short options, each max 60 characters"],"tags":["4-5 hashtag words without #, Hindi and English mixed"]}`,
@@ -2207,13 +2209,14 @@ function navGroupModules(g) {
   return out.map(id => AGENT_MODULES.find(m => m.id === id)).filter(Boolean);
 }
 function renderSidebarNav() {
-  // A red dot shows real state only: videos waiting for a fix.
+  // A red dot shows real state only: videos waiting for a fix, community posts waiting to be scheduled.
   let fixN = 0; try { fixN = getAutoFixQueueVideos(state.videos).length; } catch (e) {}
+  let postN = 0; try { postN = SSIRO_Community.waiting(state.selectedChannel); } catch (e) {}
   // Your own order inside a group: press and drag (mouse) or hold and slide (touch); new tabs from updates appear in their default place.
   const L8 = window.SSIRO_Layout;
   const item = (m) => {
     const isActive = state.activeTab === m.id;
-    const dotColor = (m.id === 'seo' || m.id === 'dashboard') && fixN ? 'bg-crimson' : 'bg-transparent';
+    const dotColor = ((m.id === 'seo' || m.id === 'dashboard') && fixN) || (m.id === 'repurpose' && postN) ? 'bg-crimson' : 'bg-transparent';
     return `
       <button data-nav-id="${m.id}" data-ssl-id="${m.id}" title="${m.label}" class="nav-item ssl-nav-item ${isActive ? 'active' : 'text-muted hover:bg-stone-100 hover:text-ink'} w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left">
         <div class="flex items-center gap-2.5 min-w-0">
