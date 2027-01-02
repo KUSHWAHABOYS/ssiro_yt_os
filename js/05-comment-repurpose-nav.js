@@ -336,6 +336,7 @@ const BRAND_SVG = {
   threads: '<svg class="w-4 h-4 text-ink" viewBox="0 0 24 24" fill="currentColor"><path d="M15.8 11.3c-.2-.1-.3-.2-.5-.2-.3-2.5-1.7-3.9-4.2-3.9-1.6 0-2.9.7-3.6 1.8l1.6 1.1c.5-.8 1.2-1.1 2-1.1 1.3 0 2 .6 2.2 1.7-.7-.2-1.5-.3-2.4-.2-2.4.1-3.9 1.4-3.8 3.3.1 1.7 1.4 2.9 3.4 2.9 1.6 0 2.8-.6 3.5-1.7.5-.7.7-1.6.8-2.7.5.3.9.8 1 1.4.2 1-.3 2.5-1.7 3.3-1.1.7-2.6 1-4.3.8-2.9-.3-5.1-2.5-5.1-5.8 0-3.4 2.3-5.8 5.7-5.8 3.2 0 5 1.7 5.2 4.3h1.8C19 7.8 16.5 5.4 12.1 5.4 7.7 5.4 4.6 8.5 4.6 13c0 4.3 2.9 7.2 7 7.6 2.1.2 4-.2 5.4-1.1 2-1.2 2.8-3.4 2.5-5.1-.3-1.4-1.2-2.5-2.7-3.1zm-4.1 3.9c-.9 0-1.6-.4-1.7-1.1 0-.7.6-1.3 1.9-1.4.7 0 1.4.1 2 .3-.2 1.4-1 2.2-2.2 2.2z"/></svg>',
   facebook: '<svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="currentColor"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7H7.9V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4h-1.2c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.4v7A10 10 0 0 0 22 12z"/></svg>',
   instagram: '<svg class="w-4 h-4 text-pink-600" viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 2h9A5.5 5.5 0 0 1 22 7.5v9a5.5 5.5 0 0 1-5.5 5.5h-9A5.5 5.5 0 0 1 2 16.5v-9A5.5 5.5 0 0 1 7.5 2zm0 2A3.5 3.5 0 0 0 4 7.5v9A3.5 3.5 0 0 0 7.5 20h9a3.5 3.5 0 0 0 3.5-3.5v-9A3.5 3.5 0 0 0 16.5 4h-9zm9.8 1.5a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zM12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>',
+  poll: '<svg class="w-4 h-4 text-crimson" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="13" y2="12"/><line x1="4" y1="18" x2="17" y2="18"/></svg>',
   copy: '<svg class="w-3.5 h-3.5 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
   share: '<svg class="w-3.5 h-3.5 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
   check: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
@@ -461,14 +462,26 @@ function buildPlatformSafeShareText(text, vidUrl, maxEncodedLen = 1650) {
 // (post + short version + poll + hashtags); every platform's version, with that platform's link rule,
 // is put together here, so writing is fast and links are always right.
 const SX_PLATFORMS = [
-  { k: 'yt', name: 'YouTube', label: 'Community post', icon: 'youtube', color: '#FF0000' },
+  { k: 'yt', name: 'YouTube Community', label: 'Text post', icon: 'youtube', color: '#FF0000' },
+  { k: 'ytp', name: 'YouTube Poll', label: 'Poll post', icon: 'poll', color: '#FF0000' },
   { k: 'fb', name: 'Facebook', label: 'Post + first comment', icon: 'facebook', color: '#1877F2' },
   { k: 'ig', name: 'Instagram', label: 'Caption', icon: 'instagram', color: '#E1306C' },
   { k: 'wa', name: 'WhatsApp & Telegram', label: 'Broadcast', icon: 'whatsapp', color: '#22C55E' },
   { k: 'x', name: 'X', label: 'Post + reply', icon: 'x', color: '#18181B' },
   { k: 'th', name: 'Threads', label: 'Post', icon: 'threads', color: '#18181B' }
 ];
-const SX_POST_KEYS = ['yt', 'fb', 'fbc', 'ig', 'wa', 'x', 'xr', 'th'];
+// v273: one button per place, all in view; a tap copies that place's text and opens it
+const SX_GO = [
+  { k: 'yt', tab: 'yt', name: 'Community', icon: 'youtube', color: '#FF0000' },
+  { k: 'ytp', tab: 'ytp', name: 'Poll', icon: 'poll', color: '#FF0000' },
+  { k: 'fb', tab: 'fb', name: 'Facebook', icon: 'facebook', color: '#1877F2' },
+  { k: 'ig', tab: 'ig', name: 'Instagram', icon: 'instagram', color: '#E1306C' },
+  { k: 'wa', tab: 'wa', name: 'WhatsApp', icon: 'whatsapp', color: '#22C55E' },
+  { k: 'tg', tab: 'wa', name: 'Telegram', icon: 'telegram', color: '#229ED9' },
+  { k: 'x', tab: 'x', name: 'X', icon: 'x', color: '#18181B' },
+  { k: 'th', tab: 'th', name: 'Threads', icon: 'threads', color: '#18181B' }
+];
+const SX_POST_KEYS = ['yt', 'ytp', 'fb', 'fbc', 'ig', 'wa', 'x', 'xr', 'th'];
 
 function sxChannelName() {
   try {
@@ -503,11 +516,12 @@ function sxPoll(core) {
   const o = (Array.isArray(raw) ? raw : String(raw).split(/\n|\|/))
     .map(x => sxClean(String(x).replace(/^\s*(?:\d+[.)]|[0-9]️⃣|[-•])\s*/, ''))).filter(Boolean)
     .map(x => sxCut(x, 65)).slice(0, 4);
-  return q && o.length >= 2 ? { q, o } : null;
+  const line = sxCut(sxClean(core.poll_line || ''), 160);
+  return q && o.length >= 2 ? { q, o, ...(line && line !== q ? { line } : {}) } : null;
 }
 // Each platform gets its own version: link inline where it is clickable and safe,
 // link in the first comment on Facebook, in the reply on X, and a bio line on Instagram
-function sxBuildPosts(core, v) {
+function sxBuildPosts(core, v, poll = null) {
   const url = getRepurposeVideoUrl(v);
   const shortUrl = getRepurposeShortUrl(v);
   const seed = `${ssiroLocalYmd()}|${v?.id || ''}`;
@@ -524,6 +538,7 @@ function sxBuildPosts(core, v) {
   const ch = sxChannelName();
   return {
     yt: `${post}\n\n${watch}\n${url}`,
+    ytp: poll && poll.q ? `${[poll.line, poll.q].filter(Boolean).join('\n')}\n\n${watch}\n${url}` : '',
     fb: `${post}\n\n${fbLine}`,
     fbc: `▶️ पूरा वीडियो यहाँ देखें:\n${url}`,
     ig: `${post}\n\n🔗 पूरा वीडियो YouTube पर "${ch}" चैनल पर है, लिंक प्रोफ़ाइल में दिया है।${tags.length ? `\n\n${tags.join(' ')}` : ''}`,
@@ -535,19 +550,21 @@ function sxBuildPosts(core, v) {
 }
 function sxMakeResult(core, v, mode, tone, providerUsed) {
   const c = { post: sxClean(core.post), short: sxClean(core.short), tags: core.tags || [] };
+  const poll = sxPoll(core) || sxPoll(sxTemplateCore(v, mode, tone)); // the poll is an item of its own, so there is always one
   return {
     v: 2,
+    at: Date.now(),
     dateKey: ssiroLocalYmd(),
     videoId: v?.id || 'default',
     mode, tone,
     core: c,
-    poll: sxPoll(core),
-    posts: sxBuildPosts(c, v),
+    poll,
+    posts: sxBuildPosts(c, v, poll),
     providerUsed: providerUsed || 'Daily Smart Template'
   };
 }
 
-function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
+function sxTemplateCore(v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
   const title = sxClean(v?.optimizedTitle || v?.title || 'आज का नया वीडियो');
   const topic = title.split(/[:|?।!]/)[0].trim().slice(0, 60) || title.slice(0, 60);
   const focus = sxClean(focusNote).slice(0, 140);
@@ -562,7 +579,7 @@ function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt'
     ? [open, focus || 'एक बात जो ज़्यादातर लोग नहीं जानते, वो इस वीडियो में साफ़ दिखेगी।', 'शिलालेख और पुरातत्व ख़ुद बोलते हैं, बस उन्हें पढ़ना आना चाहिए।', 'एक बार पूरा देखिए, और बताइए किस बात ने आपको चौंकाया।']
     : [open, focus, 'इस वीडियो में मैंने वही रखा है जो शिलालेख, खुदाई और मूल ग्रंथ बताते हैं।', 'आधा-अधूरा मत सुनिए, पूरा देखिए।', 'फिर कमेंट में बताइए, आप किस बात से सहमत नहीं हैं।'];
   const post = lines.filter(Boolean).join('\n');
-  const core = {
+  return {
     post,
     short: [open, focus || 'पूरे सबूतों के साथ बात रखी है, एक बार देखिए।'].filter(Boolean).join('\n'),
     poll_q: mode === 'daily_debate' ? `${topic}, आप किस पर ज़्यादा भरोसा करते हैं?` : `${topic}, आपकी क्या राय है?`,
@@ -571,16 +588,19 @@ function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt'
       : ['पहले से जानता था', 'पहली बार सुना', 'पूरा वीडियो देखकर बताऊँगा'],
     tags: ['सनातन', 'इतिहास', 'IndianHistory', 'Archaeology']
   };
-  return sxMakeResult(core, v, mode, tone, 'Daily Smart Template');
+}
+function buildDailyRepurposeFallback(v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
+  return sxMakeResult(sxTemplateCore(v, mode, tone, focusNote), v, mode, tone, 'Daily Smart Template');
 }
 
 // Today's result in the v2 shape; older saved results (v1 fields) are carried over, nothing is lost
 function normalizeRepurposeResult(rep, v, mode = 'video_promo', tone = 'heartfelt', focusNote = '') {
   if (rep && typeof rep === 'object' && rep.v === 2 && rep.posts) {
-    const fresh = rep.core && rep.core.post ? sxBuildPosts(rep.core, v) : null;
+    const poll = rep.poll && rep.poll.q ? rep.poll : sxPoll(sxTemplateCore(v, rep.mode || mode, rep.tone || tone));
+    const fresh = sxBuildPosts(rep.core && rep.core.post ? rep.core : { post: '' }, v, poll);
     const posts = { ...rep.posts };
-    SX_POST_KEYS.forEach(k => { if (typeof posts[k] !== 'string') posts[k] = fresh ? fresh[k] : ''; });
-    return { ...rep, posts, poll: rep.poll && rep.poll.q ? rep.poll : null };
+    SX_POST_KEYS.forEach(k => { if (typeof posts[k] !== 'string') posts[k] = rep.core?.post || k === 'ytp' ? fresh[k] : ''; });
+    return { ...rep, posts, poll };
   }
   if (rep && typeof rep === 'object' && (rep.communityPost || rep.igFbCaption || rep.broadcastPost)) {
     const tweets = splitThreadToBoxes(rep.xTweets || rep.xThread);
@@ -623,11 +643,95 @@ function sxRepairCore(core) {
   return { ...core, post: keep.trim().length > 60 ? keep : core.post };
 }
 
-async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKey = false, opts = {}) {
-  if (!v) return null;
-  if (silentIfNoKey && getActiveProviders().length === 0) return null;
+// v273: writing jobs and today's results.
+// Before, ONE result was shared by all videos and by phone + PC: when the live sync (or Clean Up) replaced it after this
+// device had written once, the screen said "writing" for ever although nothing was running. Now:
+// - "writing" is shown only while a job is really running, and a job always ends (SX_LIMIT_MS);
+// - every video + post type + tone keeps its own result for the day on this device; state.repurposeResult is only the
+//   newest one, which travels to the other device and is used there when it is for the same video.
+const SX_LIMIT_MS = 190000; // 45 s + 25 s for the online AIs, then up to 110 s for the AI on the PC
+const SX_STORE_KEY = 'ssiro_sx_store';
+const SX_JOBS = {}; // key -> { at, manual, promise }
+const SX_TRIED = {}; // key -> time the last job ended
+let __sxStore = null;
+const sxKey = (v, mode, tone) => `${ssiroLocalYmd()}|${v?.id || 'default'}|${mode || 'video_promo'}|${tone || 'heartfelt'}`;
+const sxKeyOf = (r) => `${r.dateKey}|${r.videoId}|${r.mode || 'video_promo'}|${r.tone || 'heartfelt'}`;
+const sxIsTpl = (r) => Boolean(r && (r.aiFailed || /Template/i.test(String(r.providerUsed || ''))));
+function sxStore() {
+  if (!__sxStore) { try { __sxStore = JSON.parse(localStorage.getItem(SX_STORE_KEY) || '{}') || {}; } catch (e) { __sxStore = {}; } }
+  return __sxStore;
+}
+function sxStorePut(r) {
+  const s = sxStore(), day = ssiroLocalYmd();
+  s[sxKeyOf(r)] = r;
+  const keep = Object.entries(s).filter(([, x]) => x && x.dateKey === day).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 24);
+  __sxStore = Object.fromEntries(keep);
+  try { localStorage.setItem(SX_STORE_KEY, JSON.stringify(__sxStore)); } catch (e) { /* storage full: it stays in memory */ }
+}
+// Today's result for this video, post type and tone (the newer one of this device and the other device), or null
+function sxGet(v, mode, tone) {
+  const key = sxKey(v, mode, tone), mine = sxStore()[key] || null, r = state.repurposeResult;
+  const other = r && typeof r === 'object' && r.dateKey && sxKeyOf(r) === key ? r : null;
+  if (other && other !== mine && (!mine || (other.at || 0) > (mine.at || 0))) { sxStorePut(other); return other; }
+  return mine;
+}
+function sxPut(r) { sxStorePut(r); state.repurposeResult = r; try { saveState(); } catch (e) { console.warn('Shorts & Social save', e); } return r; }
+// True when opening this video should start a job by itself. The screen and the starter ask the same question.
+function sxWantsJob(v, mode, tone) {
+  if (!v || !getActiveProviders().length) return false;
+  const key = sxKey(v, mode, tone), cur = sxGet(v, mode, tone), last = SX_TRIED[key] || 0;
+  if (SX_JOBS[key] || Date.now() - last < 60000) return false;
+  if (!cur) return true;
+  if (cur.edited) return false;
+  if (sxIsTpl(cur)) return Date.now() - Math.max(last, cur.at || 0) > 10 * 60000; // the AI was busy: try again later
+  // v239: a set from an older version that reads machine-written is written again once
+  return !cur.vetted && Boolean(cur.core) && sxPostIssues(cur.core, v.optimizedTitle || v.title).length > 0;
+}
+// Redraw without taking the cursor out of the Focus box; his open edit box is left alone
+function sxRefresh() {
+  if (state.activeTab !== 'repurpose') return;
+  const a = document.activeElement;
+  if (a && a.matches && a.matches('[data-sx-field],[data-sx-poll]')) return;
+  const inFocus = a && a.id === 'repFocusIn' ? [a.selectionStart, a.selectionEnd] : null;
+  renderAll();
+  if (inFocus) { const el = document.getElementById('repFocusIn'); if (el) { el.focus(); try { el.setSelectionRange(...inFocus); } catch (e) {} } }
+}
+
+// Always ends, with the AI's posts, or the older good ones, or the simple draft.
+function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKey = false, opts = {}) {
+  if (!v) return Promise.resolve(null);
+  if (silentIfNoKey && getActiveProviders().length === 0) return Promise.resolve(null);
   const tone = opts.tone || state.repurposeTone || 'heartfelt';
   const focusNote = (opts.focusNote !== undefined ? opts.focusNote : state.repurposeFocus) || '';
+  const key = sxKey(v, mode, tone);
+  if (SX_JOBS[key]) return SX_JOBS[key].promise;
+  const job = { at: Date.now(), manual: !opts.auto };
+  SX_JOBS[key] = job;
+  job.promise = (async () => {
+    let out = null, timer = 0, why = [];
+    try {
+      const limit = new Promise(r => { timer = setTimeout(() => r(null), SX_LIMIT_MS); });
+      const got = await Promise.race([sxWrite(v, mode, tone, focusNote, opts, job), limit]);
+      why = (got && got.why) || [];
+      const cur = sxGet(v, mode, tone);
+      if (got && got.core) {
+        out = !job.manual && cur && cur.edited ? cur : sxPut({ ...sxMakeResult(got.core, v, mode, tone, got.providerUsed), vetted: true });
+      }
+    } catch (e) { console.warn('Shorts & Social', e); }
+    finally { clearTimeout(timer); delete SX_JOBS[key]; SX_TRIED[key] = Date.now(); }
+    if (!out) { // no AI answer: good posts that are already there are never replaced by the draft
+      const cur = sxGet(v, mode, tone);
+      if (cur && !sxIsTpl(cur)) out = { ...cur, aiFailed: true, kept: true, why };
+      else { out = { ...buildDailyRepurposeFallback(v, mode, tone, focusNote), aiFailed: getActiveProviders().length > 0, why }; if (!(cur && cur.edited)) sxStorePut(out); }
+    }
+    return out;
+  })();
+  job.promise.then(sxRefresh);
+  sxRefresh();
+  return job.promise;
+}
+
+async function sxWrite(v, mode, tone, focusNote, opts = {}, job = {}) {
   const ch = sxChannelName();
   const title = v.optimizedTitle || v.title || 'YouTube Video';
   const desc = String(v.optimizedDescription || v.description || '').replace(/https?:\/\/\S+/g, '').slice(0, 600);
@@ -644,9 +748,7 @@ async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKe
     ? 'Tone: bold and direct. Call out a common wrong claim and say plainly what the evidence shows. Firm, never rude.'
     : 'Tone: warm and personal. Say why this topic matters to you and to the viewer, in simple words.';
 
-  state.repurposeLoading = true;
-  if (state.activeTab === 'repurpose') renderAll();
-
+  const localAi = () => getActiveProviders().some(p => p.id === 'ollama');
   const ask = async (extra = {}) => {
     try {
       return await runMasterAI({
@@ -654,8 +756,14 @@ async function runDailyRepurposeGeneration(v, mode = 'video_promo', silentIfNoKe
     json: true,
     manual: true,
     avoid: extra.avoid || [],
+    only: extra.only || '',
+    quiet: !extra.only && localAi(), // the AI on the PC still follows: no red message yet
+    retry: !extra.only && !localAi(),
     fresh: !!opts.fresh || !!extra.fresh,
-    maxTokens: 1000,
+    maxTokens: 2200, // 1000 cut the Hindi JSON off in the middle, and the same post was written twice
+    timeoutMs: extra.only ? 100000 : 22000,
+    hedgeAfterMs: 9000, // he is waiting: a slow AI gets company after 9 s
+    deadlineMs: extra.only ? 110000 : extra.fix ? 25000 : 45000,
     temperature: 0.85,
     progressLabel: 'Writing posts',
     systemPrompt: `You ghost-write social posts for "${ch}", a Hindi YouTube channel run by an independent researcher of Indian history (archaeology, inscriptions, original texts). The posts must read as if he typed them himself on his phone.
@@ -678,8 +786,8 @@ His style (example only, never copy its topic or words):
 ${modeRule}
 ${toneRule}
 Return JSON only:
-{"post":"the main post, 60-110 words, 5-9 short lines","short":"2-3 lines, max 230 characters: the strongest hook plus why to watch","poll_q":"YouTube poll question, max 100 characters","poll_o":["2 to 4 short options, each max 60 characters"],"tags":["4-5 hashtag words without #, Hindi and English mixed"]}`,
-    userPrompt: `Video title: ${title}${focusNote ? `\nAngle he wants: ${focusNote}` : ''}${desc ? `\nDescription: ${desc}` : ''}${tr ? `\nFrom the video (transcript): ${tr}` : ''}${extra.fix ? `\nYour last draft was rejected (${extra.fix}). Write it again in Hindi only, in his voice, short lines.` : ''}`,
+{"post":"the main post, 60-110 words, 5-9 short lines","short":"2-3 lines, max 230 characters: the strongest hook plus why to watch","poll_line":"one short line that sets up the poll, different from the post, max 120 characters","poll_q":"YouTube poll question, max 100 characters","poll_o":["2 to 4 short options, each max 60 characters"],"tags":["4-5 hashtag words without #, Hindi and English mixed"]}`,
+    userPrompt: `Video title: ${title}${focusNote ? `\nAngle he wants: ${focusNote}` : ''}${desc ? `\nDescription: ${desc}` : ''}${tr ? `\nFrom the video (transcript): ${extra.only ? tr.slice(0, 900) : tr}` : ''}${extra.fix ? `\nYour last draft was rejected (${extra.fix}). Write it again in Hindi only, in his voice, short lines.` : ''}`,
     demoFallbackFn: () => ''
   });
     } catch (e) { console.warn('Shorts & Social AI failed', e); return { text: '', providerUsed: 'Daily Smart Template' }; }
@@ -694,8 +802,9 @@ Return JSON only:
   };
   // small local models (Ollama 7B) ignore the voice rules, so they write only when nothing else is set up
   const hasCloud = getActiveProviders().some(p => p.id !== 'ollama');
-  let res = await ask({ avoid: hasCloud ? ['ollama'] : [] });
+  let res = hasCloud ? await ask({ avoid: ['ollama'] }) : { text: '', providerUsed: '' };
   let core = parseCore(res);
+  const why = aiFailList(res.fails);
   const issues = core ? sxPostIssues(core, title) : ['no post'];
   if (issues.length && aiOk(res)) {
     const usedId = (getActiveProviders().find(p => String(res.providerUsed || '').startsWith(p.name)) || {}).id;
@@ -703,14 +812,58 @@ Return JSON only:
     const core2 = parseCore(res2);
     if (core2 && (!core || sxPostIssues(core2, title).length < issues.length)) { core = core2; res = res2; }
   }
+  // v273: no online AI answered: the AI on his PC writes, instead of nobody
+  if (!core) {
+    if (!localAi()) { try { await detectOllamaOnStartup(); } catch (e) {} }
+    if (localAi()) {
+      job.local = true; sxRefresh();
+      res = await ask({ only: 'ollama', fresh: true });
+      core = parseCore(res);
+      why.push(...aiFailList(res.fails));
+    }
+  }
   if (core && sxPostIssues(core, title).includes('English lines')) core = sxRepairCore(core);
 
-  state.repurposeLoading = false;
-  state.repurposeResult = core
-    ? sxMakeResult(core, v, mode, tone, aiOk(res) ? res.providerUsed : 'Daily Smart Template')
-    : { ...buildDailyRepurposeFallback(v, mode, tone, focusNote), aiFailed: getActiveProviders().length > 0 };
-  saveState();
-  return state.repurposeResult;
+  return { core, why, providerUsed: aiOk(res) ? res.providerUsed : 'Daily Smart Template' };
+}
+
+// Where a share button goes, what is copied on the way, and what he reads
+function sxGoInfo(k, v, text) {
+  const url = getRepurposeVideoUrl(v), enc = encodeURIComponent;
+  if (k === 'yt' || k === 'ytp') {
+    const ch = [v.channelId, state.selectedChannel].find(c => /^UC[\w-]{22}$/.test(String(c || '')));
+    // the address of YouTube's own "Create post" button; if YouTube ever drops the last part, the Community tab still opens
+    return { copy: text(k), msg: k === 'yt' ? 'Post copied. Paste it on YouTube' : 'Question copied. Choose Poll on YouTube, paste, then copy the options here',
+      url: ch ? `https://www.youtube.com/channel/${ch}/community?show_create_dialog=1` : 'https://www.youtube.com/' };
+  }
+  if (k === 'fb') return { copy: text('fb'), msg: 'Post copied. After posting, copy the first comment (link) here', url: sxOwnLink(v, /(^|\.)(facebook|fb)\.com$/) || 'https://www.facebook.com/' };
+  if (k === 'ig') return { copy: text('ig'), msg: 'Caption copied', url: 'https://www.instagram.com/' };
+  if (k === 'wa') return { copy: text('wa'), msg: 'Post is filled in and copied', url: `https://wa.me/?text=${enc(buildPlatformSafeShareText(text('wa'), url, 1650))}` };
+  if (k === 'tg') return { copy: text('wa'), msg: 'Post is filled in and copied', url: `https://t.me/share/url?url=${enc(url)}&text=${enc(text('wa').replace(url, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1400))}` };
+  if (k === 'x') return { copy: text('xr'), msg: 'Post is filled in. The reply with the link is copied: paste it as the first reply', url: `https://x.com/intent/post?text=${enc(text('x'))}` };
+  if (k === 'th') return { copy: text('th'), msg: 'Post is filled in and copied', url: `https://www.threads.com/intent/post?text=${enc(text('th').slice(0, 500))}` };
+  return null;
+}
+// The channel's own page on a site, from the links in its channel kit
+function sxOwnLink(v, hostRe) {
+  try {
+    const ch = /^UC/.test(String(v?.channelId || '')) ? v.channelId : state.selectedChannel;
+    for (const raw of String(channelKitFor(ch)?.socialLinks || '').match(/https?:\/\/[^\s)>\]]+/gi) || []) {
+      const u = new URL(raw.replace(/[.,;!?]+$/, ''));
+      if (u.protocol === 'https:' && hostRe.test(u.hostname) && u.pathname.length > 1) return u.href;
+    }
+  } catch (e) {}
+  return '';
+}
+// Copies inside the tap itself: once another window opens, the browser refuses the clipboard to this one
+async function sxCopyNow(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+  ta.remove();
+  if (!ok && navigator.clipboard?.writeText) ok = await Promise.race([navigator.clipboard.writeText(text).then(() => true, () => false), new Promise(r => setTimeout(() => r(false), 600))]);
+  return ok;
 }
 
 // Text of a post with clickable links and line breaks kept

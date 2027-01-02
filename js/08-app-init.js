@@ -77,7 +77,7 @@ function pcEngineFixPopup(err) {
     : ['Engine is not running: double-click Start_PC_Engine.bat in the pc-engine folder', 'Keep the black window open', 'Press Connect PC again', 'Still failing? Chrome → Site settings → allow "Local network access" for this app'];
   openModal('PC Engine not connected', `<div class="space-y-2 text-xs text-ink"><ol class="list-decimal pl-4 space-y-1">${steps.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ol><div class="text-[10px] text-muted break-words">${escapeHtml(m.slice(0, 120))}</div><button onclick="closeModal()" class="px-3 py-1.5 rounded-lg bg-white border border-warmborder text-[11px] font-bold">Close</button></div>`);
 }
-const APP_VERSION = 'v272';
+const APP_VERSION = 'v273';
 function ssiroRestoreTab() { try { const t = localStorage.getItem('ssiro_tab'); if (t && AGENT_MODULES.some(m => m.id === t)) state.activeTab = t; } catch (e) {} window.__tabReady = true; }
 function renderAll() {
   if (!AGENT_MODULES.some(m => m.id === state.activeTab)) state.activeTab = 'dashboard'; // a tool that no longer exists (old save, other device)
@@ -1058,7 +1058,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
         }
         (data.providers || []).forEach(dp => {
           const m = state.providers.find(x => x.id === dp.id);
-          if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (dp.model) m.model = dp.model; m.status = 'ok'; }
+          if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (aiModelAlive(dp.model)) m.model = dp.model; m.status = 'ok'; }
         });
         if (data.oauth?.clientId) state.oauth.clientId = vaultDecryptStr(data.oauth.clientId);
         if (data.oauth?.ytApiKey) state.oauth.ytApiKey = vaultDecryptStr(data.oauth.ytApiKey);
@@ -1159,7 +1159,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
       if (Array.isArray(data.providers)) {
         data.providers.forEach(dp => {
           const m = state.providers.find(x => x.id === dp.id);
-          if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (dp.model) m.model = dp.model; m.status = 'ready'; }
+          if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (aiModelAlive(dp.model)) m.model = dp.model; m.status = 'ready'; }
         });
       }
       if (data.oauth?.clientId) state.oauth.clientId = vaultDecryptStr(data.oauth.clientId);
@@ -2551,38 +2551,15 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
 
   // Shorts & Social events (v238: platform tabs, preview, edit, copy & open)
   if (state.activeTab === 'repurpose' && v) {
-    const todayK = ssiroLocalYmd();
-    const repCur = state.repurposeResult;
-    const autoKey = `${todayK}|${v.id}|${state.repurposeMode || 'video_promo'}|${state.repurposeTone || 'heartfelt'}`;
-    // a day's template (AI was busy) is tried again with AI after 30 minutes
-    const repTpl = repCur && (repCur.aiFailed || /Template/i.test(String(repCur.providerUsed || '')));
-    // v239: today's set that reads machine-written (English lines, title copied, AI phrases) and he hasn't edited is written again once
-    const repBad = repCur && !repCur.edited && repCur.core && repCur.dateKey === todayK && repCur.videoId === v.id && sxPostIssues(repCur.core, v.optimizedTitle || v.title).length > 0 && !(window.__sxBadTried || {})[autoKey];
-    if (repBad) window.__sxBadTried = { ...(window.__sxBadTried || {}), [autoKey]: 1 };
-    const retryTpl = repTpl && Date.now() - (window.__autoRepTriedAt?.[autoKey] || 0) > 30 * 60000;
-    if ((!repCur || repCur.dateKey !== todayK || repCur.videoId !== v.id || (repCur.mode || 'video_promo') !== (state.repurposeMode || 'video_promo') || retryTpl || repBad) && !state.repurposeLoading && (window.__autoRepDoneKey !== autoKey || retryTpl || repBad) && getActiveProviders().length > 0) {
-      window.__autoRepDoneKey = autoKey;
-      window.__autoRepTriedAt = { ...(window.__autoRepTriedAt || {}), [autoKey]: Date.now() };
-      setTimeout(() => runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', true, { tone: state.repurposeTone || 'heartfelt', focusNote: state.repurposeFocus || '', fresh: !!repBad }).then(() => { if (state.activeTab === 'repurpose') renderAll(); }), 40);
-    }
+    const mode = state.repurposeMode || 'video_promo', tone = state.repurposeTone || 'heartfelt';
+    if (sxWantsJob(v, mode, tone)) setTimeout(() => runDailyRepurposeGeneration(v, mode, true, { tone, focusNote: state.repurposeFocus || '', auto: true, fresh: Boolean(sxGet(v, mode, tone)) }), 0);
   }
-  // switching Promo/Debate/Fact or the tone keeps each version (AI-written or edited by him) for today
-  const repKey = () => `${ssiroLocalYmd()}|${v?.id}|${state.repurposeMode || 'video_promo'}|${state.repurposeTone || 'heartfelt'}`;
-  const repStash = () => { const r = state.repurposeResult; if (v && r && r.videoId === v.id) { window.__repCache = { ...(window.__repCache || {}), [repKey()]: r }; } };
-  const repUnstash = () => {
-    const hit = window.__repCache?.[repKey()];
-    if (hit) { state.repurposeResult = hit; return; }
-    const mode = state.repurposeMode || 'video_promo', tone = state.repurposeTone || 'heartfelt', focusNote = state.repurposeFocus || '';
-    state.repurposeResult = getActiveProviders().length > 0 ? null : buildDailyRepurposeFallback(v, mode, tone, focusNote);
-  };
+  // the set on screen, ready to be changed by him (each post type and tone keeps its own)
   const ensureMutableRep = () => {
-    const mode = state.repurposeMode || 'video_promo';
-    const tone = state.repurposeTone || 'heartfelt';
-    const cur = state.repurposeResult;
-    const fresh = cur && cur.dateKey === ssiroLocalYmd() && cur.videoId === v.id;
-    state.repurposeResult = normalizeRepurposeResult(fresh ? cur : null, v, mode, tone, state.repurposeFocus || '');
-    return state.repurposeResult;
+    const mode = state.repurposeMode || 'video_promo', tone = state.repurposeTone || 'heartfelt';
+    return normalizeRepurposeResult(sxGet(v, mode, tone), v, mode, tone, state.repurposeFocus || '');
   };
+  const sxEdited = (r) => { r.edited = true; r.at = Date.now(); sxPut(r); };
   const setRepPosted = (cardKey, val = true) => {
     const todayK = ssiroLocalYmd();
     if (!state.repurposePosted) state.repurposePosted = {};
@@ -2601,26 +2578,19 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   document.getElementById('repVideoPicker')?.addEventListener('change', e => {
     state.selectedVideoId = e.target.value;
     state.sxEdit = '';
-    window.__autoRepDoneKey = '';
     renderAll();
   });
   document.querySelectorAll('.rep-mode-btn').forEach(btn => btn.addEventListener('click', () => {
     if (btn.classList.contains('on')) return;
-    repStash();
     state.repurposeMode = btn.getAttribute('data-rep-mode') || 'video_promo';
-    repUnstash();
     state.sxEdit = '';
-    window.__autoRepDoneKey = '';
     saveState();
     renderAll();
   }));
   document.querySelectorAll('.rep-tone-btn').forEach(btn => btn.addEventListener('click', () => {
     if (btn.classList.contains('on')) return;
-    repStash();
     state.repurposeTone = btn.getAttribute('data-rep-tone') || 'heartfelt';
-    repUnstash();
     state.sxEdit = '';
-    window.__autoRepDoneKey = '';
     saveState();
     renderAll();
   }));
@@ -2644,20 +2614,17 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     if (state.sxEdit) setTimeout(() => document.querySelector(`[data-sx-field="${k}"]`)?.focus(), 30);
   }));
   document.querySelectorAll('[data-sx-field]').forEach(ta => ta.addEventListener('input', () => {
-    const r = ensureMutableRep(); r.posts[ta.getAttribute('data-sx-field')] = ta.value; r.edited = true;
+    const r = ensureMutableRep(); r.posts[ta.getAttribute('data-sx-field')] = ta.value; sxEdited(r);
     autoGrowRepBoxes();
-    saveState();
   }));
   document.querySelectorAll('[data-sx-poll]').forEach(inp => inp.addEventListener('input', () => {
     const r = ensureMutableRep();
     if (!r.poll) return;
-    const k = inp.getAttribute('data-sx-poll');
-    if (k === 'q') r.poll.q = inp.value; else r.poll.o[Number(k)] = inp.value; r.edited = true;
-    saveState();
+    r.poll = { ...r.poll, o: [...r.poll.o] };
+    r.poll.o[Number(inp.getAttribute('data-sx-poll'))] = inp.value; sxEdited(r);
   }));
   const sxText = (what) => {
     const r = ensureMutableRep();
-    if (what === 'poll') return r.poll ? `${r.poll.q}\n\n${r.poll.o.map((o, i) => `${i + 1}. ${o}`).join('\n')}` : '';
     return String(r.posts[what] || '').trim();
   };
   document.querySelectorAll('[data-sx-copy]').forEach(btn => btn.addEventListener('click', (e) => {
@@ -2665,7 +2632,7 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
     const what = btn.getAttribute('data-sx-copy');
     const t = sxText(what);
     if (!t) return;
-    copyText(t, what === 'fbc' ? 'Comment with link copied' : what === 'xr' ? 'Reply with link copied' : what === 'poll' ? 'Poll copied' : 'Post copied');
+    copyText(t, what === 'fbc' ? 'Comment with link copied' : what === 'xr' ? 'Reply with link copied' : what === 'ytp' ? 'Poll question copied' : 'Post copied');
   }));
   document.querySelectorAll('[data-sx-opt]').forEach(btn => btn.addEventListener('click', () => {
     const r = ensureMutableRep();
@@ -2675,74 +2642,43 @@ pinnedComment: one warm Hindi question (max 220 chars) that invites viewers to s
   document.querySelectorAll('[data-sx-done]').forEach(btn => btn.addEventListener('click', (e) => {
     e.stopPropagation();
     const k = btn.getAttribute('data-sx-done');
-    setRepPosted(k, !state.repurposePosted?.[ssiroLocalYmd()]?.[k]);
+    const d = state.repurposePosted?.[ssiroLocalYmd()] || {}, on = k === 'wa' ? d.wa || d.tg : d[k];
+    if (k === 'wa' && on) setRepPosted('tg', false);
+    setRepPosted(k, !on);
     renderAll();
   }));
+  // v273: one tap = text copied, then the place opens (in the EXE: in the PC's browser; on the phone: in its app where there is one)
   document.querySelectorAll('[data-sx-go]').forEach(btn => btn.addEventListener('click', async (e) => {
     e.stopPropagation();
     const target = btn.getAttribute('data-sx-go');
-    const vidUrl = getRepurposeVideoUrl(v);
-    const open = (u) => window.open(u, '_blank', 'noopener,noreferrer');
-    if (target === 'yt') {
-      const chId = state.selectedChannel && String(state.selectedChannel).startsWith('UC') ? state.selectedChannel : '';
-      copyText(sxText('yt'), 'Post copied. Paste it in Community');
-      setRepPosted('yt', true);
-      open(chId ? `https://www.youtube.com/channel/${chId}/community` : 'https://studio.youtube.com/');
-    } else if (target === 'fb') {
-      copyText(sxText('fb'), 'Post copied. After posting, copy the first comment (link) here');
-      setRepPosted('fb', true);
-      open('https://www.facebook.com/');
-    } else if (target === 'ig') {
-      copyText(sxText('ig'), 'Caption copied');
-      setRepPosted('ig', true);
-      open('https://www.instagram.com/');
-    } else if (target === 'wa') {
-      const t = sxText('wa');
-      copyText(t, 'Copied. Opening WhatsApp');
-      setRepPosted('wa', true);
-      open(`https://wa.me/?text=${encodeURIComponent(buildPlatformSafeShareText(t, vidUrl, 1650))}`);
-    } else if (target === 'tg') {
-      const t = sxText('wa');
-      copyText(t, 'Copied. Opening Telegram');
-      setRepPosted('wa', true);
-      const body = t.replace(vidUrl, '').replace(/\n{3,}/g, '\n\n').trim();
-      open(`https://t.me/share/url?url=${encodeURIComponent(vidUrl)}&text=${encodeURIComponent(body.slice(0, 1400))}`);
-    } else if (target === 'share') {
-      const t = sxText('wa');
-      if (navigator.share) {
-        try { await navigator.share({ text: t }); setRepPosted('wa', true); renderAll(); return; } catch (e) { return; }
-      }
-      copyText(t, 'Copied');
+    if (target === 'share') {
+      const t = sxText(SX_PLATFORMS.some(p => p.k === state.sxTab) ? state.sxTab : 'yt');
+      try { await navigator.share({ text: t }); } catch (err) {}
       return;
-    } else if (target === 'x') {
-      copyText(sxText('xr'), 'Post opened. Reply with link copied: paste it as the first reply');
-      setRepPosted('x', true);
-      open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(sxText('x'))}`);
-    } else if (target === 'th') {
-      const t = sxText('th');
-      copyText(t, 'Copied. Opening Threads');
-      setRepPosted('th', true);
-      open(`https://www.threads.net/intent/post?text=${encodeURIComponent(t.slice(0, 500))}`);
     }
+    const go = sxGoInfo(target, v, sxText);
+    if (!go) return;
+    state.sxTab = (SX_GO.find(g => g.k === target) || {}).tab || 'yt'; // back here he finds what is still to copy (comment, reply, options)
+    state.sxEdit = '';
+    await sxCopyNow(go.copy);
+    window.open(go.url, '_blank', 'noopener,noreferrer');
+    showToast(go.msg);
+    setRepPosted(target, true);
     renderAll();
   }));
   document.getElementById('copyRepVidUrlBtn')?.addEventListener('click', () => copyText(getRepurposeVideoUrl(v), 'Video link copied'));
   const regRep = document.getElementById('regenRepurposeBtn');
   if (regRep) regRep.addEventListener('click', async () => {
-    if (state.repurposeLoading) return;
     state.sxEdit = '';
     window.__ssiroUserWork = (window.__ssiroUserWork || 0) + 1;
     try {
       const out = await runDailyRepurposeGeneration(v, state.repurposeMode || 'video_promo', false, {
         tone: state.repurposeTone || 'heartfelt', focusNote: state.repurposeFocus || '', fresh: true
       });
-      if (out) {
-        addLog('Shorts & Social', `Wrote today's posts (${out.mode}/${out.tone}) via ${out.providerUsed}`, 'emerald');
-        if (out.aiFailed) showToast('AI busy, simple draft shown. Try again in a minute', 'error');
-      }
+      if (out && out.aiFailed) showToast(`${out.kept ? 'AI ने जवाब नहीं दिया, आपकी पुरानी पोस्ट वैसी ही है' : 'AI ने जवाब नहीं दिया, साधा नमूना दिखाया है'}${(out.why || []).length ? `. ${out.why.join(' · ')}` : ''}`, 'error');
+      else if (out) addLog('Shorts & Social', `Wrote today's posts (${out.mode}/${out.tone}) via ${out.providerUsed}`, 'emerald');
     } finally {
       window.__ssiroUserWork = Math.max(0, (window.__ssiroUserWork || 1) - 1);
-      renderAll();
     }
   });
 
@@ -3112,7 +3048,7 @@ try {
             const data = JSON.parse(await aesDecryptPayload(token, pass));
             (data.providers || []).forEach(dp => {
               const m = state.providers.find(x => x.id === dp.id);
-              if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (dp.model) m.model = dp.model; m.status = 'ok'; }
+              if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (aiModelAlive(dp.model)) m.model = dp.model; m.status = 'ok'; }
             });
             if (data.oauth?.clientId) state.oauth.clientId = vaultDecryptStr(data.oauth.clientId);
             if (data.oauth?.ytApiKey) state.oauth.ytApiKey = vaultDecryptStr(data.oauth.ytApiKey);
@@ -3125,7 +3061,7 @@ try {
       const data = JSON.parse(decodeURIComponent(escape(atob(token))));
       (data.providers || []).forEach(dp => {
         const m = state.providers.find(x => x.id === dp.id);
-        if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (dp.model) m.model = dp.model; m.status = 'ok'; }
+        if (m && dp.apiKey) { m.apiKey = vaultDecryptStr(dp.apiKey); if (aiModelAlive(dp.model)) m.model = dp.model; m.status = 'ok'; }
       });
       if (data.oauth?.clientId) state.oauth.clientId = vaultDecryptStr(data.oauth.clientId);
       if (data.theme) state.theme = data.theme;

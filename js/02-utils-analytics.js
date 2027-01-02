@@ -212,7 +212,7 @@ function closeModal() {
 
 function getActiveProviders() {
   return state.providers.filter(p => {
-    if (!p.enabled) return false;
+    if (!p.enabled || p.retired) return false;
     if (p.id === 'ollama') return Boolean(window.__SSIRO_OLLAMA_LIVE);
     return Boolean(p.apiKey && p.apiKey.trim().length > 6);
   });

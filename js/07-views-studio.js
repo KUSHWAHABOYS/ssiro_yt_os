@@ -1397,17 +1397,20 @@ function renderRepurposeView() {
   const mode = state.repurposeMode || 'video_promo';
   const tone = state.repurposeTone || 'heartfelt';
   const focusNote = state.repurposeFocus || '';
-  const rawRep = state.repurposeResult;
-  const isStale = !rawRep || rawRep.dateKey !== todayKey || rawRep.videoId !== v.id;
+  const rawRep = sxGet(v, mode, tone);
   const hasAI = getActiveProviders().length > 0;
-  const loading = !!state.repurposeLoading || (isStale && hasAI); // AI is about to write today's set
-  const rep = normalizeRepurposeResult(isStale ? null : rawRep, v, mode, tone, focusNote);
+  const job = SX_JOBS[sxKey(v, mode, tone)];
+  const busy = Boolean(job) || sxWantsJob(v, mode, tone);
+  // v273: the grey lines show only while a job runs (or starts right after this drawing); a silent second try keeps the post in view
+  const loading = busy && (!rawRep || Boolean(job && job.manual));
+  const rep = normalizeRepurposeResult(rawRep, v, mode, tone, focusNote);
   const posts = rep.posts;
   const tab = SX_PLATFORMS.some(p => p.k === state.sxTab) ? state.sxTab : 'yt';
   const P = SX_PLATFORMS.find(p => p.k === tab);
   const editing = state.sxEdit === tab && !loading;
   const done = (state.repurposePosted && state.repurposePosted[todayKey]) || {};
-  const doneN = SX_PLATFORMS.filter(p => done[p.k]).length;
+  const isDone = (k) => Boolean(k === 'wa' ? done.wa || done.tg : done[k]);
+  const doneN = SX_PLATFORMS.filter(p => isDone(p.k)).length;
   const vidUrl = getRepurposeVideoUrl(v);
   const realId = extractRealYtVideoId(v);
   const ch = sxChannelName();
@@ -1415,7 +1418,7 @@ function renderRepurposeView() {
   const icon = (k) => BRAND_SVG[k] || '';
   const isTpl = /Template/i.test(String(rep.providerUsed || ''));
 
-  const skel = `<div class="sx-skel"><i></i><i></i><i></i><i></i><i class="sx-skel-s"></i></div>`;
+  const skel = `<div class="sx-skel"><i></i><i></i><i></i><i></i><i class="sx-skel-s"></i></div><div class="sx-wait">${job && job.local ? 'अब PC वाला AI लिख रहा है, 2 मिनट तक लग सकते हैं' : 'AI पोस्ट लिख रहा है, ज़्यादा से ज़्यादा 1 मिनट'}</div>`;
   const body = (field, rows = 6) => loading
     ? skel
     : editing
@@ -1425,16 +1428,14 @@ function renderRepurposeView() {
   const xLen = (posts.x || '').length;
 
   let extra = '';
-  if (tab === 'yt' && !loading) {
+  if (tab === 'ytp' && !loading) {
     const pl = rep.poll;
     extra = pl ? `
       <div class="sx-poll">
-        <div class="sx-sub"><span>Poll</span>${miniCopy('poll', 'Copy poll')}</div>
+        <div class="sx-sub"><span>Options</span></div>
         ${editing
-          ? `<input data-sx-poll="q" class="sx-input" value="${escapeHtml(pl.q)}" maxlength="140" />
-             ${pl.o.map((o, i) => `<input data-sx-poll="${i}" class="sx-input" value="${escapeHtml(o)}" maxlength="65" />`).join('')}`
-          : `<div class="sx-poll-q">${escapeHtml(pl.q)}</div>
-             ${pl.o.map((o, i) => `<button type="button" class="sx-opt" data-sx-opt="${i}" title="Copy option"><span>${escapeHtml(o)}</span>${BRAND_SVG.copy}</button>`).join('')}`}
+          ? `${pl.o.map((o, i) => `<input data-sx-poll="${i}" class="sx-input" value="${escapeHtml(o)}" maxlength="65" />`).join('')}`
+          : `${pl.o.map((o, i) => `<button type="button" class="sx-opt" data-sx-opt="${i}" title="Copy option"><span>${escapeHtml(o)}</span>${BRAND_SVG.copy}</button>`).join('')}`}
       </div>` : '';
   } else if (tab === 'fb' && !loading) {
     extra = `
@@ -1459,7 +1460,7 @@ function renderRepurposeView() {
   const goBtns = tab === 'wa'
     ? `<button type="button" class="sx-go" data-sx-go="wa" style="--c:#22C55E" title="Copy & open WhatsApp" aria-label="WhatsApp">${icon('whatsapp')}</button>
        <button type="button" class="sx-go" data-sx-go="tg" style="--c:#229ED9" title="Copy & open Telegram" aria-label="Telegram">${icon('telegram')}</button>
-       <button type="button" class="sx-go sx-go-ghost" data-sx-go="share" title="Share via phone" aria-label="Share">${BRAND_SVG.share}</button>`
+`
     : `<button type="button" class="sx-go" data-sx-go="${tab}" style="--c:${P.color}" title="Copy & open ${P.name}" aria-label="${P.name}">${icon(P.icon)}</button>`;
 
   return `
@@ -1477,7 +1478,7 @@ function renderRepurposeView() {
         </div>
         <div class="sx-vbtns">
           <button type="button" id="copyRepVidUrlBtn" class="sx-ibtn" title="Copy video link" aria-label="Copy video link">${SX_ICON.link}</button>
-          <button type="button" id="regenRepurposeBtn" class="sx-ibtn sx-ibtn-main ${loading ? 'sx-spin' : ''}" title="Write all posts again" aria-label="Write again">${BRAND_SVG.refresh}</button>
+          <button type="button" id="regenRepurposeBtn" class="sx-ibtn sx-ibtn-main ${busy ? 'sx-spin' : ''}" title="Write all posts again" aria-label="Write again">${BRAND_SVG.refresh}</button>
         </div>
       </div>
 
@@ -1496,19 +1497,30 @@ function renderRepurposeView() {
       </div>
       <div class="sx-help ${state.sxHelp ? '' : 'hidden'}">
         <ul>
-          <li>हर प्लेटफ़ॉर्म की पोस्ट अलग है, उसके नियम के हिसाब से।</li>
+          <li><b>Share</b> का कोई बटन दबाएँ: उसी जगह की पोस्ट कॉपी होगी और वही जगह खुलेगी। वहाँ बस पेस्ट करें।</li>
+          <li>YouTube Community और Poll अलग-अलग पोस्ट हैं। Poll में सवाल पेस्ट करें, फिर यहाँ हर Option दबाकर कॉपी करें।</li>
+          <li>WhatsApp, Telegram, X और Threads में पोस्ट पहले से भरी मिलती है।</li>
           <li>Facebook: पोस्ट में लिंक नहीं, लिंक पहले कमेंट में डालें।</li>
           <li>X: लिंक वाली लाइन रिप्लाई में, ताकि पहुँच कम न हो।</li>
           <li>Instagram: कैप्शन में लिंक नहीं चलता, इसलिए प्रोफ़ाइल वाला लिंक।</li>
-          <li>रंगीन बटन: पोस्ट कॉपी होकर ऐप खुलता है, बस पेस्ट करें।</li>
           <li>✏️ से बदलें, ✓ से "पोस्ट हो गई" मार्क करें। हर दिन नई पोस्ट अपने-आप बनती है।</li>
         </ul>
+      </div>
+
+      <div class="bento-card sx-share">
+        <div class="sx-sub"><span>Share</span>${navigator.share ? `<button type="button" class="sx-ibtn sx-ibtn-s" data-sx-go="share" title="Share with another app" aria-label="Share with another app" ${loading ? 'disabled' : ''}>${BRAND_SVG.share}</button>` : ''}</div>
+        <div class="sx-dests">
+          ${SX_GO.map(g => `
+          <button type="button" class="sx-dest" data-sx-go="${g.k}" style="--c:${g.color}" title="Copy & open ${g.name}" ${loading ? 'disabled' : ''}>
+            <span class="sx-dest-ic">${icon(g.icon)}${done[g.k] ? '<i class="sx-dot"></i>' : ''}</span><span class="sx-dest-nm">${g.name}</span>
+          </button>`).join('')}
+        </div>
       </div>
 
       <div class="sx-tabs" role="tablist">
         ${SX_PLATFORMS.map(p => `
           <button type="button" role="tab" aria-selected="${p.k === tab}" data-sx-tab="${p.k}" class="sx-tab ${p.k === tab ? 'on' : ''}" style="--c:${p.color}" title="${p.name}" aria-label="${p.name}">
-            ${icon(p.icon)}${done[p.k] ? '<i class="sx-dot"></i>' : ''}
+            ${icon(p.icon)}${isDone(p.k) ? '<i class="sx-dot"></i>' : ''}
           </button>`).join('')}
       </div>
 
@@ -1518,15 +1530,15 @@ function renderRepurposeView() {
           <div class="sx-who"><b>${escapeHtml(ch)}</b><span>${P.name} · ${P.label}</span></div>
           <span class="sx-count">${doneN}/${SX_PLATFORMS.length}</span>
         </div>
-        ${body(tab, tab === 'x' || tab === 'th' ? 4 : 9)}
+        ${body(tab, tab === 'x' || tab === 'th' || tab === 'ytp' ? 4 : 9)}
         ${tab === 'x' && !loading ? `<div class="sx-len ${xLen > 270 ? 'bad' : ''}">${xLen}/280</div>` : ''}
         ${extra}
-        ${!loading && rep.aiFailed ? '<div class="sx-note">AI अभी व्यस्त था, यह साधा नमूना है। ⟳ दबाकर दोबारा लिखवाएँ।</div>' : (!loading && isTpl && !hasAI ? '<div class="sx-note">AI key जोड़ने पर पोस्ट आपके अंदाज़ में लिखी जाएगी।</div>' : '')}
+        ${!loading && rep.aiFailed ? `<div class="sx-note">किसी AI ने जवाब नहीं दिया, यह साधा नमूना है। ⟳ दबाकर दोबारा लिखवाएँ।${(rep.why || []).length ? `<details><summary>वजह</summary><ul>${rep.why.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></details>` : ''}</div>` : !loading && /Ollama/i.test(String(rep.providerUsed || '')) && !rep.edited ? '<div class="sx-note">इंटरनेट वाले AI ने जवाब नहीं दिया, इसलिए PC वाले AI ने लिखा है। डालने से पहले एक बार पढ़ लें।</div>' : (!loading && isTpl && !hasAI ? '<div class="sx-note">AI key जोड़ने पर पोस्ट आपके अंदाज़ में लिखी जाएगी।</div>' : '')}
         <div class="sx-actions">
           <div class="sx-actions-l">
             <button type="button" class="sx-ibtn ${editing ? 'sx-on' : ''}" data-sx-edit="${tab}" title="${editing ? 'Done editing' : 'Edit'}" aria-label="Edit" ${loading ? 'disabled' : ''}>${editing ? BRAND_SVG.check : SX_ICON.edit}</button>
             <button type="button" class="sx-ibtn" data-sx-copy="${tab}" title="Copy post" aria-label="Copy" ${loading ? 'disabled' : ''}>${BRAND_SVG.copy}</button>
-            <button type="button" class="sx-ibtn ${done[tab] ? 'sx-done' : ''}" data-sx-done="${tab}" title="${done[tab] ? 'Posted today' : 'Mark as posted'}" aria-label="Posted">${BRAND_SVG.check}</button>
+            <button type="button" class="sx-ibtn ${isDone(tab) ? 'sx-done' : ''}" data-sx-done="${tab}" title="${isDone(tab) ? 'Posted today' : 'Mark as posted'}" aria-label="Posted">${BRAND_SVG.check}</button>
           </div>
           <div class="sx-actions-r">${loading ? '' : goBtns}</div>
         </div>
@@ -1538,16 +1550,14 @@ function renderRepurposeView() {
         ${SX_PLATFORMS.map(p => {
           const first = String(posts[p.k] || '').split('\n').find(l => l.trim()) || '';
           return `
-          <div class="sx-row ${p.k === tab ? 'on' : ''} ${done[p.k] ? 'is-done' : ''}" style="--c:${p.color}">
+          <div class="sx-row ${p.k === tab ? 'on' : ''} ${isDone(p.k) ? 'is-done' : ''}" style="--c:${p.color}">
             <button type="button" class="sx-row-main" data-sx-tab="${p.k}" title="Show ${p.name}">
               <span class="sx-row-ic">${icon(p.icon)}</span>
               <span class="sx-row-txt"><b>${p.name}</b><span>${loading ? '…' : escapeHtml(first)}</span></span>
             </button>
-            <button type="button" class="sx-ibtn sx-ibtn-s ${done[p.k] ? 'sx-done' : ''}" data-sx-done="${p.k}" title="${done[p.k] ? 'Posted today' : 'Mark as posted'}" aria-label="Posted">${BRAND_SVG.check}</button>
-            ${loading ? '' : `<button type="button" class="sx-go sx-go-s" data-sx-go="${p.k}" style="--c:${p.color}" title="Copy & open ${p.name}" aria-label="${p.name}">${icon(p.icon)}</button>`}
+            <button type="button" class="sx-ibtn sx-ibtn-s ${isDone(p.k) ? 'sx-done' : ''}" data-sx-done="${p.k}" title="${isDone(p.k) ? 'Posted today' : 'Mark as posted'}" aria-label="Posted">${BRAND_SVG.check}</button>
           </div>`;
         }).join('')}
-        ${rep.poll && !loading ? `<div class="sx-side-poll"><div class="sx-sub"><span>Poll</span>${miniCopy('poll', 'Copy poll')}</div><div class="sx-poll-q">${escapeHtml(rep.poll.q)}</div><div class="sx-side-opts">${rep.poll.o.map(o => `<span>${escapeHtml(o)}</span>`).join('')}</div></div>` : ''}
         <div class="sx-side-ft">${escapeHtml(String(rep.providerUsed || '').replace(/\s*\(.*\)$/, ''))}</div>
       </aside>
     </div>
@@ -1625,7 +1635,7 @@ const AIK_INFO = {
   groq: { hi: 'सबसे तेज़', en: 'Fastest' },
   openrouter: { hi: 'बैकअप', en: 'Backup' },
   nvidia: { hi: 'बड़े मॉडल (PC Engine)', en: 'Big models (PC Engine)' },
-  github: { hi: 'GPT-4o mini', en: 'GPT-4o mini' },
+  github: { hi: '30 जुलाई 2026 से बंद, key हटा सकते हैं', en: 'Closed since 30 July 2026, the key can be removed' },
   openai: { hi: 'पेड', en: 'Paid' }
 };
 function aikAgo(t) {
@@ -1653,7 +1663,7 @@ function renderAiKeyRow(p) {
         <div class="ak-key-name">${escapeHtml(p.name)}${using ? `<span class="ak-live-dot" title="${en ? 'Answering now' : 'अभी यही जवाब दे रहा'}"></span>` : ''}</div>
         <div class="ak-key-sub">${escapeHtml(en ? info.en || p.skill : info.hi || p.skill)}</div>
       </div>
-      <button data-aik-status="${p.id}" class="ak-pill is-${tone} shrink-0" ${code !== 'ok' && code !== 'nokey' && code !== 'untested' ? '' : 'disabled'}><span></span>${escapeHtml(label)}</button>
+      <button data-aik-status="${p.id}" class="ak-pill is-${tone} shrink-0" ${code !== 'ok' && code !== 'nokey' && code !== 'untested' && code !== 'retired' ? '' : 'disabled'}><span></span>${escapeHtml(label)}</button>
     </div>
     <div class="ak-key-in">
       <div class="relative flex-1 min-w-0">
@@ -1674,7 +1684,7 @@ function renderAiKeyRow(p) {
 function renderAiKeysCard() {
   const en = akEn();
   const main = ['gemini', 'groq', 'openrouter', 'nvidia'];
-  const extra = state.providers.filter(p => !main.includes(p.id) && p.id !== 'ollama');
+  const extra = state.providers.filter(p => !main.includes(p.id) && p.id !== 'ollama' && !(p.retired && !p.apiKey));
   const working = state.providers.filter(p => p.apiKey && p.enabled !== false && p.status === 'ok').length;
   const chain = (typeof pickProviderChain === 'function' ? pickProviderChain('general') : []).map(p => aiShortName ? aiShortName(p.name) : p.name);
   const last = window.__aiLast;

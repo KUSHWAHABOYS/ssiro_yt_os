@@ -30,7 +30,7 @@ async function detectOllamaOnStartup() {
   try {
     const res = await fetchWithTimeout('http://127.0.0.1:11434/api/tags', { method: 'GET' }, 1800);
     if (res.ok) {
-      const data = await res.json().catch(() => ({}));
+      const data = await aiReadBody(() => res.json(), 3000).catch(() => ({}));
       models = (data.models || []).map(m => m.name).filter(Boolean);
     }
   } catch (e) {}
@@ -41,7 +41,7 @@ async function detectOllamaOnStartup() {
       if (pcUrl && pcPin) {
         const r2 = await fetchWithTimeout(`${pcUrl}/api/ollama/status`, { method: 'GET', headers: { 'X-SSIRO-PIN': pcPin } }, 2500);
         if (r2.ok) {
-          const d2 = await r2.json().catch(() => ({}));
+          const d2 = await aiReadBody(() => r2.json(), 3000).catch(() => ({}));
           if (d2.running && Array.isArray(d2.models)) models = d2.models.filter(Boolean);
         }
       }
@@ -79,7 +79,7 @@ async function autoDiscoverBestFreeModel(prov) {
           .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
           .map(m => (m.name || '').replace('models/', ''))
           .filter(n => !/(embedding|imagen|veo|tts|aqa|robotics|computer-use)/i.test(n));
-        const preferred = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash'];
+        const preferred = AI_MODEL_LADDER.gemini;
         const hit = preferred.find(p => names.includes(p)) || names.find(n => n.includes('flash')) || names[0];
         if (hit) prov.model = hit;
       }
@@ -88,7 +88,7 @@ async function autoDiscoverBestFreeModel(prov) {
       if (res.ok) {
         const data = await res.json();
         const ids = (data.data || []).map(m => m.id).filter(id => !/(whisper|guard|tts|playai)/i.test(id));
-        const preferred = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant', 'qwen/qwen3-32b', 'gemma2-9b-it'];
+        const preferred = AI_MODEL_LADDER.groq;
         const hit = preferred.find(p => ids.includes(p)) || ids[0];
         if (hit) prov.model = hit;
       }
@@ -97,7 +97,7 @@ async function autoDiscoverBestFreeModel(prov) {
       if (res.ok) {
         const data = await res.json();
         const freeIds = (data.data || []).filter(m => m.id.endsWith(':free') || (m.pricing && Number(m.pricing.prompt) === 0)).map(m => m.id);
-        const preferred = ['meta-llama/llama-3.3-70b-instruct:free', 'google/gemini-2.5-flash:free', 'deepseek/deepseek-r1:free', 'qwen/qwen-2.5-72b-instruct:free'];
+        const preferred = AI_MODEL_LADDER.openrouter;
         const hit = preferred.find(p => freeIds.includes(p)) || freeIds[0];
         if (hit) prov.model = hit;
       }
@@ -147,6 +147,22 @@ async function nvidiaFetch(subPath, { method = 'POST', apiKey, payload = null, t
   }, timeoutMs, signal);
 }
 
+// v273: the models of one key, best first. Each model has its own free limit (Gemini Flash: about 20 answers a day, Flash-Lite: 500),
+// so when one is used up or switched off the next one is tried before the key counts as failed.
+const AI_MODEL_LADDER = {
+  gemini: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'],
+  groq: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'],
+  openrouter: ['google/gemma-4-31b-it:free', 'z-ai/glm-5.3:free', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'google/gemma-4-26b-a4b-it:free', 'openrouter/free']
+};
+const AI_MODEL_REST = {}; // 'provider|model' -> { until, daily }: a used-up model is not asked again and again
+function aiModelRest(provId, model, body) {
+  const daily = /per.?day|daily|\bRPD\b|\bTPD\b/i.test(String(body || ''));
+  AI_MODEL_REST[`${provId}|${model}`] = { until: Date.now() + (daily ? 60 : 1) * 60000, daily };
+  return daily;
+}
+const aiModelResting = (provId, model) => { const r = AI_MODEL_REST[`${provId}|${model}`]; return r && r.until > Date.now() ? r : null; };
+const aiModelsFor = (prov) => Array.from(new Set([prov.model, ...(AI_MODEL_LADDER[prov.id] || [])].filter(Boolean)));
+
 const PROVIDER_HEALTH = {}; // id -> { coolUntil, ewma, discovered }
 // Free-tier pacing: keep a small gap between calls to the same provider so bursts never hit 429
 const PROVIDER_MIN_GAP = { gemini: 4200, groq: 2100, github: 4000, openrouter: 3200, nvidia: 1600 };
@@ -186,14 +202,27 @@ async function fetchWithTimeout(url, opts = {}, ms = 30000, outerSignal = null) 
 }
 function providerHttpError(msg, status) { const e = new Error(msg); e.status = status; return e; }
 
+// v273: fetchWithTimeout stops counting when the headers are in. A provider that sent headers and then nothing
+// kept the job waiting for ever, so reading the body has the same limit.
+function aiReadBody(read, ms, sig) {
+  return new Promise((ok, no) => {
+    const bad = (m) => no(Object.assign(new Error(m), { status: 0 }));
+    const t = setTimeout(() => bad(`timeout/network after ${Math.round(ms / 1000)}s (no reply body)`), ms);
+    const stop = () => bad('cancelled');
+    if (sig) { if (sig.aborted) stop(); else sig.addEventListener('abort', stop, { once: true }); }
+    Promise.resolve().then(read).then(ok, no).finally(() => { clearTimeout(t); if (sig) sig.removeEventListener('abort', stop); });
+  });
+}
 async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], images = [], opts = {}) {
   const key = prov.id === 'ollama' ? 'ollama' : (prov.apiKey || '').trim();
   const tMs = opts.timeoutMs || 30000, sig = opts.signal || null;
   const validImgs = (Array.isArray(images) ? images : []).filter(im => im && (im.dataUrl || im.url));
   if (prov.id === 'gemini') {
-    const modelsToTry = Array.from(new Set([prov.model || 'gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest', 'gemini-2.5-flash']));
-    let lastErr = '', lastStatus = 404;
+    const modelsToTry = aiModelsFor(prov);
+    let lastErr = '', lastStatus = 404, daily = false, goneOnly = true;
     for (const mName of modelsToTry) {
+      const rest = aiModelResting('gemini', mName);
+      if (rest) { lastStatus = 429; daily = daily || rest.daily; goneOnly = false; lastErr = lastErr || `Gemini ${mName} free limit used up`; continue; }
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${mName}:generateContent?key=${encodeURIComponent(key)}`;
       const contents = [];
       for (const h of history) {
@@ -225,21 +254,22 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
         })
       }, tMs, sig);
       if (res.ok) {
-        const data = await res.json();
+        const data = await aiReadBody(() => res.json(), tMs, sig);
         const txt = (data?.candidates?.[0]?.content?.parts || []).map(pt => pt.text || '').join('');
         if (txt && data?.candidates?.[0]?.finishReason === 'MAX_TOKENS') throw Object.assign(new Error(`Gemini ${mName} reply cut off (out of tokens)`), { status: 0, truncated: true, partialText: txt });
-        if (txt) { if (prov.model !== mName) { prov.model = mName; try { saveState(); } catch (e) {} } return txt; } // remember the model that works
+        if (txt) { if (goneOnly && prov.model !== mName) { prov.model = mName; try { saveState(); } catch (e) {} } return txt; } // remember the model that works (not when the usual one is only used up for now)
+        goneOnly = false;
         lastErr = `Gemini ${mName} empty response (${data?.candidates?.[0]?.finishReason || 'no candidates'})`;
       } else {
-        const errBody = await res.text().catch(() => '');
+        const errBody = await aiReadBody(() => res.text(), 8000, sig).catch(() => '');
         lastErr = `Gemini ${mName} HTTP ${res.status} ${errBody.slice(0, 120)}`;
         // 429: each Gemini model has its own free quota, so try the next one before giving up
-        if (res.status === 429) { lastStatus = 429; continue; }
-        if (res.status === 500 || res.status === 503) { lastStatus = res.status; continue; } // overloaded model -> next model
+        if (res.status === 429) { lastStatus = 429; goneOnly = false; daily = aiModelRest('gemini', mName, errBody) || daily; continue; }
+        if (res.status === 500 || res.status === 503) { goneOnly = false; if (lastStatus !== 429) lastStatus = res.status; continue; } // overloaded model -> next model
         if (res.status !== 404 && res.status !== 410) throw providerHttpError(lastErr, res.status);
       }
     }
-    throw providerHttpError(lastErr || 'Gemini call failed', lastStatus);
+    throw Object.assign(providerHttpError(lastErr || 'Gemini call failed', lastStatus), { daily: daily && lastStatus === 429 });
   }
 
   // OpenAI-compatible providers (Groq, OpenRouter, OpenAI, NVIDIA, GitHub)
@@ -262,7 +292,37 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
   } else {
     messages.push({ role: 'user', content: userPrompt });
   }
-  const reqBody = { model: prov.model, messages, temperature: opts.temperature ?? 0.7, max_tokens: opts.maxTokens || 1800 };
+  // v273: today's free models think first, inside the same token budget. With only the answer's budget they gave back
+  // nothing at all ("Empty AI response"), and every key looked broken, so they get room to think and are told to think little.
+  const want = opts.maxTokens || 1800;
+  const inTok = aiEstimateTokens(systemPrompt) + aiEstimateTokens(userPrompt);
+  const ladder = AI_MODEL_LADDER[prov.id] ? aiModelsFor(prov) : [prov.model];
+  let lastE = null, daily = false, goneOnly = true;
+  for (const mName of ladder) {
+    const rest = ladder.length > 1 ? aiModelResting(prov.id, mName) : null;
+    if (rest) { daily = daily || rest.daily; goneOnly = false; if (!lastE || lastE.status !== 429) lastE = providerHttpError(`${prov.name} ${mName} free limit used up`, 429); continue; }
+    try {
+      const txt = await callOpenAiStyle(prov, mName, { headers, messages, want, inTok, tMs, sig, opts });
+      if (goneOnly && !validImgs.length && mName !== prov.model) { prov.model = mName; try { saveState(); } catch (e) {} }
+      return txt;
+    } catch (e) {
+      const gone = e.status === 404 || e.status === 410 || (e.status === 400 && /decommission|no longer (?:available|supported)|model.{0,40}(?:not exist|not found)|not a valid model/i.test(e.message));
+      if (!gone) goneOnly = false;
+      if (e.status === 429) daily = aiModelRest(prov.id, mName, e.message) || daily;
+      if (!lastE || lastE.status !== 429 || e.status === 429) lastE = e;
+      if (ladder.length < 2 || (sig && sig.aborted) || !(gone || e.emptyReply || [413, 429, 500, 502, 503].includes(e.status))) throw e;
+    }
+  }
+  throw Object.assign(lastE || new Error('Empty AI response'), { daily: daily && (!lastE || lastE.status === 429) });
+}
+// One request to one model of an OpenAI-compatible service
+async function callOpenAiStyle(prov, model, { headers, messages, want, inTok, tMs, sig, opts }) {
+  const key = prov.id === 'ollama' ? 'ollama' : (prov.apiKey || '').trim();
+  const room = prov.id === 'groq' ? Math.max(Math.min(want, 2000), Math.min(want + 900, 7600 - inTok)) // Groq counts question + answer against 8,000 a minute
+    : prov.id === 'openrouter' || prov.id === 'nvidia' ? want + 1800 : want;
+  const reqBody = { model, messages, temperature: opts.temperature ?? 0.7, max_tokens: room };
+  if (prov.id === 'groq') { if (/gpt-oss/.test(model)) { reqBody.reasoning_effort = 'low'; reqBody.include_reasoning = false; } else if (/qwen/.test(model)) reqBody.reasoning_effort = 'none'; }
+  if (prov.id === 'openrouter') reqBody.reasoning = { effort: 'low', exclude: true };
   let res;
   if (prov.id === 'nvidia') {
     res = await nvidiaFetch('chat/completions', { method: 'POST', apiKey: key, payload: reqBody, timeoutMs: tMs, signal: sig });
@@ -290,14 +350,14 @@ async function callSingleProvider(prov, systemPrompt, userPrompt, history = [], 
     }, tMs, sig);
   }
   if (!res.ok) {
-    const errBody = await res.text().catch(() => '');
-    throw providerHttpError(`${prov.name} HTTP ${res.status} ${errBody.slice(0, 120)}`, res.status);
+    const errBody = await aiReadBody(() => res.text(), 8000, sig).catch(() => '');
+    throw providerHttpError(`${prov.name} HTTP ${res.status} ${errBody.slice(0, 400)}`, res.status);
   }
-  const data = await res.json();
+  const data = await aiReadBody(() => res.json(), tMs, sig);
   const msgObj = data?.choices?.[0]?.message || {};
-  const content = msgObj.content || ''; // reasoning_content is the model's thinking, not the answer
-  if (content && data?.choices?.[0]?.finish_reason === 'length') throw Object.assign(new Error(`${prov.name} reply cut off (out of tokens)`), { status: 0, truncated: true, partialText: content });
-  if (!content) throw new Error('Empty AI response');
+  const content = String(msgObj.content || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim(); // the model's thinking is not the answer
+  if (data?.choices?.[0]?.finish_reason === 'length') throw Object.assign(new Error(`${prov.name} reply cut off (out of tokens)`), { status: 0, truncated: true, partialText: content });
+  if (!content) throw Object.assign(new Error('Empty AI response'), { status: 0, emptyReply: true });
   return content;
 }
 // A reply that stopped because the token budget ran out is asked again once with twice the budget,
@@ -323,7 +383,7 @@ async function callProviderFull(prov, systemPrompt, userPrompt, history, images,
 const AI_RESULT_CACHE = new Map();
 const AI_INFLIGHT = new Map();
 const AI_CACHE_MS = 90000;
-const PROVIDER_TOKEN_CAP = { groq: 5500, github: 7500, ollama: 6000 }; // free-tier request size (input + output tokens)
+const PROVIDER_TOKEN_CAP = { groq: 6500, ollama: 6000 }; // free-tier request size (input + output tokens)
 function aiHash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + ':' + str.length; }
 function aiEstimateTokens(text) {
   const s = String(text || '');
@@ -369,9 +429,10 @@ async function runMasterAI(o = {}) {
   return p;
 }
 
-async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto', systemPrompt = '', userPrompt = '', history = [], images = [], demoFallbackFn, json = false, maxTokens = 0, timeoutMs = 0, temperature, deadlineMs = 0, retry = true, quiet = false, progressLabel = '', progressStep = '', avoid = [] }) {
+async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto', systemPrompt = '', userPrompt = '', history = [], images = [], demoFallbackFn, json = false, maxTokens = 0, timeoutMs = 0, temperature, deadlineMs = 0, retry = true, quiet = false, progressLabel = '', progressStep = '', avoid = [], hedgeAfterMs = 0, only = '' }) {
   let chain = pickProviderChain(taskType, preferredProvider);
   if (Array.isArray(avoid) && avoid.length) { const kept = chain.filter(p => !avoid.includes(p.id)); if (kept.length) chain = kept; } // v239: a job can skip providers that write badly for it (only if another one is left)
+  if (only) chain = chain.filter(p => p.id === only);
   const needsVision = (Array.isArray(images) ? images : []).some(im => im && (im.dataUrl || im.url));
   if (needsVision) chain = chain.filter(p => VISION_CAPABLE_PROVIDERS.has(p.id));
   const demoText = () => { try { return typeof demoFallbackFn === 'function' ? demoFallbackFn() : ''; } catch (e) { return ''; } };
@@ -395,9 +456,9 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
   };
   chain = [...chain].sort((a, b) => score(a) - score(b));
   const perCallMs = timeoutMs || (needsVision ? 45000 : Math.min(90000, 25000 + estOut * 12)); // long answers need time
-  const hedgeMs = Math.max(needsVision ? 25000 : 18000, Math.round(perCallMs * 0.6)); // only a really stuck provider starts a parallel backup
+  const hedgeMs = hedgeAfterMs || Math.max(needsVision ? 25000 : 18000, Math.round(perCallMs * 0.6)); // only a really stuck provider starts a parallel backup
   const outer = new AbortController();
-  const errors = [];
+  const errors = [], fails = {}; // fails: provider id -> why, for the message he reads
   let bestRaw = null;
   const opts = { json, maxTokens, timeoutMs: perCallMs, signal: outer.signal, temperature };
   const t0All = performance.now();
@@ -452,8 +513,9 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
         return;
       }
       if (allowRetry && errors.length && errors.every(e => /429|quota|rate|timeout|abort|network|fetch|5\d\d|empty|overload|unavailable/i.test(e))) { finish(null); return; }
-      if (!quiet) showToast('AI call failed — check key or CORS in AI Pool', 'error');
+      if (!quiet) showToast(aiFailText(fails), 'error');
       finish({
+        fails: { ...fails },
         text: `⚠️ आपकी डाली हुई API Key से जवाब नहीं मिल पाया (कारण नीचे देखें):\n• ${errors.join('\n• ')}\n\nसुझाव: 24/7 Kit → AI Pool में key जाँचें, या 1 मिनट बाद फिर कोशिश करें (free tier rate-limit)।`,
         providerUsed: 'API Error Diagnostic'
       });
@@ -485,7 +547,9 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
         running--;
         if (done) return;
         if (outer.signal.aborted) { finish(null); return; } // deadline hit: a cancelled call is not this provider's fault
-        prov.status = 'warn'; prov.err = { status: err.status || 0, msg: String(err.message || '').slice(0, 160) };
+        const code = classifyProviderError(prov, err);
+        fails[prov.id] = { name: aiShortName(prov.name), code };
+        prov.status = code === 'limit' || code === 'daylimit' ? 'limit' : 'warn'; prov.err = { status: err.status || 0, msg: String(err.message || '').slice(0, 160), code };
         markProviderResult(prov, false, 0, err.badJson ? 400 : (err.status || 0));
         if ([401, 402, 403].includes(err.status) && !(window.__provPop ||= {})[prov.id]) { window.__provPop[prov.id] = 1; try { saveState(); showProviderFix(prov, err); } catch (e) {} }
         errors.push(`${prov.name}: ${err.message}`);
@@ -514,7 +578,7 @@ async function runMasterAICore({ taskType = 'general', preferredProvider = 'auto
     let dl;
     res = await Promise.race([work, new Promise(r => { dl = setTimeout(() => r('__deadline'), deadlineMs); })]);
     clearTimeout(dl);
-    if (res === '__deadline') { outer.abort(); res = { text: demoText(), providerUsed: 'API Error (AI too slow)' }; }
+    if (res === '__deadline') { outer.abort(); res = { text: demoText(), providerUsed: 'API Error (AI too slow)', fails: { ...fails }, slow: true }; }
   } else {
     res = await work;
   }
@@ -1028,6 +1092,7 @@ function clearSeoWork(mode = 'video', videoId = null) {
 function clearOtherWork() {
   const before = measureWork('other');
   Object.assign(state, { repurposeResult: null, fullAuditReport: null, logs: [] });
+  try { __sxStore = {}; localStorage.removeItem(SX_STORE_KEY); } catch (e) {}
   state.chatMessages = (state.chatMessages || []).slice(0, 1);
   if (state.clipperLab) { state.clipperLab.storyboards = {}; state.clipperLab.customTranscript = ''; state.clipperLab.previewRange = null; }
   if (state.pcEngine) state.pcEngine.jobLogs = [];
@@ -2185,24 +2250,33 @@ const PROV_STATE_TEXT = {
   nocredit: { hi: 'खाते में क्रेडिट नहीं', en: 'No credit on account', tone: 'bad' },
   blocked: { hi: 'key बंद / अनुमति नहीं', en: 'Key blocked / no permission', tone: 'bad' },
   limit: { hi: 'फ़्री सीमा पूरी — थोड़ी देर बाद', en: 'Free limit hit — try later', tone: 'warn' },
+  daylimit: { hi: 'आज की फ़्री सीमा पूरी', en: 'Free limit for today used up', tone: 'warn' },
+  retired: { hi: 'GitHub ने यह सेवा बंद कर दी', en: 'Closed by GitHub', tone: 'none' },
   offline: { hi: 'इंटरनेट नहीं', en: 'No internet', tone: 'warn' },
   network: { hi: 'सर्वर तक नहीं पहुँचा', en: 'Could not reach server', tone: 'warn' },
   cors: { hi: 'PC Engine चालू करें', en: 'Start PC Engine', tone: 'warn' },
-  nomodel: { hi: 'मॉडल नहीं मिला — फिर जाँचें', en: 'Model not found — test again', tone: 'warn' },
+  nomodel: { hi: 'AI मॉडल बदल गया — Test दबाएँ', en: 'Model not found — test again', tone: 'warn' },
   other: { hi: 'जवाब नहीं मिला', en: 'No answer', tone: 'bad' }
 };
 function classifyProviderError(p, err) {
   const st = err?.status ?? 0, msg = String(err?.message || err?.msg || '');
   if (!navigator.onLine) return 'offline';
+  if (p && p.retired) return 'retired';
+  if (err?.daily) return 'daylimit';
   if (st === 401 || /invalid.*key|api key not valid|incorrect api key|user not found|unauthori[sz]ed/i.test(msg)) return 'badkey';
   if (st === 402) return 'nocredit';
   if (st === 403) return 'blocked';
   if (st === 429 || /rate.?limit|quota|resource.?exhausted/i.test(msg)) return 'limit';
-  if (st === 404 || st === 410) return 'nomodel';
+  if (st === 404 || st === 410 || /decommission|model.{0,40}not (?:exist|found)/i.test(msg)) return 'nomodel';
+  if (/empty ai response|empty reply|cut off|not valid json/i.test(msg)) return 'other';
   if (st === 0 || /timeout|network|failed to fetch/i.test(msg)) return (p.id === 'nvidia' && !(state.pcEngine?.connected && state.pcEngine?.pin)) ? 'cors' : 'network';
   return 'other';
 }
+// "Gemini: आज की फ़्री सीमा पूरी · Groq: key गलत / हटाई गई"
+function aiFailList(fails) { return Object.values(fails || {}).map(f => { const s = PROV_STATE_TEXT[f.code] || PROV_STATE_TEXT.other; return `${f.name}: ${aiTr(s)}`; }); }
+function aiFailText(fails) { const l = aiFailList(fails); return aiTr(aiBi('AI ने जवाब नहीं दिया', 'No AI answered')) + (l.length ? `. ${l.join(' · ')}` : ''); }
 function providerStateCode(p) {
+  if (p.retired) return 'retired';
   if (!p.apiKey && p.id !== 'ollama') return 'nokey';
   if (p.status === 'ok') return 'ok';
   if (p.status === 'warn' || p.status === 'limit' || p.status === 'offline') return p.err?.code || (p.status === 'limit' ? 'limit' : p.status === 'offline' ? 'offline' : 'other');
@@ -2210,9 +2284,10 @@ function providerStateCode(p) {
 }
 // One real test call per key: finds the best free model, sends a tiny prompt (16 tokens) and records the result
 async function testOneProvider(p) {
+  if (p.retired) return 'retired';
   if (!navigator.onLine) { p.status = 'offline'; p.err = { status: 0, msg: 'offline', code: 'offline' }; p.testedAt = Date.now(); return 'offline'; }
   const t0 = performance.now();
-  const ping = () => callSingleProvider(p, 'Reply with OK.', 'Say OK', [], [], { maxTokens: 16, timeoutMs: 25000, temperature: 0 });
+  const ping = () => callSingleProvider(p, 'Reply with OK.', 'Say OK', [], [], { maxTokens: 300, timeoutMs: 25000, temperature: 0 });
   try {
     await autoDiscoverBestFreeModel(p);
     try { await ping(); }
@@ -2229,10 +2304,10 @@ async function testOneProvider(p) {
     return 'ok';
   } catch (e) {
     const code = classifyProviderError(p, e);
-    p.status = code === 'limit' ? 'limit' : code === 'offline' ? 'offline' : 'warn';
+    p.status = code === 'limit' || code === 'daylimit' ? 'limit' : code === 'offline' ? 'offline' : 'warn';
     p.err = { status: e.status || 0, msg: String(e.message || '').replace(/(sk-|AIza|gsk_|nvapi-|ghp_|github_pat_)[\w-]+/g, '•••').slice(0, 160), code };
     p.testedAt = Date.now();
-    if (code === 'limit') markProviderResult(p, false, 0, 429);
+    if (code === 'limit' || code === 'daylimit') markProviderResult(p, false, 0, 429);
     return code;
   }
 }
@@ -2241,7 +2316,7 @@ async function testAllProviders(opts = {}) {
   if (testAllProviders._busy) return testAllProviders._busy;
   testAllProviders._busy = (async () => {
     try { await detectOllamaOnStartup(); } catch (e) {}
-    const list = state.providers.filter(p => p.apiKey && p.enabled !== false);
+    const list = state.providers.filter(p => p.apiKey && p.enabled !== false && !p.retired);
     const res = await Promise.all(list.map(async p => { const code = await testOneProvider(p); return code === 'ok' ? null : [p, p.err || {}]; }));
     try { localStorage.setItem('ssiro_keys_tested_at', String(Date.now())); } catch (e) {}
     saveState(); renderAll();

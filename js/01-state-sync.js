@@ -56,7 +56,7 @@ const AGENT_MODULES = [
   { id: 'planner', g: 'create', label: 'Planner', sub: 'Video & live calendar', icon: 'calendar-days', status: 'New', hindi: 'आने वाले वीडियो, Shorts और लाइव की लिस्ट — क्या बनाना है, किस दिन, और काम कहाँ तक पहुँचा।' },
   { id: 'clipper', g: 'create', label: 'Live Clipper', sub: 'Cut & FFmpeg', icon: 'scissors', status: 'Live', hindi: 'लंबी लाइव स्ट्रीम से बेकार/बोरिंग हिस्से हटाने और बेस्ट वायरल शॉर्ट्स काटने के सटीक टाइमस्टैम्प + PC FFmpeg स्क्रिप्ट देता है।' },
   { id: 'thumbnail', g: 'create', label: 'Thumbnail Lab', sub: 'Vision A/B Test', icon: 'image', status: 'Vision', hindi: 'थंबनेल की कमियाँ (टेक्स्ट, रंग, चेहरा) पकड़ता है और हाई-CTR नए थंबनेल कॉन्सेप्ट व AI प्रॉम्प्ट बनाता है।' },
-  { id: 'repurpose', g: 'create', label: 'Shorts & Social', sub: 'Posts for all apps', icon: 'share-2', status: 'AI', hindi: 'एक वीडियो से YouTube, Facebook, Instagram, WhatsApp, X और Threads के लिए आपके अंदाज़ की अलग-अलग पोस्ट और YouTube पोल।' },
+  { id: 'repurpose', g: 'create', label: 'Shorts & Social', sub: 'Posts for all apps', icon: 'share-2', status: 'AI', hindi: 'एक वीडियो से YouTube, Facebook, Instagram, WhatsApp, X और Threads के लिए आपके अंदाज़ की अलग-अलग पोस्ट। YouTube कम्युनिटी पोस्ट और पोल अलग-अलग।' },
   { id: 'uploads', g: 'publish', label: 'Upload Autopilot', sub: 'All videos · new + old', icon: 'rocket', status: 'New', hindi: 'नए वीडियो तैयार करके शेड्यूल करता है, और पुराने सभी वीडियो पर नज़र रखकर कमज़ोर वाले रोज़ थोड़े-थोड़े सुधारता है।' },
   { id: 'seo', g: 'publish', label: 'SEO Surgeon', sub: 'Manual edit · one video', icon: 'wand-2', status: '3 Ready', hindi: 'एक वीडियो खुद चुनकर टाइटल, डिस्क्रिप्शन, टैग बदलें। अपने-आप सुधार Upload Autopilot करता है।' },
   { id: 'playlists', g: 'publish', label: 'Playlist Manager', sub: 'Smart topic playlists', icon: 'list-video', status: 'New', hindi: 'ज़्यादा से ज़्यादा 10-12 छोटी English नाम वाली प्लेलिस्ट: विषय वाली + 1 Shorts + 1 Live। हर वीडियो सही एक प्लेलिस्ट में; फ़ालतू प्लेलिस्ट आपकी मंज़ूरी से हटती हैं; नए वीडियो अपने-आप जुड़ते हैं; फ़ोन-PC एक साथ।' },
@@ -171,13 +171,18 @@ const DEFAULT_VIDEOS = [
 
 const AI_PROVIDERS_CATALOG = [
   { id: 'gemini', name: 'Google Gemini (AI Studio)', skill: 'Vision + Long Context (1M)', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-4-hydrogen', freeNote: 'Free Tier (No Card)', badge: 'Vision + Transcript' },
-  { id: 'groq', name: 'Groq Cloud', skill: 'Ultra-Fast SEO & Replies', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile', freeNote: 'Generous Free Tier', badge: 'Fastest Speed' },
-  { id: 'nvidia', name: 'NVIDIA NIM', skill: 'Deep Reasoning & X-Ray', endpoint: 'https://integrate.api.nvidia.com/v1/chat/completions', model: 'meta/llama-3.3-70b-instruct', freeNote: 'Free Developer Credits', badge: 'Deep Analysis' },
-  { id: 'github', name: 'GitHub Models', skill: 'GPT-4o Free Access', endpoint: 'https://models.inference.ai.azure.com/chat/completions', model: 'gpt-4o-mini', freeNote: 'Free with GitHub Token', badge: 'GPT-4o Free' },
-  { id: 'openrouter', name: 'OpenRouter (:free)', skill: 'Backup Multi-Model Pool', endpoint: 'https://openrouter.ai/api/v1/chat/completions', model: 'meta-llama/llama-3.3-70b-instruct:free', freeNote: 'Multiple :free Models', badge: 'Auto Backup' },
+  { id: 'groq', name: 'Groq Cloud', skill: 'Ultra-Fast SEO & Replies', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-120b', freeNote: 'Free Tier', badge: 'Fastest Speed' },
+  { id: 'nvidia', name: 'NVIDIA NIM', skill: 'Deep Reasoning & X-Ray', endpoint: 'https://integrate.api.nvidia.com/v1/chat/completions', model: 'nvidia/nemotron-3-ultra-550b-a55b', freeNote: 'Free Developer Credits', badge: 'Deep Analysis' },
+  { id: 'github', name: 'GitHub Models', skill: 'GPT-4o Free Access', endpoint: 'https://models.inference.ai.azure.com/chat/completions', model: 'gpt-4o-mini', freeNote: 'Closed by GitHub on 30 July 2026', badge: 'Closed', retired: true },
+  { id: 'openrouter', name: 'OpenRouter (:free)', skill: 'Backup Multi-Model Pool', endpoint: 'https://openrouter.ai/api/v1/chat/completions', model: 'google/gemma-4-31b-it:free', freeNote: 'Multiple :free Models', badge: 'Auto Backup' },
   { id: 'openai', name: 'OpenAI ChatGPT API', skill: 'Creative & Scripting', endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', freeNote: 'Requires OpenAI Credits', badge: 'Optional Paid' },
   { id: 'ollama', name: 'Local PC AI (Ollama)', skill: 'Offline Fallback • Zero API Key', endpoint: 'http://127.0.0.1:11434/v1/chat/completions', model: 'qwen2.5:3b', freeNote: '100% Free Local PC', badge: 'Local Offline', local: true }
 ];
+
+// v273: models their makers have switched off. A saved one (this device, a backup, the other device's sync) is replaced by the
+// current default, so an old name can never make a good key look dead again.
+const AI_RETIRED_MODEL_RE = /^(llama-3\.|llama3|gemma2|qwen\/qwen3-32b|qwen\/qwen3\.6-27b|meta-llama\/llama-[34]|meta\/llama-3|deepseek\/deepseek-r1|google\/gemini-2|qwen\/qwen-2|gemini-(?:1|2)\.)/i;
+const aiModelAlive = (m) => Boolean(m) && !AI_RETIRED_MODEL_RE.test(String(m));
 
 let state = {
   theme: 'light',
@@ -301,8 +306,6 @@ let state = {
   repurposeFocus: '',
   repurposeToggles: { yt: false, broadcast: false, social: false, x: false },
   repurposePosted: {},
-  repurposeLoading: false,
-  repurposeCardLoading: '',
   repurposeResult: null,
   pcEngine: {
     url: 'http://127.0.0.1:5050',
@@ -824,10 +827,9 @@ function applySavedStateObj(saved) {
   if (saved.providers && Array.isArray(saved.providers)) {
     state.providers = AI_PROVIDERS_CATALOG.map(cat => {
       const match = saved.providers.find(x => x.id === cat.id);
-      const badModels = ['gemini-2.0-flash', 'gemini-1.5-flash']; // a working discovered model is kept across reloads
-      const safeModel = (match?.model && !badModels.includes(match.model)) ? match.model : cat.model;
+      const safeModel = aiModelAlive(match?.model) ? match.model : cat.model; // a working discovered model is kept across reloads
       const decKey = vdec(match?.apiKey || '', `prov_${cat.id}`);
-      return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? (['ok', 'warn', 'limit', 'offline'].includes(match.status) ? match.status : 'ready') : 'idle', testedAt: Number(match.testedAt) || 0, ms: Number(match.ms) || 0, err: match.err && typeof match.err === 'object' ? { status: Number(match.err.status) || 0, msg: String(match.err.msg || '').slice(0, 160) } : null } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
+      return match ? { ...cat, apiKey: decKey, model: safeModel, enabled: match.enabled !== false, status: decKey ? (['ok', 'warn', 'limit', 'offline'].includes(match.status) ? match.status : 'ready') : 'idle', testedAt: Number(match.testedAt) || 0, ms: Number(match.ms) || 0, err: match.err && typeof match.err === 'object' ? { status: Number(match.err.status) || 0, msg: String(match.err.msg || '').slice(0, 160), code: String(match.err.code || '') || undefined } : null } : { ...cat, apiKey: '', enabled: true, status: 'idle' };
     });
   }
   if (typeof saved.autopilot === 'boolean') state.autopilot = saved.autopilot;
@@ -1336,7 +1338,7 @@ function syncPayload() {
 }
 function applySyncSecrets(sec, overwrite) {
   if (!sec) return;
-  (sec.providers || []).forEach(rp => { const lp = (state.providers || []).find(x => x.id === rp.id); if (lp && rp.apiKey && (overwrite || !lp.apiKey)) { lp.apiKey = rp.apiKey; if (rp.model) lp.model = rp.model; if (rp.enabled != null) lp.enabled = rp.enabled; } });
+  (sec.providers || []).forEach(rp => { const lp = (state.providers || []).find(x => x.id === rp.id); if (lp && rp.apiKey && (overwrite || !lp.apiKey)) { lp.apiKey = rp.apiKey; if (aiModelAlive(rp.model)) lp.model = rp.model; if (rp.enabled != null) lp.enabled = rp.enabled; } });
   // a refresh token belongs to one channel/login: only fill it when this device has none, never replace it
   Object.entries(sec.oauth || {}).forEach(([k, v]) => { if (v && ((overwrite && k !== 'refreshToken') || !state.oauth[k])) state.oauth[k] = v; });
   if (sec.pixabayKey && (overwrite || !state.thumbLab.pixabayKey)) state.thumbLab.pixabayKey = sec.pixabayKey;
@@ -1915,7 +1917,7 @@ function saveStateNow() {
     autopilot: state.autopilot,
     dailySafeCap: state.dailySafeCap,
     scheduleHours: state.scheduleHours,
-    providers: state.providers.map(p => ({ id: p.id, apiKey: venc(p.apiKey, `prov_${p.id}`), model: p.model, enabled: p.enabled, status: p.status, testedAt: p.testedAt || 0, ms: p.ms || 0, err: p.err ? { status: p.err.status || 0, msg: String(p.err.msg || '').replace(/(sk-|AIza|gsk_|nvapi-|ghp_|github_pat_)[\w-]+/g, '•••').slice(0, 160) } : null })),
+    providers: state.providers.map(p => ({ id: p.id, apiKey: venc(p.apiKey, `prov_${p.id}`), model: p.model, enabled: p.enabled, status: p.status, testedAt: p.testedAt || 0, ms: p.ms || 0, err: p.err ? { status: p.err.status || 0, msg: String(p.err.msg || '').replace(/(sk-|AIza|gsk_|nvapi-|ghp_|github_pat_)[\w-]+/g, '•••').slice(0, 160), code: p.err.code || '' } : null })),
     theme: state.theme,
     selectedChannel: state.selectedChannel,
     repurposeMode: state.repurposeMode,
